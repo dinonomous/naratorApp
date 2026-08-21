@@ -219,15 +219,33 @@ ${p.characterContext}
 ${p.factsJson}`
 }
 
-/** `panel_id`/`scene`/`continuity`/`environment`/`character_dialogue` snake_case JSON, matching `facts_json`. */
-function factsJsonToPanelFactsLike(raw: unknown): PanelFactsLike {
-  const r = (raw ?? {}) as Record<string, unknown>
+/**
+ * The panel-facts JSON the model reads. snake_case is the wire contract (the
+ * prompt text refers to these exact key names), and building it is a prompt
+ * concern, so it lives here rather than in the stage.
+ *
+ * This used to be the stage's job: narration.ts built the snake_case objects,
+ * `JSON.stringify`d them, passed the string in, and this file `JSON.parse`d it
+ * straight back and mapped it to camelCase to feed the pacing brief — a full
+ * serialize/reparse round trip inside one process, plus a second facts type to
+ * keep in sync. Taking the typed array directly deletes all of it.
+ */
+export interface NarrationPanelFacts extends PanelFactsLike {
+  isMeaningful?: boolean
+  extractionFailed?: boolean
+  skipReason?: string | null
+}
+
+function toWireFacts(pf: NarrationPanelFacts): Record<string, unknown> {
   return {
-    panelId: Number(r.panel_id ?? 0),
-    scene: typeof r.scene === 'string' ? r.scene : null,
-    continuity: typeof r.continuity === 'string' ? r.continuity : null,
-    environment: typeof r.environment === 'string' ? r.environment : null,
-    characterDialogue: typeof r.character_dialogue === 'string' ? r.character_dialogue : null,
+    panel_id: pf.panelId,
+    character_dialogue: pf.characterDialogue ?? '',
+    scene: pf.scene ?? '',
+    continuity: pf.continuity ?? '',
+    environment: pf.environment ?? '',
+    extraction_failed: pf.extractionFailed ?? false,
+    is_meaningful: pf.isMeaningful ?? true,
+    skip_reason: pf.skipReason ?? null,
   }
 }
 
@@ -246,7 +264,7 @@ export interface BuildNarrationPromptOptions {
 export function buildNarrationPrompt(
   memoryContext: string,
   characterContext: string,
-  factsJson: string,
+  panelFacts: NarrationPanelFacts[],
   options: BuildNarrationPromptOptions = {},
 ): string {
   const {
@@ -276,17 +294,10 @@ export function buildNarrationPrompt(
   const characterBlock = characterContext.trim() || '(No arc context.)'
   const toneBriefBlock = toneBrief.trim() || 'Infer from panel facts.'
   const priorBlock = priorPanelsBlock.trim()
-  let pacingBlock = pacingBriefBlock.trim()
-  if (!pacingBlock && !['', '[]', '{}'].includes(factsJson.trim())) {
-    try {
-      const parsedFacts = JSON.parse(factsJson)
-      if (Array.isArray(parsedFacts) && parsedFacts.length > 0) {
-        pacingBlock = buildBatchPacingBrief(parsedFacts.map(factsJsonToPanelFactsLike), personalityMode)
-      }
-    } catch {
-      // matches Python's `except json.JSONDecodeError: pass`
-    }
-  }
+  const factsJson = JSON.stringify(panelFacts.map(toWireFacts), null, 2)
+  const pacingBlock =
+    pacingBriefBlock.trim() ||
+    (panelFacts.length > 0 ? buildBatchPacingBrief(panelFacts, personalityMode) : '')
 
   const openHint = isChapterOpen ? `\n\n${CHAPTER_OPEN_BLOCK}` : ''
 

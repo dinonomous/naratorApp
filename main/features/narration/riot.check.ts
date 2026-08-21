@@ -5,7 +5,10 @@
  *
  *   npx tsc main/features/narration/riot.check.ts --outDir node_modules/.cache/riot-check \
  *     --module commonjs --target es2022 --moduleResolution node \
- *     --esModuleInterop --skipLibCheck && node node_modules/.cache/riot-check/riot.check.js
+ *     --esModuleInterop --skipLibCheck && node node_modules/.cache/riot-check/narration/riot.check.js
+ *
+ * (the `narration/` segment is tsc's inferred rootDir — this file imports across
+ * feature folders, so the common root is `main/features`, not this directory.)
  *
  * Every failure mode here is silent: an unregistered mode falls back to `ghost`
  * without throwing, so a series set to Riot would just quietly narrate like the
@@ -19,6 +22,7 @@ import {
   validateNarrationPerson,
 } from './prompts/personality'
 import { buildBatchPacingBrief } from './prompts/continuity'
+import { applyChunkPacing } from './pacing'
 import { buildGenreHint } from '../vision/panelVision'
 
 // 1. The mode is registered — an unknown mode silently becomes `ghost`.
@@ -35,6 +39,12 @@ assert.ok(system.includes('MODE DNA (Riot)'), 'riot DNA must be in the system bl
 assert.ok(!system.includes('MODE DNA (causal recap)'), 'riot must not inherit ACTION_DNA')
 // The skip rule inversion is the one that costs a punchline if it regresses.
 assert.ok(system.includes('reaction-face panel'), 'riot must keep the do-not-skip payoff rule')
+// The two rules that stop the mode degenerating into a joke on every panel: the
+// gate (what licenses a swing) and the budget (how often). Without them the mode
+// reads as rambling commentary with the plot lost between attempts.
+assert.ok(system.includes('WHERE A JOKE IS ALLOWED'), 'riot must keep the joke-trigger gate')
+assert.ok(/BUDGET:/.test(system), 'riot must keep the swing budget')
+assert.ok(system.includes('THE TEST:'), 'riot must keep the jokes-deleted recap test')
 
 // 3. Sampling exists for the mode (a missing entry would spread `undefined`
 //    into the request body) and is looser than the next-loosest mode.
@@ -68,5 +78,17 @@ assert.equal(
 )
 // Existing callers pass no narratorMode at all — that must stay valid.
 assert.equal(buildGenreHint({ genre: 'cooking' }).trim(), 'Genre: cooking')
+
+// 6. Comic timing: a short high-intensity humor line gets a pre-roll pause (the
+//    beat before the punch). Without it the punchline runs out of the setup's
+//    tail. The setup itself — a longer neutral line — must NOT get that pause.
+const punch = applyChunkPacing('humor', 0.8, 'Wrong.')
+assert.ok(punch.voicePause > 0, `riot punchline must get a pre-roll pause: ${punch.voicePause}`)
+const setup = applyChunkPacing(
+  'neutral',
+  0.4,
+  'Nothing could possibly go wrong with a job as simple as this one.',
+)
+assert.equal(setup.voicePause, 0, 'a long low-intensity setup line must stay pauseless')
 
 console.log('riot.check.ts: all assertions passed')

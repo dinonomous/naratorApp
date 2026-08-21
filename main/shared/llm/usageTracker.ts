@@ -26,15 +26,27 @@ export interface LlmUsageEvent {
   inputTokens: number
   outputTokens: number
   totalTokens: number
+  /**
+   * Input tokens served from the provider's context cache rather than billed
+   * at full rate. Worth its own field because ~94% of a narration prompt is a
+   * byte-identical prefix of the previous batch's (the personality block, the
+   * shared rules and the output contract never change within a chapter) — so
+   * this number, not the raw `in=`, is what says whether that repetition is
+   * actually costing anything. `cached=0` on every line across a chapter means
+   * implicit caching is NOT engaging and the prefix is being paid for ~N times
+   * per chapter; a large `cached=` means the prompt's length is mostly free
+   * and trimming instruction text is the wrong lever.
+   */
+  cachedTokens: number
   latencyMs: number
   error?: string
 }
 
 function record(event: LlmUsageEvent): void {
-  const { label, model, ok, inputTokens, outputTokens, totalTokens, latencyMs, error } = event
+  const { label, model, ok, inputTokens, outputTokens, totalTokens, cachedTokens, latencyMs, error } = event
   const status = ok ? 'ok' : `FAILED: ${error}`
   log.info(
-    `[llm-usage] ${label} model=${model} in=${inputTokens} out=${outputTokens} total=${totalTokens} ${latencyMs}ms ${status}`,
+    `[llm-usage] ${label} model=${model} in=${inputTokens} cached=${cachedTokens} out=${outputTokens} total=${totalTokens} ${latencyMs}ms ${status}`,
   )
 }
 
@@ -70,6 +82,10 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
       inputTokens: usage?.input_tokens ?? 0,
       outputTokens: usage?.output_tokens ?? 0,
       totalTokens: usage?.total_tokens ?? 0,
+      // LangChain normalizes the provider's cache accounting into
+      // input_token_details.cache_read; absent entirely when nothing was
+      // cached, which reads the same as 0 here.
+      cachedTokens: usage?.input_token_details?.cache_read ?? 0,
       latencyMs: this.takeLatency(runId),
     })
   }
@@ -82,6 +98,7 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
       inputTokens: 0,
       outputTokens: 0,
       totalTokens: 0,
+      cachedTokens: 0,
       latencyMs: this.takeLatency(runId),
       error: err instanceof Error ? err.message : String(err),
     })

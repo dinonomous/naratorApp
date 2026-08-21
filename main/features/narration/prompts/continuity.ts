@@ -168,7 +168,9 @@ export function buildBatchPacingBrief(
       '',
       'Find the setup and the punchline in this batch — they are usually two adjacent panels.',
       'The reaction-face panel is the punchline: it gets its own short line, never "".',
-      'Plain fast lines on plot beats. Do not force a joke onto a panel that has none.',
+      'Pick the FEW panels here that hand you a trigger (gap, face, disproportion, exact object,',
+      'callback, drop). Swing on those. Narrate every other panel straight, plain and fast.',
+      'Roughly one swing every four or five panels. Do not force a joke onto a panel that has none.',
     )
   } else if (mode === 'descent') {
     lines.push(

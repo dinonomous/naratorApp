@@ -69,7 +69,10 @@ export function applyChunkPacing(emotion: string, intensity: number, narration =
   // no longer affects pacing in practice — left as-is since it's now only
   // informational (narration_results.duration is an estimate column video
   // doesn't read).
-  if (words <= 8 && ['sadness', 'neutral', 'tension', 'warmth'].includes(em) && t >= 0.55) {
+  // `humor` is in this list for comic timing, not weight: a Riot punchline is a
+  // short high-intensity humor line, and the beat of silence before it is the
+  // joke. Without a pre-roll the punch runs straight out of the setup's tail.
+  if (words <= 8 && ['sadness', 'neutral', 'tension', 'warmth', 'humor'].includes(em) && t >= 0.55) {
     speed = Math.max(0.82, speed - 0.04)
     pause = Math.max(pause, round2(0.1 + t * 0.13))
   }

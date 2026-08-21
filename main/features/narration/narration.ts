@@ -67,16 +67,6 @@ function toFactsJson(pf: PanelFacts): Record<string, unknown> {
   }
 }
 
-function toPanelFactsLike(pf: PanelFacts): PanelFactsLike {
-  return {
-    panelId: pf.panelId,
-    scene: pf.scene,
-    continuity: pf.continuity,
-    environment: pf.environment,
-    characterDialogue: pf.characterDialogue,
-  }
-}
-
 /** Characters actually named in this batch's panels — see storyMemory.formatCharacterCards. */
 function charactersInBatch(rows: CharacterRow[], batchFacts: PanelFacts[]): CharacterRow[] {
   const text = batchFacts
@@ -388,17 +378,16 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
 
     const memoryContext = storyMemory.getNarrationContext(ctx.seriesSlug, ctx.chapterNumber)
     const hint = continuityHint(ctx.seriesSlug)
-    const priorPanelsBlock = formatPriorPanelsBlock(panelFacts.map(toPanelFactsLike), meaningful[0].panelId)
+    const priorPanelsBlock = formatPriorPanelsBlock(panelFacts, meaningful[0].panelId)
     const isChapterOpen = meaningful[0].panelId === 1
 
     const toneBrief = buildToneBrief(meaningful, { chapter: ctx.chapterNumber, series })
-    const factsJson = JSON.stringify(meaningful.map(toFactsJson), null, 2)
 
     const batchCharacters = charactersInBatch(characterRows, meaningful)
     const characterCards = storyMemory.formatCharacterCards(batchCharacters)
     const characterContext = characterCards ? `## Known Characters\n${characterCards}` : ''
 
-    const prompt = buildNarrationPrompt(memoryContext, characterContext, factsJson, {
+    const prompt = buildNarrationPrompt(memoryContext, characterContext, meaningful, {
       seriesContext: formatSeriesContext(series),
       resolvedCastContext: resolvedCast,
       continuityHint: hint,
