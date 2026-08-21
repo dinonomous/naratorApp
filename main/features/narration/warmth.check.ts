@@ -15,7 +15,7 @@
  * and dropped the genre hint, which only showed up in a rendered video.
  */
 import assert from 'node:assert/strict'
-import { normalizeEmotion } from './narrationGuard'
+import { looksLikeDescriptionNotName, normalizeEmotion, normalizeIntensity } from './narrationGuard'
 import { applyChunkPacing } from './pacing'
 import { buildGenreHint } from '../vision/panelVision'
 import { buildToneBrief } from './prompts/narration'
@@ -63,5 +63,37 @@ const tenseBrief = buildToneBrief([
   { panelId: 1, environment: 'Dread-filled and confrontational, rising tension.', isMeaningful: true },
 ])
 assert.ok(tenseBrief.includes('Chapter tone: tense'), `expected tense tone, got:\n${tenseBrief}`)
+
+// 5. Intensity unit mismatch (observed live: 113/119 panels came back 1.0-9.0
+//    on a 0.0-1.0 field). Rescale, don't clamp — clamping pinned every one of
+//    them to max intensity and flattened the whole chapter's pacing.
+assert.equal(normalizeIntensity(0.4), 0.4, 'in-range values pass through untouched')
+assert.equal(normalizeIntensity(1), 1)
+assert.equal(normalizeIntensity(6), 0.6, 'a 1-10 answer must rescale, not clamp to 1')
+assert.equal(normalizeIntensity(9), 0.9)
+assert.equal(normalizeIntensity(0), 0)
+assert.equal(normalizeIntensity(-3), 0)
+assert.equal(normalizeIntensity(Number.NaN), 0)
+assert.equal(normalizeIntensity(50), 1, 'anything past 10 is nonsense; cap it')
+// The bug this guards: clamped, a 6 and a 9 were indistinguishable at 1.0.
+// (non-empty narration required: an empty string takes applyChunkPacing's
+// skip branch, which always returns a hold regardless of intensity.)
+const line = 'He holds the bead over the edge once more.'
+assert.equal(applyChunkPacing('tension', normalizeIntensity(3), line).voicePause, 0)
+assert.ok(applyChunkPacing('tension', normalizeIntensity(9), line).voicePause > 0)
+// Clamping instead of rescaling made these two identical — that was the bug.
+assert.notEqual(
+  applyChunkPacing('tension', normalizeIntensity(3), line).voiceTension,
+  applyChunkPacing('tension', normalizeIntensity(9), line).voiceTension,
+)
+
+// 6. Cast names vs. visual descriptions. "White-haired elder" was registered
+//    live; the registry is permanent and keyed by name, so a description there
+//    never matches how the story refers to anyone.
+for (const bad of ['White-haired elder', 'the old man', 'Tall guard', 'a woman in red', 'elder'])
+  assert.equal(looksLikeDescriptionNotName(bad), true, `${bad} should be rejected`)
+for (const ok of ['Mad Demon', 'Officer of Shining Light', 'Jaha Lee', 'Kang', 'Du Dun'])
+  assert.equal(looksLikeDescriptionNotName(ok), false, `${ok} should be accepted`)
+assert.equal(looksLikeDescriptionNotName(''), true, 'empty is not a name')
 
 console.log('warmth.check.ts: all assertions passed')

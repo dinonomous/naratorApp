@@ -136,8 +136,9 @@ How to choose each value:
   tagging a romantic or tender moment as tension makes the backend read it aloud like a threat. A
   scene can be charged and warm at once; if what is building is closeness rather than danger, it is
   warmth. "humor" is for beats that are actually funny, not merely light.
-- intensity — higher on emotional peaks and dread, which is how the backend knows to give them
-  room. Keep routine action moderate unless it is a climax.
+- intensity — a decimal from 0.0 to 1.0, NOT a 1-10 rating. 0.3 is routine, 0.6 is a strong beat,
+  0.9 is a peak. Higher values are how the backend knows to slow down and leave room, so keep
+  routine action moderate and save the top of the range for emotional peaks and dread.
 - open_hook — "" on almost every panel. Set it only when THIS panel plants a genuinely new question
   the audience will want answered later (a hidden identity, an unexplained object, a threat not yet
   understood): one short sentence stating the question, not the scene. Never restate a question

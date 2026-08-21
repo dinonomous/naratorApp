@@ -40,6 +40,52 @@ const PLACEHOLDER_NAME_RE = /\b(new\s+character(\s*\d+)?|unknown\s*\d+)\b/i
 const CLICHE_FILLER_RE =
   /\b(the weight of|a sense of dread|the gravity of|a stark contrast|a stark reminder)\b/i
 
+/**
+ * The model periodically answers `intensity` on a 1-10 scale instead of the
+ * documented 0.0-1.0, and the zod schema is a bare `z.number()` so nothing
+ * rejects it. Observed live on return-of-the-mad-demon ch.1: 113 of 119 panels
+ * came back 1.0-9.0. That is not a harmless unit — `applyChunkPacing` clamps
+ * with `Math.min(1, …)`, so every one of those panels pinned to maximum
+ * intensity, giving the whole chapter top voice tension and a pre-roll pause on
+ * every line. A flattened chapter, from a silent unit mismatch.
+ *
+ * Rescale rather than clamp: a 6 meant "strong beat", and 0.6 preserves that,
+ * where clamping to 1.0 destroys it. Values already in range pass untouched.
+ */
+export function normalizeIntensity(raw: number): number {
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  if (n <= 1) return n
+  if (n <= 10) return n / 10
+  return 1
+}
+
+/**
+ * True when a "name" is really a visual description. The cast registry is
+ * permanent and keyed by name, so `White-haired elder` (registered live on
+ * return-of-the-mad-demon ch.1) becomes a cast entry that never matches how the
+ * story actually refers to anyone, and then gets fed to vision as a known
+ * character forever after.
+ *
+ * The discriminator is capitalization, not a word blacklist: a real name or a
+ * title used AS a name is capitalized throughout ("Mad Demon", "Officer of
+ * Shining Light", "Jaha Lee"), while a description keeps its common nouns
+ * lowercase ("White-haired elder", "the old man"). Connectors are allowed to
+ * stay lowercase so multi-word titles survive.
+ */
+const NAME_CONNECTORS = new Set(['of', 'the', 'de', 'van', 'von', 'da', 'del', 'la', 'le', 'bin', 'al'])
+
+export function looksLikeDescriptionNotName(name: string): boolean {
+  const words = (name || '').trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return true
+  return words.some((w, i) => {
+    const bare = w.replace(/[^A-Za-z-]/g, '')
+    if (!bare) return false
+    if (i > 0 && NAME_CONNECTORS.has(bare.toLowerCase())) return false
+    return bare[0] === bare[0].toLowerCase()
+  })
+}
+
 export function normalizeEmotion(emotion: string): string {
   const e = (emotion || 'neutral').trim().toLowerCase()
   if (ALLOWED_EMOTIONS.has(e)) return e

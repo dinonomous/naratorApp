@@ -1,8 +1,10 @@
 import { config } from '~/core/config'
 import { LLMService, type ThinkingLevel } from '~/shared/llm/llmService'
 import {
+  looksLikeDescriptionNotName,
   narrationContainsForbiddenNames,
   normalizeEmotion,
+  normalizeIntensity,
   sanitizeNarration,
   scrubForbiddenNames,
 } from './narrationGuard'
@@ -116,7 +118,7 @@ async function tryGenerateNarrationChunks(
         // vision.ts/thumbnail.ts's schemas) — `?? fallback` here matches the
         // schema's own defaults, just enforced again for the type checker.
         const emotion = normalizeEmotion(c.emotion ?? 'neutral')
-        const intensity = c.intensity ?? 0
+        const intensity = normalizeIntensity(c.intensity ?? 0)
 
         let narr = sanitizeNarration(c.narration ?? '', knownNames)
         if (narr.trim() && narrationContainsForbiddenNames(narr)) {
@@ -150,7 +152,18 @@ async function tryGenerateNarrationChunks(
           panelIds: [...new Set(c.panel_ids ?? [])].slice(0, config.castEnrollCandidatePanels),
           note: c.note ?? '',
         }))
-        .filter((c) => c.name && c.panelIds.length > 0 && !narrationContainsForbiddenNames(c.name))
+        .filter((c) => {
+          if (!c.name || c.panelIds.length === 0) return false
+          if (narrationContainsForbiddenNames(c.name)) return false
+          // A description is worse than no entry: it is permanent, it never
+          // matches how the story names anyone, and vision is handed it as a
+          // known character from then on.
+          if (looksLikeDescriptionNotName(c.name)) {
+            console.warn(`[Narration Stage] Ignoring flagged cast "${c.name}" — reads as a description, not a name`)
+            return false
+          }
+          return true
+        })
 
       return { chunks, newCharacters }
     } catch (err) {
