@@ -1,0 +1,182 @@
+import fs from 'fs'
+import fsp from 'fs/promises'
+import path from 'path'
+import { config } from '../config'
+import * as audioResultsRepo from '../db/repository/audioResults'
+import * as narrationResultsRepo from '../db/repository/narrationResults'
+import { applyChunkPacing } from '../llm/pacing'
+import { expandTitlesForSpeech, transformProsody } from '../media/ttsText'
+import { getKokoroPool } from '../ml/workerPool'
+import { cleanNarrationText } from '../llm/prompts/common'
+import { tmpFile } from '../storage'
+import { storageDirs } from '../storage/paths'
+import { encodeWavPCM16 } from '../media/wav'
+
+/**
+ * Ported from `app/nodes/tts.py::synthesize_panel_audio` (+ its
+ * `_register_panel_audio` write) and `_synthesize_with_retry`. Shared by the
+ * full-chapter `ttsStage` (main/pipeline/stages/tts.ts) and the single-panel
+ * `refreshPanelNarration` (main/pipeline/narrationRefresh.ts).
+ *
+ * Panel wavs are scratch, not library assets: the chapter video is the thing
+ * worth keeping, and it already contains this audio. So the file lands in
+ * `storage/tmp` (wiped on startup) under a name derived from the panel id,
+ * and `ensurePanelAudio()` re-synthesizes it whenever it's gone. Nothing
+ * accumulates, and the old "leaked orphaned .wav" failure mode can't exist
+ * because there's no stored file to leak.
+ */
+
+export interface TtsChunkInput {
+  panelId: number
+  narrationResultId: number
+  narration: string
+  emotion: string
+  intensity: number
+  voiceSpeed: number
+  voiceTension: number
+  voicePause: number
+}
+
+interface KokoroSynthOutput {
+  samples: number[]
+  sampleRate: number
+}
+
+function checkCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error('cancelled')
+}
+
+export async function synthesizeWaveform(
+  text: string,
+  speed: number,
+  tension: number,
+  signal?: AbortSignal,
+): Promise<{ samples: Float32Array; sampleRate: number }> {
+  const transformed = transformProsody(expandTitlesForSpeech(cleanNarrationText(text)))
+  if (!transformed.trim()) {
+    // Ported from `synthesize()`'s empty-text branch: a near-silent 1-sample
+    // clip, matching `sf.write(output_path, np.zeros(1), 24000)`.
+    return { samples: new Float32Array(1), sampleRate: 24000 }
+  }
+  checkCancelled(signal)
+  const result = (await getKokoroPool().run({
+    text: transformed,
+    baseVoice: config.ttsVoiceBase,
+    tensionVoice: config.ttsVoiceTension,
+    voiceTension: tension,
+    blendPower: config.ttsVoiceBlendPower,
+    speed,
+  })) as KokoroSynthOutput
+  return { samples: Float32Array.from(result.samples), sampleRate: result.sampleRate }
+}
+
+/** Scratch path of a panel's synthesized wav — derived from the id, so no column stores it. */
+export function panelAudioPath(panelId: number): string {
+  return path.join(storageDirs().tmp, `panel-${panelId}.wav`)
+}
+
+/**
+ * The wav path for a panel, synthesizing it first if the scratch file isn't
+ * there (a restart clears tmp). Everything needed to reproduce it lives in
+ * `narration_results`, so this is always recoverable — that's what makes not
+ * storing the audio safe. Returns null when the panel has no narration yet.
+ */
+export async function ensurePanelAudio(panelId: number, signal?: AbortSignal): Promise<string | null> {
+  const wavPath = panelAudioPath(panelId)
+  if (fs.existsSync(wavPath)) return wavPath
+
+  const nr = narrationResultsRepo.getLatestNarrationResult(panelId)
+  if (!nr) return null
+  await synthesizePanelAudio(
+    {
+      panelId,
+      narrationResultId: nr.id,
+      narration: nr.text,
+      emotion: nr.emotion,
+      intensity: nr.intensity,
+      voiceSpeed: nr.voiceSpeed ?? 1.0,
+      voiceTension: nr.voiceTension ?? config.ttsVoiceDefaultTension,
+      voicePause: nr.voicePause ?? 0,
+    },
+    signal,
+  )
+  return fs.existsSync(wavPath) ? wavPath : null
+}
+
+/** Synthesizes one panel's WAV into scratch and records its `audio_results` row. */
+export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortSignal): Promise<void> {
+  let narration = input.narration || ''
+  let pause = input.voicePause
+
+  if (!narration.trim()) {
+    const pacing = applyChunkPacing(input.emotion, input.intensity, '')
+    pause = Math.max(pause, pacing.voicePause)
+    narration = ''
+  }
+
+  const { samples, sampleRate } = await synthesizeWaveform(
+    narration,
+    input.voiceSpeed,
+    input.voiceTension,
+    signal,
+  )
+  // Write-then-rename: ffmpeg (or the media server) must never open a wav
+  // that's still being written.
+  const tmpPath = tmpFile('.wav')
+  await fsp.writeFile(tmpPath, encodeWavPCM16(samples, sampleRate))
+  await fsp.rename(tmpPath, panelAudioPath(input.panelId))
+
+  // Only ever one audio_results row per panel.
+  audioResultsRepo.deleteByPanel(input.panelId)
+  audioResultsRepo.insertAudioResult({
+    panelId: input.panelId,
+    narrationResultId: input.narrationResultId,
+    voice: `${config.ttsVoiceBase}+${config.ttsVoiceTension}`,
+    speed: input.voiceSpeed,
+    appliedPause: pause,
+    durationSeconds: samples.length / sampleRate,
+  })
+}
+
+/**
+ * One-off synthesis for text that isn't a panel's narration_results row (the
+ * end-credits outro line — see main/llm/outro.ts). Same pacing/waveform path
+ * as a panel, minus everything that exists to make a wav re-derivable from a
+ * DB row: there's no narration_results id to key off, so the caller owns the
+ * returned path and is responsible for deleting it once it's been composited
+ * into a video.
+ */
+export async function synthesizeAdHocAudio(
+  text: string,
+  emotion: string,
+  intensity: number,
+  signal?: AbortSignal,
+): Promise<{ path: string; durationSeconds: number }> {
+  const pacing = applyChunkPacing(emotion, intensity, text)
+  const { samples, sampleRate } = await synthesizeWaveform(text, pacing.voiceSpeed, pacing.voiceTension, signal)
+  const wavPath = tmpFile('.wav')
+  await fsp.writeFile(wavPath, encodeWavPCM16(samples, sampleRate))
+  return { path: wavPath, durationSeconds: samples.length / sampleRate }
+}
+
+/**
+ * Ported from `_synthesize_with_retry` — no backoff sleep between attempts
+ * (local ONNX inference isn't rate-limited, unlike the LLM calls elsewhere in
+ * this pipeline); returns rather than throws once retries are exhausted, so
+ * one bad panel doesn't abort the whole stage.
+ */
+export async function synthesizePanelAudioWithRetry(input: TtsChunkInput, signal?: AbortSignal): Promise<void> {
+  for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
+    checkCancelled(signal)
+    try {
+      await synthesizePanelAudio(input, signal)
+      return
+    } catch (err) {
+      if (err instanceof Error && err.message === 'cancelled') throw err
+      if (attempt === config.pipelineMaxRetries) {
+        console.warn(`[tts] Failed TTS for panel ${input.panelId} after ${attempt} attempts:`, err)
+        return
+      }
+    }
+  }
+}

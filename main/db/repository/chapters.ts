@@ -1,0 +1,68 @@
+import { and, eq, sql } from 'drizzle-orm'
+import { getDb } from '../index'
+import { chapters, type Chapter, type NewChapter } from '../schema'
+
+export function insertChapter(values: NewChapter): Chapter {
+  return getDb().insert(chapters).values(values).returning().get()
+}
+
+export function getChapter(id: number): Chapter | undefined {
+  return getDb().select().from(chapters).where(eq(chapters.id, id)).get()
+}
+
+export function getChapterByNumber(
+  seriesSlug: string,
+  chapterNumber: number,
+): Chapter | undefined {
+  return getDb()
+    .select()
+    .from(chapters)
+    .where(and(eq(chapters.seriesSlug, seriesSlug), eq(chapters.chapterNumber, chapterNumber)))
+    .get()
+}
+
+export function listChaptersBySeries(seriesSlug: string): Chapter[] {
+  return getDb()
+    .select()
+    .from(chapters)
+    .where(eq(chapters.seriesSlug, seriesSlug))
+    .orderBy(chapters.chapterNumber)
+    .all()
+}
+
+/**
+ * Per-series chapter tallies for the library grid — one grouped query instead
+ * of `listChaptersBySeries()` per row.
+ */
+export function countsBySeries(): Map<string, { total: number; withVideo: number; complete: number }> {
+  const rows = getDb()
+    .select({
+      seriesSlug: chapters.seriesSlug,
+      total: sql<number>`count(*)`,
+      withVideo: sql<number>`sum(case when ${chapters.videoAssetId} is not null then 1 else 0 end)`,
+      complete: sql<number>`sum(case when ${chapters.status} = 'complete' then 1 else 0 end)`,
+    })
+    .from(chapters)
+    .groupBy(chapters.seriesSlug)
+    .all()
+  return new Map(rows.map((r) => [r.seriesSlug, { total: r.total, withVideo: r.withVideo, complete: r.complete }]))
+}
+
+export function updateChapter(id: number, values: Partial<NewChapter>): Chapter | undefined {
+  return getDb()
+    .update(chapters)
+    .set({ ...values, updatedAt: sql`(current_timestamp)` })
+    .where(eq(chapters.id, id))
+    .returning()
+    .get()
+}
+
+/**
+ * Deletes only the chapter row. Cascading cleanup — panels, results, assets,
+ * and the full-recap rebuild this triggers in Python — is orchestration logic
+ * that spans storage + multiple tables, and belongs in the Phase 3 tRPC
+ * mutation, not this thin repository layer.
+ */
+export function deleteChapter(id: number): void {
+  getDb().delete(chapters).where(eq(chapters.id, id)).run()
+}

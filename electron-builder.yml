@@ -1,0 +1,22 @@
+appId: com.example.nextron
+productName: My Nextron App
+copyright: Copyright © 2018 Yoshihide Shiono
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - from: .
+    filter:
+      - package.json
+      - app
+# Native modules (better-sqlite3) are rebuilt for Electron by the `postinstall`
+# (@electron/rebuild), so electron-builder must not rebuild them again.
+npmRebuild: false
+# Ship the generated Drizzle migrations so they can be applied at runtime.
+extraResources:
+  - from: drizzle
+    to: drizzle
+  # ONNX models for local inference (YOLO panel detection, Kokoro TTS) — see main/ml/.
+  - from: resources/models
+    to: models
+publish: null

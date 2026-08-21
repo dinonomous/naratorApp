@@ -1,0 +1,131 @@
+import { z } from 'zod'
+import { TRPCError } from '@trpc/server'
+import { router, publicProcedure } from '../trpc'
+import * as charactersRepo from '../../db/repository/characters'
+import * as charRefsRepo from '../../db/repository/characterReferences'
+import * as chaptersRepo from '../../db/repository/chapters'
+import { upsertCharacterFace } from '../../pipeline/castRegistry'
+import { importFile, deleteAsset, resolvePath } from '../../storage'
+import { mediaUrlOrNull } from '../../storage/server'
+import type { CharacterRow } from '../../db/schema'
+
+/** Attaches the primary reference image's resolved URL — same pattern as files.ts's `withUrl`. */
+const withUrl = (c: CharacterRow) => ({
+  ...c,
+  referenceUrl: mediaUrlOrNull(charRefsRepo.getPrimaryReference(c.id)?.assetId),
+})
+
+function requireCharacter(id: number) {
+  const character = charactersRepo.getCharacter(id)
+  if (!character) throw new TRPCError({ code: 'NOT_FOUND', message: `No such character: ${id}` })
+  return character
+}
+
+export const charactersRouter = router({
+  // `referenceImagePath` mirrors Python's "create from a face bbox crop" flow —
+  // the renderer already has a cropped image on disk by the time this is called,
+  // same as files.import.
+  create: publicProcedure
+    .input(
+      z.object({
+        seriesSlug: z.string(),
+        name: z.string(),
+        description: z.string().optional(),
+        referenceImagePath: z.string().optional(),
+      }),
+    )
+    .mutation(async ({ input: { referenceImagePath, ...values } }) => {
+      const character = charactersRepo.insertCharacter(values)
+      if (referenceImagePath) {
+        const asset = await importFile(referenceImagePath)
+        charRefsRepo.insertCharacterReference({
+          characterId: character.id,
+          assetId: asset.id,
+          label: 'face',
+        })
+      }
+      return withUrl(character)
+    }),
+
+  // Drags-a-box-on-the-raw-image flow: crops a face out of the chapter's raw
+  // image, resizes to a square reference, and upserts the character by name
+  // (creating it if new, replacing its reference if it already exists) —
+  // mirrors Python's `crop_face_base64_from_chapter` + `upsert_character(replace_face=True)`.
+  createFromChapterBbox: publicProcedure
+    .input(
+      z.object({
+        seriesSlug: z.string(),
+        chapterId: z.number(),
+        name: z.string(),
+        description: z.string().optional(),
+        bbox: z.object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() }),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const chapter = chaptersRepo.getChapter(input.chapterId)
+      if (!chapter?.rawImageAssetId) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
+      }
+      const rawImagePath = resolvePath(chapter.rawImageAssetId)
+      if (!rawImagePath) throw new TRPCError({ code: 'NOT_FOUND', message: 'Raw image asset missing on disk' })
+
+      return withUrl(
+        await upsertCharacterFace({
+          seriesSlug: input.seriesSlug,
+          rawImagePath,
+          bbox: input.bbox,
+          name: input.name,
+          description: input.description,
+        }),
+      )
+    }),
+
+  // Add another reference image to an existing character (front/side/expression/…).
+  addReference: publicProcedure
+    .input(z.object({ characterId: z.number(), sourcePath: z.string(), label: z.string().optional() }))
+    .mutation(async ({ input }) => {
+      requireCharacter(input.characterId)
+      const asset = await importFile(input.sourcePath)
+      return charRefsRepo.insertCharacterReference({
+        characterId: input.characterId,
+        assetId: asset.id,
+        label: input.label ?? '',
+      })
+    }),
+
+  list: publicProcedure
+    .input(z.string())
+    .query(({ input }) => charactersRepo.listCharactersBySeries(input).map(withUrl)),
+
+  get: publicProcedure.input(z.number()).query(({ input }) => withUrl(requireCharacter(input))),
+
+  update: publicProcedure
+    .input(z.object({ id: z.number(), name: z.string().optional(), description: z.string().optional() }))
+    .mutation(({ input: { id, ...values } }) => {
+      requireCharacter(id)
+      return withUrl(charactersRepo.updateCharacter(id, values)!)
+    }),
+
+  remove: publicProcedure.input(z.number()).mutation(async ({ input: id }) => {
+    requireCharacter(id)
+    // Delete the referencing rows before the assets they point to — deleting
+    // an asset while a character_references row still FKs into it would
+    // violate the constraint.
+    const assetIds = charRefsRepo.listReferencesByCharacter(id).map((r) => r.assetId)
+    charRefsRepo.deleteByCharacter(id)
+    charactersRepo.deleteCharacter(id)
+    for (const assetId of assetIds) await deleteAsset(assetId)
+    return true
+  }),
+
+  removeAll: publicProcedure.input(z.string()).mutation(async ({ input: seriesSlug }) => {
+    const characters = charactersRepo.listCharactersBySeries(seriesSlug)
+    for (const character of characters) {
+      const assetIds = charRefsRepo.listReferencesByCharacter(character.id).map((r) => r.assetId)
+      charRefsRepo.deleteByCharacter(character.id)
+      charactersRepo.deleteCharacter(character.id)
+      for (const assetId of assetIds) await deleteAsset(assetId)
+    }
+    return true
+  }),
+})

@@ -1,0 +1,181 @@
+import { useEffect, useState } from 'react'
+import { Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { getTrpc } from '@/lib/trpc'
+import type { RouterOutputs } from '@/lib/trpcTypes'
+
+type Series = RouterOutputs['series']['get']
+
+const NARRATOR_MODES = [
+  { value: 'ghost', label: 'Ghost', hint: 'Cold, sparse — action / military' },
+  { value: 'herald', label: 'Herald', hint: 'Power-fantasy build-and-land' },
+  { value: 'witness', label: 'Witness', hint: 'Flowing storyteller — romance / drama' },
+  { value: 'descent', label: 'Descent', hint: 'Clinical horror / thriller' },
+  { value: 'riot', label: 'Riot', hint: 'Deadpan comedy — gag manhwa / reaction faces' },
+]
+
+const NARRATION_PERSONS = [
+  { value: 'third', label: 'Third person', hint: 'Outside the characters' },
+  { value: 'interior_peaks', label: 'Third person, interior peaks', hint: 'Dips inside at high beats' },
+  { value: 'first', label: 'First person', hint: 'Inside the viewpoint character' },
+]
+
+/** Everything that shapes how this series is narrated. Saved to the `series` row. */
+export function SeriesSettingsCard({
+  slug,
+  series,
+  onSaved,
+}: {
+  slug: string
+  series: Series
+  onSaved: () => void | Promise<void>
+}) {
+  const [genre, setGenre] = useState(series.genre || '')
+  const [defaultTone, setDefaultTone] = useState(series.defaultTone || '')
+  const [userHints, setUserHints] = useState(series.userHints || '')
+  const [narratorMode, setNarratorMode] = useState(series.narratorMode || 'ghost')
+  const [narrationPerson, setNarrationPerson] = useState(series.narrationPerson || 'third')
+  const [saving, setSaving] = useState(false)
+
+  // Seed once the series actually arrives; the initialisers above run on the
+  // first render, which for a fresh navigation is before the query resolves.
+  useEffect(() => {
+    setGenre(series.genre || '')
+    setDefaultTone(series.defaultTone || '')
+    setUserHints(series.userHints || '')
+    setNarratorMode(series.narratorMode || 'ghost')
+    setNarrationPerson(series.narrationPerson || 'third')
+  }, [series])
+
+  const dirty =
+    genre !== (series.genre || '') ||
+    defaultTone !== (series.defaultTone || '') ||
+    userHints !== (series.userHints || '') ||
+    narratorMode !== (series.narratorMode || 'ghost') ||
+    narrationPerson !== (series.narrationPerson || 'third')
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      await getTrpc().series.update.mutate({
+        slug,
+        genre,
+        defaultTone,
+        userHints,
+        narratorMode,
+        narrationPerson,
+      })
+      await onSaved()
+      toast.success('Series settings saved')
+    } catch (err) {
+      toast.error('Failed to save settings', { description: String(err) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Narrator</CardTitle>
+        <CardDescription>
+          These steer every vision and narration call for this series. Changes apply to the next
+          pipeline run — already-generated narration is untouched.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-5 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="s-mode">Narrator mode</Label>
+          <Select value={narratorMode} onValueChange={setNarratorMode}>
+            <SelectTrigger id="s-mode" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {NARRATOR_MODES.map((m) => (
+                <SelectItem key={m.value} value={m.value}>
+                  <span className="flex flex-col items-start">
+                    <span>{m.label}</span>
+                    <span className="text-xs text-muted-foreground">{m.hint}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="s-person">Narration person</Label>
+          <Select value={narrationPerson} onValueChange={setNarrationPerson}>
+            <SelectTrigger id="s-person" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {NARRATION_PERSONS.map((p) => (
+                <SelectItem key={p.value} value={p.value}>
+                  <span className="flex flex-col items-start">
+                    <span>{p.label}</span>
+                    <span className="text-xs text-muted-foreground">{p.hint}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="s-genre">Genre</Label>
+          <Input
+            id="s-genre"
+            value={genre}
+            onChange={(e) => setGenre(e.target.value)}
+            placeholder="action, comedy, romance…"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="s-tone">Default tone</Label>
+          <Input
+            id="s-tone"
+            value={defaultTone}
+            onChange={(e) => setDefaultTone(e.target.value)}
+            placeholder="tense military prologue"
+          />
+        </div>
+
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="s-hints">Creator hints</Label>
+          <Textarea
+            id="s-hints"
+            value={userHints}
+            onChange={(e) => setUserHints(e.target.value)}
+            rows={3}
+            placeholder="Spoiler-safe context for the narrator"
+          />
+          <p className="text-xs text-muted-foreground">
+            Anything the narrator should know but the panels don&apos;t show. Keep it spoiler-safe —
+            it is in scope for every chapter, including ones before the reveal.
+          </p>
+        </div>
+
+        <div className="sm:col-span-2">
+          <Button onClick={save} disabled={saving || !dirty}>
+            {saving && <Loader2 className="animate-spin" />}
+            {dirty ? 'Save settings' : 'Saved'}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}

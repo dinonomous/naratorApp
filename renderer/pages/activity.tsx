@@ -1,0 +1,187 @@
+import { useCallback, useEffect, useState } from 'react'
+import Head from 'next/head'
+import Link from 'next/link'
+import { Activity as ActivityIcon, Loader2, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { PageBody, PageHeader } from '@/components/layout/Page'
+import { getTrpc } from '@/lib/trpc'
+import type { RouterOutputs } from '@/lib/trpcTypes'
+
+type JobRow = RouterOutputs['jobs']['listRecent'][number]
+
+function statusVariant(status: string): 'success' | 'warning' | 'destructive' | 'secondary' {
+  if (status === 'done') return 'success'
+  if (status === 'running') return 'warning'
+  if (status === 'failed') return 'destructive'
+  return 'secondary'
+}
+
+/** `startedAt`/`finishedAt` are SQLite `current_timestamp` strings (UTC, no zone marker). */
+function parseTs(value: string | null): number | null {
+  if (!value) return null
+  const ms = Date.parse(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`)
+  return Number.isFinite(ms) ? ms : null
+}
+
+function formatDuration(job: JobRow): string {
+  const started = parseTs(job.startedAt)
+  const finished = parseTs(job.finishedAt)
+  if (started === null || finished === null) return '—'
+  const seconds = Math.max(0, Math.round((finished - started) / 1000))
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+}
+
+function formatWhen(job: JobRow): string {
+  const ms = parseTs(job.startedAt ?? job.createdAt)
+  return ms === null ? '—' : new Date(ms).toLocaleString()
+}
+
+function entityLabel(job: JobRow): React.ReactNode {
+  if (!job.seriesSlug) return <span className="text-muted-foreground">deleted</span>
+
+  const label =
+    job.chapterNumber !== null
+      ? `${job.seriesSlug} #${job.chapterNumber}${job.panelIndex !== null ? ` · panel ${job.panelIndex}` : ''}`
+      : job.seriesSlug
+
+  const href =
+    job.chapterNumber !== null
+      ? `/library/chapter?slug=${encodeURIComponent(job.seriesSlug)}&chapter=${job.chapterNumber}`
+      : `/library/series?slug=${encodeURIComponent(job.seriesSlug)}`
+
+  return (
+    <Link href={href} className="hover:text-foreground hover:underline">
+      {label}
+    </Link>
+  )
+}
+
+/**
+ * Cross-series view of the `jobs` log. `pipeline.status` already answers
+ * "where is this chapter"; this answers "what has run lately, and what
+ * failed" — the question you have after leaving a long run unattended.
+ */
+export default function ActivityPage() {
+  const [jobs, setJobs] = useState<JobRow[]>([])
+  const [loading, setLoading] = useState(true)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      setJobs(await getTrpc().jobs.listRecent.query({ limit: 200 }))
+    } catch (err) {
+      toast.error('Failed to load activity', { description: String(err) })
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const failed = jobs.filter((j) => j.status === 'failed').length
+  const running = jobs.filter((j) => j.status === 'running').length
+
+  return (
+    <>
+      <Head>
+        <title>Activity — naratorApp</title>
+      </Head>
+
+      <PageHeader
+        title="Activity"
+        description="Every pipeline stage this app has run, newest first."
+        actions={
+          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+            {loading ? (
+              <Loader2 className="mr-2 size-4 animate-spin" />
+            ) : (
+              <RefreshCw className="mr-2 size-4" />
+            )}
+            Refresh
+          </Button>
+        }
+      />
+
+      <PageBody width="wide">
+        <div className="space-y-4">
+          {(failed > 0 || running > 0) && (
+            <div className="flex gap-2">
+              {running > 0 && <Badge variant="warning">{running} running</Badge>}
+              {failed > 0 && <Badge variant="destructive">{failed} failed</Badge>}
+            </div>
+          )}
+
+          {loading && jobs.length === 0 ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : jobs.length === 0 ? (
+            <EmptyState
+              icon={ActivityIcon}
+              title="Nothing has run yet"
+              description="Stage runs appear here as soon as you start a pipeline on a chapter."
+            />
+          ) : (
+            <div className="overflow-hidden rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-44">When</TableHead>
+                    <TableHead className="w-32">Stage</TableHead>
+                    <TableHead>Target</TableHead>
+                    <TableHead className="w-28">Status</TableHead>
+                    <TableHead className="w-24 text-right">Duration</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {jobs.map((job) => (
+                    <TableRow key={job.id}>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {formatWhen(job)}
+                      </TableCell>
+                      <TableCell className="font-medium">{job.type}</TableCell>
+                      <TableCell className="max-w-0">
+                        <div className="truncate text-sm text-muted-foreground">
+                          {entityLabel(job)}
+                        </div>
+                        {job.error && (
+                          <p
+                            className="mt-0.5 truncate text-xs text-destructive"
+                            title={job.error}
+                            data-selectable
+                          >
+                            {job.error}
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={statusVariant(job.status)}>{job.status}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right text-sm text-muted-foreground">
+                        {formatDuration(job)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </div>
+      </PageBody>
+    </>
+  )
+}
