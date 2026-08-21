@@ -15,7 +15,8 @@
     "incremental": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./*"]
+      "@/*": ["./*"],
+      "~/*": ["../main/*"]
     }
   },
   "include": ["next-env.d.ts", "preload.d.ts", "**/*.ts", "**/*.tsx"],

@@ -1,7 +1,7 @@
 import { workerData } from 'piscina'
 import { InferenceSession, Tensor } from 'onnxruntime-node'
 import sharp from 'sharp'
-import { computeLetterbox } from '../../media/panelGeometry'
+import { computeLetterbox } from '~/shared/media/panelGeometry'
 
 /**
  * Piscina worker for YOLO panel detection — runs inside its own worker
@@ -13,7 +13,7 @@ import { computeLetterbox } from '../../media/panelGeometry'
  *
  * Does letterbox preprocessing + raw inference only — decode (box
  * extraction) and both NMS passes (ultralytics' own per-window pass, then the
- * cross-window `global_nms`) live in main/pipeline/stages/chunk.ts (Phase 4), which
+ * cross-window `global_nms`) live in main/features/chunking/chunk.ts (Phase 4), which
  * calls this once per sliding-window crop.
  */
 

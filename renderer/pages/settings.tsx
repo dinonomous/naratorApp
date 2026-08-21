@@ -46,7 +46,7 @@ function KeyBadge({ set }: { set: boolean }) {
 
 /**
  * Read-only diagnostics. Every knob shown here comes from `.env` and is read
- * once at startup (main/config.ts), so this reports effective values rather
+ * once at startup (main/core/config.ts), so this reports effective values rather
  * than offering to edit them — an editable copy that needed a restart to take
  * effect would be worse than none. API keys report presence only; the values
  * never leave the main process.

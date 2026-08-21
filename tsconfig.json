@@ -12,6 +12,9 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
     "baseUrl": ".",
+    "paths": {
+      "~/*": ["./main/*"]
+    },
     "typeRoots": ["node_modules/@types"]
   },
   "include": ["main"],

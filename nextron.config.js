@@ -14,6 +14,15 @@ function webpack(config) {
     'ml/workers/kokoro.worker': path.join(__dirname, 'main/ml/workers/kokoro.worker.ts'),
     'ml/workers/ocr.worker': path.join(__dirname, 'main/ml/workers/ocr.worker.ts'),
   }
+  // No `resolve.alias` for `~/…` here on purpose: nextron already installs
+  // tsconfig-paths-webpack-plugin, so the `paths` in tsconfig.json ("~/*" ->
+  // "./main/*") are what the build resolves. Adding an alias too would be a
+  // second source of truth that can silently drift from the tsconfig.
+  //
+  // Note main/background.ts and main/preload.ts must stay at exactly those
+  // paths — nextron hard-codes them as the two webpack entries (only the
+  // parent dir is configurable, via `mainSrcDir`). Everything else they need
+  // lives in main/core/.
   return config
 }
 

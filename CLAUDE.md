@@ -23,72 +23,98 @@ LangChain and other logic). SQLite persistence via better-sqlite3 + Drizzle ORM.
 pnpm dev          # start renderer (:8888) + Electron with hot reload
 pnpm build        # package the app with electron-builder (output in dist/)
 pnpm typecheck    # tsc for BOTH main and renderer — run this, see note below
-pnpm db:generate  # generate a Drizzle SQL migration from main/db/schema.ts
+pnpm db:generate  # generate a Drizzle SQL migration from main/shared/db/schema.ts
 ```
 
 ## Layout
 
+`main/` is organized **feature-first**, not layer-first. A "feature" here is a pipeline stage
+(vision, narration, tts, video, thumbnail) plus everything that stage owns: its prompts, its
+byte-level helpers, its tRPC router. The old layer-first tree (`llm/`, `media/`, `pipeline/stages/`)
+meant one feature was scattered across five folders — narration alone lived in eleven files under
+five parents. Everything for a stage now sits in one directory.
+
 ```
-main/                 # Electron main process = the backend (bundled by Nextron -> app/)
-  background.ts       # lifecycle: whenReady -> init db/storage/media -> window -> createIPCHandler
-  preload.ts          # exposeElectronTRPC() bridge + window.native (getPathForFile)
-  config.ts           # env-backed tuning knobs (model ids, batch sizes, worker counts)
-  logger.ts           # electron-log setup (file + console); import in main modules
-  trpc/
-    trpc.ts           # initTRPC (router, publicProcedure)
-    router.ts         # appRouter (root) + `export type AppRouter` (the typed contract)
-    routers/          # one sub-router per backend module: chapters, panels, pipeline, ...
-  db/
-    schema.ts         # Drizzle tables (source of truth)
-    index.ts          # opens userData/app.db, wires Drizzle, runs migrations on startup
-    repository/       # one module per table; the only place queries are written
-  llm/                # everything that talks to a language model
-    llmService.ts     # Gemini client (generate / generateParsed / generateWithContent)
-    imageEncoding.ts  # image -> downscaled base64 data URL for vision calls
-    narrationGuard.ts # output validation/normalization (emotion enum, ...)
-    pacing.ts         # narration -> voice speed/tension/pause
-    characterRef.ts   # pick a reference panel + describe a character's look
-    prompts/          # prompt text only, no I/O: narration, panelVision, continuity, thumbnail
-      personality/    # narrator voice presets (ghost, herald, witness, descent, ...)
-  media/              # byte-level media work; no stage/orchestration knowledge
-    ffmpeg.ts         # spawn wrapper
-    wav.ts            # PCM16 WAV encoding
-    ttsText.ts        # prosody/title expansion for Kokoro (text for TTS, not for an LLM)
-    panelImage.ts     # live panel crop from the chapter raw image (buffer or scratch file)
-    panelGeometry.ts  # pure panel-detection geometry (letterbox, NMS, gap split)
-    kenBurnsGeometry.ts / kenBurnsRender.ts   # pan/zoom math + frame compositing
-    videoRender.ts    # per-panel clip render + concat
-    thumbnailOverlay.ts  # text overlay compositing
-    pollinationsClient.ts # thumbnail image-generation HTTP client
-  pipeline/           # orchestration only
+main/
+  background.ts       # nextron webpack entry (path is FIXED — see Gotchas)
+  preload.ts          # nextron webpack entry (path is FIXED)
+  core/               # runs once at startup, owns no domain
+    config.ts         # env-backed tuning knobs (model ids, batch sizes, worker counts)
+    logger.ts         # electron-log setup (file + console)
+    window.ts         # BrowserWindow factory with persisted window state
+  shared/             # used by 3+ features, knows nothing about any of them
+    db/
+      schema.ts       # Drizzle tables (source of truth)
+      index.ts        # opens userData/app.db, wires Drizzle, runs migrations on startup
+      repository/     # one module per table; the only place queries are written
+    storage/
+      paths.ts        # storage-root layout (userData/storage): media/ cache/ tmp/; id-sharded
+      index.ts        # StorageService: importFile / resolvePath / listAssets / deleteAsset / tmpFile
+      server.ts       # localhost http server: /media/<assetId>, /panel/<id>, /audio/<panelId>
+      lifecycle.ts    # replaceAsset + startup orphan sweep
+    llm/
+      llmService.ts   # Gemini client (generate / generateParsed / generateWithContent)
+      imageEncoding.ts# image -> downscaled base64 data URL for vision calls
+      usageTracker.ts # token-usage callback handler
+    media/
+      ffmpeg.ts       # spawn wrapper
+      wav.ts          # PCM16 WAV encoding
+      panelImage.ts   # live panel crop from the chapter raw image (buffer or scratch file)
+      panelGeometry.ts# pure geometry: letterbox/NMS/gap split + normalized-box mapping
+  features/           # one folder per pipeline stage / domain
+    chunking/         # chunk.ts — panel detection stage
+    vision/           # vision.ts + panelVision.ts (prompt)
+    narration/        # narration.ts, narrationGuard.ts, pacing.ts, storyMemory.ts,
+                      # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
+                      # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot)
+    cast/             # castEnroll.ts, castRegistry.ts, characterRef.ts, prompts.ts, router.ts
+    tts/              # tts.ts, ttsSynth.ts, ttsText.ts
+    video/            # video.ts, videoRender.ts, kenBurns{Geometry,Render}.ts, outro.ts, prompts/
+    thumbnail/        # thumbnail.ts, prompts.ts, styles.ts, overlay.ts, pollinationsClient.ts, router.ts
+    library/          # chapterMaintenance.ts + routers/{series,chapters,chapterRanges,panels,files}.ts
+    sources/          # scraper adapters (webtoons, mangadex) + puppeteer/shared helpers + router.ts
+  pipeline/           # orchestration ONLY — knows every feature, no feature knows it
     run.ts            # runChapterPipeline: STAGE_ORDER, resume, progress events
     jobRunner.ts      # job lifecycle + cancellation
     types.ts          # StageRunContext, STAGE_ORDER
-    chapterMaintenance.ts / narrationRefresh.ts / storyMemory.ts
-    ttsSynth.ts       # synthesizePanelAudio + ensurePanelAudio (scratch wav, see File storage)
-    stages/           # one file per stage: chunk, vision, narration, tts, video, thumbnail
-  ml/                 # local ONNX inference
+    routers/          # pipeline.ts, jobs.ts
+  ml/                 # local ONNX inference — deliberately NOT under features/
     workerPool.ts     # lazy piscina pools (yolo / kokoro / ocr)
-    workers/          # separate webpack entries — see nextron.config.js, do not move
-  scrapers/           # source adapters (webtoons, mangadex) + puppeteer/shared helpers
-  storage/
-    paths.ts          # storage-root layout (userData/storage): media/ cache/ tmp/; id-sharded paths
-    index.ts          # StorageService: importFile / resolvePath / listAssets / deleteAsset / tmpFile
-    server.ts         # localhost http server: /media/<assetId>, /panel/<id>, /audio/<panelId>
-    lifecycle.ts      # replaceAsset + startup orphan sweep
-  helpers/create-window.ts  # BrowserWindow factory with persisted window state
+    workers/          # separate webpack entries; must never import core/config.ts
+  trpc/
+    trpc.ts           # initTRPC (router, publicProcedure)
+    router.ts         # appRouter (root) + `export type AppRouter` (the typed contract)
+    system.ts         # system/demo router (no domain of its own)
 renderer/             # Next.js UI
-  pages/              # _app, _document (dark by default), home, next
+  pages/              # _app, _document (dark by default), home, library, activity, settings
   components/ui/      # shadcn/ui components
   lib/utils.ts        # cn() helper
-  styles/globals.css  # Tailwind v4 + shadcn theme tokens
-  components.json      # shadcn config (run shadcn from INSIDE renderer/)
   lib/trpc.ts         # getTrpc() — lazy typed tRPC client (see IPC gotcha)
+  styles/globals.css  # Tailwind v4 + shadcn theme tokens
+  components.json     # shadcn config (run shadcn from INSIDE renderer/)
   preload.d.ts        # types for window.native
 drizzle/              # generated migrations (committed; shipped via extraResources)
-drizzle.config.ts     # drizzle-kit config
-tsconfig.json         # main-process TS config; renderer has its own
+drizzle.config.ts     # drizzle-kit config (schema path points at main/shared/db/schema.ts)
+tsconfig.json         # main-process TS config + the `~/*` path alias; renderer has its own
 ```
+
+### Import rules
+
+- **`~/…` is an alias for `main/…`** (tsconfig `paths`; nextron's bundled
+  tsconfig-paths-webpack-plugin resolves it at build time — do NOT add a second
+  `resolve.alias` for it in nextron.config.js).
+- **Relative inside a module, `~/` across module boundaries.** Within `features/narration/` you
+  write `./prompts/common`; reaching `shared/db` you write `~/shared/db/repository/panels`. So a
+  `~/` in a file is a visible signal that this file reaches outside its own feature — and a
+  feature folder stays movable as a unit.
+- **The renderer uses `@/` for itself, main uses `~/`.** They can't share a prefix: the renderer
+  type-imports `AppRouter` from main, so both alias tables are live in the same compile.
+- **Dependency direction:** `features/*` → `shared/*` and `core/*`. `pipeline/` imports features;
+  features never import `pipeline/` except for the `StageRunContext` type. Features should not
+  import each other — a few do today (`tts` and `thumbnail` use narration's `cleanNarrationText`);
+  move that into `shared/` if it spreads further.
+- Standalone `*.check.ts` scripts are colocated with what they test and run under plain
+  `tsc` + `node`, so everything they transitively reach must resolve without a bundler.
 
 ## IPC — tRPC (end-to-end typed)
 
@@ -100,7 +126,7 @@ Renderer calls it via the typed client `getTrpc()` in `renderer/lib/trpc.ts`.
 - **subscription** — main→renderer streaming (LLM tokens, agent steps, ffmpeg/model progress):
   `getTrpc().system.demoStream.subscribe(input, { onData })`. In main, return an `observable`.
 
-To add a backend module: create `main/trpc/routers/<name>.ts`, add it to `appRouter`. Types flow
+To add a backend module: create `main/features/<name>/router.ts`, add it to `appRouter`. Types flow
 to the renderer automatically — a bad call fails at **compile time**. Add zod `.input(...)` on every
 procedure. Keep API keys / model calls in main; the renderer is the browser context.
 
@@ -110,8 +136,8 @@ Binary bytes never go over tRPC — media is served by the http server (see File
 ## Database
 
 - Lives at `app.getPath('userData')/app.db` (writable, survives updates — never in the bundle).
-- Edit `main/db/schema.ts`, then `pnpm db:generate`. Migrations auto-apply at startup via
-  `migrate()` in `main/db/index.ts`. Never hand-edit files in `drizzle/`.
+- Edit `main/shared/db/schema.ts`, then `pnpm db:generate`. Migrations auto-apply at startup via
+  `migrate()` in `main/shared/db/index.ts`. Never hand-edit files in `drizzle/`.
 - **Dropping/altering a SQLite column ⇒ drizzle emits a create-copy-drop-rename table
   rebuild**, prefixed with `PRAGMA foreign_keys=OFF`. That pragma is a no-op inside a
   transaction and drizzle runs migrations in `BEGIN/COMMIT`, so the rebuild's `DROP TABLE`
@@ -132,7 +158,7 @@ loads media by **URL, never over IPC** (no serializing big files).
 - **Import:** renderer passes a *path* (from a dialog or `window.native.getPathForFile(file)`)
   to `getTrpc().files.import.mutate(path)`; main copies it in atomically and records an
   `assets` row. Router: `files.pick | files.import | files.list | files.remove`.
-- **Serve:** `main/storage/server.ts` runs a `127.0.0.1` http server with a
+- **Serve:** `main/shared/storage/server.ts` runs a `127.0.0.1` http server with a
   per-launch token; `asset.url` (e.g. `http://127.0.0.1:<port>/media/<id>?t=…`) goes
   straight into `<img>/<audio>/<video>`. Supports HTTP range for seeking.
 - **What is NOT stored — panel crops and panel audio.** Only inputs and final
@@ -140,7 +166,7 @@ loads media by **URL, never over IPC** (no serializing big files).
   character refs. Intermediates are derived on demand instead, because the
   video already contains them:
   - *Panel images*: `panels.bbox*` + the chapter raw image are the panel.
-    `main/media/panelImage.ts` cuts it live — `panelCropBuffer()` for the
+    `main/shared/media/panelImage.ts` cuts it live — `panelCropBuffer()` for the
     http route (`/panel/<panelId>`, cached by bbox in the query string),
     `panelCropFile()` for consumers needing a real path (OCR worker, ffmpeg),
     which delete it right after. A bbox edit needs no re-crop or invalidation.
@@ -186,6 +212,12 @@ loads media by **URL, never over IPC** (no serializing big files).
   `--inspect` — if the log says `Cannot start http server for devtools` / `address already in
   use`, the app is running but has no CDP. Stop it fully and start again rather than trusting
   that instance.
+- **`main/background.ts` and `main/preload.ts` cannot move.** Nextron hard-codes those two paths as
+  its webpack entries (only the parent dir is configurable, via `mainSrcDir` in nextron.config.js).
+  Everything else they need lives in `main/core/`.
+- **Don't add a `resolve.alias` for `~/` in nextron.config.js.** Nextron already installs
+  tsconfig-paths-webpack-plugin, so tsconfig.json's `paths` is the single source of truth. A
+  second mapping just gives you two places to drift.
 - Generated/ignored dirs: `app/`, `dist/`, `renderer/.next/`. Don't commit or hand-edit them.
 
 ## Conventions
@@ -193,11 +225,16 @@ loads media by **URL, never over IPC** (no serializing big files).
 - TypeScript throughout; keep `pnpm typecheck` green.
 - Add shadcn components from inside `renderer/`: `cd renderer && pnpm dlx shadcn@latest add <name>`.
 - Style with theme tokens (`bg-background`, `text-muted-foreground`, …), not hardcoded colors.
-- Keep the backend surface in `main/trpc/routers/`; put DB/agent/media logic in `main/` modules
-  (db, storage, future workers), not in the renderer.
-- **Where new code goes:** prompt text → `llm/prompts/`; anything calling a model → `llm/`;
-  anything transforming bytes (image/audio/video) → `media/`; a new pipeline stage →
-  `pipeline/stages/` + `STAGE_ORDER`. `media/` must not import from `pipeline/`; that
-  direction is what kept the old flat `pipeline/` folder tangled.
+- A feature owns its own tRPC router (`features/<name>/router.ts`, or `routers/` when it has
+  several); `main/trpc/router.ts` only stitches them together. Backend logic stays in `main/`,
+  never in the renderer.
+- **Where new code goes — ask "which feature owns this?" first, not "what kind of code is this?"**
+  A new narrator personality → `features/narration/prompts/personality/`. A new thumbnail
+  compositing step → `features/thumbnail/`. A whole new pipeline stage → a new `features/<name>/`
+  plus an entry in `STAGE_ORDER`. Only put something in `shared/` once **three** features need it;
+  two features sharing a helper is not yet a shared abstraction, and a premature `shared/` is how
+  the old layer-first tree grew.
+- `shared/` and `core/` must never import from `features/` or `pipeline/`. That one-way rule is
+  what stops the tree collapsing back into a mutually-referencing blob.
 - ffmpeg → `child_process.spawn` (not worker_threads). CPU-bound JS → piscina pool (planned).
   Heavy Python-only ML models → likely a Python sidecar, decided per-component.

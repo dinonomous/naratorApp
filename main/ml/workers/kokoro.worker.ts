@@ -25,7 +25,7 @@ import vocab from '../kokoroVocab.json'
  *    split the source text on sentence boundaries, synthesize each
  *    separately, and concatenate with a short silence gap. This is a safety
  *    fallback, not the common path — every personality prompt caps narration
- *    lines well under this limit (see `main/llm/prompts/personality/*`), so real
+ *    lines well under this limit (see `main/features/narration/prompts/personality/*`), so real
  *    manga narration should essentially never hit it.
  */
 

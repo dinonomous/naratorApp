@@ -8,7 +8,7 @@ import { app } from 'electron'
  *
  * The dev branch is `__dirname`-relative (this file compiles into `app/`,
  * `resources/` is its sibling at the project root) rather than
- * `app.getAppPath()`-based like `main/db/index.ts` uses for migrations —
+ * `app.getAppPath()`-based like `main/shared/db/index.ts` uses for migrations —
  * `getAppPath()`'s result depends on exactly how Electron was invoked (it
  * resolved differently for a script run directly from `app/` versus one run
  * from the project root during testing), while a path relative to this

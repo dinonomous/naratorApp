@@ -1,7 +1,7 @@
 import path from 'path'
 import Piscina from 'piscina'
 import { modelPath } from './onnx'
-import { config } from '../config'
+import { config } from '~/core/config'
 
 let yoloPool: Piscina | undefined
 let kokoroPool: Piscina | undefined
