@@ -3,6 +3,7 @@ import type { LLMService } from '~/shared/llm/llmService'
 import type { CharacterRow, Panel } from '~/shared/db/schema'
 import type { StageRunContext } from '~/pipeline/types'
 import * as charactersRepo from '~/shared/db/repository/characters'
+import { nameAppearsInSource } from '~/features/narration/narrationGuard'
 import { refreshCharacterDescriptions } from './castEnroll'
 import { registerCharacterFromPanels } from './castRegistry'
 
@@ -29,7 +30,13 @@ export interface NewCharacterFlag {
 export async function enrollFlaggedCharacters(
   ctx: StageRunContext,
   flagged: NewCharacterFlag[],
-  opts: { known: CharacterRow[]; panelByIndex: Map<number, Panel>; remaining: number },
+  opts: {
+    known: CharacterRow[]
+    panelByIndex: Map<number, Panel>
+    /** The chapter's own OCR text — see nameAppearsInSource. */
+    sourceText: string
+    remaining: number
+  },
 ): Promise<number> {
   if (opts.remaining <= 0) {
     console.warn(`[Narration Stage] Cast enrollment cap reached — ignoring ${flagged.length} flagged name(s)`)
@@ -48,6 +55,13 @@ export async function enrollFlaggedCharacters(
     // an upsert would silently replace a good reference face with a worse one.
     if (seen.has(key)) continue
     seen.add(key)
+
+    // A name the chapter never says is an invented descriptor, and the registry
+    // is permanent: a bad entry gets fed to vision as known cast from then on.
+    if (!nameAppearsInSource(flag.name, opts.sourceText)) {
+      console.warn(`[Cast Registry] Ignoring "${flag.name}" — the chapter's own text never says it`)
+      continue
+    }
 
     const candidates = flag.panelIds
       .map((id) => opts.panelByIndex.get(id))

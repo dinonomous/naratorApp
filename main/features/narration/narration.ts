@@ -1,7 +1,6 @@
 import { config } from '~/core/config'
 import { LLMService, type ThinkingLevel } from '~/shared/llm/llmService'
 import {
-  looksLikeDescriptionNotName,
   narrationContainsForbiddenNames,
   normalizeEmotion,
   normalizeIntensity,
@@ -21,6 +20,7 @@ import { getNarrationSampling, validateMode, validateNarrationPerson } from './p
 import { enrollFlaggedCharacters, refreshCastDescriptions, type NewCharacterFlag } from '~/features/cast/enrollment'
 import * as charactersRepo from '~/shared/db/repository/characters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import * as ocrResultsRepo from '~/shared/db/repository/ocrResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
@@ -152,18 +152,9 @@ async function tryGenerateNarrationChunks(
           panelIds: [...new Set(c.panel_ids ?? [])].slice(0, config.castEnrollCandidatePanels),
           note: c.note ?? '',
         }))
-        .filter((c) => {
-          if (!c.name || c.panelIds.length === 0) return false
-          if (narrationContainsForbiddenNames(c.name)) return false
-          // A description is worse than no entry: it is permanent, it never
-          // matches how the story names anyone, and vision is handed it as a
-          // known character from then on.
-          if (looksLikeDescriptionNotName(c.name)) {
-            console.warn(`[Narration Stage] Ignoring flagged cast "${c.name}" — reads as a description, not a name`)
-            return false
-          }
-          return true
-        })
+        // The description-vs-name check needs the chapter's source text, so it
+        // lives in enrollFlaggedCharacters rather than here.
+        .filter((c) => c.name && c.panelIds.length > 0 && !narrationContainsForbiddenNames(c.name))
 
       return { chunks, newCharacters }
     } catch (err) {
@@ -280,6 +271,11 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   let allNames = characterRows.map((c) => c.name)
   let resolvedCast = formatResolvedCastFromStore(characterRows)
   const panelByIndex = new Map(panels.map((p) => [p.panelIndex, p]))
+  // Every word the chapter actually says, used to reject invented cast names —
+  // see nameAppearsInSource. Read once: OCR is already persisted by vision.
+  const chapterSourceText = panels
+    .map((p) => ocrResultsRepo.getLatestOcrResult(p.id)?.text ?? '')
+    .join('\n')
   let enrolledThisChapter = 0
 
   const masterChunks: NarrativeChunk[] = []
@@ -335,6 +331,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
       const registered = await enrollFlaggedCharacters(ctx, newCharacters, {
         known: characterRows,
         panelByIndex,
+        sourceText: chapterSourceText,
         remaining: config.castEnrollMaxPerChapter - enrolledThisChapter,
       })
       if (registered > 0) {

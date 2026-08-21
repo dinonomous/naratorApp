@@ -157,8 +157,11 @@ guess at them again.
 Flag a character in "new_characters" ONLY when ALL of these hold:
 - They are NOT already in the cast list above (check it — re-flagging a known character is the
   most common mistake here, and a rename of someone already registered is worse than useless).
-- The panels give you a name for them, or a title the story uses AS a name ("the Duke", "Master
-  Hoyt"). No name means no entry — a placeholder is exactly what this system exists to prevent.
+- The panel facts give you a name the STORY says — a name someone is called, addressed by, or
+  introduced with, or a title used as a name ("the Duke", "Master Hoyt"). It must be a name the
+  chapter's own text uses; a description you composed yourself ("the white-haired elder", "the man
+  in red") is rejected downstream and wastes the slot. If nobody in the chapter ever says it, it is
+  not a name. No name means no entry.
 - They speak or act in a way the plot turns on, not a line of scenery dialogue. A shopkeeper who
   takes an order, a guard who opens a gate, a classmate who laughs once: skip them. If you would
   not expect to mention them again three chapters from now, skip them.

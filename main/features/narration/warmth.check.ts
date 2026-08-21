@@ -15,7 +15,7 @@
  * and dropped the genre hint, which only showed up in a rendered video.
  */
 import assert from 'node:assert/strict'
-import { looksLikeDescriptionNotName, normalizeEmotion, normalizeIntensity } from './narrationGuard'
+import { nameAppearsInSource, normalizeEmotion, normalizeIntensity } from './narrationGuard'
 import { applyChunkPacing } from './pacing'
 import { buildGenreHint } from '../vision/panelVision'
 import { buildToneBrief } from './prompts/narration'
@@ -87,13 +87,20 @@ assert.notEqual(
   applyChunkPacing('tension', normalizeIntensity(9), line).voiceTension,
 )
 
-// 6. Cast names vs. visual descriptions. "White-haired elder" was registered
-//    live; the registry is permanent and keyed by name, so a description there
-//    never matches how the story refers to anyone.
-for (const bad of ['White-haired elder', 'the old man', 'Tall guard', 'a woman in red', 'elder'])
-  assert.equal(looksLikeDescriptionNotName(bad), true, `${bad} should be rejected`)
-for (const ok of ['Mad Demon', 'Officer of Shining Light', 'Jaha Lee', 'Kang', 'Du Dun'])
-  assert.equal(looksLikeDescriptionNotName(ok), false, `${ok} should be accepted`)
-assert.equal(looksLikeDescriptionNotName(''), true, 'empty is not a name')
+// 6. Cast names are validated against the chapter's own text, not against any
+//    word list. Strings below are verbatim from return-of-the-mad-demon ch.1's
+//    OCR; "White-haired elder" is the descriptor that was wrongly registered.
+const source = `THE CLIFFS OF MANJANGAE. MAD DEMON. STOP WITH THE NONSENSE, AND HAND OVER
+THE JADE OF HEAVEN YOU STOLE FROM US. DU DUN OFFICER OF SHINING LIGHT DEMONIC CULT
+THIS IS THE INN I LIVED AT WHEN I WAS YOUNGER. JAHA LEE`
+for (const real of ['Mad Demon', 'Officer of Shining Light', 'Jaha Lee', 'Du Dun'])
+  assert.equal(nameAppearsInSource(real, source), true, `${real} is said out loud, must be accepted`)
+for (const invented of ['White-haired elder', 'the old man', 'Character in red robe'])
+  assert.equal(nameAppearsInSource(invented, source), false, `${invented} is never said, must be rejected`)
+// Case and punctuation/spacing noise from OCR must not cause a miss.
+assert.equal(nameAppearsInSource('mad  demon', source), true)
+assert.equal(nameAppearsInSource('Mad-Demon', source), true)
+assert.equal(nameAppearsInSource('', source), false)
+assert.equal(nameAppearsInSource('Mad Demon', ''), false)
 
 console.log('warmth.check.ts: all assertions passed')

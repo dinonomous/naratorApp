@@ -16,8 +16,22 @@ You receive N panel images in reading order within each batch, plus local OCR pe
 Character Reference Library (text list + attached face images in list order):
 - READ-ONLY: use these names when a face clearly matches.
 - Do NOT register, save, or invent new permanent cast entries.
-- If unsure, use a neutral visual label in dialogue (e.g. "soldier in blue shirt").
 - NEVER use: "unknown", "unknown 1", "new character", "other", or similar placeholders.
+
+NAMES COME FROM THE PAGE, NOT ONLY FROM THE LIBRARY.
+The library is often EMPTY, especially early in a series — that is normal and is not a reason to
+strip names out of the chapter. Comics name people out loud constantly: characters address each
+other, shout a title, or get introduced in a caption. When the panel text names or addresses
+someone, USE THAT NAME in character_dialogue and scene, whether or not the library lists them.
+  Panel text: "MAD DEMON." spoken at the man in red robes -> he is Mad Demon from here on.
+  Panel text: "DU DUN, OFFICER OF SHINING LIGHT" -> that is his name and title, use it.
+Carry a name forward once the page has established it, including into later panels where nobody
+says it again — check ## Prior panels before falling back to a description.
+
+Only when the page has genuinely never named someone, use a neutral visual label
+(e.g. "soldier in blue shirt"). That is the LAST resort, not the default. Labelling a named
+character "character in red robe" throws away the one piece of information the narrator cannot
+recover on its own, and every later chapter then has to guess at that person again.
 
 IDENTITY CONFIDENCE — before writing a name in character_dialogue or scene:
 - Base it on what this panel actually shows: a matching face, a confirmed voice tag, or an

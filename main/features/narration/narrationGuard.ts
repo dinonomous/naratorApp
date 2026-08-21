@@ -60,30 +60,32 @@ export function normalizeIntensity(raw: number): number {
   return 1
 }
 
-/**
- * True when a "name" is really a visual description. The cast registry is
- * permanent and keyed by name, so `White-haired elder` (registered live on
- * return-of-the-mad-demon ch.1) becomes a cast entry that never matches how the
- * story actually refers to anyone, and then gets fed to vision as a known
- * character forever after.
- *
- * The discriminator is capitalization, not a word blacklist: a real name or a
- * title used AS a name is capitalized throughout ("Mad Demon", "Officer of
- * Shining Light", "Jaha Lee"), while a description keeps its common nouns
- * lowercase ("White-haired elder", "the old man"). Connectors are allowed to
- * stay lowercase so multi-word titles survive.
- */
-const NAME_CONNECTORS = new Set(['of', 'the', 'de', 'van', 'von', 'da', 'del', 'la', 'le', 'bin', 'al'])
+/** Casefold + collapse punctuation/whitespace, so OCR spacing noise doesn't cause a miss. */
+function normalizeForMatch(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+}
 
-export function looksLikeDescriptionNotName(name: string): boolean {
-  const words = (name || '').trim().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return true
-  return words.some((w, i) => {
-    const bare = w.replace(/[^A-Za-z-]/g, '')
-    if (!bare) return false
-    if (i > 0 && NAME_CONNECTORS.has(bare.toLowerCase())) return false
-    return bare[0] === bare[0].toLowerCase()
-  })
+/**
+ * True when a name the narrator flagged for the cast registry actually occurs
+ * in the chapter's own text. This is the whole check — no word lists, no
+ * capitalization rules, no language assumptions.
+ *
+ * The reasoning: a story refers to its characters by name out loud. If the
+ * narrator proposes something the source never says, it invented a descriptor.
+ * Verified against return-of-the-mad-demon ch.1's OCR, where the separation is
+ * clean: "Mad Demon", "Officer of Shining Light", "Jaha Lee" and "Du Dun" all
+ * appear; "White-haired elder" (which was wrongly registered) does not.
+ *
+ * An earlier version of this guard scored capitalization against a hardcoded
+ * list of English/European name particles ("of", "the", "van", "de", ...). That
+ * only worked because it happened to pass the handful of examples in front of
+ * it, and it encoded English orthography into a tool for translated manhwa.
+ * Deleted — match against the source text instead of against assumptions.
+ */
+export function nameAppearsInSource(name: string, sourceText: string): boolean {
+  const needle = normalizeForMatch(name || '')
+  if (!needle) return false
+  return normalizeForMatch(sourceText || '').includes(needle)
 }
 
 export function normalizeEmotion(emotion: string): string {
