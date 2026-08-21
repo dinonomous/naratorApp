@@ -3,46 +3,6 @@
  * schema, and text guards used by every personality mode.
  */
 
-export const NARRATION_PERSON = `━━ NARRATION PERSON ━━
-
-THIRD PERSON (default)
-Narrator observes from outside. "She reached for the pendant."
-Use for: all modes by default, multi-POV chapters, action/thriller, character introduction arcs.
-Rule: name the character once per scene, then she/he/they or role.
-Once named, default to the pronoun on every later mention in that scene. Only repeat a full
-name/title again if a pronoun would genuinely be ambiguous (two same-gender characters active in the
-same beat) — and even then, drop the title on the repeat ("Angelini," not "Mr. Angelini" a second
-time) or use a short role tag ("the father," "the boy," "her employer") instead of the full name.
-Reaching for the full name/title as a default habit on every line is the failure mode here, not the
-fix for it.
-
-FIRST PERSON
-Narrator IS the character. "I reached for the pendant."
-Use for: single tight POV held the entire chapter, characters with a strong distinct voice
-(cocky hunter, cold mercenary, unreliable narrator).
-Herald mode only: protagonist's reaction to their own power is half the story — first person earns it here.
-Rule: commit for the entire chapter. Never switch mid-chapter.
-
-THIRD PERSON WITH INTERIOR PEAKS (recommended for Witness / romance)
-Third person narration. First-person-feeling interiority at emotional peaks — without switching grammar.
-The narration gets so close to the character it feels first person. It isn't.
-
-  Standard:  "The headmistress said the name. She went very still."
-  Interior peak: "That name. She knew it."
-  Standard:  "Her fingers found the pendant."
-
-The interior peak is: short, present-tense, stripped of "she thought" or "she felt."
-One line maximum. Then return to third person immediately.
-Use at: name reveals, decisions, realizations, the moment something breaks.
-
-SECOND PERSON — never use.
-"You watch her reach for the pendant" breaks the fourth wall and kills immersion.
-Exception: only if the series premise is explicitly second-person (choose-your-own / reader-insert).
-
-━━ SERIES LOCK ━━
-Person is set at series level. Never switch within a chapter.
-If in doubt: third person with interior peaks covers every genre and every mode.`
-
 export const CHANNEL_DNA_CORE = `━━ SHARED RULES (all modes) ━━
 ━━ AUDIO IS THE ONLY CHANNEL ━━
 The output is a narrated recap VIDEO, not a page the viewer reads. Each panel is on screen only for
@@ -158,50 +118,34 @@ who was already in the room.
 - Plain text in narration fields only. No asterisks, underscores, or markdown.
 - No em dashes. Use comma or period.`
 
-export const JSON_OUTPUT = `━━ OUTPUT (JSON only — valid JSON, no preamble) ━━
-Return one chunk per panel. Backend sets timing and voice — you focus on narration.
+/**
+ * Semantics only — NOT a shape spec. The response schema is enforced by the API
+ * (`llmService.generateStructured` -> `withStructuredOutput(NarrationBatchSchema)`),
+ * so field names, types, required-ness and an example JSON blob were all being
+ * described twice: once in prose here and once in the schema Gemini actually
+ * receives. Only what a schema CAN'T express belongs in this block — what a
+ * value means and when to choose it.
+ */
+export const JSON_OUTPUT = `━━ OUTPUT ━━
+One chunk per panel, in panel order. Backend sets timing and voice — you focus on narration.
+Empty narration is how you skip a panel (see PANEL SKIP), and is expected on some of them.
 
-Fields per chunk:
-- panel_id (required)
-- narration (required string; "" for skip panels)
-- emotion: tension|sadness|hype|humor|warmth|neutral
-  warmth = affection, intimacy, fluster, longing, a charged look, comfort between characters.
-  Use it for those beats instead of tension — tension means threat or dread, and tagging a romantic
-  or tender moment as tension makes the backend read it aloud like a threat. A scene can be charged
-  and warm at the same time; if what's actually building is closeness rather than danger, it's warmth.
-- intensity: 0.0–1.0 — higher on emotional peaks and dread (backend gives them room); moderate on routine action unless it's a climax
-- open_hook: "" on almost every panel. Only set it when THIS panel plants a genuinely new question the
-  audience will want answered later (a hidden identity, an unexplained object, a threat not yet
-  understood) — one short sentence stating the question, not the scene. Do not restate a question
+How to choose each value:
+- emotion — "warmth" means affection, intimacy, fluster, longing, a charged look, comfort between
+  characters. Use it for those beats instead of "tension": tension means threat or dread, and
+  tagging a romantic or tender moment as tension makes the backend read it aloud like a threat. A
+  scene can be charged and warm at once; if what is building is closeness rather than danger, it is
+  warmth. "humor" is for beats that are actually funny, not merely light.
+- intensity — higher on emotional peaks and dread, which is how the backend knows to give them
+  room. Keep routine action moderate unless it is a climax.
+- open_hook — "" on almost every panel. Set it only when THIS panel plants a genuinely new question
+  the audience will want answered later (a hidden identity, an unexplained object, a threat not yet
+  understood): one short sentence stating the question, not the scene. Never restate a question
   already listed under "### Open Story Threads" above.
-- resolved_hook: "" on almost every panel. Only set it when THIS panel answers or pays off one of the
-  threads listed under "### Open Story Threads" above — quote or closely paraphrase a fragment of that
-  thread's original wording (so it can be matched to the one it resolves), not a new sentence.
-
-Alongside "chunks", return "new_characters" — see NEW CAST below. [] is the normal answer.
-
-{
-  "chunks": [
-    {
-      "panel_id": 1,
-      "narration": "...",
-      "emotion": "tension",
-      "intensity": 0.5,
-      "open_hook": "",
-      "resolved_hook": ""
-    },
-    {
-      "panel_id": 2,
-      "narration": "",
-      "emotion": "tension",
-      "intensity": 0.4,
-      "open_hook": "",
-      "resolved_hook": ""
-    }
-  ],
-  "new_characters": []
-}
-Empty narration is allowed for skip panels (see PANEL SKIP).
+- resolved_hook — "" on almost every panel. Set it only when THIS panel pays off one of the threads
+  listed under "### Open Story Threads" above, and quote or closely paraphrase a fragment of that
+  thread's original wording so it can be matched to the one it resolves. Not a new sentence.
+- new_characters — [] is the normal answer. See NEW CAST below.
 
 ━━ NEW CAST ━━
 You are the only step that can judge this: you have the whole cast list, story memory, and 20
@@ -246,14 +190,35 @@ entirely. Ground the opening beats in what THIS chapter's panel facts actually s
 previous chapter summary ended. If they do connect, let that connection come from the panels
 themselves, not from assuming the last scene simply continues.`
 
+/**
+ * Only the SELECTED person's rules are sent. There used to be a `NARRATION_PERSON`
+ * block alongside this one documenting all three modes plus "second person — never
+ * use"; that was ~2.1k characters per call describing options the series had
+ * already ruled out, on top of each personality prompt's own person section. The
+ * load-bearing lines from it (the pronoun rule, the chapter-commit rule, the
+ * interior-peak example) were folded into the blocks below instead.
+ */
 const ACTIVE_PERSON_BLOCKS: Record<string, string> = {
   third: `━━ ACTIVE PERSON (this series) ━━
-Third person throughout the chapter. Name each character once per scene, then she/he/they or role.`,
+Third person throughout the chapter, never first or second. Name each character once per scene,
+then she/he/they or a role tag on every later mention in that scene. Only reach for the full name
+again when a pronoun would genuinely be ambiguous (two same-gender characters active in the same
+beat) — and even then drop the title ("Angelini," not "Mr. Angelini" twice) or use a short role tag
+("the father," "her employer"). Repeating the full name by habit is the failure mode here.`,
   first: `━━ ACTIVE PERSON (this series) ━━
-First person throughout the entire chapter. The narrator IS the POV character. Never switch to third or second.`,
+First person throughout the entire chapter. The narrator IS the POV character. Never switch to
+third or second, and never switch mid-chapter — this is locked for the whole series.`,
   interior_peaks: `━━ ACTIVE PERSON (this series) ━━
-Third person with interior peaks. Standard lines stay external and concrete.
-At name reveals, decisions, realizations, or breaks: one stripped interior peak line (max one sentence), higher intensity, then return to third person immediately.`,
+Third person with interior peaks, never first or second. Standard lines stay external and concrete.
+At a name reveal, decision, realization, or the moment something breaks: one interior line that gets
+so close it feels first person without switching grammar — short, present tense, stripped of "she
+thought" or "she felt" — then straight back to third person.
+
+  Standard:      "The headmistress said the name. She went very still."
+  Interior peak: "That name. She knew it."
+  Standard:      "Her fingers found the pendant."
+
+One sentence maximum, never two in a row.`,
 }
 
 export function getActivePersonBlock(narrationPerson: string): string {

@@ -1,4 +1,4 @@
-import { CHANNEL_DNA_CORE, NARRATION_PERSON, getActivePersonBlock } from '../common'
+import { CHANNEL_DNA_CORE, getActivePersonBlock } from '../common'
 import { ACTION_DNA } from './actionDna'
 import { PROMPT as DESCENT_PROMPT } from './descent'
 import { PROMPT as GHOST_PROMPT } from './ghost'
@@ -79,7 +79,7 @@ export function getNarrationSystem(
   const key = validateMode(mode)
   const person = validateNarrationPerson(narrationPerson, key)
   const active = getActivePersonBlock(person)
-  return `${PROMPTS[key]}\n\n${active}\n\n${NARRATION_PERSON}\n\n${CHANNEL_DNA_CORE}\n\n${MODE_DNA[key]}`
+  return `${PROMPTS[key]}\n\n${active}\n\n${CHANNEL_DNA_CORE}\n\n${MODE_DNA[key]}`
 }
 
 export function getNarrationSampling(mode: string | null | undefined): NarrationSampling {

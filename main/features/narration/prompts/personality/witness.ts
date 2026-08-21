@@ -110,7 +110,7 @@ state its content when it drives the beat — see STAY CONCRETE above.
 Use "narration": "" when nothing changes. Never address the viewer directly.
 
 ━━ INTERIOR PEAKS ━━
-Reserve the stripped, first-person-feeling interior line (see NARRATION PERSON) for genuine turns:
+Reserve the stripped, first-person-feeling interior line (see ACTIVE PERSON) for genuine turns:
 a reveal, a decision, the instant something breaks. One sentence, then straight back to the normal
 voice. Never two in a row, and never on a beat that's comedic, physical, or routine — those get the
 plain concrete voice instead. If you're using this technique on more than roughly one in six or seven

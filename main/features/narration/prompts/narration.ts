@@ -156,23 +156,15 @@ export function buildToneBrief(
 
   const meaningful = panelFacts.filter((pf) => pf.isMeaningful ?? true)
   const moodCounts: Record<string, number> = {}
-  const beats: string[] = []
 
   for (const pf of meaningful) {
     const env = (pf.environment || '').trim().toLowerCase()
-    if (env) {
-      let matched = false
-      for (const [cue, toneKey] of Object.entries(MOOD_TONE_MAP)) {
-        if (env.includes(cue)) {
-          moodCounts[toneKey] = (moodCounts[toneKey] || 0) + 1
-          beats.push(`panel ${pf.panelId}`)
-          matched = true
-          break
-        }
+    if (!env) continue
+    for (const [cue, toneKey] of Object.entries(MOOD_TONE_MAP)) {
+      if (env.includes(cue)) {
+        moodCounts[toneKey] = (moodCounts[toneKey] || 0) + 1
+        break
       }
-      if (!matched) beats.push(`panel ${pf.panelId}`)
-    } else if (pf.scene) {
-      beats.push(`panel ${pf.panelId}`)
     }
   }
 
@@ -183,11 +175,9 @@ export function buildToneBrief(
 
   if (chapter) lines.push(`Chapter: ${chapter}`)
 
-  if (beats.length > 0) {
-    let preview = beats.slice(0, 6).join(', ')
-    if (beats.length > 6) preview += ` (+${beats.length - 6} more)`
-    lines.push(`Beats: ${preview}`)
-  }
+  // No "Beats: panel 1, panel 2, …" line here any more: it re-listed panel
+  // numbers that are already in the facts JSON one block further down, so it
+  // spent tokens telling the model something it was about to read anyway.
 
   return lines.join('\n') || 'Chapter tone: cinematic, emotionally invested — infer from panel facts.'
 }
