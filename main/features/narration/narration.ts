@@ -16,8 +16,7 @@ import {
   NarrationBatchSchema,
 } from './prompts/narration'
 import { getNarrationSampling, validateMode, validateNarrationPerson } from './prompts/personality'
-import { refreshCharacterDescriptions } from '~/features/cast/castEnroll'
-import { registerCharacterFromPanels } from '~/features/cast/castRegistry'
+import { enrollFlaggedCharacters, refreshCastDescriptions, type NewCharacterFlag } from '~/features/cast/enrollment'
 import * as charactersRepo from '~/shared/db/repository/characters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
@@ -87,12 +86,6 @@ function continuityHint(seriesSlug: string): string {
     'Previous narration (continue voice — do not repeat phrasing or emotional beats):\n' +
     tail.map((line) => `- ${line}`).join('\n')
   )
-}
-
-interface NewCharacterFlag {
-  name: string
-  panelIds: number[]
-  note: string
 }
 
 async function tryGenerateNarrationChunks(
@@ -211,89 +204,6 @@ function suppressRepeatedNarration(chunks: NarrativeChunk[]): NarrativeChunk[] {
     }
   }
   return chunks
-}
-
-/**
- * Enrolls the characters this batch flagged. Every rejection here is silent and
- * cheap: the narrator flags them again next batch or next chapter. Returns how
- * many actually landed in the registry.
- */
-async function enrollFlaggedCharacters(
-  ctx: StageRunContext,
-  flagged: NewCharacterFlag[],
-  opts: { known: CharacterRow[]; panelByIndex: Map<number, Panel>; remaining: number },
-): Promise<number> {
-  if (opts.remaining <= 0) {
-    console.warn(`[Narration Stage] Cast enrollment cap reached — ignoring ${flagged.length} flagged name(s)`)
-    return 0
-  }
-
-  const seen = new Set(opts.known.map((c) => c.name.trim().toLowerCase()))
-  let registered = 0
-
-  for (const flag of flagged) {
-    if (ctx.signal.aborted) throw new Error('cancelled')
-    if (registered >= opts.remaining) break
-
-    const key = flag.name.toLowerCase()
-    // The narrator re-flags known cast constantly despite the prompt rule, and
-    // an upsert would silently replace a good reference face with a worse one.
-    if (seen.has(key)) continue
-    seen.add(key)
-
-    const candidates = flag.panelIds
-      .map((id) => opts.panelByIndex.get(id))
-      .filter((p): p is Panel => !!p)
-    if (candidates.length === 0) {
-      console.warn(
-        `[Narration Stage] Flagged "${flag.name}" on panels ${flag.panelIds.join(', ')}, none of which are in this chapter`,
-      )
-      continue
-    }
-
-    const row = await registerCharacterFromPanels({
-      seriesSlug: ctx.seriesSlug,
-      chapterId: ctx.chapterId,
-      chapterNumber: ctx.chapterNumber,
-      candidates,
-      name: flag.name,
-      note: flag.note,
-      signal: ctx.signal,
-    })
-    if (row) registered++
-  }
-
-  return registered
-}
-
-/** End-of-chapter pass: the narration just written is what teaches roles. */
-async function refreshCastDescriptions(
-  llm: LLMService,
-  seriesSlug: string,
-  narrationLines: string[],
-): Promise<void> {
-  const rows = charactersRepo.listCharactersBySeries(seriesSlug)
-  const named = new Set(
-    narrationLines.join(' ').toLowerCase().match(/[a-z']+/g) ?? [],
-  )
-  // Only characters this chapter actually narrated — sending the whole registry
-  // invites rewrites of entries the chapter never mentioned.
-  const appeared = rows.filter((r) =>
-    r.name
-      .toLowerCase()
-      .split(/\s+/)
-      .some((part) => named.has(part)),
-  )
-  if (appeared.length === 0) return
-
-  const updates = await refreshCharacterDescriptions(llm, appeared, narrationLines)
-  for (const u of updates) {
-    const row = appeared.find((r) => r.name.toLowerCase() === u.name.trim().toLowerCase())
-    if (row) charactersRepo.updateCharacter(row.id, { description: u.description.trim() })
-  }
-  if (updates.length > 0) {
-    console.log(`[Narration Stage] Updated ${updates.length} character description(s)`)
-  }
 }
 
 const VALID_THINKING_LEVELS = new Set(['low', 'medium', 'high'])
