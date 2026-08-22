@@ -1,0 +1,811 @@
+{
+  "capturedAt": "2026-08-22T18:07:27.683Z",
+  "chapter": {
+    "id": 201,
+    "number": 1,
+    "series": "return-of-the-mad-demon",
+    "genre": "Action, Comedy, Murim, Martial Arts, Reincarnation",
+    "tone": "Deadpan, chaotic, brutally blunt, absurdly serious about nonsense",
+    "narratorMode": "riot",
+    "narrationPerson": "third"
+  },
+  "model": {
+    "narration": "gemini-3.5-flash",
+    "vision": "gemini-3.5-flash-lite"
+  },
+  "cost": {
+    "narration": {
+      "calls": 9,
+      "failures": 0,
+      "inputTokens": 70924,
+      "cachedTokens": 0,
+      "outputTokens": 8506,
+      "medianMs": 7097
+    },
+    "vision": {
+      "calls": 18,
+      "failures": 0,
+      "inputTokens": 233611,
+      "cachedTokens": 0,
+      "outputTokens": 21310,
+      "medianMs": 5996
+    },
+    "castEnroll": {
+      "calls": 3,
+      "failures": 0,
+      "inputTokens": 15274,
+      "cachedTokens": 0,
+      "outputTokens": 406,
+      "medianMs": 1573
+    }
+  },
+  "rhythm": {
+    "narratedLines": 105,
+    "mean": 9.2,
+    "median": 9,
+    "under6": 13,
+    "under10": 54,
+    "longest": 15
+  },
+  "rules": {
+    "intensityOutOfRange": 0,
+    "intensityMin": 0.2,
+    "intensityMax": 0.9,
+    "skipPct": 12,
+    "suspiciousSkips": 2,
+    "clicheLines": 0,
+    "emotions": {
+      "neutral": 56,
+      "tension": 40,
+      "humor": 21,
+      "sadness": 1,
+      "warmth": 1
+    },
+    "castRegistered": 3,
+    "descriptiveCastNames": 0
+  },
+  "characters": [
+    {
+      "name": "Jaha Lee",
+      "description": "Appearance: Man with very long, straight black hair flowing loose past his shoulders and sharp facial features including dark eyes and light stubble on his jaw. He wears a red martial arts tunic with white trousers and tall black boots. | Role: Protagonist and martial arts practitioner known as the Mad Demon. He is driven by intense spite for the Demonic Cult leader who treats humans like garbage.",
+      "first_seen_chapter": 1,
+      "first_seen_panel": 4
+    },
+    {
+      "name": "Officer of Shining Light Demonic Cult",
+      "description": "Appearance: A stern, middle-aged man with sharp facial features, deep-set hooded dark eyes, and prominent dark eyebrows. He has straight, dark reddish-brown hair tied up in a neat topknot with a blue ribbon, leaving long strands falling past his shoulders. His face is angular with thin lips and a defined jawline, wearing dark blue and grey patterned cult robes. | Role: Cult officer confronting the protagonist.",
+      "first_seen_chapter": 1,
+      "first_seen_panel": 16
+    },
+    {
+      "name": "White-haired elder",
+      "description": "Appearance: Elderly man with a lined, weathered face, deep-set yellow eyes, and sharp, sloping eyebrows. He has long white hair pulled back into a topknot with loose strands, paired with a very long, thick white beard and mustache. He wears a plain white robe. | Role: A spirit guarding the Jade of Heaven. He offers Jaha a final chance to change his fate after learning of Jaha's spiteful motive against the Demonic Cult.",
+      "first_seen_chapter": 1,
+      "first_seen_panel": 97
+    }
+  ],
+  "narration": [
+    {
+      "panel": 1,
+      "text": "At the misty cliffs of Manjangae, Jaha reminisces about the good old days.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 2,
+      "text": "Specifically, the days when he wanted to become the god of martial arts.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 3,
+      "text": "He knew it would be difficult.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 4,
+      "text": "People called him crazy when he brought it up. But he trained relentlessly.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 5,
+      "text": "He thought his training was enough. Now, he is not so sure.",
+      "emotion": "sadness",
+      "intensity": 0.4
+    },
+    {
+      "panel": 6,
+      "text": "His peaceful monologue is interrupted by a hostile Demonic Cult officer.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 7,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 8,
+      "text": "The officer demands he hand over the stolen Jade of Heaven.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 9,
+      "text": "Jaha points out he was still speaking. The officer points out he is cornered.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 10,
+      "text": "Jaha calmly pulls out the priceless sacred relic.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 11,
+      "text": "He politely asks if he should throw it off the cliff.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 12,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 13,
+      "text": "Standing proud, Jaha lists his skills. Deception. Tactics. Resisting honey traps.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 14,
+      "text": "And a massive alcohol tolerance.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 15,
+      "text": "The officer instantly steps into his personal space to dispute this.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 16,
+      "text": "He suggests honey traps failed because beautiful women simply find Jaha repulsive.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 17,
+      "text": "He adds that everyone in the land already knows this.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 18,
+      "text": "A long, deeply wounded silence follows.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 19,
+      "text": "Jaha threatens to drop the relic again. The officer tells him to go ahead.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 20,
+      "text": "Despite the brutal personal attack, Jaha maintains his ego is completely intact.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 21,
+      "text": "The cult members listen in complete, stunned silence.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 22,
+      "text": "The officer halts the speech with a sharp shout.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 23,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 24,
+      "text": "He asks if Jaha is finished. He is not.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 25,
+      "text": "Jaha explains that traveling the land looking for other masters was entirely pointless.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 26,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 27,
+      "text": "The officer is deeply confused. Jaha is the one being hunted.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 28,
+      "text": "Jaha simply lifts the bead again, threatening to drop it.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 29,
+      "text": "The gesture works. The officer apologizes immediately.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 30,
+      "text": "Jaha notes that keeping his temper proves how important this relic is.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 31,
+      "text": "He points out that he killed over a hundred elites already.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 32,
+      "text": "And yet, the cult must still hold back.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 33,
+      "text": "He accepts that they want to kill him in a final battle.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 34,
+      "text": "But fighting with the relic on him is too bothersome.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 35,
+      "text": "So he decides to just toss it off the cliff.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 36,
+      "text": "The officer begs to negotiate. Jaha refuses. The chase has ruined his routine.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 37,
+      "text": "He has been unable to sleep, eat, or even use the bathroom.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 38,
+      "text": "The officer points out that is generally the goal of a manhunt.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 39,
+      "text": "Jaha prepares to make a final move.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 40,
+      "text": "He promises to take a giant shit on them instead.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 41,
+      "text": "He tosses the sacred relic into the air.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 42,
+      "text": "And swallows it whole.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 43,
+      "text": "",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 44,
+      "text": "The officer takes the news about as well as expected.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 45,
+      "text": "Jaha reviews the culinary experience.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 46,
+      "text": "He notes it tastes like peaches. The officer screams.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 47,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 48,
+      "text": "His choice remains structurally sound and completely petty.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 49,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.2
+    },
+    {
+      "panel": 50,
+      "text": "The officer shifts the strategy to alive. Mostly.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 51,
+      "text": "He orders his men to grind Jaha to a paste.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 52,
+      "text": "They charge up the mountain.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 53,
+      "text": "Jaha stands his ground.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 54,
+      "text": "He intercepts the first wave.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 55,
+      "text": "A brutal punch lands square in a cultist's chest.",
+      "emotion": "neutral",
+      "intensity": 0.6
+    },
+    {
+      "panel": 56,
+      "text": "Bodies begin to fly through the air.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 57,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.2
+    },
+    {
+      "panel": 58,
+      "text": "Jaha unleashes a massive blow.",
+      "emotion": "neutral",
+      "intensity": 0.7
+    },
+    {
+      "panel": 59,
+      "text": "A wave of force blasts through the remaining line.",
+      "emotion": "neutral",
+      "intensity": 0.8
+    },
+    {
+      "panel": 60,
+      "text": "He charges forward. No survivors.",
+      "emotion": "neutral",
+      "intensity": 0.9
+    },
+    {
+      "panel": 61,
+      "text": "They are finally starting to realize who they are dealing with.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 62,
+      "text": "",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 63,
+      "text": "He clears the field. One sweeping blast does the job.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 64,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 65,
+      "text": "Jaha turns his attention to the officer. He suggests a headcount.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 66,
+      "text": "He points out that he has been killing his men for days. He is tired.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 67,
+      "text": "The officer breaks. He decides it is time to step in personally.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 68,
+      "text": "",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 69,
+      "text": "Jaha compliments his physique. It is a very polite threat.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 70,
+      "text": "The compliment is not well received.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 71,
+      "text": "Jaha plants his feet.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 72,
+      "text": "He welcomes the challenge.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 73,
+      "text": "",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 74,
+      "text": "They charge each other.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 75,
+      "text": "An old wound opens up at the worst possible second.",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 76,
+      "text": "They collide anyway.",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 77,
+      "text": "",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 78,
+      "text": "A massive explosion of smoke covers the clearing.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 79,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 80,
+      "text": "Jaha flies backward. He suspects he might have miscalculated.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 81,
+      "text": "The cult officer is still standing. Barely.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 82,
+      "text": "He admits his target is stronger than advertised.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 83,
+      "text": "But his target is also currently flying off a cliff.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 84,
+      "text": "Jaha goes from panic to acceptance in mid-air.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 85,
+      "text": "He offers a final curse on the descent.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 86,
+      "text": "The officer screams at his men to find the body.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 87,
+      "text": "Falling takes a while. Jaha uses the time to review his career.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 88,
+      "text": "He wonders if the martial arts league would have honored him.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 89,
+      "text": "Then his mind wanders to more pressing matters.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 90,
+      "text": "Like why he never got a girlfriend. Prioritized. Perfectly.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 91,
+      "text": "He lands on his feet. The ground is suddenly very flat.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 92,
+      "text": "He is not in hell. He is just confused.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 93,
+      "text": "A white-haired elder appears to call him an idiot.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 94,
+      "text": "Jaha assumes this must be a great master.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 95,
+      "text": "The elder explains that eating the relic has severe side effects.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 96,
+      "text": "Specifically, a swarm of dead masters will now haunt his soul.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 97,
+      "text": "They will watch him sleep. They will steal his food.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 98,
+      "text": "They will cling to anyone he touches.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 99,
+      "text": "This will flood his body with a massive influx of raw energy.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 100,
+      "text": "Jaha considers this an absolute win. Free power.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 101,
+      "text": "The elder is not sharing Jaha's enthusiasm.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 102,
+      "text": "He decides it is time for some direct questions.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 103,
+      "text": "He demands to know why Jaha swallowed the sacred relic.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 104,
+      "text": "Jaha realizes a single glance could actually end him.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 105,
+      "text": "The master threatens to erase his entire existence on the spot.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 106,
+      "text": "There is no room for lies.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 107,
+      "text": "Jaha confesses he swallowed it to keep it from the Demonic Cult leader.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 108,
+      "text": "The elder demands to know why.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 109,
+      "text": "Because he hates him. He treats people like garbage.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 110,
+      "text": "The elder repeats the reason with absolute, glowing gravity.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 111,
+      "text": "Then, he decides that is actually a pretty good excuse.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 112,
+      "text": "Jaha has no response to this sudden mood swing.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 113,
+      "text": "The elder warns him that this is his last chance.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 114,
+      "text": "Jaha remains completely lost.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 115,
+      "text": "The old master begins summoning a strange, glowing red light.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 116,
+      "text": "A massive surge of energy hits him. Hard.",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 117,
+      "text": "Jaha wakes up screaming in a dingy, unfamiliar room.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 118,
+      "text": "He sits up on the bed and looks around.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 119,
+      "text": "It is the exact inn he lived at back when he was young.",
+      "emotion": "warmth",
+      "intensity": 0.7
+    }
+  ],
+  "visionSpeakers": {
+    "Jaha Lee": 55,
+    "Officer of Shining Light Demonic Cult": 19,
+    "White-haired elder": 18,
+    "Cult officer": 7,
+    "Narrator": 1,
+    "Subordinate": 1
+  }
+}
