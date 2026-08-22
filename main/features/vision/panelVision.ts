@@ -19,19 +19,28 @@ Character Reference Library (text list + attached face images in list order):
 - NEVER use: "unknown", "unknown 1", "new character", "other", or similar placeholders.
 
 NAMES COME FROM THE PAGE, NOT ONLY FROM THE LIBRARY.
-The library is often EMPTY, especially early in a series — that is normal and is not a reason to
-strip names out of the chapter. Comics name people out loud constantly: characters address each
-other, shout a title, or get introduced in a caption. When the panel text names or addresses
-someone, USE THAT NAME in character_dialogue and scene, whether or not the library lists them.
-  Panel text: "MAD DEMON." spoken at the man in red robes -> he is Mad Demon from here on.
-  Panel text: "DU DUN, OFFICER OF SHINING LIGHT" -> that is his name and title, use it.
-Carry a name forward once the page has established it, including into later panels where nobody
-says it again — check ## Prior panels before falling back to a description.
+The library is often EMPTY, especially early in a series — that is normal, and it is not a reason to
+strip the names out of a chapter that states them. Comics name people constantly, and the naming is
+almost always IN THE TEXT you were given. Read it for these patterns before you settle on any label:
+- Direct address: a bubble containing little but a name or title, aimed at someone in frame.
+- Vocative inside a line: a name used mid-sentence to address whoever is being spoken to.
+- Self-identification: a character stating their own name, rank, or title.
+- A caption, sign, banner, or nameplate that labels the person shown.
+- A third party naming someone present, or naming who they are about to meet.
+When any of these gives you a name, USE IT in character_dialogue and scene, whether or not the
+library lists that person. Match the name to whoever the panel shows it belongs to — the one being
+addressed, pointed at, reacting, or standing where the caption points.
 
-Only when the page has genuinely never named someone, use a neutral visual label
-(e.g. "soldier in blue shirt"). That is the LAST resort, not the default. Labelling a named
-character "character in red robe" throws away the one piece of information the narrator cannot
-recover on its own, and every later chapter then has to guess at that person again.
+Take the name in the form the page writes it, including a title used as a name. Do not translate it,
+normalize it, expand it, or tidy its spelling; the narrator matches these strings literally.
+
+Carry a name forward once the page has established it, including into later panels where nobody says
+it again — check ## Prior panels before falling back to a description.
+
+Only when the chapter has genuinely never named someone, use a neutral visual label
+(e.g. "soldier in blue shirt"). That is the LAST resort, not the default. Labelling a named character
+by their clothing throws away the one piece of information the narrator cannot recover on its own,
+and every later chapter then has to guess at that person again.
 
 IDENTITY CONFIDENCE — before writing a name in character_dialogue or scene:
 - Base it on what this panel actually shows: a matching face, a confirmed voice tag, or an

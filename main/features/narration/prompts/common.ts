@@ -157,11 +157,12 @@ guess at them again.
 Flag a character in "new_characters" ONLY when ALL of these hold:
 - They are NOT already in the cast list above (check it — re-flagging a known character is the
   most common mistake here, and a rename of someone already registered is worse than useless).
-- The panel facts give you a name the STORY says — a name someone is called, addressed by, or
-  introduced with, or a title used as a name ("the Duke", "Master Hoyt"). It must be a name the
-  chapter's own text uses; a description you composed yourself ("the white-haired elder", "the man
-  in red") is rejected downstream and wastes the slot. If nobody in the chapter ever says it, it is
-  not a name. No name means no entry.
+- The panel facts give you a name the STORY says — someone is called it, addressed by it, or
+  introduced with it, including a rank or title the text uses in place of a name. Copy it in the
+  exact wording the facts use. A label you composed yourself out of what someone looks like, wears,
+  or how old they seem is NOT a name, however specific it sounds: it is rejected downstream and
+  wastes the slot. Test it by asking whether the words appear in this chapter's own text. If nobody
+  in the chapter ever says it, it is not a name, and no name means no entry.
 - They speak or act in a way the plot turns on, not a line of scenery dialogue. A shopkeeper who
   takes an order, a guard who opens a gate, a classmate who laughs once: skip them. If you would
   not expect to mention them again three chapters from now, skip them.
