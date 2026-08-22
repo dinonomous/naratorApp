@@ -120,4 +120,18 @@ assert.ok(!riotSys.includes('Under-explaining is the more expensive failure'), '
 // shared block and must be unchanged by any of this.
 assert.ok(/15[–-]30 words/.test(getNarrationSystem('ghost', 'third')), 'ghost keeps its own numbers')
 
+// 9. The FLOOR is a shared minimum, so every mode must carry it — riot had no
+//    action guidance at all (ACTION_DNA's COMBAT section belongs to
+//    ghost/herald/descent) and produced fights that could not be followed:
+//    "The first one arrives. So does his fist. The first one leaves."
+for (const mode of ['riot', 'witness', 'ghost', 'herald', 'descent']) {
+  const sys = getNarrationSystem(mode, 'third')
+  assert.ok(sys.includes('THE FLOOR'), `${mode} must inherit the floor`)
+  assert.ok(sys.includes('FIGHTS AND ACTION'), `${mode} must get the action minimum`)
+  assert.ok(sys.includes('EXPLANATIONS, RULES AND OFFERS'), `${mode} must get the exposition minimum`)
+}
+// The floor governs CONTENT, not voice: it must not smuggle tone rules back in,
+// which is what would quietly flatten riot's comedy.
+assert.ok(CHANNEL_DNA_CORE.includes('Your mode owns the VOICE'), 'floor must defer tone to the mode')
+
 console.log('warmth.check.ts: all assertions passed')

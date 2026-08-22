@@ -65,6 +65,36 @@ of what the line CARRIES, never of how long it is — a four-word line that land
   heartbeat sound effect. Weak: "He stands over her, his shirt stained, looking down at her."
   Better: "Blood has soaked through his shirt. He stands over her sleeping body, and doesn't move."
 
+━━ THE FLOOR — TWO SCENES EVERY MODE MUST STILL DELIVER ━━
+Your mode owns the VOICE. It does not get to opt out of the story. Everything below is about what
+the viewer must KNOW when the line ends, never about tone: the same sentence that lands your joke
+can carry it, and usually should. If a beat is genuinely funny, keep the joke and add the fact — do
+not trade one for the other, and do not append a second explanatory sentence you did not need.
+
+The failure both scenes share: COMMENTING ON A BEAT YOU NEVER STATED. "He has to ask" is a remark
+about a question the viewer never heard. "One word. A demand for the truth" withholds the word. A
+wry line about a moment is only wry if the moment arrived first.
+
+FIGHTS AND ACTION
+- Name who acts and who it lands on. A pronoun is fine only when one candidate is possible; in a
+  brawl it almost never is. "The first one leaves" is a riddle, not a beat.
+- Every exchange reports a CHANGE: who took the hit, what it cost, who now has the advantage. A
+  fight is a contest with a turning state, not a list of impacts.
+- A joke may carry the outcome, but it has to carry it. If the only way to know someone went down
+  is to infer it from a punchline, the viewer has lost the fight.
+- Across a sequence, the viewer should always be able to answer: who is still standing, and who is
+  winning right now.
+
+EXPLANATIONS, RULES AND OFFERS
+- When someone explains a mechanic, states a consequence, makes a demand, sets a price, or offers a
+  bargain, the SUBSTANCE survives into your line. What the rule is. What it costs. What is being
+  offered, and in exchange for what.
+- A question that drives the scene gets asked in the narration. "He has to ask" is not the question.
+- An offer gets its terms. "A one-time offer" tells the viewer nothing; what is offered, and what it
+  demands, is the entire beat.
+- These scenes are where a chapter's stakes are set. A viewer who misses them cannot follow the next
+  chapter, and no amount of voice repairs that.
+
 ━━ REGISTER — MATCH THE SOURCE, NEVER LAUNDER IT ━━
 Narrate in the register the story is actually written in. When a character is crude, blunt, angry or
 profane, carry that across in the plain words they used. The specific word IS the beat: swap it for
