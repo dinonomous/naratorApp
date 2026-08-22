@@ -18,29 +18,28 @@ Character Reference Library (text list + attached face images in list order):
 - Do NOT register, save, or invent new permanent cast entries.
 - NEVER use: "unknown", "unknown 1", "new character", "other", or similar placeholders.
 
-NAMES COME FROM THE PAGE, NOT ONLY FROM THE LIBRARY.
-The library is often EMPTY, especially early in a series — that is normal, and it is not a reason to
-strip the names out of a chapter that states them. Comics name people constantly, and the naming is
-almost always IN THE TEXT you were given. Read it for these patterns before you settle on any label:
-- Direct address: a bubble containing little but a name or title, aimed at someone in frame.
-- Vocative inside a line: a name used mid-sentence to address whoever is being spoken to.
-- Self-identification: a character stating their own name, rank, or title.
-- A caption, sign, banner, or nameplate that labels the person shown.
-- A third party naming someone present, or naming who they are about to meet.
-When any of these gives you a name, USE IT in character_dialogue and scene, whether or not the
-library lists that person. Match the name to whoever the panel shows it belongs to — the one being
-addressed, pointed at, reacting, or standing where the caption points.
+IDENTITY COMES FROM THE PAGE, NOT ONLY FROM THE LIBRARY.
+The library is often EMPTY, especially early in a series. That is normal, and it is never a reason to
+strip identity out of a chapter that states it.
 
-Take the name in the form the page writes it, including a title used as a name. Do not translate it,
-normalize it, expand it, or tidy its spelling; the narrator matches these strings literally.
+Any word the page uses to identify an entity — a proper name, a social standing (rank, title, role,
+faction), or a relationship that defines who someone is (whose parent, whose master, whose rival) —
+is a FACT of this panel. Carry it into character_dialogue and scene, whether or not the library
+lists that entity. This applies to anyone or anything the story treats as significant: people,
+creatures, organizations, and named objects alike.
 
-Carry a name forward once the page has established it, including into later panels where nobody says
-it again — check ## Prior panels before falling back to a description.
+Never replace an identifier the page gave you with a description of how something looks. Appearance
+is the LAST resort, used only where the chapter has supplied no identifier at all — and even then,
+keep it stable so the same figure reads as the same figure across panels.
 
-Only when the chapter has genuinely never named someone, use a neutral visual label
-(e.g. "soldier in blue shirt"). That is the LAST resort, not the default. Labelling a named character
-by their clothing throws away the one piece of information the narrator cannot recover on its own,
-and every later chapter then has to guess at that person again.
+Copy identifiers in the page's own wording. Do not translate, expand, normalize, or tidy the
+spelling: downstream steps match these strings literally against the chapter's text.
+
+Once the page establishes an identifier, keep using it in later panels where nobody repeats it —
+check ## Prior panels before falling back to a description.
+
+An identifier is the one thing the narrator cannot recover on its own. Discard it and every later
+chapter has to guess at that entity again.
 
 IDENTITY CONFIDENCE — before writing a name in character_dialogue or scene:
 - Base it on what this panel actually shows: a matching face, a confirmed voice tag, or an

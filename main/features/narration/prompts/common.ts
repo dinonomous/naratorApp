@@ -157,12 +157,12 @@ guess at them again.
 Flag a character in "new_characters" ONLY when ALL of these hold:
 - They are NOT already in the cast list above (check it — re-flagging a known character is the
   most common mistake here, and a rename of someone already registered is worse than useless).
-- The panel facts give you a name the STORY says — someone is called it, addressed by it, or
-  introduced with it, including a rank or title the text uses in place of a name. Copy it in the
-  exact wording the facts use. A label you composed yourself out of what someone looks like, wears,
-  or how old they seem is NOT a name, however specific it sounds: it is rejected downstream and
-  wastes the slot. Test it by asking whether the words appear in this chapter's own text. If nobody
-  in the chapter ever says it, it is not a name, and no name means no entry.
+- The panel facts identify them: a proper name, a social standing (rank, title, role, faction), or
+  a relationship that defines who they are. Copy it in the exact wording the facts use. A label you
+  composed yourself out of appearance — what someone looks like, wears, or how old they seem — is
+  NOT an identifier however specific it sounds; it is rejected downstream and wastes the slot. The
+  test is whether those words appear in this chapter's own text. If the chapter never says it, there
+  is no entry to make.
 - They speak or act in a way the plot turns on, not a line of scenery dialogue. A shopkeeper who
   takes an order, a guard who opens a gate, a classmate who laughs once: skip them. If you would
   not expect to mention them again three chapters from now, skip them.
