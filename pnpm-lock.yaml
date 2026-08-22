@@ -15,14 +15,14 @@ importers:
         specifier: ^7.26.10
         version: 7.26.10
       '@langchain/core':
-        specifier: ^1.2.0
-        version: 1.2.3(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1)
+        specifier: ^1.2.9
+        version: 1.2.9(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1)
       '@langchain/google-genai':
         specifier: ^2.2.0
-        version: 2.2.0(@langchain/core@1.2.3(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1))
+        version: 2.2.0(@langchain/core@1.2.9(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1))
       '@langchain/openai':
         specifier: ^1.5.10
-        version: 1.5.10(@langchain/core@1.2.3(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1))(ws@8.21.1)
+        version: 1.5.10(@langchain/core@1.2.9(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1))(ws@8.21.1)
       '@radix-ui/react-alert-dialog':
         specifier: ^1.1.23
         version: 1.1.23(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1398,8 +1398,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@langchain/core@1.2.3':
-    resolution: {integrity: sha512-F+L5SsciykwDl7eDxacnhDTcWe1IF6jetzfkvI5PPfq6ogWHO7xcjU90SGh/3lqbbS0tgun+qF01KIqxawrCsA==}
+  '@langchain/core@1.2.9':
+    resolution: {integrity: sha512-conzSEj9Zu1AyXJLXsSbgrtxtxinmI1yGqQ5CIJZSoV5rvv+yvQE/vgBnoySpBQ/bl3YPgj2FL/gbDjWykLSfg==}
     engines: {node: '>=20'}
 
   '@langchain/google-genai@2.2.0':
@@ -5580,7 +5580,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@langchain/core@1.2.3(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1)':
+  '@langchain/core@1.2.9(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1)':
     dependencies:
       '@cfworker/json-schema': 4.1.1
       '@standard-schema/spec': 1.1.0
@@ -5596,14 +5596,14 @@ snapshots:
       - openai
       - ws
 
-  '@langchain/google-genai@2.2.0(@langchain/core@1.2.3(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1))':
+  '@langchain/google-genai@2.2.0(@langchain/core@1.2.9(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1))':
     dependencies:
       '@google/generative-ai': 0.24.1
-      '@langchain/core': 1.2.3(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1)
+      '@langchain/core': 1.2.9(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1)
 
-  '@langchain/openai@1.5.10(@langchain/core@1.2.3(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1))(ws@8.21.1)':
+  '@langchain/openai@1.5.10(@langchain/core@1.2.9(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1))(ws@8.21.1)':
     dependencies:
-      '@langchain/core': 1.2.3(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1)
+      '@langchain/core': 1.2.9(openai@7.5.0(ws@8.21.1)(zod@4.4.3))(ws@8.21.1)
       js-tiktoken: 1.0.21
       openai: 7.5.0(ws@8.21.1)(zod@4.4.3)
       zod: 4.4.3

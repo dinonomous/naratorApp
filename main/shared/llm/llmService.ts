@@ -322,8 +322,9 @@ export class LLMService {
     schema: InteropZodType<T>,
   ): Promise<T> {
     // `includeRaw: true` changes failure behavior: instead of throwing, a
-    // validation failure comes back as `parsed: null` (verified against
-    // @langchain/core@1.2.3's structured_output.cjs — its .d.ts claims
+    // validation failure comes back as `parsed: null` (re-verified against
+    // @langchain/core@1.2.9's structured_output.cjs, which still builds the
+    // parser with a `{ parsed: () => null }` fallback — its .d.ts claims
     // `parsed` is never null here, but the runtime fallback path proves
     // otherwise, so this is deliberately not trusting that type).
     const structuredLlm = this.openRouter

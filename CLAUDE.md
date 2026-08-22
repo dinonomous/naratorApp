@@ -198,6 +198,14 @@ loads media by **URL, never over IPC** (no serializing big files).
   If the running UI doesn't match the code, `rm -rf renderer/.next` and restart.
 - **`pnpm build` does NOT typecheck main.** Nextron compiles the main process with esbuild
   (types stripped, not checked). Run `pnpm typecheck` to catch main-process type errors.
+- **`@langchain/*` packages share one `@langchain/core` and pin it tightly.** `@langchain/openai`
+  peer-requires `core ^1.2.9` while `@langchain/google-genai` only needs `^1.2.0`, so installing
+  openai against the older core builds fine and then dies at Electron startup with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED: './utils/gateway'`. Nextron marks every dependency as a webpack
+  external, so langchain is resolved from `node_modules` at RUNTIME — `pnpm build` and
+  `pnpm typecheck` both pass while the app cannot boot. Bump `core` to satisfy the strictest peer,
+  and re-check that `structured_output.cjs` still has the `{ parsed: () => null }` fallback that
+  `generateStructured` depends on.
 - **Provider is chosen by model id, not a setting.** `isOpenRouterModel()` treats any id
   containing `/` as OpenRouter (`sao10k/l3-8b-stheno-v3.2`); Gemini ids never have one. So
   `NARRATION_MODEL=<vendor>/<model>` moves one stage to another provider and leaves the rest
