@@ -168,7 +168,7 @@ loads media by **URL, never over IPC** (no serializing big files).
   - *Panel images*: `panels.bbox*` + the chapter raw image are the panel.
     `main/shared/media/panelImage.ts` cuts it live — `panelCropBuffer()` for the
     http route (`/panel/<panelId>`, cached by bbox in the query string),
-    `panelCropFile()` for consumers needing a real path (OCR worker, ffmpeg),
+    `panelCropFile()` for consumers needing a real path (ffmpeg),
     which delete it right after. A bbox edit needs no re-crop or invalidation.
   - *Panel audio*: `audio_results` holds only metadata (duration/pause drive
     clip timing); the wav sits in `storage/tmp` at `panelAudioPath(panelId)`
