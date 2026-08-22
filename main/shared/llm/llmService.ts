@@ -185,6 +185,16 @@ export class LLMService {
         topP: options.topP,
         maxRetries: 0, // this class does its own retry loop
         configuration: { baseURL: config.openrouterBaseUrl },
+        modelKwargs: {
+          // OpenRouter fans one model id out across many hosts, and they do NOT
+          // behave alike: deepseek-v4-flash returned a well-formed batch from
+          // DeepInfra and Alibaba, and empty content from StreamLake, for the
+          // identical request. `require_parameters` restricts routing to hosts
+          // that actually implement what was asked for — without it, one batch
+          // in a chapter can silently land on a host that ignores
+          // response_format and comes back with nothing.
+          provider: { require_parameters: true },
+        },
         callbacks: [new TokenUsageCallbackHandler(options.label ?? options.model, options.model)],
       })
       return
