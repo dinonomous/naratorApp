@@ -7,7 +7,7 @@ import type { Panel } from '../db/schema'
 /**
  * Panels have no stored image file — `panels.bbox*` + the chapter's raw image
  * are the source of truth, and the crop is cut live here. Every consumer
- * (vision OCR/LLM, video clips, thumbnail reference, the gallery over http)
+ * (vision, video clips, thumbnail reference, the gallery over http)
  * goes through this, so a bbox edit is instantly reflected everywhere with no
  * re-crop/invalidate step, and one webtoon strip costs one file on disk
  * instead of one plus a PNG per panel.
@@ -35,7 +35,7 @@ export async function panelCropBuffer(panel: Panel): Promise<Buffer | null> {
 
 /**
  * Same crop as a scratch file, for the consumers that need a real path (the
- * OCR worker, ffmpeg). Scratch, not cache — the caller deletes it when done,
+ * ffmpeg). Scratch, not cache — the caller deletes it when done,
  * and `cleanupTmp()` catches whatever a crash leaves behind.
  */
 export async function panelCropFile(panel: Panel): Promise<string | null> {

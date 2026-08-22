@@ -6,9 +6,9 @@ import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-or
  * After editing, run `pnpm db:generate` to create a SQL migration in `drizzle/`.
  *
  * Ported from TheNarrator's `app/catalog/db.py`, with one deliberate structural
- * change: Python's `Panel` mixes panel metadata with OCR/vision/narration/TTS
+ * change: Python's `Panel` mixes panel metadata with vision/narration/TTS
  * output in one row. Here `panels` holds only metadata, and each pipeline stage
- * owns a separate, versioned result table (`ocr_results`, `vision_results`,
+ * owns a separate, versioned result table (`vision_results`,
  * `narration_results`, `audio_results`) — regenerating one stage's output never
  * touches another's row. See the migration plan for the full rationale.
  */
@@ -170,24 +170,6 @@ export type Panel = typeof panels.$inferSelect
 export type NewPanel = typeof panels.$inferInsert
 
 // --- Pipeline outputs: one versioned table per stage -------------------------
-
-export const ocrResults = sqliteTable(
-  'ocr_results',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    panelId: integer('panel_id')
-      .notNull()
-      .references(() => panels.id),
-    text: text('text').notNull().default(''),
-    confidence: real('confidence'),
-    boxesJson: text('boxes_json'), // JSON-encoded detected text-line boxes
-    ...timestamps,
-  },
-  (t) => [index('ocr_results_panel_id_idx').on(t.panelId)],
-)
-
-export type OcrResult = typeof ocrResults.$inferSelect
-export type NewOcrResult = typeof ocrResults.$inferInsert
 
 export const visionResults = sqliteTable(
   'vision_results',

@@ -12,7 +12,6 @@ function webpack(config) {
     ...config.entry,
     'ml/workers/yolo.worker': path.join(__dirname, 'main/ml/workers/yolo.worker.ts'),
     'ml/workers/kokoro.worker': path.join(__dirname, 'main/ml/workers/kokoro.worker.ts'),
-    'ml/workers/ocr.worker': path.join(__dirname, 'main/ml/workers/ocr.worker.ts'),
   }
   // No `resolve.alias` for `~/…` here on purpose: nextron already installs
   // tsconfig-paths-webpack-plugin, so the `paths` in tsconfig.json ("~/*" ->

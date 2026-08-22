@@ -79,7 +79,7 @@ main/
     types.ts          # StageRunContext, STAGE_ORDER
     routers/          # pipeline.ts, jobs.ts
   ml/                 # local ONNX inference — deliberately NOT under features/
-    workerPool.ts     # lazy piscina pools (yolo / kokoro / ocr)
+    workerPool.ts     # lazy piscina pools (yolo / kokoro)
     workers/          # separate webpack entries; must never import core/config.ts
   trpc/
     trpc.ts           # initTRPC (router, publicProcedure)

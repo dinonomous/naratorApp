@@ -65,7 +65,7 @@ that withholds it.
   Better: "Blood has soaked through his shirt. He stands over her sleeping body, and doesn't move."
 
 ━━ TIME JUMPS ━━
-- Only narrate a time skip when OCR or title text in panel facts explicitly says so (e.g. "6 months later").
+- Only narrate a time skip when the panel facts explicitly say so (e.g. "6 months later").
 - A school hallway, new uniform, or different location is NOT automatically a time skip.
 
 ━━ CONTINUITY ━━
@@ -234,7 +234,7 @@ const STRESS_MARKER_RE = /\[([^\]]+)\]\(([^)]*)\)/g
 const BARE_BRACKET_RE = /\[([^\]]+)\](?!\()/g
 const ASTERISK_RE = /\*+([^*]+)\*+/g
 
-/** Strip TTS-hostile markup and OCR junk from narration before persist/TTS. */
+/** Strip TTS-hostile markup and stray artifacts from narration before persist/TTS. */
 export function cleanNarrationText(text: string): string {
   if (!text) return text
   let out = text.replace(STRESS_MARKER_RE, '$1')

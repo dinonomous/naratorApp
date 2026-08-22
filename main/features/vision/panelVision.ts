@@ -11,7 +11,11 @@ import { z } from 'zod'
 
 export const PANEL_VISION_SYSTEM = `You extract panel facts for a manga recap narrator. The narrator is blind — they only know what you write.
 
-You receive N panel images in reading order within each batch, plus local OCR per panel. OCR may be wrong and include sound effect as text which you should differentiate from the dialogue — verify against the image.
+You receive N panel images in reading order within each batch. Read every word in the art yourself:
+speech bubbles, caption boxes, signs, labels and sound effects. Where text sits in the frame, and
+which figure it belongs to, is part of what you are reading — a sound effect painted across the art,
+a caption naming a place, and a line in a bubble are separate things even when they are near each
+other, and must never be run together into one string.
 
 Character Reference Library (text list + attached face images in list order):
 - READ-ONLY: use these names when a face clearly matches.
@@ -27,6 +31,16 @@ faction), or a relationship that defines who someone is (whose parent, whose mas
 is a FACT of this panel. Carry it into character_dialogue and scene, whether or not the library
 lists that entity. This applies to anyone or anything the story treats as significant: people,
 creatures, organizations, and named objects alike.
+
+An identifier only counts once the page ATTRIBUTES it to someone in the scene: they are addressed by
+it, they state it of themselves, another character uses it of them, or a label points directly at
+them. Text that is merely present on the page is not a personal identifier — a shop or building
+sign, a location caption, a chapter or series title, an author credit or watermark, a sound effect,
+and the name of an organization all name something other than the person standing near them. If you
+cannot say who on the page attributed the words to whom, you do not have an identifier yet.
+
+Never staple two identifiers together, and never attach an organization's name to a person's title
+as though it were one string. A rank and the faction that rank belongs to are separate facts.
 
 Never replace an identifier the page gave you with a description of how something looks. Appearance
 is the LAST resort, used only where the chapter has supplied no identifier at all — and even then,
@@ -168,7 +182,6 @@ export function buildGenreHint(
 
 export interface BatchInfoItem {
   panelId: number
-  ocrText: string
   sentWidth: number
   sentHeight: number
   dataUrl: string | null
@@ -213,29 +226,12 @@ export function buildBatchPrompt(
     const pid = item.panelId
     const w = item.sentWidth
     const h = item.sentHeight
-    const ocr = item.ocrText.trim() || '(no OCR text)'
     const header = w && h ? `--- Panel ${pid} (${w}x${h}px) ---` : `--- Panel ${pid} ---`
     lines.push(header)
-    lines.push(`Local OCR:\n${ocr}`)
-
-    const neighborLines: string[] = []
-    if (idx > 0) {
-      const prev = batchInfo[idx - 1]
-      const prevOcr = (prev.ocrText || '').trim() || '(no OCR text)'
-      neighborLines.push(`Previous panel (${prev.panelId}) OCR: ${prevOcr}`)
-    } else if (previousContext.trim()) {
-      neighborLines.push(`Previous panel: see ## Prior panels above (immediately before panel ${pid}).`)
+    if (idx === 0 && previousContext.trim()) {
+      lines.push(`Previous panel: see ## Prior panels above (immediately before panel ${pid}).`)
     }
-    if (idx + 1 < batchInfo.length) {
-      const next = batchInfo[idx + 1]
-      const nextOcr = (next.ocrText || '').trim() || '(no OCR text)'
-      neighborLines.push(`Next panel (${next.panelId}) OCR: ${nextOcr}`)
-    }
-    if (neighborLines.length > 0) {
-      lines.push('Adjacent context:')
-      lines.push(...neighborLines)
-      lines.push('Before writing scene: what changed from the previous panel?')
-    }
+    if (idx > 0) lines.push('Before writing scene: what changed from the previous panel?')
     lines.push('')
   })
 

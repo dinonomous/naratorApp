@@ -71,6 +71,13 @@
       "when": 1787164320910,
       "tag": "0009_gifted_preak",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1787407949251,
+      "tag": "0010_vengeful_tigra",
+      "breakpoints": true
     }
   ]
 }

@@ -60,34 +60,6 @@ export function normalizeIntensity(raw: number): number {
   return 1
 }
 
-/** Casefold + collapse punctuation/whitespace, so OCR spacing noise doesn't cause a miss. */
-function normalizeForMatch(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-}
-
-/**
- * True when a name the narrator flagged for the cast registry actually occurs
- * in the chapter's own text. This is the whole check — no word lists, no
- * capitalization rules, no language assumptions.
- *
- * The reasoning: a story refers to its characters by name out loud. If the
- * narrator proposes something the source never says, it invented a descriptor.
- * Verified against return-of-the-mad-demon ch.1's OCR, where the separation is
- * clean: "Mad Demon", "Officer of Shining Light", "Jaha Lee" and "Du Dun" all
- * appear; "White-haired elder" (which was wrongly registered) does not.
- *
- * An earlier version of this guard scored capitalization against a hardcoded
- * list of English/European name particles ("of", "the", "van", "de", ...). That
- * only worked because it happened to pass the handful of examples in front of
- * it, and it encoded English orthography into a tool for translated manhwa.
- * Deleted — match against the source text instead of against assumptions.
- */
-export function nameAppearsInSource(name: string, sourceText: string): boolean {
-  const needle = normalizeForMatch(name || '')
-  if (!needle) return false
-  return normalizeForMatch(sourceText || '').includes(needle)
-}
-
 export function normalizeEmotion(emotion: string): string {
   const e = (emotion || 'neutral').trim().toLowerCase()
   if (ALLOWED_EMOTIONS.has(e)) return e

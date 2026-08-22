@@ -34,7 +34,7 @@ export function updatePanelBbox(
 
 /**
  * Deletes only the panel row. The caller is responsible for any dependent
- * ocr/vision/narration/audio result rows — this stays a bare row delete so it
+ * vision/narration/audio result rows — this stays a bare row delete so it
  * composes with whichever cleanup a given call site needs, rather than
  * guessing at cascade behavior here.
  */

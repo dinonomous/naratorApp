@@ -32,7 +32,7 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
   // with its own `PRAGMA foreign_keys=OFF` — but it runs every migration inside
   // BEGIN/COMMIT, and that pragma is a documented no-op inside a transaction.
   // With FKs enforced, the rebuild's `DROP TABLE panels` fails on the child
-  // rows in ocr_results/vision_results/narration_results/audio_results and
+  // rows in vision_results/narration_results/audio_results and
   // rolls back the whole startup. Toggling here is outside the transaction, so
   // it actually takes effect.
   sqlite.pragma('foreign_keys = OFF')

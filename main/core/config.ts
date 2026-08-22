@@ -50,7 +50,7 @@ export const config = {
   // Pollinations (thumbnail background image)
   pollinationsApiKey: str('POLLINATIONS_API_KEY'),
 
-  // Panel vision (OCR + Gemini)
+  // Panel vision (Gemini)
   panelVisionBatchSize: num('PANEL_VISION_BATCH_SIZE', 8),
   panelMaxPx: num('PANEL_MAX_PX', 512),
 

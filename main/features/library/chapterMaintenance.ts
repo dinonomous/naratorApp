@@ -1,7 +1,6 @@
 import fsp from 'fs/promises'
 import { STAGE_ORDER } from '~/pipeline/types'
 import { panelAudioPath } from '~/features/tts/ttsSynth'
-import * as ocrResultsRepo from '~/shared/db/repository/ocrResults'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
@@ -23,7 +22,6 @@ import { deleteAsset } from '~/shared/storage'
  * downstream results, just with different handling of the panel row itself.
  */
 export async function clearPanelResults(panelId: number): Promise<void> {
-  ocrResultsRepo.deleteByPanel(panelId)
   visionResultsRepo.deleteByPanel(panelId)
   audioResultsRepo.deleteByPanel(panelId)
   await fsp.rm(panelAudioPath(panelId), { force: true }).catch(() => {})

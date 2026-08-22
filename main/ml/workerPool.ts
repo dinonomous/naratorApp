@@ -5,7 +5,6 @@ import { config } from '~/core/config'
 
 let yoloPool: Piscina | undefined
 let kokoroPool: Piscina | undefined
-let ocrPool: Piscina | undefined
 
 /**
  * Sliding-window panel detection is one sequential loop over windows for a
@@ -45,24 +44,9 @@ export function getKokoroPool(): Piscina {
 }
 
 /**
- * OCR runs once per panel during the vision stage — off the main thread for
- * the same reason as YOLO/Kokoro. A few threads is enough; this isn't a
- * per-chapter-critical-path bottleneck the way TTS parallelism is.
- */
-export function getOcrPool(): Piscina {
-  if (!ocrPool) {
-    ocrPool = new Piscina({
-      filename: path.join(__dirname, 'ml', 'workers', 'ocr.worker.js'),
-      maxThreads: 2,
-    })
-  }
-  return ocrPool
-}
-
 /** Call on app quit so no worker thread (and its loaded ONNX session) outlives the app. */
 export async function shutdownWorkerPools(): Promise<void> {
-  await Promise.all([yoloPool?.destroy(), kokoroPool?.destroy(), ocrPool?.destroy()])
+  await Promise.all([yoloPool?.destroy(), kokoroPool?.destroy()])
   yoloPool = undefined
   kokoroPool = undefined
-  ocrPool = undefined
 }

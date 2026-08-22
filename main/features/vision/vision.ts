@@ -1,6 +1,5 @@
 import fsp from 'fs/promises'
 import { config } from '~/core/config'
-import { getOcrPool } from '~/ml/workerPool'
 import { encodePanelImage, encodeCharacterFaceAsset } from '~/shared/llm/imageEncoding'
 import { LLMService, type ContentPart } from '~/shared/llm/llmService'
 import {
@@ -13,12 +12,10 @@ import {
 import { formatPanelSnapshot, type PanelFactsLike } from '~/features/narration/prompts/continuity'
 import { panelCropFile } from '~/shared/media/panelImage'
 import { resolvePath } from '~/shared/storage'
-import type { Line } from '@gutenye/ocr-node'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as charactersRepo from '~/shared/db/repository/characters'
 import * as charRefsRepo from '~/shared/db/repository/characterReferences'
-import * as ocrResultsRepo from '~/shared/db/repository/ocrResults'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import type { StageRunContext } from '~/pipeline/types'
 
@@ -27,18 +24,6 @@ interface VisionFacts extends PanelFactsLike {
   isMeaningful: boolean
   extractionFailed: boolean
   skipReason: string | null
-}
-
-async function runOcr(
-  imagePath: string,
-): Promise<{ text: string; confidence: number | null; boxesJson: string | null }> {
-  const lines: Line[] = await getOcrPool().run(imagePath)
-  const nonEmpty = lines.filter((l) => l.text.trim())
-  const text = nonEmpty.map((l) => l.text.trim()).join('\n')
-  const confidence =
-    nonEmpty.length > 0 ? nonEmpty.reduce((sum, l) => sum + l.mean, 0) / nonEmpty.length : null
-  const boxesJson = lines.length > 0 ? JSON.stringify(lines.map((l) => l.box)) : null
-  return { text, confidence, boxesJson }
 }
 
 function characterBlock(characters: { name: string; description: string; hasFace: boolean }[]): string {
@@ -127,8 +112,8 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     const batchInfo: (BatchInfoItem & { panelDbId: number })[] = []
 
     for (const panel of batch) {
-      // Cut from the raw image for this panel only, and drop it as soon as OCR
-      // and the vision encode are done — the crop is never worth keeping.
+      // Cut from the raw image for this panel only, and drop it as soon as the
+      // vision encode is done — the crop is never worth keeping.
       const imagePath = await panelCropFile(panel)
       if (!imagePath) {
         console.warn(`[Vision Stage] Could not crop panel #${panel.panelIndex} from the raw image`)
@@ -137,26 +122,10 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
       }
 
       try {
-        console.log(`[Vision Stage] Running OCR on panel #${panel.panelIndex}...`)
-        const ocr = await runOcr(imagePath)
-        if (ocr.text) {
-          console.log(`[Vision Stage] OCR Panel #${panel.panelIndex} extracted text: "${ocr.text.replace(/\n/g, ' ')}"`)
-        } else {
-          console.log(`[Vision Stage] OCR Panel #${panel.panelIndex}: no text found`)
-        }
-
-        ocrResultsRepo.insertOcrResult({
-          panelId: panel.id,
-          text: ocr.text,
-          confidence: ocr.confidence,
-          boxesJson: ocr.boxesJson,
-        })
-
         const encoded = await encodePanelImage(imagePath, config.panelMaxPx)
         batchInfo.push({
           panelDbId: panel.id,
           panelId: panel.panelIndex,
-          ocrText: ocr.text,
           sentWidth: encoded?.sentWidth ?? 0,
           sentHeight: encoded?.sentHeight ?? 0,
           dataUrl: encoded?.dataUrl ?? null,
