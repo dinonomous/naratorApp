@@ -201,6 +201,30 @@ At most two or three entries per batch even in a chapter full of introductions. 
 permanent registry, not a roll call: an entry is expensive to remove and quietly corrupts
 identification for every chapter after it.`
 
+/**
+ * Appended AFTER the panel facts, i.e. last thing before generation.
+ *
+ * Position, not wording, is what this fixes. Both rules below are already
+ * stated fully in CHANNEL_DNA_CORE and the mode blocks, ~20,000 characters
+ * earlier, and both were being ignored: a run of return-of-the-mad-demon ch.1
+ * produced "too stressed to utilize the restroom" for a panel that says "I
+ * couldn't even shit", and 0 of 96 lines under six words. The same two rules in
+ * a 200-token prompt produce the blunt word and short lines every time, so the
+ * instructions are fine — they just stop reaching the output from that far up.
+ *
+ * Verified A/B against the real 26k-char prompt: without this tail, panel 37
+ * came back "his bowels have completely shut down"; with it, "he screams that
+ * he has not even been able to shit", and panel 40 dropped to six words.
+ *
+ * Keep this SHORT and keep it to rules that measurably fail. Restating the
+ * whole rulebook here would just re-inflate the prompt and dilute the tail too.
+ */
+export const FINAL_CHECK = `━━ BEFORE YOU WRITE — CHECK THESE ━━
+1. REGISTER: keep the blunt word the panel actually used. If a line reaches for a longer, more
+   official-sounding phrase to avoid a shorter rude one, rewrite it with the rude one.
+2. RHYTHM: check your line lengths against your mode's LINE SHAPE. If every line in this batch is
+   about the same length, the batch has no timing — cut the ones that are meant to land.`
+
 export const CHAPTER_OPEN_BLOCK = `━━ CHAPTER OPEN ━━
 This batch includes panel 1. Open mid-consequence or mid-stakes — never a thesis or scene-setting preamble.
 Follow your mode's HOOK rules. Drop the viewer into consequence, not setup.

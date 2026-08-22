@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CHAPTER_OPEN_BLOCK, JSON_OUTPUT } from './common'
+import { CHAPTER_OPEN_BLOCK, FINAL_CHECK, JSON_OUTPUT } from './common'
 import { buildBatchPacingBrief, type PanelFactsLike } from './continuity'
 import { getNarrationSystem } from './personality'
 
@@ -312,5 +312,6 @@ export function buildNarrationPrompt(
     pacingBriefBlock: pacingBlock,
   })
 
-  return `${systemBlock}\n\n${JSON_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}`
+  // FINAL_CHECK goes last, after the facts — see its header for why.
+  return `${systemBlock}\n\n${JSON_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}\n\n${FINAL_CHECK}`
 }

@@ -22,6 +22,7 @@ import {
   validateNarrationPerson,
 } from './prompts/personality'
 import { buildBatchPacingBrief } from './prompts/continuity'
+import { buildNarrationPrompt } from './prompts/narration'
 import { applyChunkPacing } from './pacing'
 import { buildGenreHint } from '../vision/panelVision'
 
@@ -90,5 +91,18 @@ const setup = applyChunkPacing(
   'Nothing could possibly go wrong with a job as simple as this one.',
 )
 assert.equal(setup.voicePause, 0, 'a long low-intensity setup line must stay pauseless')
+
+// 6. The final-check tail must be the LAST thing in the prompt. Its entire
+//    value is position: the same rules stated only in the system block, 20k
+//    characters earlier, were measurably ignored.
+const built = buildNarrationPrompt('mem', 'chars', [{ panelId: 1, scene: 'he trips' }], {
+  personalityMode: 'riot',
+})
+assert.ok(built.includes('BEFORE YOU WRITE'), 'final check must be present')
+assert.ok(
+  built.trimEnd().endsWith('cut the ones that are meant to land.'),
+  'final check must be LAST — anything appended after it defeats the point',
+)
+assert.ok(built.indexOf('BEFORE YOU WRITE') > built.indexOf('Panel facts'), 'must come after the facts')
 
 console.log('riot.check.ts: all assertions passed')

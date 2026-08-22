@@ -144,8 +144,23 @@ if (fs.existsSync(logPath)) {
     })
   }
 }
+// Keep only the LAST contiguous burst of calls for a label. The window has to
+// be padded generously on the low side (one batch can take minutes on a slow
+// provider), which is wide enough to swallow a previous run of the same chapter
+// — and re-running is exactly what this tool exists to support. Calls inside one
+// run are seconds to a couple of minutes apart; separate runs are far further.
+const RUN_GAP_MS = 10 * 60 * 1000
+const lastBurst = (rows) => {
+  if (rows.length === 0) return rows
+  const ts = (r) => new Date(r.at.replace(' ', 'T')).getTime()
+  const sorted = [...rows].sort((a, b) => ts(a) - ts(b))
+  let start = sorted.length - 1
+  while (start > 0 && ts(sorted[start]) - ts(sorted[start - 1]) < RUN_GAP_MS) start--
+  return sorted.slice(start)
+}
+
 const byLabel = (label) => {
-  const rows = usage.filter((u) => u.label === label)
+  const rows = lastBurst(usage.filter((u) => u.label === label))
   const lat = rows.filter((r) => r.ok).map((r) => r.ms).sort((a, b) => a - b)
   return {
     calls: rows.length,
