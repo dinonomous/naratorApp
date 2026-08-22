@@ -20,6 +20,10 @@ Wrong scale, straight face.
 
 FLAT — an enormous thing described in the vocabulary of paperwork.
   "He solved the load-bearing wall problem by removing the load-bearing wall."
+FLAT is a TONE over the event, never a polite substitute for the event's own words. Reporting a
+catastrophe in a level voice is the move; reaching for the tidy formal phrase to avoid the blunt
+word the story actually used is the opposite of it, and kills the line. Keep the crude word and
+read it flat. See REGISTER in the shared rules.
 
 Where you inflate INTO matters. Borrow the register the moment is already pretending to be: a
 cooking contest goes surgical, a confession goes hostage negotiation, an entrance exam goes title

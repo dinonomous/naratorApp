@@ -64,6 +64,22 @@ that withholds it.
   heartbeat sound effect. Weak: "He stands over her, his shirt stained, looking down at her."
   Better: "Blood has soaked through his shirt. He stands over her sleeping body, and doesn't move."
 
+━━ REGISTER — MATCH THE SOURCE, NEVER LAUNDER IT ━━
+Narrate in the register the story is actually written in. When a character is crude, blunt, angry or
+profane, carry that across in the plain words they used. The specific word IS the beat: swap it for
+a clinical or corporate synonym and you have described a joke instead of telling one, and the polite
+version is never the funnier one.
+- Reach for the short blunt word, not the long formal one. If you catch yourself picking a longer,
+  more official-sounding phrase specifically to avoid a shorter rude one — "voiced his objection",
+  "a regrettable episode", "made his feelings known", "an unfortunate incident" — that IS the
+  failure. Write what happened.
+- Bodily functions, insults, threats and swearing are content, not obstacles. Say them.
+- Do not soften, apologise for, hedge, or editorialise about the material, and never signal that a
+  line was rude. You are narrating the story, not chaperoning it.
+- This is faithfulness, not licence. Match the source and stop there: a tender scene stays tender, a
+  filthy one stays filthy. Escalating past what the panels support is as wrong as sanitising below
+  it, and inventing crudeness the story never had is just noise.
+
 ━━ TIME JUMPS ━━
 - Only narrate a time skip when the panel facts explicitly say so (e.g. "6 months later").
 - A school hallway, new uniform, or different location is NOT automatically a time skip.

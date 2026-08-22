@@ -94,9 +94,15 @@ if (narration.length === 0) die(`Chapter ${chapterId} has no narration rows yet.
 // ── cost, from the log, bounded by this run's DB timestamps ─────────────────
 // Without the bound every previous run's calls are counted too; main.log holds
 // every run the app has ever done.
-const stamps = [...narration, ...vision].map((r) => r.created_at).filter(Boolean).sort()
-const runStart = stamps[0]
-const runEnd = stamps[stamps.length - 1]
+// Per STAGE, not per chapter: re-running narration alone leaves the old vision
+// rows in place, so a chapter-wide window stretches back over every earlier run
+// and attributes their calls (and their model name) to this one.
+const windowOf = (rows) => {
+  const st = rows.map((r) => r.created_at).filter(Boolean).sort()
+  return st.length ? { lo: st[0], hi: st[st.length - 1] } : null
+}
+const narrationWindow = windowOf(narration)
+const visionWindow = windowOf(vision)
 
 const TZ_MIN = -new Date().getTimezoneOffset() // e.g. +330 for UTC+5:30
 const utcToLocal = (utc, padMinutes) =>
@@ -104,10 +110,15 @@ const utcToLocal = (utc, padMinutes) =>
     .toISOString()
     .slice(0, 19)
     .replace('T', ' ')
-// A stage's first call precedes the DB row it produces, so pad the lower bound
-// by more than the slowest single call.
-const windowLo = utcToLocal(runStart, -10)
-const windowHi = utcToLocal(runEnd, 10)
+// A stage's calls precede the rows they produce, and one batch can take minutes
+// on a slow provider, so pad generously on the low side.
+const localWindow = (w) => (w ? { lo: utcToLocal(w.lo, -40), hi: utcToLocal(w.hi, 10) } : null)
+const STAGE_WINDOW = {
+  narration: localWindow(narrationWindow),
+  // Cast enrollment is fired from inside the narration stage.
+  castEnroll: localWindow(narrationWindow),
+  vision: localWindow(visionWindow),
+}
 
 const logPath = path.join(userDataDir, 'logs', 'main.log')
 const LINE = /^\[([\d-]+ [\d:.]+)\].*\[llm-usage\] (\S+) model=(\S+) in=(\d+) (?:cached=(\d+) )?out=(\d+) total=(\d+) (\d+)ms (ok|FAILED)/
@@ -119,9 +130,8 @@ if (fs.existsSync(logPath)) {
     const at = m[1].slice(0, 19)
     // electron-log stamps LOCAL time, SQLite stamps UTC. Both are written on
     // this machine, so the running process's own offset converts between them.
-    // This has to be tight: re-running a chapter leaves the earlier run's calls
-    // in the same log, and a wide window silently doubles every cost figure.
-    if (at < windowLo || at > windowHi) continue
+    const w = STAGE_WINDOW[m[2]]
+    if (!w || at < w.lo || at > w.hi) continue
     usage.push({
       at,
       label: m[2],
@@ -195,8 +205,10 @@ const snapshot = {
     narrationPerson: chapter.narration_person,
   },
   model: {
-    narration: usage.find((u) => u.label === 'narration')?.model ?? 'unknown',
-    vision: usage.find((u) => u.label === 'vision')?.model ?? 'unknown',
+    // Last, not first: a model switch mid-window would otherwise report the
+    // one that was replaced.
+    narration: usage.filter((u) => u.label === 'narration').at(-1)?.model ?? 'unknown',
+    vision: usage.filter((u) => u.label === 'vision').at(-1)?.model ?? 'unknown',
   },
   cost: { narration: byLabel('narration'), vision: byLabel('vision'), castEnroll: byLabel('castEnroll') },
   rhythm,
@@ -220,7 +232,7 @@ fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true })
 fs.writeFileSync(out, JSON.stringify(snapshot, null, 2))
 
 console.log(`${chapter.series_slug} #${chapter.chapter_number}  mode=${chapter.narrator_mode}`)
-console.log(`  run window      : ${windowLo} .. ${windowHi} (local)`)
+console.log(`  narration window: ${STAGE_WINDOW.narration?.lo} .. ${STAGE_WINDOW.narration?.hi} (local)`)
 console.log(`  narration model : ${snapshot.model.narration}`)
 console.log(`  vision model    : ${snapshot.model.vision}`)
 console.log(`  cost  narration : ${fmtCost(snapshot.cost.narration)}`)
