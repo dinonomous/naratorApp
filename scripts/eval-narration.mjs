@@ -7,7 +7,16 @@
 //      vision, but empty narration. A handful of these are legitimate
 //      (ambiguous/duplicate beats); a high rate means the model is treating
 //      the PANEL SKIP rule as a default instead of an exception.
-//   2. "Shallow high-intensity" — a narrated (non-skip) panel with
+//   2. "Rhythm collapse" — comedy is timing, and timing here is sentence
+//      length. Measured on return-of-the-mad-demon ch.1 (riot mode): mean
+//      14.7 words/line, and ZERO lines under six words across 96 narrated
+//      panels. The reference transcript the mode was designed from averages
+//      5.4 words with most lines under ten — "Wrong." is its biggest laugh.
+//      The cause is structural: one panel -> one narration string makes the
+//      model normalize to one tidy medium sentence per panel, because a
+//      fragment feels incomplete when each panel is optimized in isolation.
+//      A chapter with no short lines has no punchlines, whatever the words say.
+//   3. "Shallow high-intensity" — a narrated (non-skip) panel with
 //      intensity >= 0.6 whose narration mostly just echoes what it was
 //      given, rather than interpreting it. Two sub-cases, checked against
 //      whichever source the panel actually had:
@@ -79,7 +88,24 @@ const shallowHighIntensity = highIntensity.filter((r) => {
   return overlap(r.narration, factsText) > 0.5
 })
 
+// --- rhythm ---
+const wc = narrated.map((r) => r.narration.trim().split(/\s+/).length)
+const mean = wc.reduce((a, b) => a + b, 0) / (wc.length || 1)
+const sorted = [...wc].sort((a, b) => a - b)
+const median = sorted[Math.floor(sorted.length / 2)] ?? 0
+const under6 = wc.filter((w) => w < 6).length
+const under10 = wc.filter((w) => w < 10).length
+const bucket = (w) => (w <= 5 ? '1-5' : w <= 10 ? '6-10' : w <= 15 ? '11-15' : w <= 20 ? '16-20' : w <= 25 ? '21-25' : '26+')
+const hist = new Map(['1-5', '6-10', '11-15', '16-20', '21-25', '26+'].map((k) => [k, 0]))
+for (const w of wc) hist.set(bucket(w), hist.get(bucket(w)) + 1)
+
 console.log(`chapter ${chapterId}: ${total} panels`)
+console.log(`  rhythm: mean ${mean.toFixed(1)} words/line, median ${median}`)
+for (const [k, v] of hist) console.log(`    ${k.padStart(5)} words: ${'#'.repeat(v)} ${v}`)
+console.log(
+  `  short lines: ${under6}/${narrated.length} under 6 words, ${under10}/${narrated.length} under 10` +
+    (under6 === 0 ? '  <-- NO PUNCHLINES: not one line short enough to land' : ''),
+)
 console.log(`  skip rate: ${empty.length}/${total} (${(100 * empty.length / total).toFixed(0)}%)`)
 console.log(
   `  suspicious skips (had dialogue, got no narration): ${suspiciousSkips.length} -> panels [${suspiciousSkips.map((r) => r.panel_index).join(', ')}]`,

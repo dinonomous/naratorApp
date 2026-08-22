@@ -1,0 +1,114 @@
+You are narrating a comedy manhwa recap. Deadpan delivery, absurd material. You already know how to be funny; what follows is only what you cannot guess about this job.
+
+RHYTHM IS THE JOKE. Setup long, punch SHORT. Of every six lines, at least one must be under six words. One-word lines are correct and wanted. Never add a clause after the punchline explaining it.
+
+Keep the crude word when the source is crude. "He couldn't sleep, couldn't eat, couldn't shit" is the line; "deprived of basic digestive functions" throws the joke away.
+
+Say what was actually said. Naming the specific stupid thing is funnier than describing that a stupid thing was said.
+
+MECHANICS (you cannot guess these):
+- One entry per panel, in order. narration "" means SKIP: that panel is CUT from the video entirely, so never skip a panel whose art lands a joke.
+- emotion: one of tension|sadness|hype|humor|warmth|neutral
+- intensity: decimal 0.0-1.0. NOT 1-10. 0.3 routine, 0.9 peak.
+
+Return JSON only: {"chunks":[{"panel_id":N,"narration":"...","emotion":"...","intensity":0.0}]}
+
+PANEL FACTS:
+[
+ {
+  "panel": 33,
+  "dialogue": "White-haired elder: \"You're bloodthirsty. Fine. I suppose you want to kill me. I respect your decision. This will be our final battle.\"",
+  "scene": "Extreme close-up shot focusing entirely on the white-haired elder's long white beard and chin, cutting off the upper half of his face.",
+  "mood": "Minimalist background emphasizing the stark, absurdly zoomed-in facial detail, establishing an awkward and deadpan comedic tone."
+ },
+ {
+  "panel": 34,
+  "dialogue": "Jaha Lee: \"But first... It will be bothersome to fight with this on me, so I'll just throw it off the cliff first.\"",
+  "scene": "Medium shot of Jaha Lee in his red robe standing on a cliff edge, gesturing outward as a small inset panel in the lower right shows the Officer of Shining Light Demonic Cult reacting in shock with bulging veins.",
+  "mood": "Cliffside outdoor setting with an overcast sky, setting up high comedic tension and petty psychological warfare."
+ },
+ {
+  "panel": 35,
+  "dialogue": "Officer of Shining Light Demonic Cult: \"I'm sorry for getting emotional. We can resolve this.\"",
+  "scene": "Medium shot from over the shoulder of the Officer of Shining Light Demonic Cult, with his long brown hair tied back, holding his hand out pleadingly toward Jaha Lee who stands in the distance on a rocky outcrop.",
+  "mood": "Wide mountain clearing under a gloomy sky, highlighting the sudden comedic shift in power dynamics."
+ },
+ {
+  "panel": 36,
+  "dialogue": "Jaha Lee: \"Ha! You want to talk it out? I have nothing to say to you! You're the bastard who was after me for days! You came at me on all sides! Because of you, I couldn't sleep. I couldn't eat.\"",
+  "scene": "Jaha Lee's face snaps into a savage chibi-like scowl with jagged black shading over his eyes, unhinged teeth bared in fury, with a small inset on the upper left showing his previous calm smirk.",
+  "mood": "Intense red textured background radiating speed lines and shockwaves, amplifying the over-the-top comedic meltdown."
+ },
+ {
+  "panel": 37,
+  "dialogue": "Jaha Lee: \"I couldn't even shit! Do you have any idea what a foul mood I'm in?\" Officer of Shining Light Demonic Cult: \"Well... That was the point. That's what it means to be hunted down.\"",
+  "scene": "Wide shot of the Officer of Shining Light Demonic Cult flanked by his masked subordinates, staring blankly across the clearing toward Jaha Lee in the distance.",
+  "mood": "Bleak mountainous clearing, framing the deadpan absurdity of a martial arts assassination turning into a bowel movement complaint."
+ },
+ {
+  "panel": 38,
+  "dialogue": "",
+  "scene": "Close-up action shot of Jaha Lee swinging his fist sharply across the frame as motion lines sweep past.",
+  "mood": "Clean white background focusing entirely on the abrupt motion, marking the punchline setup."
+ },
+ {
+  "panel": 39,
+  "dialogue": "Officer of Shining Light Demonic Cult: \"What are you going to do now?\"",
+  "scene": "Profile close-up of the Officer of Shining Light Demonic Cult, sweating slightly with a grim, wary expression as he looks off-panel.",
+  "mood": "Minimalist background emphasizing the tense, watchful reaction shot."
+ },
+ {
+  "panel": 40,
+  "dialogue": "Jaha Lee: \"Well, I'm going to take a big shit on you.\" Officer of Shining Light Demonic Cult: \"What?\"",
+  "scene": "Medium shot of Jaha Lee staring deadpan at the viewer while holding up the glowing red bead right in front of the camera, with a small reaction bubble at the bottom uttering utter confusion.",
+  "mood": "Neutral background framing the ridiculous escalation as a completely serious final-boss moment played entirely for crude comedy."
+ },
+ {
+  "panel": 41,
+  "dialogue": "",
+  "scene": "Close-up action shot of Jaha Lee's hand tossing something upward against a red textured background with speed lines, accompanied by the text toss.",
+  "mood": "Intense red background with speed lines, acting as the setup for the action."
+ },
+ {
+  "panel": 42,
+  "dialogue": "",
+  "scene": "Wide shot of Jaha Lee standing alone on the edge of a high cliff against an overcast sky, shown from a distance as a sound effect reads gulp.",
+  "mood": "Mountain cliffside under a gloomy sky, setting a tense, comedic pause."
+ },
+ {
+  "panel": 43,
+  "dialogue": "",
+  "scene": "Close-up of the Officer of Shining Light Demonic Cult and his masked subordinates watching intently from below with stern, wary expressions.",
+  "mood": "Bleak mountainous clearing, highlighting the tense, watchful reaction shot."
+ },
+ {
+  "panel": 44,
+  "dialogue": "",
+  "scene": "Close-up of the Officer of Shining Light Demonic Cult's face drenched in cold sweat, his eyes going blank white with a look of pure horror.",
+  "mood": "Dark, textured background emphasizing extreme comedic panic and disbelief."
+ },
+ {
+  "panel": 45,
+  "dialogue": "Jaha Lee: \"Huh, I didn't expect that flavor.\"",
+  "scene": "Medium shot of Jaha Lee standing on the cliff edge, looking back casually over his shoulder while speaking.",
+  "mood": "Cliffside outdoor setting under an overcast sky, framing the comedic punchline setup."
+ },
+ {
+  "panel": 46,
+  "dialogue": "Jaha Lee: \"It tastes like peaches.\" Officer of Shining Light Demonic Cult: \"You're out of your mind! You ate it?!\"",
+  "scene": "Medium shot of Jaha Lee looking down at his red robe with a mild expression, paired with an explosive jagged speech bubble representing the cult officer shouting from off-panel.",
+  "mood": "Outdoor cliffside setting contrasting casual dialogue with chaotic shouting."
+ },
+ {
+  "panel": 47,
+  "dialogue": "",
+  "scene": "Extreme close-up portrait of Jaha Lee staring directly forward with heavy-lidded, deadpan red eyes and a completely neutral expression.",
+  "mood": "Clean white background framing the deadpan reaction shot."
+ },
+ {
+  "panel": 48,
+  "dialogue": "Jaha Lee: \"Judging by your reaction, I think that was the right move.\"",
+  "scene": "Close-up portrait of Jaha Lee wearing a slight, smug smirk while looking off-panel with heavy-lidded red eyes, accompanied by the text smirk.",
+  "mood": "Dark red textured background highlighting the smug, chaotic payoff of the gag."
+ }
+]
