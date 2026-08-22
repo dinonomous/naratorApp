@@ -44,10 +44,6 @@ export const config = {
   // OpenRouter (any model id with a "/")
   openrouterApiKey: str('OPENROUTER_API_KEY'),
   openrouterBaseUrl: str('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
-  // Most creative/roleplay finetunes implement neither tool calling nor
-  // json_schema, so the schema goes in the prompt and the reply is parsed as
-  // text. Set true only for an OpenRouter model you know enforces schemas.
-  openrouterNativeSchema: bool('OPENROUTER_NATIVE_SCHEMA', false),
   geminiNarrationThinkingLevel: str('GEMINI_NARRATION_THINKING_LEVEL', 'low').toLowerCase(),
 
   // Ollama (alt provider)

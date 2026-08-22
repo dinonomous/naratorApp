@@ -49,6 +49,24 @@ export type ContentPart =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string } }
 
+/**
+ * True when a failure means "this model cannot enforce a schema", as opposed to
+ * a transport or quota problem. Providers word this inconsistently, so match on
+ * the mechanism names rather than on any one provider's phrasing.
+ */
+function isSchemaUnsupported(err: unknown): boolean {
+  const m = (err instanceof Error ? err.message : String(err)).toLowerCase()
+  if (m.includes('429') || m.includes('rate limit') || m.includes('timeout')) return false
+  return (
+    m.includes('response_format') ||
+    m.includes('json_schema') ||
+    m.includes('tool') ||
+    m.includes('function call') ||
+    m.includes('not supported') ||
+    m.includes('unsupported')
+  )
+}
+
 /** Pull the first JSON object out of a (possibly chatty) reply and validate it. */
 function extractJson<T extends Record<string, unknown>>(
   schema: InteropZodType<T>,
@@ -133,22 +151,27 @@ export function isOpenRouterModel(model: string): boolean {
 export class LLMService {
   private llm: BaseChatModel
   private signal?: AbortSignal
+  private openRouter: boolean
   /**
-   * True when the provider cannot be trusted to enforce a response schema
-   * itself. Gemini and the big OpenAI-compatible models do; the creative /
-   * roleplay finetunes this exists to evaluate mostly do NOT implement tool
-   * calling or json_schema at all, and `withStructuredOutput` against them
-   * either throws or silently returns prose. Those go through the text-JSON
-   * path in `generateStructured` instead.
+   * Set once a provider proves it cannot enforce a response schema, after
+   * which every call on this instance takes the text-JSON path.
+   *
+   * Structured output has three mechanisms and OpenRouter models pick and
+   * choose: Gemini enforces natively; OpenAI-style models use tool calling;
+   * and the creative finetunes this exists to evaluate typically reject
+   * `tools` outright but DO accept a JSON schema in `response_format` (that is
+   * exactly what thedrummer/cydonia-24b-v4.1 advertises). So OpenRouter is
+   * tried with `method: 'jsonSchema'` rather than the default function-calling,
+   * and only falls back to describing the schema in the prompt if even that is
+   * refused — one wasted retry cycle per stage run, not per batch.
    */
-  private schemaInPrompt: boolean
+  private schemaInPrompt = false
 
   constructor(options: LLMServiceOptions) {
     this.signal = options.signal
-    const openRouter = isOpenRouterModel(options.model)
-    this.schemaInPrompt = openRouter && !config.openrouterNativeSchema
+    this.openRouter = isOpenRouterModel(options.model)
 
-    if (openRouter) {
+    if (this.openRouter) {
       if (!config.openrouterApiKey) {
         throw new Error(
           `OpenRouter model "${options.model}" requested but OPENROUTER_API_KEY is not set ` +
@@ -280,13 +303,32 @@ export class LLMService {
     // began enforcing the schema natively — that information now only exists
     // in the zod schema, so it is rendered from there rather than duplicated.
     if (this.schemaInPrompt) return this.generateSchemaInPrompt(message, schema)
+    try {
+      return await this.generateNativeStructured(message, schema)
+    } catch (err) {
+      // Only a shape-mechanism refusal earns the fallback; a rate limit or a
+      // network error must keep surfacing as itself.
+      if (!this.openRouter || !isSchemaUnsupported(err)) throw err
+      console.warn(
+        `[llm] Model refused response_format/json_schema — falling back to schema-in-prompt for this run.`,
+      )
+      this.schemaInPrompt = true
+      return this.generateSchemaInPrompt(message, schema)
+    }
+  }
 
+  private async generateNativeStructured<T extends Record<string, unknown>>(
+    message: HumanMessage,
+    schema: InteropZodType<T>,
+  ): Promise<T> {
     // `includeRaw: true` changes failure behavior: instead of throwing, a
     // validation failure comes back as `parsed: null` (verified against
     // @langchain/core@1.2.3's structured_output.cjs — its .d.ts claims
     // `parsed` is never null here, but the runtime fallback path proves
     // otherwise, so this is deliberately not trusting that type).
-    const structuredLlm = this.llm.withStructuredOutput(schema, { includeRaw: true })
+    const structuredLlm = this.openRouter
+      ? this.llm.withStructuredOutput(schema, { method: 'jsonSchema', includeRaw: true })
+      : this.llm.withStructuredOutput(schema, { includeRaw: true })
 
     return this.callWithRetry(async () => {
       const result = (await structuredLlm.invoke([message])) as { raw: AIMessage; parsed: T | null }
