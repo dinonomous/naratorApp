@@ -17,6 +17,7 @@
 import assert from 'node:assert/strict'
 import { normalizeEmotion, normalizeIntensity } from './narrationGuard'
 import { CHANNEL_DNA_CORE } from './prompts/common'
+import { getNarrationSystem } from './prompts/personality'
 import { applyChunkPacing } from './pacing'
 import { buildGenreHint } from '../vision/panelVision'
 import { buildToneBrief } from './prompts/narration'
@@ -104,5 +105,19 @@ assert.ok(
   CHANNEL_DNA_CORE.includes('your mode') && CHANNEL_DNA_CORE.includes('LINE SHAPE'),
   'shared block must defer line length to the mode',
 )
+
+// 8. Isolation: the strict full-sentence rules now belong to Witness alone.
+//    the-mafia-nanny-legacy runs Witness and is the one series tuned to
+//    satisfaction, so it must keep exactly the constraints it was tuned under,
+//    while riot stays free to ask for fragments.
+const witnessSys = getNarrationSystem('witness', 'third')
+const riotSys = getNarrationSystem('riot', 'third')
+assert.ok(witnessSys.includes('One clear sentence per beat'), 'witness keeps the sentence rule')
+assert.ok(witnessSys.includes('Under-explaining is the more expensive failure'), 'witness keeps the explain bias')
+assert.ok(!riotSys.includes('One clear sentence per beat'), 'riot must NOT inherit the sentence rule')
+assert.ok(!riotSys.includes('Under-explaining is the more expensive failure'), 'riot must NOT inherit the explain bias')
+// Ghost already carried its own word counts, so it was never relying on the
+// shared block and must be unchanged by any of this.
+assert.ok(/15[–-]30 words/.test(getNarrationSystem('ghost', 'third')), 'ghost keeps its own numbers')
 
 console.log('warmth.check.ts: all assertions passed')

@@ -109,6 +109,16 @@ Retell one continuous story across the batch. Present tense. Never read dialogue
 state its content when it drives the beat — see STAY CONCRETE above.
 Use "narration": "" when nothing changes. Never address the viewer directly.
 
+━━ LINE SHAPE ━━
+These rules used to live in the shared block, where they applied to every mode and fought the ones
+built on fragments and punchlines. They belong to Witness, which is a storyteller voice: full
+sentences are the point here, not a constraint to work around.
+- One clear sentence per beat, occasionally two for something that earns the weight.
+- Prefer saying the beat plainly over withholding it. Under-explaining is the more expensive failure
+  in this mode: a line too vague to follow leaves the viewer with a moving picture and no story.
+- Compress toward the essential, never toward the cryptic. If a line has to drop its referent to get
+  short, it is too short.
+
 ━━ INTERIOR PEAKS ━━
 Reserve the stripped, first-person-feeling interior line (see ACTIVE PERSON) for genuine turns:
 a reveal, a decision, the instant something breaks. One sentence, then straight back to the normal
