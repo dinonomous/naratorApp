@@ -23,6 +23,7 @@ import {
 } from './prompts/personality'
 import { buildBatchPacingBrief } from './prompts/continuity'
 import { buildNarrationPrompt } from './prompts/narration'
+import { FINAL_CHECK } from './prompts/common'
 import { applyChunkPacing } from './pacing'
 import { buildGenreHint } from '../vision/panelVision'
 
@@ -98,11 +99,13 @@ assert.equal(setup.voicePause, 0, 'a long low-intensity setup line must stay pau
 const built = buildNarrationPrompt('mem', 'chars', [{ panelId: 1, scene: 'he trips' }], {
   personalityMode: 'riot',
 })
-assert.ok(built.includes('BEFORE YOU WRITE'), 'final check must be present')
+// Assert POSITION, not wording — the wording is meant to be edited, the
+// position is the whole mechanism.
+assert.ok(built.includes(FINAL_CHECK), 'final check must be present in the prompt')
 assert.ok(
-  built.trimEnd().endsWith('cut the ones that are meant to land.'),
+  built.trimEnd().endsWith(FINAL_CHECK.trimEnd()),
   'final check must be LAST — anything appended after it defeats the point',
 )
-assert.ok(built.indexOf('BEFORE YOU WRITE') > built.indexOf('Panel facts'), 'must come after the facts')
+assert.ok(built.indexOf(FINAL_CHECK) > built.indexOf('Panel facts'), 'must come after the facts')
 
 console.log('riot.check.ts: all assertions passed')

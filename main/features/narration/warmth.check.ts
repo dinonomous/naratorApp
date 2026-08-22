@@ -16,6 +16,7 @@
  */
 import assert from 'node:assert/strict'
 import { normalizeEmotion, normalizeIntensity } from './narrationGuard'
+import { CHANNEL_DNA_CORE } from './prompts/common'
 import { applyChunkPacing } from './pacing'
 import { buildGenreHint } from '../vision/panelVision'
 import { buildToneBrief } from './prompts/narration'
@@ -85,6 +86,23 @@ assert.ok(applyChunkPacing('tension', normalizeIntensity(9), line).voicePause > 
 assert.notEqual(
   applyChunkPacing('tension', normalizeIntensity(3), line).voiceTension,
   applyChunkPacing('tension', normalizeIntensity(9), line).voiceTension,
+)
+
+// 7. The shared block must not legislate LINE LENGTH. It used to carry six
+//    reasoned arguments against short lines ("under-explaining is the more
+//    expensive failure", "one clear sentence per beat", "a shorter line that
+//    drops its referent reads as nonsense"), which every mode's LINE SHAPE then
+//    had to fight from 6x fewer characters. That contradiction, not the mode
+//    prompts, is why riot never produced a punchline-length line.
+for (const banned of [
+  'Under-explaining is the more expensive failure',
+  'one clear sentence per beat',
+  'A shorter line that drops its referent',
+])
+  assert.ok(!CHANNEL_DNA_CORE.includes(banned), `shared block must not re-assert: ${banned}`)
+assert.ok(
+  CHANNEL_DNA_CORE.includes('your mode') && CHANNEL_DNA_CORE.includes('LINE SHAPE'),
+  'shared block must defer line length to the mode',
 )
 
 console.log('warmth.check.ts: all assertions passed')

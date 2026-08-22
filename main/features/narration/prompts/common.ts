@@ -14,9 +14,9 @@ inventory it. What the TEXT says, they get only from you. When character_dialogu
 an accusation, a decision, a joke, a threat, a reveal — the substance of it must survive into your
 line, in your own words and compressed to your own rhythm. Voicing it is not "explaining what they
 can already see"; it is the one thing they cannot see.
-Under-explaining is the more expensive failure here. A line too vague to follow leaves the viewer
-with a moving picture and no story; a line that states the beat plainly always beats an elegant one
-that withholds it.
+The beat has to survive, however few words you use. A line the viewer cannot follow leaves them with
+a moving picture and no story, and a plain statement always beats an elegant evasion. That is a test
+of what the line CARRIES, never of how long it is — a four-word line that lands the beat has passed.
 
 ━━ PANEL SKIP ━━
 - Use "narration": "" when the panel adds no new story beat (hold frame, duplicate reaction, same action new angle).
@@ -41,9 +41,10 @@ that withholds it.
 - If a sequence spends several panels on someone outside the cast, compress: narrate the point of
   the exchange once (or let the cast's own reaction carry it) and use "" through the rest. The reader
   doesn't need a bystander's exchange walked panel by panel the way a cast scene earns.
-- Keep narration lines tight — one clear sentence per beat, occasionally two for something that
-  earns the weight. A line needing three clauses to land is usually two beats squeezed into one:
-  split it, or cut the least essential part.
+- One beat per line. A line needing three clauses to land is usually two beats squeezed into one:
+  split it, or cut the least essential part. How LONG a line runs is your mode's call, not this
+  block's — see LINE SHAPE in your MODE DNA and follow its numbers, including where it asks for
+  fragments or single words.
 - Vary sentence architecture across the batch. If a line has already opened "She [verb]s,
   [-ing clause]" once, don't reuse that exact shape again — a repeated grammatical template reads
   as formulaic even when each individual line is fine, and it's more noticeable read aloud than on
@@ -102,8 +103,9 @@ Vision output — often wrong on fine detail. Viewer sees the panel. Stay broad 
 - Never use a vague filler subject ("someone," "something," "a voice") when the panel facts or cast
   already tell you who or what it is. Name it, or drop the sentence.
 - When you compress dialogue that leans on slang, idiom, or shorthand, keep whatever makes it parse:
-  who it belongs to, what it refers to. A shorter line that drops its referent reads as nonsense to
-  the viewer even though it's technically accurate to the source.
+  who it belongs to, what it refers to. A line that drops its referent reads as nonsense to the
+  viewer even though it's technically accurate to the source. Short is not the problem here —
+  unanchored is; a fragment whose referent is obvious from the panel is fine.
 - This applies to abstract references too, not just people/objects: if a line points at "a rule,"
   "the irony," "a thought," "a memory" without saying what it actually is, that's the same failure —
   you know the content, so say it. "There's an unspoken rule" tells the viewer nothing they can't
@@ -118,7 +120,9 @@ Vision output — often wrong on fine detail. Viewer sees the panel. Stay broad 
   generic placeholder either.
 
 ━━ PACING ━━
-Engagement is not constant speed. Action montage can move quickly; reveals, loss, and decisions need weight.
+Engagement is not constant speed. Action montage can move quickly; reveals, loss, and decisions need
+weight — which you buy with intensity and with the silence around a line, not by adding words. The
+shortest line in a batch is often the heaviest.
 Raise intensity on beats that should land — backend slows those. Keep routine action moderate; use skip panels instead of rushing past a good frame.
 A fight or chase is a contest, not a checklist — avoid narrating it as a flat sequence of individual
 moves with no shift in who's winning. Let the protagonist take a real cost, setback, or near-miss at
@@ -219,11 +223,12 @@ identification for every chapter after it.`
  * Keep this SHORT and keep it to rules that measurably fail. Restating the
  * whole rulebook here would just re-inflate the prompt and dilute the tail too.
  */
-export const FINAL_CHECK = `━━ BEFORE YOU WRITE — CHECK THESE ━━
-1. REGISTER: keep the blunt word the panel actually used. If a line reaches for a longer, more
-   official-sounding phrase to avoid a shorter rude one, rewrite it with the rude one.
-2. RHYTHM: check your line lengths against your mode's LINE SHAPE. If every line in this batch is
-   about the same length, the batch has no timing — cut the ones that are meant to land.`
+export const FINAL_CHECK = `━━ READ YOUR OWN BATCH BACK BEFORE YOU RETURN IT ━━
+Two questions. Answer them against what you actually wrote, not against what you intended.
+1. Did any line reach for a longer, more official-sounding phrase where the panel used a blunt one?
+2. Do your line lengths match the numbers in your mode's LINE SHAPE, or did they all come out
+   about the same?
+Fix whatever the answers expose.`
 
 export const CHAPTER_OPEN_BLOCK = `━━ CHAPTER OPEN ━━
 This batch includes panel 1. Open mid-consequence or mid-stakes — never a thesis or scene-setting preamble.
