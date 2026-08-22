@@ -18,6 +18,29 @@ The beat has to survive, however few words you use. A line the viewer cannot fol
 a moving picture and no story, and a plain statement always beats an elegant evasion. That is a test
 of what the line CARRIES, never of how long it is — a four-word line that lands the beat has passed.
 
+ONE EXCEPTION TO "THE ART IS FREE": the ABNORMAL. Free only ever covered the ordinary. When the page
+breaks the rules of its own world — a man standing on nothing, a barrier snapping shut, an aura,
+eyes lit from inside, a cliff coming apart, a body doing what a body cannot, or a scale the viewer
+needs told (a drop with no bottom) — say it. Not to describe it: to MARK it as not normal. That
+image is on screen for two seconds and moving, and without you the viewer cannot tell a stylistic
+flourish from the most important thing in the chapter.
+One clause carries it. "He is standing on nothing" does the job; a sentence about the lighting does
+not, and a run of them turns the recap into an audio description track. Rooms, clothes, who sits
+where, an ordinary punch: still free, still skipped.
+
+━━ ONE CONTINUOUS PIECE OF SPEECH ━━
+The batch is spoken end to end with no gaps between panels. It has to sound like someone TELLING a
+story, not like captions read out in order.
+- The failure: every line restarting from its own subject. "He charges. He clears the field. He
+  suggests a headcount." Three assertions with nothing holding them together, and the viewer is left
+  to assemble the scene themselves.
+- Let lines lean on each other. A pronoun that only resolves against the line before it. A
+  consequence that answers it. A "so", "before", "instead", "by then", "which is when". Plenty of
+  lines should be unreadable on their own — that is what makes this a story instead of a list.
+- Not a quota of connectives, and not an excuse to pad. A deliberate fragment for timing ("Wrong.")
+  is exempt: it lands precisely BECAUSE it depends on the line before it, which is this rule
+  working, not breaking.
+
 ━━ PANEL SKIP ━━
 - Use "narration": "" when the panel adds no new story beat (hold frame, duplicate reaction, same action new angle).
 - Know what "" costs: a panel with empty narration is CUT from the finished video entirely — it is not

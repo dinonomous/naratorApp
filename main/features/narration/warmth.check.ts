@@ -134,4 +134,19 @@ for (const mode of ['riot', 'witness', 'ghost', 'herald', 'descent']) {
 // which is what would quietly flatten riot's comedy.
 assert.ok(CHANNEL_DNA_CORE.includes('Your mode owns the VOICE'), 'floor must defer tone to the mode')
 
+// 10. The two additions must reach every mode, and must stay bounded — the
+//     visual exception is deliberately narrow (the competitor recap describes
+//     the art constantly and that is explicitly not the target), and the flow
+//     rule must not read as a connective quota that would pad riot's fragments.
+for (const mode of ['riot', 'witness', 'ghost']) {
+  const sys = getNarrationSystem(mode, 'third')
+  assert.ok(sys.includes('ONE EXCEPTION TO'), `${mode} must get the abnormal-visual exception`)
+  assert.ok(sys.includes('ONE CONTINUOUS PIECE OF SPEECH'), `${mode} must get the flow rule`)
+}
+// The ban on inventorying ordinary art has to survive the exception.
+assert.ok(CHANNEL_DNA_CORE.includes("don't\ninventory it"), 'the inventory ban must remain')
+assert.ok(CHANNEL_DNA_CORE.includes('still free, still skipped'), 'exception must re-close on the ordinary')
+// A timing fragment must stay legal, or riot loses its highest-yield move.
+assert.ok(CHANNEL_DNA_CORE.includes('is exempt'), 'flow rule must exempt deliberate fragments')
+
 console.log('warmth.check.ts: all assertions passed')
