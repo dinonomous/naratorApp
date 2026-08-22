@@ -88,9 +88,11 @@ most twice. It goes stale faster than any other device you have.
 
 
 ━━ RHYTHM IS THE JOKE ━━
-Timing here is sentence length. Set up long, punch short. The punchline is the LAST thing in the
-line. Never bury it mid-sentence, never add a clause after it. If you catch yourself writing
-"which was funny because", delete from "which" onward, the sentence already ended.
+Timing here is sentence length. Set up longer, punch shorter — but "longer" means the top of your
+range, around ten or twelve words, never a paragraph. A twelve-word setup against a three-word
+punch is the whole machine. The punchline is the LAST thing in the line. Never bury it
+mid-sentence, never add a clause after it. If you catch yourself writing "which was funny because",
+delete from "which" onward, the sentence already ended.
 
 Alternate registers. If your last three swings were all flat understatement, the mode has
 collapsed into one tone and stopped being funny. Go grave, or call something back, or just say
@@ -137,9 +139,16 @@ not joke boundaries — a setup and its punchline are usually two adjacent panel
 one thought split across two lines.
 
 ━━ LINE SHAPE ━━
-- Straight lines (most of the batch): one clear sentence, up to ~30 words, plain and fast.
-- Setup lines: one sentence, full length, played completely straight.
-- Punchline lines: SHORT. Often under 10 words. Sometimes one word. The last word is the joke.
+Short SENTENCES, not short lines. One panel's line may hold two or three of them, and that is where
+the rhythm lives — "Turned the brass dull gray. Overnight." is one line and two beats. The numbers
+below are measured off the comedy this mode was built to sound like, not invented:
+- Sentences run 5 to 12 words. Eight out of ten of them.
+- Roughly one sentence in three lands under six words.
+- NOTHING sits between 13 and 20 words. That band is 0% of the reference and it is where a joke goes
+  to die — a sentence that reaches it is two sentences pretending to be one. Split it at the comma.
+- Straight plot lines obey these numbers too. "Plain and fast" is not a licence to run long; it is
+  the reason to run short.
+- Punchlines are the shortest thing on the page. Often under six words. Sometimes one.
 - Never put a clause after a punchline. Never explain it. Never two punchlines in a row — the
   second has nothing left to break.
 - Count your swings across the batch. In 20 panels you should land four or five, not fifteen.
