@@ -33,8 +33,21 @@ export const config = {
   // LLM (Gemini) — set GOOGLE_API_KEY or GEMINI_API_KEY
   googleApiKey: str('GOOGLE_API_KEY') || str('GEMINI_API_KEY'),
   defaultLlmProvider: str('DEFAULT_LLM_PROVIDER', 'gemini'),
-  geminiNarrationModel: 'gemini-3.5-flash',
-  geminiVisionModel: 'gemini-3.5-flash-lite',
+  // Env-overridable so a single stage can be pointed at another provider for
+  // A/B runs without touching code. A model id containing "/" routes to
+  // OpenRouter (see isOpenRouterModel); anything else goes to Gemini — so
+  // NARRATION_MODEL=sao10k/l3-8b-stheno-v3.2 swaps narration alone and leaves
+  // vision on Gemini, which is what a like-for-like comparison needs.
+  geminiNarrationModel: str('NARRATION_MODEL', 'gemini-3.5-flash'),
+  geminiVisionModel: str('VISION_MODEL', 'gemini-3.5-flash-lite'),
+
+  // OpenRouter (any model id with a "/")
+  openrouterApiKey: str('OPENROUTER_API_KEY'),
+  openrouterBaseUrl: str('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
+  // Most creative/roleplay finetunes implement neither tool calling nor
+  // json_schema, so the schema goes in the prompt and the reply is parsed as
+  // text. Set true only for an OpenRouter model you know enforces schemas.
+  openrouterNativeSchema: bool('OPENROUTER_NATIVE_SCHEMA', false),
   geminiNarrationThinkingLevel: str('GEMINI_NARRATION_THINKING_LEVEL', 'low').toLowerCase(),
 
   // Ollama (alt provider)

@@ -53,7 +53,8 @@ main/
       server.ts       # localhost http server: /media/<assetId>, /panel/<id>, /audio/<panelId>
       lifecycle.ts    # replaceAsset + startup orphan sweep
     llm/
-      llmService.ts   # Gemini client (generate / generateParsed / generateWithContent)
+      llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
+                      # model id picks the provider — "/" = OpenRouter, else Gemini
       imageEncoding.ts# image -> downscaled base64 data URL for vision calls
       usageTracker.ts # token-usage callback handler
     media/
@@ -197,6 +198,13 @@ loads media by **URL, never over IPC** (no serializing big files).
   If the running UI doesn't match the code, `rm -rf renderer/.next` and restart.
 - **`pnpm build` does NOT typecheck main.** Nextron compiles the main process with esbuild
   (types stripped, not checked). Run `pnpm typecheck` to catch main-process type errors.
+- **Provider is chosen by model id, not a setting.** `isOpenRouterModel()` treats any id
+  containing `/` as OpenRouter (`sao10k/l3-8b-stheno-v3.2`); Gemini ids never have one. So
+  `NARRATION_MODEL=<vendor>/<model>` moves one stage to another provider and leaves the rest
+  alone. Two things do NOT carry across: `withStructuredOutput` needs tool-calling or
+  `json_schema`, which most creative finetunes lack — those take the schema-in-prompt path in
+  `generateStructured` — and `thinkingConfig`/`convertSystemMessageToHumanContent` are
+  Gemini-only. Vision must stay on a multimodal model.
 - **tRPC is pinned to v10** (`@trpc/*@10`) because electron-trpc 0.7.1 targets v10. Don't bump
   to v11 without replacing/verifying electron-trpc.
 - **The tRPC client must be created lazily** (`getTrpc()`), never at renderer module top-level:

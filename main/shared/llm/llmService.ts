@@ -1,6 +1,9 @@
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
+import { ChatOpenAI } from '@langchain/openai'
+import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import { AIMessage, HumanMessage } from '@langchain/core/messages'
 import { interopSafeParse, type InteropZodType } from '@langchain/core/utils/types'
+import { toJsonSchema } from '@langchain/core/utils/json_schema'
 import { config } from '~/core/config'
 import { TokenUsageCallbackHandler } from './usageTracker'
 
@@ -45,6 +48,21 @@ export interface LLMServiceOptions {
 export type ContentPart =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string } }
+
+/** Pull the first JSON object out of a (possibly chatty) reply and validate it. */
+function extractJson<T extends Record<string, unknown>>(
+  schema: InteropZodType<T>,
+  text: string,
+): T | null {
+  const match = text.match(/\{[\s\S]*\}/)
+  if (!match) return null
+  try {
+    const parsed = interopSafeParse(schema, JSON.parse(match[0]))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
 
 function checkCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error('cancelled')
@@ -102,18 +120,59 @@ function messageContentToText(content: unknown): string {
   return String(content)
 }
 
+/**
+ * OpenRouter model ids are always `vendor/model` (`deepseek/deepseek-chat`,
+ * `sao10k/l3-8b-stheno-v3.2`); Gemini ids never contain a slash. So the model
+ * id alone picks the provider — no provider enum, no factory, and switching
+ * one stage to OpenRouter is just setting that stage's model env var.
+ */
+export function isOpenRouterModel(model: string): boolean {
+  return model.includes('/')
+}
+
 export class LLMService {
-  private llm: ChatGoogleGenerativeAI
+  private llm: BaseChatModel
   private signal?: AbortSignal
+  /**
+   * True when the provider cannot be trusted to enforce a response schema
+   * itself. Gemini and the big OpenAI-compatible models do; the creative /
+   * roleplay finetunes this exists to evaluate mostly do NOT implement tool
+   * calling or json_schema at all, and `withStructuredOutput` against them
+   * either throws or silently returns prose. Those go through the text-JSON
+   * path in `generateStructured` instead.
+   */
+  private schemaInPrompt: boolean
 
   constructor(options: LLMServiceOptions) {
+    this.signal = options.signal
+    const openRouter = isOpenRouterModel(options.model)
+    this.schemaInPrompt = openRouter && !config.openrouterNativeSchema
+
+    if (openRouter) {
+      if (!config.openrouterApiKey) {
+        throw new Error(
+          `OpenRouter model "${options.model}" requested but OPENROUTER_API_KEY is not set ` +
+            '(add it to the .env at the project root).',
+        )
+      }
+      this.llm = new ChatOpenAI({
+        model: options.model,
+        apiKey: config.openrouterApiKey,
+        temperature: options.temperature ?? 0,
+        topP: options.topP,
+        maxRetries: 0, // this class does its own retry loop
+        configuration: { baseURL: config.openrouterBaseUrl },
+        callbacks: [new TokenUsageCallbackHandler(options.label ?? options.model, options.model)],
+      })
+      return
+    }
+
     if (!config.googleApiKey) {
       throw new Error(
         'Gemini API key missing. Set GOOGLE_API_KEY or GEMINI_API_KEY ' +
           '(e.g. in a .env file at the project root: GOOGLE_API_KEY=your_key).',
       )
     }
-    this.signal = options.signal
 
     const isGemini3 = /gemini-3/i.test(options.model)
     const thinkingConfig =
@@ -214,6 +273,14 @@ export class LLMService {
     message: HumanMessage,
     schema: InteropZodType<T>,
   ): Promise<T> {
+    // Providers that can't enforce a schema: describe it in the prompt and
+    // parse the text back. This is the path every roleplay/creative finetune
+    // takes. It also has to re-supply the shape, because JSON_OUTPUT was
+    // deliberately stripped of field names and the example blob once Gemini
+    // began enforcing the schema natively — that information now only exists
+    // in the zod schema, so it is rendered from there rather than duplicated.
+    if (this.schemaInPrompt) return this.generateSchemaInPrompt(message, schema)
+
     // `includeRaw: true` changes failure behavior: instead of throwing, a
     // validation failure comes back as `parsed: null` (verified against
     // @langchain/core@1.2.3's structured_output.cjs — its .d.ts claims
@@ -233,6 +300,37 @@ export class LLMService {
     })
   }
 
+  /**
+   * Text-JSON path: append the schema to the prompt, invoke plainly, extract
+   * the JSON object from whatever prose comes back. Shares `extractJson` with
+   * the repair path, since "find the object in a chatty reply" is the same
+   * problem both times.
+   */
+  private async generateSchemaInPrompt<T extends Record<string, unknown>>(
+    message: HumanMessage,
+    schema: InteropZodType<T>,
+  ): Promise<T> {
+    const shape = JSON.stringify(toJsonSchema(schema))
+    const text = typeof message.content === 'string' ? message.content : ''
+    const instruction =
+      `\n\n━━ OUTPUT SHAPE ━━\nReturn ONLY a JSON object matching this schema. ` +
+      `No prose before or after it, no markdown fences.\n${shape}`
+
+    return this.callWithRetry(async () => {
+      const withShape =
+        text.length > 0
+          ? new HumanMessage({ content: text + instruction })
+          : new HumanMessage({ content: [...(message.content as object[]), { type: 'text', text: instruction }] as never })
+      const response = await this.llm.invoke([withShape])
+      const parsed = extractJson(schema, messageContentToText(response.content))
+      if (parsed !== null) return parsed
+
+      const repaired = await this.repairStructuredOutput(schema, messageContentToText(response.content))
+      if (repaired !== null) return repaired
+      throw new Error('zod validation error: model did not return JSON matching the schema')
+    })
+  }
+
   /** One plain follow-up call asking the model to fix its own invalid output. See generateStructured. */
   private async repairStructuredOutput<T extends Record<string, unknown>>(
     schema: InteropZodType<T>,
@@ -244,10 +342,7 @@ export class LLMService {
       'Return ONLY corrected JSON in the same shape you were originally asked for — no explanation, no markdown fences.'
     try {
       const response = await this.llm.invoke([new HumanMessage({ content: prompt })])
-      const match = messageContentToText(response.content).match(/\{[\s\S]*\}/)
-      if (!match) return null
-      const parsed = interopSafeParse(schema, JSON.parse(match[0]))
-      return parsed.success ? parsed.data : null
+      return extractJson(schema, messageContentToText(response.content))
     } catch {
       return null
     }
