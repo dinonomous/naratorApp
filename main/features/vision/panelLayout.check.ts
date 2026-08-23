@@ -23,7 +23,12 @@
  * regression.
  */
 import assert from 'node:assert/strict'
-import { buildBatchParts, buildFaceRefParts, type BatchInfoItem } from './panelVision'
+import {
+  PANEL_VISION_SYSTEM,
+  buildBatchParts,
+  buildFaceRefParts,
+  type BatchInfoItem,
+} from './panelVision'
 
 const img = (n: number) => `data:image/png;base64,PANEL${n}`
 const panels: BatchInfoItem[] = [17, 25, 28].map((panelId) => ({
@@ -90,5 +95,31 @@ for (const [name, url] of [['davina', 'FACE1'], ['bremerton', 'FACE2']] as const
   assert.ok(nxt?.type === 'image_url' && nxt.image_url.url.endsWith(url), `${name}'s image must follow its label`)
 }
 assert.deepEqual(buildFaceRefParts([]), [], 'no faces means no fence at all')
+
+// ── the prompt must not re-grow the rules it was trimmed of ─────────────────
+// 46% of the old prompt was IDENTITY, restated across seven overlapping blocks,
+// plus three rules the model cannot act on at all. Consolidating cut it 37%
+// (1,667 -> 1,053 tokens) with no behaviour change on a same-model A/B.
+for (const dead of [
+  // no tool, no side effect: it cannot register anything, ever
+  'register, save, or invent',
+  // the schema types these fields as string; native structured output enforces it
+  'nested JSON',
+  // now expressed structurally by the per-panel labels above
+  'sent in reading order',
+])
+  assert.ok(!PANEL_VISION_SYSTEM.includes(dead), `dead rule reinstated: "${dead}"`)
+
+// The live rules the consolidation had to preserve. Each traces to a real
+// observed failure, so losing one silently is the risk worth pinning.
+for (const live of [
+  'ATTRIBUTES it to someone in the scene', // Jaha Lee, lifted off an inn sign
+  'Never merge two identifiers',           // "Officer of Shining Light Demonic Cult"
+  "page's own wording",                    // downstream matches these literally
+  'LAST resort',                           // clothing labels instead of names
+  'placeholder',                           // "unknown" / "new character"
+  'Comic exaggeration is a FACT',          // gag panels the narrator cannot see
+])
+  assert.ok(PANEL_VISION_SYSTEM.includes(live), `live rule lost: "${live}"`)
 
 console.log('panelLayout.check.ts: all assertions passed')

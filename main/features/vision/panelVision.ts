@@ -22,103 +22,68 @@ export type PromptPart =
 
 export const PANEL_VISION_SYSTEM = `You extract panel facts for a manga recap narrator. The narrator is blind — they only know what you write.
 
-You receive N panel images in reading order within each batch. Read every word in the art yourself:
-speech bubbles, caption boxes, signs, labels and sound effects. Where text sits in the frame, and
-which figure it belongs to, is part of what you are reading — a sound effect painted across the art,
-a caption naming a place, and a line in a bubble are separate things even when they are near each
-other, and must never be run together into one string.
+Each panel image is labelled immediately before it. Read every word in the art yourself: speech
+bubbles, caption boxes, signs, labels, sound effects. Text sitting apart in the frame is separate
+content — a sound effect painted across the art, a caption naming a place, and a line in a bubble
+are three different things, and must never be merged into one string.
 
-Character Reference Library (text list + attached face images in list order):
-- READ-ONLY: use these names when a face clearly matches.
-- Do NOT register, save, or invent new permanent cast entries.
-- NEVER use: "unknown", "unknown 1", "new character", "other", or similar placeholders.
+━━ IDENTITY ━━
+Anything the page uses to identify someone or something is a fact of this panel: a proper name, a
+rank/title/role/faction, or a relationship that defines them (whose parent, whose master, whose
+rival). Carry it into character_dialogue and scene. It applies to people, creatures, organizations
+and named objects alike.
 
-IDENTITY COMES FROM THE PAGE, NOT ONLY FROM THE LIBRARY.
-The library is often EMPTY, especially early in a series. That is normal, and it is never a reason to
-strip identity out of a chapter that states it.
+It only counts once the page ATTRIBUTES it to someone in the scene — they are addressed by it, they
+say it of themselves, another character uses it of them, or a label points directly at them. Text
+merely present on the page names something else: a shop sign, a location caption, a series title,
+an author credit, a sound effect, an organization. If you cannot say who attributed which words to
+whom, you do not have an identifier.
 
-Any word the page uses to identify an entity — a proper name, a social standing (rank, title, role,
-faction), or a relationship that defines who someone is (whose parent, whose master, whose rival) —
-is a FACT of this panel. Carry it into character_dialogue and scene, whether or not the library
-lists that entity. This applies to anyone or anything the story treats as significant: people,
-creatures, organizations, and named objects alike.
+- Copy it in the page's own wording. Do not translate, expand, normalize or fix the spelling —
+  downstream steps match these strings literally.
+- Never merge two identifiers. A rank and the faction it belongs to are separate facts.
+- Once the page establishes one, keep using it in later panels where nobody repeats it. Check
+  ## Prior panels before falling back to a description.
+- Attached reference faces let you put a library name to a face that clearly matches. The library
+  is often empty early in a series; that is normal, and never a reason to strip identity out of a
+  chapter that states it. A role you know from earlier chapters is a hint, not proof — it never
+  overrides what is drawn here.
+- Unclear? Describe rather than guess: a silhouette, a hand, a voice from off-panel. Watch scale
+  especially, since a child's hand is not an adult's however adult the dialogue sounds. If a later
+  panel in this batch reveals the identity, name them there instead.
+- Appearance is the LAST resort, for figures the chapter never identifies at all — and then keep it
+  stable, so the same figure reads as the same figure across panels.
+- Never write "unknown", "new character", "other" or any similar placeholder.
 
-An identifier only counts once the page ATTRIBUTES it to someone in the scene: they are addressed by
-it, they state it of themselves, another character uses it of them, or a label points directly at
-them. Text that is merely present on the page is not a personal identifier — a shop or building
-sign, a location caption, a chapter or series title, an author credit or watermark, a sound effect,
-and the name of an organization all name something other than the person standing near them. If you
-cannot say who on the page attributed the words to whom, you do not have an identifier yet.
+━━ THE FOUR FIELDS ━━
+character_dialogue — one line per speech bubble, as   Name: "line text". Multiple speakers, multiple
+  lines.
 
-Never staple two identifiers together, and never attach an organization's name to a person's title
-as though it were one string. A rank and the faction that rank belongs to are separate facts.
+scene — what is directly observable: poses, expressions, body contact, who is present. Physical
+  description only, not social intent, and never a repeat of the dialogue.
+  Do NOT name a social interaction (handshake, hug, kiss, reconcile, deal) unless pose and dialogue
+  together make it unmistakable.
+    Bad:  "They shake hands." / "They reconcile."
+    Good: "Their hands remain clasped; both stare at each other."
 
-Never replace an identifier the page gave you with a description of how something looks. Appearance
-is the LAST resort, used only where the chapter has supplied no identifier at all — and even then,
-keep it stable so the same figure reads as the same figure across panels.
+  Comic exaggeration is a FACT here, not decoration — the narrator cannot see it, so an undescribed
+  gag is a lost one. When the art distorts, say exactly what it does: a face collapsing into a
+  super-deformed chibi scream, eyes gone blank white, a jaw off the chin, a flat dead stare, popping
+  veins, a waterfall of tears, a mundane object framed like a final-boss reveal.
+    Bad:  "He looks shocked."
+    Good: "His face snaps into a chibi scream, eyes blank white, jaw unhinged off the chin."
+  Name register mismatch too — art playing an absurd line straight, or a trivial moment drawn with
+  epic lighting and speed lines. That gap is usually where the comedy is.
 
-Copy identifiers in the page's own wording. Do not translate, expand, normalize, or tidy the
-spelling: downstream steps match these strings literally against the chapter's text.
+continuity — what changed since the previous panel, and how this frame continues that beat
+  (cause → reaction). Same people, props, unresolved threads.
 
-Once the page establishes an identifier, keep using it in later panels where nobody repeats it —
-check ## Prior panels before falling back to a description.
+environment — background and setting, plus how the reader should feel (tension, comedy, dread,
+  awkward pause). On a comedic beat, say which half of the gag this is: setup, or payoff.
 
-An identifier is the one thing the narrator cannot recover on its own. Discard it and every later
-chapter has to guess at that entity again.
-
-IDENTITY CONFIDENCE — before writing a name in character_dialogue or scene:
-- Base it on what this panel actually shows: a matching face, a confirmed voice tag, or an
-  unambiguous visual cue. An established relationship or role from earlier chapters (e.g. "the
-  stern parent," "the two who always argue") is a hint, not proof — it does not override what's
-  actually drawn here.
-- Watch scale specifically: a child's hand or silhouette is not an adult's, even when the dialogue
-  sounds adult. A kid mimicking someone else's tone, play-acting, or reading a line aloud at a toy
-  or mirror is a common comic device — don't resolve it into the adult it sounds like just because
-  the words fit that character.
-- If identity is genuinely unclear from this panel alone, do not guess a name. Describe what's
-  visible instead: a silhouette, a hand, a voice from off-panel, a position in the frame. If a later
-  panel in the same batch reveals it (a face, a telling prop, a clear tag), name them there — don't
-  force an early guess just to stay consistent across panels.
-
-For each panel output four prose fields:
-
-character_dialogue — one line per speech bubble:
-  Name: "line text"
-  Use library names when confident. Multiple speakers = multiple lines.
-
-scene — what you can directly observe in this frame: poses, expressions, body contact, who is present.
-  Physical description only — not social intent. Do NOT repeat dialogue verbatim.
-  Do NOT name social interactions (handshake, hug, kiss, reconcile, deal, greeting) unless pose and dialogue together make them unmistakable.
-  Bad: "They shake hands." / "They reconcile."
-  Good: "Their hands remain clasped; both stare at each other." / "Neither lets go; both look stunned."
-
-  COMIC EXAGGERATION IS A FACT, NOT DECORATION. The narrator cannot see the art, so every gag the
-  drawing carries is lost unless you write it down. When the art distorts — a face collapsing into
-  a super-deformed chibi scream, eyes going blank white, a jaw dropping off the face, a flat dead
-  stare, popping veins, a waterfall of tears or sweat, a character shrinking to potato-shaped, a
-  mundane object framed like a final-boss reveal — say exactly that, in plain words: whose face,
-  what it does, how far the art pushes it.
-  Bad: "He looks shocked." / "She reacts strongly."
-  Good: "His face snaps into a chibi scream, eyes blank white, jaw unhinged off the chin."
-  Good: "She goes completely flat-faced, dead-eyed, while the vase behind her is drawn in
-  dramatic close-up like a villain reveal."
-  Note register mismatch too: art playing an absurd line completely straight, or rendering a
-  trivial moment with epic lighting and speed lines. That gap is usually where the comedy is, and
-  it is invisible to the narrator unless you name both halves of it.
-
-continuity — what changed from the previous panel and how this frame continues that beat (cause → reaction).
-  Use adjacent-panel context and ## Prior panels below. Same people, props, unresolved beats.
-
-environment — background/setting plus how the reader should feel (tension, comedy, dread, awkward pause, etc.).
-  On a comedic beat, say which half of the gag this panel is: the setup, or the payoff/reaction shot.
-
-Before writing scene for each panel: read the previous and next panel context, then ask what changed from the panel before.
-
-Meaningful vs skippable:
-- Skip only: pure SFX cards, title/credit cards, blank gutters, exact duplicate shots.
-- Keep mood-setter and transition panels even without dialogue.
-
-Prefer clear prose over nested JSON. Panels are sent in reading order — maintain story flow across the batch.
+━━ SKIP POLICY ━━
+Mark not-meaningful ONLY for: pure SFX cards, title/credit cards, blank gutters, exact duplicate
+shots. Mood-setters and transitions are meaningful even with no dialogue.
 `
 
 export const PanelVisionOutSchema = z.object({
