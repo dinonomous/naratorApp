@@ -107,6 +107,19 @@ for (const dead of [
   'nested JSON',
   // now expressed structurally by the per-panel labels above
   'sent in reading order',
+  // We send ONE pre-cropped panel per label. The model never sees a page, so
+  // gutter colour, border weight, bleeds, aspect-ratio pacing and reading
+  // direction are unobservable from its input — rules about them are pure noise.
+  // ("blank gutters" in the skip policy is a different thing: a crop that landed
+  // on empty space, which the chunker really does produce.)
+  'aspect ratio',
+  'panel border',
+  'reading direction',
+  // Absolutes like "a sweatdrop is never perspiration" are wrong: a character
+  // pedalling hard genuinely sweats, and the current prompt already reads these
+  // symbols contextually ("an angry, vein-popping symbol", "nervous, sweat
+  // drops visible"). Encoding the table would break the cases that work.
+  'never perspiration',
 ])
   assert.ok(!PANEL_VISION_SYSTEM.includes(dead), `dead rule reinstated: "${dead}"`)
 
@@ -119,6 +132,8 @@ for (const live of [
   'LAST resort',                           // clothing labels instead of names
   'placeholder',                           // "unknown" / "new character"
   'Comic exaggeration is a FACT',          // gag panels the narrator cannot see
+  'COMPOSITION IS AUTHORIAL',              // deliberate framing the narrator cannot infer
+  'Do not neutralise it',                  // vision must not sanitise at the source
 ])
   assert.ok(PANEL_VISION_SYSTEM.includes(live), `live rule lost: "${live}"`)
 

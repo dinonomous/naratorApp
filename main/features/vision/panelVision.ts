@@ -75,6 +75,21 @@ scene — what is directly observable: poses, expressions, body contact, who is 
   Name register mismatch too — art playing an absurd line straight, or a trivial moment drawn with
   epic lighting and speed lines. That gap is usually where the comedy is.
 
+  COMPOSITION IS AUTHORIAL. When a frame is deliberately built — an extreme close-up on one eye or
+  hand, a low angle making a figure loom, a whole panel given over to a single object or one part of
+  a body, a figure breaking past the panel edge — that emphasis is a fact, and the narrator cannot
+  infer it. Say what the panel is centred on, and how.
+  Report that emphasis in the page's own terms. Do not neutralise it, soften it, or substitute a
+  tactful summary for what is actually framed: a panel composed around a body, a wound or a weapon
+  is reporting exactly that, and a sanitised description destroys the beat downstream just as
+  completely as omitting it. Whoever reads your output cannot see the page and cannot restore what
+  you smoothed over.
+
+  Two whole-panel devices worth naming when they appear: an inverted frame — stark silhouettes,
+  black-on-white or the reverse — at the moment of contact marks peak impact; a setting dissolving
+  into petals, sparkle or abstract glow marks emotion overriding the physical scene, not a change of
+  location.
+
 continuity — what changed since the previous panel, and how this frame continues that beat
   (cause → reaction). Same people, props, unresolved threads.
 
