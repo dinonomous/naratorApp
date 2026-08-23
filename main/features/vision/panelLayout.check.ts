@@ -135,6 +135,7 @@ for (const live of [
   'COMPOSITION IS AUTHORIAL',              // deliberate framing the narrator cannot infer
   'Do not neutralise it',                  // vision must not sanitise at the source
   'CONVENTIONS OF THE MEDIUM',             // portability: don't rely on one model's prior
+  'AGAINST THE SCENE',                     // a symbol reads differently by running mood
 ])
   assert.ok(PANEL_VISION_SYSTEM.includes(live), `live rule lost: "${live}"`)
 

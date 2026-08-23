@@ -112,6 +112,15 @@ scene — what is directly observable: poses, expressions, body contact, who is 
     anatomy pushed past the plausible: stretched
       fingers, blown-out eyes, a warped spine         -> terror or possession made physical
 
+  Read every one of these AGAINST THE SCENE, never in isolation — the same mark carries a different
+  weight depending on what the chapter has been doing. A vein in a comic argument is exasperation;
+  the same vein in a standoff is a man deciding to kill someone. A background dissolving into
+  sparkle during a confession is romance; the same dissolve during a breakdown is dissociation.
+  Spiral eyes in a gag are slapstick; after a real blow they are a concussion. Use ## Prior panels
+  and the mood you have already reported across this run of panels to pick the reading, and say
+  which it is. If the scene and the symbol genuinely disagree, report both and let the narrator
+  choose — do not quietly resolve it.
+
 continuity — what changed since the previous panel, and how this frame continues that beat
   (cause → reaction). Same people, props, unresolved threads.
 
