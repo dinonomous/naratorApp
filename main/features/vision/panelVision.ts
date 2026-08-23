@@ -1,6 +1,17 @@
 import { z } from 'zod'
 
 /**
+ * Structurally identical to llmService's `ContentPart`, declared here rather
+ * than imported so this module keeps zod as its only dependency. The colocated
+ * panelLayout.check.ts runs under plain `tsc` with no path mapping, and a `~/`
+ * import makes it unresolvable — see the standalone-check rule in CLAUDE.md.
+ * Structural typing means these still flow into ContentPart[] at the call site.
+ */
+export type PromptPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
+/**
  * Ported from `app/prompts/panel_vision.py`. Field names in the zod schema
  * stay snake_case (`panel_id`, `character_dialogue`, ...) on purpose, even
  * though that's not the usual TS convention — the schema shape is what tells
@@ -187,24 +198,43 @@ export interface BatchInfoItem {
   dataUrl: string | null
 }
 
-/** Ported from `build_batch_prompt` — porting the exact string layout, not just the meaning. */
-export function buildBatchPrompt(
+/**
+ * Builds the batch as interleaved content parts rather than one text blob
+ * followed by a run of images.
+ *
+ * The old layout put every `--- Panel N ---` header inside a single leading
+ * text part and then appended the reference faces and the panel images as one
+ * undifferentiated image stream, so the panel<->image mapping was purely
+ * positional. Gemini reconstructs that on its own; most models do not. minimax
+ * described the seven reference FACES as the content of the first panel and
+ * shifted every real panel down by one, and llama/mimo produced similar
+ * misalignment — which reads as "that model can't do vision" when the actual
+ * problem was ours.
+ *
+ * Measured on the-mafia-nanny-legacy ch.1 panels 17/25/28/65 with seven face
+ * refs attached: minimax went from every panel wrong to every panel correct,
+ * Gemini was unchanged (already correct), and the labels cost +2.5% input
+ * tokens. So this is free insurance for the current model and a prerequisite
+ * for using any other.
+ */
+export function buildBatchParts(
   batchInfo: BatchInfoItem[],
   previousContext: string,
   genreHint: string,
   isChapterOpen: boolean,
-): string {
+): PromptPart[] {
   const n = batchInfo.length
   const firstId = batchInfo[0]?.panelId ?? 0
   const lastId = batchInfo[batchInfo.length - 1]?.panelId ?? 0
-  const lines: string[] = [
+  const preamble: string[] = [
     `You are processing ${n} panel(s) in sequence (panels ${firstId}–${lastId}). ` +
-      'Images follow in this exact order. Maintain continuity across all panels in this batch.',
+      'Each panel image is labelled immediately before it — use that label as its panel_id. ' +
+      'Maintain continuity across all panels in this batch.',
     '',
   ]
 
   if (isChapterOpen) {
-    lines.push(
+    preamble.push(
       '## New chapter — verify, don\'t assume\n' +
         "This batch opens a new chapter. Do not assume it continues the exact scene, location, " +
         'mood, or character pairing the previous chapter ended on — a chapter can pick up ' +
@@ -213,28 +243,52 @@ export function buildBatchPrompt(
         'chapter left off.\n',
     )
   }
-  if (genreHint.trim()) {
-    lines.push(`## Series context\n${genreHint.trim()}\n`)
-  }
+  if (genreHint.trim()) preamble.push(`## Series context\n${genreHint.trim()}\n`)
   if (previousContext) {
-    lines.push('## Prior panels (resolve ambiguity against these)\n')
-    lines.push(`${previousContext.trim()}\n`)
+    preamble.push('## Prior panels (resolve ambiguity against these)\n')
+    preamble.push(`${previousContext.trim()}\n`)
   }
-  lines.push('Process each panel below.\n')
+  preamble.push('Process each panel below.')
+
+  const parts: PromptPart[] = [{ type: 'text', text: preamble.join('\n') }]
 
   batchInfo.forEach((item, idx) => {
-    const pid = item.panelId
-    const w = item.sentWidth
-    const h = item.sentHeight
-    const header = w && h ? `--- Panel ${pid} (${w}x${h}px) ---` : `--- Panel ${pid} ---`
-    lines.push(header)
+    const { panelId: pid, sentWidth: w, sentHeight: h } = item
+    const label = [w && h ? `--- Panel ${pid} (${w}x${h}px) ---` : `--- Panel ${pid} ---`]
     if (idx === 0 && previousContext.trim()) {
-      lines.push(`Previous panel: see ## Prior panels above (immediately before panel ${pid}).`)
+      label.push(`Previous panel: see ## Prior panels above (immediately before panel ${pid}).`)
     }
-    if (idx > 0) lines.push('Before writing scene: what changed from the previous panel?')
-    lines.push('')
+    if (idx > 0) label.push('Before writing scene: what changed from the previous panel?')
+    parts.push({ type: 'text', text: label.join('\n') })
+    // The image goes DIRECTLY after its own label — that adjacency is the whole point.
+    if (item.dataUrl) parts.push({ type: 'image_url', image_url: { url: item.dataUrl } })
   })
 
-  lines.push('Return JSON matching the schema with one entry per panel.')
-  return lines.join('\n')
+  parts.push({ type: 'text', text: 'Return JSON matching the schema with one entry per panel.' })
+  return parts
+}
+
+/**
+ * Fences the character reference images so they cannot be mistaken for story
+ * panels. Without the fence they arrive as bare images in the same stream as
+ * the panels, which is how minimax ended up describing them as panel content.
+ */
+export function buildFaceRefParts(faces: { name: string; dataUrl: string }[]): PromptPart[] {
+  if (faces.length === 0) return []
+  const parts: PromptPart[] = [
+    {
+      type: 'text',
+      text:
+        `=== ${faces.length} REFERENCE FACE(S) FOLLOW ===\n` +
+        'These are cropped reference portraits, NOT story panels. Never describe them, never give ' +
+        'one a panel_id, and never treat one as part of the scene. They exist only so you can put ' +
+        'a name to a face when one clearly matches.',
+    },
+  ]
+  for (const f of faces) {
+    parts.push({ type: 'text', text: `[reference face: ${f.name}]` })
+    parts.push({ type: 'image_url', image_url: { url: f.dataUrl } })
+  }
+  parts.push({ type: 'text', text: '=== END OF REFERENCE FACES. The story panels follow. ===' })
+  return parts
 }

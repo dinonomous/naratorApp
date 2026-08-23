@@ -6,7 +6,8 @@ import {
   PANEL_VISION_SYSTEM,
   PanelVisionBatchSchema,
   buildGenreHint,
-  buildBatchPrompt,
+  buildBatchParts,
+  buildFaceRefParts,
   type BatchInfoItem,
 } from './panelVision'
 import { formatPanelSnapshot, type PanelFactsLike } from '~/features/narration/prompts/continuity'
@@ -139,19 +140,21 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     if (batchInfo.length === 0) continue
 
     const isChapterOpen = batchInfo[0].panelId === 1
-    const batchPrompt = buildBatchPrompt(batchInfo, prevSnapshots.join('\n'), genreHint, isChapterOpen)
 
     let facts: VisionFacts[]
     try {
-      console.log(`[Vision Stage] Sending Gemini Vision request for ${batchInfo.length} panels...`)
-      const userText = `${charBlockText}\n\n${batchPrompt}`
-      const contentParts: ContentPart[] = [{ type: 'text', text: `${PANEL_VISION_SYSTEM}\n\n${userText}` }]
-      for (const c of characters) {
-        if (c.dataUrl) contentParts.push({ type: 'image_url', image_url: { url: c.dataUrl } })
-      }
-      for (const info of batchInfo) {
-        if (info.dataUrl) contentParts.push({ type: 'image_url', image_url: { url: info.dataUrl } })
-      }
+      console.log(`[Vision Stage] Sending Vision request for ${batchInfo.length} panels...`)
+      // Order matters and is the point: system + cast list, then the FENCED
+      // reference faces, then each panel image directly behind its own label.
+      // See buildBatchParts — a flat text blob followed by a run of images left
+      // the panel<->image mapping positional, and most models mis-resolve it.
+      const contentParts: ContentPart[] = [
+        { type: 'text', text: `${PANEL_VISION_SYSTEM}\n\n${charBlockText}` },
+        ...buildFaceRefParts(
+          characters.flatMap((c) => (c.dataUrl ? [{ name: c.name, dataUrl: c.dataUrl }] : [])),
+        ),
+        ...buildBatchParts(batchInfo, prevSnapshots.join('\n'), genreHint, isChapterOpen),
+      ]
 
       const result = await llm.generateParsedWithContent(contentParts, PanelVisionBatchSchema)
       if (!result.panels || result.panels.length === 0) throw new Error('empty vision response')
