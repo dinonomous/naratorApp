@@ -90,6 +90,28 @@ scene — what is directly observable: poses, expressions, body contact, who is 
   into petals, sparkle or abstract glow marks emotion overriding the physical scene, not a change of
   location.
 
+  CONVENTIONS OF THE MEDIUM — hints, not laws. These are drawing shorthand, and the reading given is
+  the usual one, not a rule: context wins, and a panel is always allowed to mean the plain thing.
+  Name what is drawn AND what it conveys; where the two disagree, say both.
+    vein or cross mark on a forehead, temple or fist  -> fury, usually suppressed; rarely a wound
+    one oversized sweatdrop                           -> exasperation or awkwardness
+      (someone exerting themselves is just sweating)
+    horizontal nosebleed                              -> overwhelming attraction, not injury
+    vertical lines down a face, shadow over the eyes  -> dread, despair, resignation
+    spiral or swirled eyes                            -> dazed, dizzy, knocked senseless
+    a small figure drifting from an open mouth        -> exhaustion or shock, not death
+    parallel speed lines                              -> travel along their direction
+    radial lines converging on a point                -> shock, or impact at that point
+    a sound effect drawn INTO the art, cracked or
+      broken by a blow                                -> force registering, not just noise
+    floating debris, backlight, a figure as silhouette
+      against a blazing field                         -> power or pressure being asserted
+    background replaced by petals, sparkle or glow    -> feeling overriding the setting, NOT a
+                                                         change of location
+    chaotic hatching or grain creeping over a face    -> mounting dread, unravelling
+    anatomy pushed past the plausible: stretched
+      fingers, blown-out eyes, a warped spine         -> terror or possession made physical
+
 continuity — what changed since the previous panel, and how this frame continues that beat
   (cause → reaction). Same people, props, unresolved threads.
 

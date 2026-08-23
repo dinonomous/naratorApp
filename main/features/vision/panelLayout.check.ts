@@ -134,7 +134,18 @@ for (const live of [
   'Comic exaggeration is a FACT',          // gag panels the narrator cannot see
   'COMPOSITION IS AUTHORIAL',              // deliberate framing the narrator cannot infer
   'Do not neutralise it',                  // vision must not sanitise at the source
+  'CONVENTIONS OF THE MEDIUM',             // portability: don't rely on one model's prior
 ])
   assert.ok(PANEL_VISION_SYSTEM.includes(live), `live rule lost: "${live}"`)
+
+// The convention glossary must stay HINTS. Stated as absolutes it breaks real
+// panels — the corpus holds a character pedalling hard with "sweat visible",
+// which is literal perspiration, and "a sweatdrop is never perspiration" would
+// corrupt exactly that row. The hedge is what makes the glossary safe to carry,
+// so it is pinned separately from the glossary merely being present.
+assert.ok(
+  PANEL_VISION_SYSTEM.includes('hints, not laws') && PANEL_VISION_SYSTEM.includes('context wins'),
+  'the convention glossary must remain contextual, never absolute',
+)
 
 console.log('panelLayout.check.ts: all assertions passed')
