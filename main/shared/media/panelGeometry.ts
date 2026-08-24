@@ -47,6 +47,24 @@ export function computeLetterbox(
   return { scale, newWidth, newHeight, padLeft: Math.floor(padW / 2), padTop: Math.floor(padH / 2) }
 }
 
+/**
+ * Grows a box by `margin` on each side, clamped to `[0,0,width,height]`.
+ *
+ * Face detectors hug eyes/nose/mouth, but hair silhouette and colour carry most
+ * of the identity signal in this art style — a tight crop throws away the part
+ * the encoder is best at.
+ */
+export function expandBox(b: Box, margin: number, width: number, height: number): Box {
+  const dx = (b.x2 - b.x1) * margin
+  const dy = (b.y2 - b.y1) * margin
+  return {
+    x1: Math.max(0, b.x1 - dx),
+    y1: Math.max(0, b.y1 - dy),
+    x2: Math.min(width, b.x2 + dx),
+    y2: Math.min(height, b.y2 + dy),
+  }
+}
+
 function boxArea(b: Box): number {
   return (b.x2 - b.x1) * (b.y2 - b.y1)
 }

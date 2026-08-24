@@ -8,9 +8,20 @@
  * that corrupts a vector, and a centroid that isn't count-neutral.
  */
 import assert from 'assert'
-import { centroidOf, centreVector, cosineSim, fromBlob, l2Normalize, meanVector, toBlob } from './faceVector'
+import { expandBox } from '../../shared/media/panelGeometry'
+import {
+  centroidOf,
+  centreVector,
+  cosineSim,
+  fromBlob,
+  l2Normalize,
+  matchAgainstGallery,
+  meanVector,
+  toBlob,
+} from './faceVector'
 
 const approx = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps
+const v = (...xs: number[]) => new Float32Array(xs)
 
 // BLOB round-trip preserves values and length.
 {
@@ -62,6 +73,65 @@ const approx = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps
   const mean = new Float32Array([0.1, 0.1])
   const r = new Float32Array([1, 0])
   assert.ok(cosineSim(centroidOf([r], mean), centreVector(r, mean)) > 0.9999)
+}
+
+// --- the gap rule ------------------------------------------------------------
+// The property that matters: the matcher abstains on a close call. Both failure
+// directions cost, but a confidently wrong name is the one that propagates.
+
+const zeroMean = v(0, 0, 0)
+
+// A clear winner gets named.
+{
+  const m = matchAgainstGallery(v(1, 0, 0), [
+    { name: 'a', centroid: v(1, 0, 0) },
+    { name: 'b', centroid: v(0, 1, 0) },
+  ], zeroMean, 0.15)
+  assert.strictEqual(m.name, 'a')
+  assert.strictEqual(m.runnerUp, 'b')
+  assert.ok(m.gap > 0.15)
+}
+
+// A near-tie abstains — but still reports what it would have guessed, so a
+// caller can tell "too close to call" from "nothing resembled this at all".
+{
+  const m = matchAgainstGallery(v(1, 0, 0), [
+    { name: 'a', centroid: v(1, 0, 0) },
+    { name: 'b', centroid: l2Normalize(v(0.999, 0.045, 0)) },
+  ], zeroMean, 0.15)
+  assert.strictEqual(m.name, null, 'near-tie must abstain')
+  assert.strictEqual(m.best, 'a')
+  assert.ok(m.gap < 0.15)
+}
+
+// The query is centred before comparison: with a mean that absorbs the shared
+// component, ranking must follow the centred geometry, not the raw vectors.
+{
+  const m = matchAgainstGallery(v(1, 0.5, 0), [
+    { name: 'a', centroid: v(0, 1, 0) },
+    { name: 'b', centroid: v(0, -1, 0) },
+  ], v(1, 0, 0), 0.15)
+  assert.strictEqual(m.best, 'a')
+}
+
+// Ranking is by score, not gallery order.
+{
+  const m = matchAgainstGallery(v(1, 0, 0), [
+    { name: 'first', centroid: v(0, 1, 0) },
+    { name: 'second', centroid: v(1, 0, 0) },
+  ], zeroMean, 0.15)
+  assert.strictEqual(m.best, 'second')
+}
+
+// A one-entry gallery has no runner-up, so no gap exists to judge by. Throwing
+// beats returning "closest of one", which reads as a confident match.
+assert.throws(() => matchAgainstGallery(v(1, 0, 0), [{ name: 'only', centroid: v(1, 0, 0) }], zeroMean, 0.15))
+
+// expandBox grows symmetrically and clamps to the image.
+{
+  assert.deepStrictEqual(expandBox({ x1: 10, y1: 10, x2: 20, y2: 20 }, 0.5, 100, 100), { x1: 5, y1: 5, x2: 25, y2: 25 })
+  assert.deepStrictEqual(expandBox({ x1: 0, y1: 0, x2: 10, y2: 10 }, 1, 100, 100), { x1: 0, y1: 0, x2: 20, y2: 20 })
+  assert.deepStrictEqual(expandBox({ x1: 90, y1: 90, x2: 100, y2: 100 }, 1, 100, 100), { x1: 80, y1: 80, x2: 100, y2: 100 })
 }
 
 console.log('faceVector.check.ts OK')

@@ -19,7 +19,7 @@ import { centroidOf, fromBlob, l2Normalize, meanVector, toBlob } from './faceVec
  * it whenever the model file or the preprocessing below changes, which forces a
  * re-embed instead of quietly mixing two vector spaces.
  */
-const EMBEDDING_MODEL = 'clip-vit-base-patch32/vision'
+export const EMBEDDING_MODEL = 'clip-vit-base-patch32/vision'
 
 const MODEL_FILE = 'vision_model.onnx'
 
@@ -37,9 +37,9 @@ function getSession(): Promise<InferenceSession> {
   return sessionPromise
 }
 
-async function toTensor(imagePath: string): Promise<Tensor> {
+async function toTensor(image: string | Buffer): Promise<Tensor> {
   // fit:'cover' + centre == "resize shortest edge to 224, then centre-crop 224".
-  const { data, info } = await sharp(imagePath)
+  const { data, info } = await sharp(image)
     .resize(SIZE, SIZE, { fit: 'cover', position: 'centre', kernel: 'cubic' })
     .removeAlpha()
     .raw()
@@ -58,16 +58,17 @@ async function toTensor(imagePath: string): Promise<Tensor> {
 }
 
 /**
- * L2-normalized `image_embeds` (512-d) for one face image.
+ * L2-normalized `image_embeds` (512-d) for one face image, from a path or from
+ * raw bytes (panel faces are cropped in memory and never hit disk).
  *
  * ponytail: runs on the calling thread, unlike the YOLO/Kokoro piscina pools.
  * One forward pass is ~100ms and the gallery is tens of images, so a worker (and
  * its extra webpack entry) buys nothing here. Move it to a pool if this ever
  * embeds panel faces in bulk rather than references.
  */
-export async function embedFaceImage(imagePath: string): Promise<Float32Array> {
+export async function embedFaceImage(image: string | Buffer): Promise<Float32Array> {
   const session = await getSession()
-  const results = await session.run({ [session.inputNames[0]]: await toTensor(imagePath) })
+  const results = await session.run({ [session.inputNames[0]]: await toTensor(image) })
   return l2Normalize(new Float32Array(results[session.outputNames[0]].data as Float32Array))
 }
 

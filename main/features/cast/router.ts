@@ -5,6 +5,7 @@ import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { upsertCharacterFace } from './castRegistry'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
+import { identifyPanel } from './faceMatch'
 import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import type { CastMember } from '~/shared/db/schema'
@@ -98,6 +99,13 @@ export const charactersRouter = router({
   refreshEmbeddings: publicProcedure
     .input(z.string())
     .mutation(({ input: seriesSlug }) => refreshSeriesEmbeddings(seriesSlug)),
+
+  // Detect + identify every face in one panel. Throws rather than returning an
+  // empty list when the gallery isn't usable, so "no faces here" can't be
+  // confused with "nothing to match against".
+  identifyPanel: publicProcedure
+    .input(z.number())
+    .query(({ input: panelId }) => identifyPanel(panelId)),
 
   list: publicProcedure
     .input(z.string())
