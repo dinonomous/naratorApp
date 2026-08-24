@@ -60,3 +60,8 @@ Thumbs.db
 .pnpm-store/
 .yarn/
 .pnpm-lock.yaml
+# Local CV models: 708MB, fetched by cv-character-id/fetchModels.js +
+# exportDetector.py. The two older models here are tracked for historical
+# reasons; do not add more binaries of this size to the repo.
+resources/models/vision_model.onnx
+resources/models/anime-face-detector.onnx
