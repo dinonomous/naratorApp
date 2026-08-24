@@ -4,10 +4,9 @@ import { enrollCharacterFromPanels, formatCharacterDescription } from './castEnr
 import { normalizedBoxToPanelBox, type Box } from '~/shared/media/panelGeometry'
 import { panelCropFile } from '~/shared/media/panelImage'
 import { importFile, deleteAsset, resolvePath, tmpFile } from '~/shared/storage'
-import * as charactersRepo from '~/shared/db/repository/characters'
-import * as charRefsRepo from '~/shared/db/repository/characterReferences'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
-import type { CharacterRow, Panel } from '~/shared/db/schema'
+import type { CastMember, Panel } from '~/shared/db/schema'
 
 /**
  * Cast registry writes. Vision stays read-only on the cast (it sees 8 panels
@@ -25,9 +24,23 @@ const MIN_FACE_PX = 24
 const FACE_MARGIN = 0.12
 
 /**
- * Crops a face out of a chapter's raw image and upserts the character by name,
- * replacing its reference image if it already exists. Shared by the pipeline's
- * auto-enrollment and the renderer's drag-a-box flow (`characters.createFromChapterBbox`).
+ * Crops a face out of a chapter's raw image and upserts the cast member by name.
+ * Shared by the pipeline's auto-enrollment and the renderer's drag-a-box flow
+ * (`characters.createFromChapterBbox`).
+ *
+ * `mode` decides what happens to an existing member's references, and the
+ * default is deliberately the destructive one:
+ *
+ * - `'replace'` (default) — the new crop becomes the only reference, old ones
+ *   are deleted. This is what auto-enrollment needs. It re-runs unattended and
+ *   can pick a wrong face; under append that mistake would be permanent gallery
+ *   poison, silently dragging every future match toward the wrong identity.
+ *   Replace keeps a bad guess self-correcting.
+ * - `'add'` — keep existing references and append this one. For a human
+ *   deliberately covering another angle or a later art style, where several
+ *   references measurably tighten matching (cv-character-id PLAN.md, Phase 0).
+ *
+ * So: automated writes replace, human writes add. Callers must opt in to `'add'`.
  */
 export async function upsertCharacterFace(input: {
   seriesSlug: string
@@ -37,7 +50,11 @@ export async function upsertCharacterFace(input: {
   description?: string
   firstSeenChapter?: number
   firstSeenPanel?: number
-}): Promise<CharacterRow> {
+  mode?: 'replace' | 'add'
+  /** Provenance for the reference — art drifts across a long series. */
+  chapterNumber?: number
+  label?: string
+}): Promise<CastMember> {
   const { bbox } = input
   const cropPath = tmpFile('.jpg')
   await sharp(input.rawImagePath)
@@ -52,17 +69,26 @@ export async function upsertCharacterFace(input: {
     .toFile(cropPath)
   const asset = await importFile(cropPath)
 
-  let character = charactersRepo.getCharacterByName(input.seriesSlug, input.name)
-  if (character) {
+  let member = castRepo.getCastMemberByName(input.seriesSlug, input.name)
+  if (member) {
     if (input.description !== undefined) {
-      character = charactersRepo.updateCharacter(character.id, { description: input.description })!
+      member = castRepo.updateCastMember(member.id, { description: input.description })!
     }
-    // "replace_face": the new crop becomes primary; old references are cleared.
-    const oldAssetIds = charRefsRepo.listReferencesByCharacter(character.id).map((r) => r.assetId)
-    charRefsRepo.deleteByCharacter(character.id)
-    for (const oldAssetId of oldAssetIds) await deleteAsset(oldAssetId)
+    if ((input.mode ?? 'replace') === 'replace') {
+      const oldAssetIds = castRepo.listRefs(member.id).map((r) => r.assetId)
+      castRepo.deleteRefsByCastMember(member.id)
+      for (const oldAssetId of oldAssetIds) await deleteAsset(oldAssetId)
+    }
+    // Any cached centroid described the references that just changed — in
+    // 'replace' they were deleted, in 'add' the set grew. Either way it, and the
+    // corpus mean it was centred against, no longer describe this member.
+    member = castRepo.updateCastMember(member.id, {
+      centroid: null,
+      centroidMean: null,
+      embeddingModel: null,
+    })!
   } else {
-    character = charactersRepo.insertCharacter({
+    member = castRepo.insertCastMember({
       seriesSlug: input.seriesSlug,
       name: input.name,
       description: input.description ?? '',
@@ -70,8 +96,13 @@ export async function upsertCharacterFace(input: {
       firstSeenPanel: input.firstSeenPanel ?? 0,
     })
   }
-  charRefsRepo.insertCharacterReference({ characterId: character.id, assetId: asset.id, label: 'face' })
-  return character
+  castRepo.insertRef({
+    castMemberId: member.id,
+    assetId: asset.id,
+    label: input.label ?? 'face',
+    chapterNumber: input.chapterNumber ?? input.firstSeenChapter ?? 0,
+  })
+  return member
 }
 
 /** Panel row -> the pure geometry helper's `Box`; null when the panel has no stored bbox. */
@@ -95,7 +126,7 @@ export async function registerCharacterFromPanels(input: {
   name: string
   note: string
   signal?: AbortSignal
-}): Promise<CharacterRow | null> {
+}): Promise<CastMember | null> {
   const rawAssetId = chaptersRepo.getChapter(input.chapterId)?.rawImageAssetId
   const rawImagePath = rawAssetId ? resolvePath(rawAssetId) : null
   if (!rawImagePath) return null

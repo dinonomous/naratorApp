@@ -1,8 +1,8 @@
 import { config } from '~/core/config'
 import type { LLMService } from '~/shared/llm/llmService'
-import type { CharacterRow, Panel } from '~/shared/db/schema'
+import type { CastMember, Panel } from '~/shared/db/schema'
 import type { StageRunContext } from '~/pipeline/types'
-import * as charactersRepo from '~/shared/db/repository/characters'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import { refreshCharacterDescriptions } from './castEnroll'
 import { registerCharacterFromPanels } from './castRegistry'
 
@@ -30,7 +30,7 @@ export async function enrollFlaggedCharacters(
   ctx: StageRunContext,
   flagged: NewCharacterFlag[],
   opts: {
-    known: CharacterRow[]
+    known: CastMember[]
     panelByIndex: Map<number, Panel>
     remaining: number
   },
@@ -84,7 +84,7 @@ export async function refreshCastDescriptions(
   seriesSlug: string,
   narrationLines: string[],
 ): Promise<void> {
-  const rows = charactersRepo.listCharactersBySeries(seriesSlug)
+  const rows = castRepo.listCastMembersBySeries(seriesSlug)
   const named = new Set(
     narrationLines.join(' ').toLowerCase().match(/[a-z']+/g) ?? [],
   )
@@ -101,7 +101,7 @@ export async function refreshCastDescriptions(
   const updates = await refreshCharacterDescriptions(llm, appeared, narrationLines)
   for (const u of updates) {
     const row = appeared.find((r) => r.name.toLowerCase() === u.name.trim().toLowerCase())
-    if (row) charactersRepo.updateCharacter(row.id, { description: u.description.trim() })
+    if (row) castRepo.updateCastMember(row.id, { description: u.description.trim() })
   }
   if (updates.length > 0) {
     console.log(`[Narration Stage] Updated ${updates.length} character description(s)`)

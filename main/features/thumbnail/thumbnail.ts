@@ -2,7 +2,7 @@ import fsp from 'fs/promises'
 import { config, thumbnailConfig } from '~/core/config'
 import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
-import * as charactersRepo from '~/shared/db/repository/characters'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
@@ -98,7 +98,7 @@ function loadChapterContext(seriesSlug: string): ChapterContext {
 function buildContext(seriesSlug: string): ThumbnailContext {
   const chapterContext = loadChapterContext(seriesSlug)
   const series = seriesRepo.getSeries(seriesSlug)
-  const characters = charactersRepo.listCharactersBySeries(seriesSlug)
+  const characters = castRepo.listCastMembersBySeries(seriesSlug)
   const rolling = storyStateRepo.getStoryState(seriesSlug).totalSummary
   return buildContextFromRaw(
     seriesSlug,
@@ -163,7 +163,7 @@ export async function generateThumbnail(
   if (!options.promptOverride) {
     try {
       const chapterContext = loadChapterContext(seriesSlug)
-      const characters = charactersRepo.listCharactersBySeries(seriesSlug)
+      const characters = castRepo.listCastMembersBySeries(seriesSlug)
       const refPanelId = pickReferencePanel(chapterContext.forRef, characters)
       const refPanel = refPanelId ? panelsRepo.getPanel(refPanelId) : undefined
       // One live crop, for the one panel actually sent to the vision model.

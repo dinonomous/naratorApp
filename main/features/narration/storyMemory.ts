@@ -2,7 +2,7 @@ import { config } from '~/core/config'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as storyStateRepo from '~/shared/db/repository/storyState'
-import type { CharacterRow } from '~/shared/db/schema'
+import type { CastMember } from '~/shared/db/schema'
 import type { LLMService } from '~/shared/llm/llmService'
 import { buildCompressionPrompt } from './prompts/compression'
 
@@ -28,7 +28,7 @@ const CHAPTER_SUMMARY_TYPE = 'story'
  * that batch's panels) rather than the full cast every time; a 15-character
  * series was paying for ~13 irrelevant bios on nearly every call otherwise.
  */
-export function formatCharacterCards(rows: CharacterRow[]): string {
+export function formatCharacterCards(rows: CastMember[]): string {
   const cards = rows.map((r) => {
     const desc = (r.description || 'appearance not yet described').trim()
     return `${r.name.toUpperCase()}: ${desc}`

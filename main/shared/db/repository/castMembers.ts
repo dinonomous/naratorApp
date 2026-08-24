@@ -3,6 +3,8 @@ import { getDb } from '../index'
 import {
   castMemberRefs,
   castMembers,
+  characterReferences,
+  characters,
   type CastMember,
   type CastMemberRef,
   type NewCastMember,
@@ -80,4 +82,22 @@ export function getPrimaryRef(castMemberId: number): CastMemberRef | undefined {
 /** Row delete only — delete each ref's `assetId` via storage first, this doesn't. */
 export function deleteRefsByCastMember(castMemberId: number): void {
   getDb().delete(castMemberRefs).where(eq(castMemberRefs.castMemberId, castMemberId)).run()
+}
+
+/**
+ * TRANSITIONAL — delete together with the `characters`/`character_references`
+ * tables themselves (migration step 4), along with backfillCastMembers.js.
+ *
+ * While both schemas coexist the old tables are write-dead but still hold FK
+ * references to the same assets, so deleting a member's asset fails with
+ * `FOREIGN KEY constraint failed` unless the legacy rows go first. Verified
+ * against a copy of the real DB, not assumed.
+ *
+ * `backfillCastMembers.js` copied ids verbatim, so a member's legacy rows are
+ * the ones with the same id — no lookup table needed.
+ */
+export function purgeLegacyRows(castMemberId: number): void {
+  const db = getDb()
+  db.delete(characterReferences).where(eq(characterReferences.characterId, castMemberId)).run()
+  db.delete(characters).where(eq(characters.id, castMemberId)).run()
 }

@@ -15,8 +15,7 @@ import { panelCropFile } from '~/shared/media/panelImage'
 import { resolvePath } from '~/shared/storage'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as panelsRepo from '~/shared/db/repository/panels'
-import * as charactersRepo from '~/shared/db/repository/characters'
-import * as charRefsRepo from '~/shared/db/repository/characterReferences'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import type { StageRunContext } from '~/pipeline/types'
 
@@ -88,10 +87,10 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
   console.log(`[Vision Stage] Found ${panels.length} panels to analyze`)
   ctx.onProgress?.(0, panels.length, `0/${panels.length} panels`)
 
-  const characterRows = charactersRepo.listCharactersBySeries(ctx.seriesSlug)
+  const characterRows = castRepo.listCastMembersBySeries(ctx.seriesSlug)
   const characters: { name: string; description: string; dataUrl: string | null }[] = []
   for (const c of characterRows) {
-    const ref = charRefsRepo.getPrimaryReference(c.id)
+    const ref = castRepo.getPrimaryRef(c.id)
     const refPath = ref ? resolvePath(ref.assetId) : null
     const dataUrl = refPath ? await encodeCharacterFaceAsset(refPath) : null
     characters.push({ name: c.name, description: c.description, dataUrl })
@@ -156,7 +155,18 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
         ...buildBatchParts(batchInfo, prevSnapshots.join('\n'), genreHint, isChapterOpen),
       ]
 
-      const result = await llm.generateParsedWithContent(contentParts, PanelVisionBatchSchema)
+      // Require the WHOLE batch back, not merely a non-empty answer.
+      //
+      // Two failures this catches, both seen in real runs: a schema-valid
+      // `{"panels": []}` (a host that returns nothing but satisfies the schema),
+      // and a repair that answers with 1 of 8 panels. Accepting either reports
+      // success, so the remaining panels silently become placeholder facts and
+      // the fallback that would have produced them never runs. Any panel still
+      // genuinely missing after the retries is filled in below — this only
+      // ensures a real attempt happens first.
+      const result = await llm.generateParsedWithContent(contentParts, PanelVisionBatchSchema, {
+        accept: (value) => (value.panels?.length ?? 0) >= batchInfo.length,
+      })
       if (!result.panels || result.panels.length === 0) throw new Error('empty vision response')
 
       console.log(`[Vision Stage] Received Vision response for ${result.panels.length} panels`)

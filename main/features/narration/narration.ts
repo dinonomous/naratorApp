@@ -18,12 +18,12 @@ import {
 } from './prompts/narration'
 import { getNarrationSampling, validateMode, validateNarrationPerson } from './prompts/personality'
 import { enrollFlaggedCharacters, refreshCastDescriptions, type NewCharacterFlag } from '~/features/cast/enrollment'
-import * as charactersRepo from '~/shared/db/repository/characters'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
-import type { CharacterRow, Panel } from '~/shared/db/schema'
+import type { CastMember, Panel } from '~/shared/db/schema'
 import * as storyMemory from './storyMemory'
 import type { StageRunContext } from '~/pipeline/types'
 
@@ -68,7 +68,7 @@ function toFactsJson(pf: PanelFacts): Record<string, unknown> {
 }
 
 /** Characters actually named in this batch's panels — see storyMemory.formatCharacterCards. */
-function charactersInBatch(rows: CharacterRow[], batchFacts: PanelFacts[]): CharacterRow[] {
+function charactersInBatch(rows: CastMember[], batchFacts: PanelFacts[]): CastMember[] {
   const text = batchFacts
     .map((pf) => `${pf.characterDialogue} ${pf.scene}`)
     .join(' ')
@@ -84,7 +84,10 @@ function continuityHint(seriesSlug: string): string {
     .filter(Boolean)
   if (tail.length === 0) return ''
   return (
-    'Previous narration (continue voice — do not repeat phrasing or emotional beats):\n' +
+    'Lines you have already spoken in this chapter, most recent last. Everything here is established:\n' +
+    'whatever you called a person in these lines is that person\'s name for the rest of the chapter,\n' +
+    'and these beats have already been told. Continue straight on from them — same voice, same\n' +
+    'identifiers — without re-telling a beat or reusing a phrasing:\n' +
     tail.map((line) => `- ${line}`).join('\n')
   )
 }
@@ -266,7 +269,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
 
   // Mutable across batches: a character enrolled in batch 1 has to be in the
   // cast list batch 2 sees, or the narrator flags them again on every batch.
-  let characterRows = charactersRepo.listCharactersBySeries(ctx.seriesSlug)
+  let characterRows = castRepo.listCastMembersBySeries(ctx.seriesSlug)
   let allNames = characterRows.map((c) => c.name)
   let resolvedCast = formatResolvedCastFromStore(characterRows)
   const panelByIndex = new Map(panels.map((p) => [p.panelIndex, p]))
@@ -329,7 +332,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
       })
       if (registered > 0) {
         enrolledThisChapter += registered
-        characterRows = charactersRepo.listCharactersBySeries(ctx.seriesSlug)
+        characterRows = castRepo.listCastMembersBySeries(ctx.seriesSlug)
         allNames = characterRows.map((c) => c.name)
         resolvedCast = formatResolvedCastFromStore(characterRows)
       }

@@ -1,22 +1,21 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
-import * as charactersRepo from '~/shared/db/repository/characters'
-import * as charRefsRepo from '~/shared/db/repository/characterReferences'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { upsertCharacterFace } from './castRegistry'
 import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
 import { mediaUrlOrNull } from '~/shared/storage/server'
-import type { CharacterRow } from '~/shared/db/schema'
+import type { CastMember } from '~/shared/db/schema'
 
 /** Attaches the primary reference image's resolved URL — same pattern as files.ts's `withUrl`. */
-const withUrl = (c: CharacterRow) => ({
+const withUrl = (c: CastMember) => ({
   ...c,
-  referenceUrl: mediaUrlOrNull(charRefsRepo.getPrimaryReference(c.id)?.assetId),
+  referenceUrl: mediaUrlOrNull(castRepo.getPrimaryRef(c.id)?.assetId),
 })
 
 function requireCharacter(id: number) {
-  const character = charactersRepo.getCharacter(id)
+  const character = castRepo.getCastMember(id)
   if (!character) throw new TRPCError({ code: 'NOT_FOUND', message: `No such character: ${id}` })
   return character
 }
@@ -35,11 +34,11 @@ export const charactersRouter = router({
       }),
     )
     .mutation(async ({ input: { referenceImagePath, ...values } }) => {
-      const character = charactersRepo.insertCharacter(values)
+      const character = castRepo.insertCastMember(values)
       if (referenceImagePath) {
         const asset = await importFile(referenceImagePath)
-        charRefsRepo.insertCharacterReference({
-          characterId: character.id,
+        castRepo.insertRef({
+          castMemberId: character.id,
           assetId: asset.id,
           label: 'face',
         })
@@ -86,8 +85,8 @@ export const charactersRouter = router({
     .mutation(async ({ input }) => {
       requireCharacter(input.characterId)
       const asset = await importFile(input.sourcePath)
-      return charRefsRepo.insertCharacterReference({
-        characterId: input.characterId,
+      return castRepo.insertRef({
+        castMemberId: input.characterId,
         assetId: asset.id,
         label: input.label ?? '',
       })
@@ -95,7 +94,7 @@ export const charactersRouter = router({
 
   list: publicProcedure
     .input(z.string())
-    .query(({ input }) => charactersRepo.listCharactersBySeries(input).map(withUrl)),
+    .query(({ input }) => castRepo.listCastMembersBySeries(input).map(withUrl)),
 
   get: publicProcedure.input(z.number()).query(({ input }) => withUrl(requireCharacter(input))),
 
@@ -103,27 +102,29 @@ export const charactersRouter = router({
     .input(z.object({ id: z.number(), name: z.string().optional(), description: z.string().optional() }))
     .mutation(({ input: { id, ...values } }) => {
       requireCharacter(id)
-      return withUrl(charactersRepo.updateCharacter(id, values)!)
+      return withUrl(castRepo.updateCastMember(id, values)!)
     }),
 
   remove: publicProcedure.input(z.number()).mutation(async ({ input: id }) => {
     requireCharacter(id)
-    // Delete the referencing rows before the assets they point to — deleting
-    // an asset while a character_references row still FKs into it would
-    // violate the constraint.
-    const assetIds = charRefsRepo.listReferencesByCharacter(id).map((r) => r.assetId)
-    charRefsRepo.deleteByCharacter(id)
-    charactersRepo.deleteCharacter(id)
+    // Delete every referencing row before the assets they point to — deleting
+    // an asset while any ref row still FKs into it fails the constraint. That
+    // includes the legacy tables until step 4 drops them (purgeLegacyRows).
+    const assetIds = castRepo.listRefs(id).map((r) => r.assetId)
+    castRepo.deleteRefsByCastMember(id)
+    castRepo.purgeLegacyRows(id)
+    castRepo.deleteCastMember(id)
     for (const assetId of assetIds) await deleteAsset(assetId)
     return true
   }),
 
   removeAll: publicProcedure.input(z.string()).mutation(async ({ input: seriesSlug }) => {
-    const characters = charactersRepo.listCharactersBySeries(seriesSlug)
+    const characters = castRepo.listCastMembersBySeries(seriesSlug)
     for (const character of characters) {
-      const assetIds = charRefsRepo.listReferencesByCharacter(character.id).map((r) => r.assetId)
-      charRefsRepo.deleteByCharacter(character.id)
-      charactersRepo.deleteCharacter(character.id)
+      const assetIds = castRepo.listRefs(character.id).map((r) => r.assetId)
+      castRepo.deleteRefsByCastMember(character.id)
+      castRepo.purgeLegacyRows(character.id)
+      castRepo.deleteCastMember(character.id)
       for (const assetId of assetIds) await deleteAsset(assetId)
     }
     return true
