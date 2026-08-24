@@ -4,6 +4,7 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { upsertCharacterFace } from './castRegistry'
+import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import type { CastMember } from '~/shared/db/schema'
@@ -91,6 +92,12 @@ export const charactersRouter = router({
         label: input.label ?? '',
       })
     }),
+
+  // Backfills vectors for references enrolled before embeddings existed, and
+  // re-derives every centroid. Idempotent; safe to hit repeatedly.
+  refreshEmbeddings: publicProcedure
+    .input(z.string())
+    .mutation(({ input: seriesSlug }) => refreshSeriesEmbeddings(seriesSlug)),
 
   list: publicProcedure
     .input(z.string())

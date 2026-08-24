@@ -63,6 +63,29 @@ export function listRefs(castMemberId: number): CastMemberRef[] {
     .all()
 }
 
+/** Every reference in a series, with its owning member — the whole gallery in one query. */
+export function listRefsBySeries(seriesSlug: string): (CastMemberRef & { seriesSlug: string })[] {
+  return getDb()
+    .select({
+      id: castMemberRefs.id,
+      castMemberId: castMemberRefs.castMemberId,
+      assetId: castMemberRefs.assetId,
+      label: castMemberRefs.label,
+      embedding: castMemberRefs.embedding,
+      chapterNumber: castMemberRefs.chapterNumber,
+      createdAt: castMemberRefs.createdAt,
+      seriesSlug: castMembers.seriesSlug,
+    })
+    .from(castMemberRefs)
+    .innerJoin(castMembers, eq(castMemberRefs.castMemberId, castMembers.id))
+    .where(eq(castMembers.seriesSlug, seriesSlug))
+    .all()
+}
+
+export function setRefEmbedding(id: number, embedding: Buffer | null): void {
+  getDb().update(castMemberRefs).set({ embedding }).where(eq(castMemberRefs.id, id)).run()
+}
+
 /**
  * One reference image for the LLM vision prompt, which inlines a single face per
  * character — N references would multiply the image tokens on every vision call.

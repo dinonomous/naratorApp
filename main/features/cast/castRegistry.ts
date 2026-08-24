@@ -1,6 +1,7 @@
 import fsp from 'fs/promises'
 import sharp from 'sharp'
 import { enrollCharacterFromPanels, formatCharacterDescription } from './castEnroll'
+import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { normalizedBoxToPanelBox, type Box } from '~/shared/media/panelGeometry'
 import { panelCropFile } from '~/shared/media/panelImage'
 import { importFile, deleteAsset, resolvePath, tmpFile } from '~/shared/storage'
@@ -102,6 +103,16 @@ export async function upsertCharacterFace(input: {
     label: input.label ?? 'face',
     chapterNumber: input.chapterNumber ?? input.firstSeenChapter ?? 0,
   })
+
+  // Best-effort: the ONNX encoder is a large local file that isn't in the repo,
+  // so it can legitimately be absent. A missing model must not fail an
+  // enrolment that otherwise succeeded — the vectors are recoverable at any
+  // time by re-running refreshSeriesEmbeddings, the reference image is not.
+  try {
+    await refreshSeriesEmbeddings(input.seriesSlug)
+  } catch (err) {
+    console.warn(`[Cast Registry] Face embeddings not updated: ${(err as Error).message}`)
+  }
   return member
 }
 
