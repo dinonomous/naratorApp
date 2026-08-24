@@ -85,6 +85,13 @@
       "when": 1787607804454,
       "tag": "0011_minor_black_widow",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1787608751639,
+      "tag": "0012_famous_microchip",
+      "breakpoints": true
     }
   ]
 }

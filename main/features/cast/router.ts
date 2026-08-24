@@ -114,12 +114,11 @@ export const charactersRouter = router({
 
   remove: publicProcedure.input(z.number()).mutation(async ({ input: id }) => {
     requireCharacter(id)
-    // Delete every referencing row before the assets they point to — deleting
-    // an asset while any ref row still FKs into it fails the constraint. That
-    // includes the legacy tables until step 4 drops them (purgeLegacyRows).
+    // Delete the referencing rows before the assets they point to — deleting
+    // an asset while a cast_member_refs row still FKs into it would violate
+    // the constraint.
     const assetIds = castRepo.listRefs(id).map((r) => r.assetId)
     castRepo.deleteRefsByCastMember(id)
-    castRepo.purgeLegacyRows(id)
     castRepo.deleteCastMember(id)
     for (const assetId of assetIds) await deleteAsset(assetId)
     return true
@@ -130,7 +129,6 @@ export const charactersRouter = router({
     for (const character of characters) {
       const assetIds = castRepo.listRefs(character.id).map((r) => r.assetId)
       castRepo.deleteRefsByCastMember(character.id)
-      castRepo.purgeLegacyRows(character.id)
       castRepo.deleteCastMember(character.id)
       for (const assetId of assetIds) await deleteAsset(assetId)
     }

@@ -312,53 +312,7 @@ export type NewChapterRange = typeof chapterRanges.$inferInsert
 
 // --- Characters ---------------------------------------------------------------
 
-export const characters = sqliteTable(
-  'characters',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    seriesSlug: text('series_slug')
-      .notNull()
-      .references(() => series.slug),
-    name: text('name').notNull(),
-    description: text('description').notNull().default(''),
-    firstSeenChapter: integer('first_seen_chapter').notNull().default(0),
-    firstSeenPanel: integer('first_seen_panel').notNull().default(0),
-    ...timestamps,
-  },
-  (t) => [
-    uniqueIndex('characters_series_slug_name_unique').on(t.seriesSlug, t.name),
-    index('characters_series_slug_idx').on(t.seriesSlug),
-  ],
-)
-
-export type CharacterRow = typeof characters.$inferSelect
-export type NewCharacterRow = typeof characters.$inferInsert
-
-/**
- * Replaces `Character.face_base64`. A character can have several reference
- * images (front/side/expressions/…); the data migration produces exactly one
- * per character, matching today's single-face storage.
- */
-export const characterReferences = sqliteTable(
-  'character_references',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    characterId: integer('character_id')
-      .notNull()
-      .references(() => characters.id),
-    assetId: text('asset_id')
-      .notNull()
-      .references(() => assets.id),
-    label: text('label').notNull().default(''),
-    ...timestamps,
-  },
-  (t) => [index('character_references_character_id_idx').on(t.characterId)],
-)
-
-export type CharacterReference = typeof characterReferences.$inferSelect
-export type NewCharacterReference = typeof characterReferences.$inferInsert
-
-// --- Cast (replaces characters + character_references) -------------------------
+// --- Cast ---------------------------------------------------------------------
 
 /**
  * Replacement for `characters`, carrying the CV identification data the old
