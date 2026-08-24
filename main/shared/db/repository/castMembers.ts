@@ -1,0 +1,83 @@
+import { and, desc, eq } from 'drizzle-orm'
+import { getDb } from '../index'
+import {
+  castMemberRefs,
+  castMembers,
+  type CastMember,
+  type CastMemberRef,
+  type NewCastMember,
+  type NewCastMemberRef,
+} from '../schema'
+
+/**
+ * Replaces repository/characters.ts + repository/characterReferences.ts. Both
+ * old modules stay in place until the old tables are dropped, so a half-migrated
+ * tree still compiles and the cutover can be reverted per call site.
+ */
+
+export function insertCastMember(values: NewCastMember): CastMember {
+  return getDb().insert(castMembers).values(values).returning().get()
+}
+
+export function getCastMember(id: number): CastMember | undefined {
+  return getDb().select().from(castMembers).where(eq(castMembers.id, id)).get()
+}
+
+export function getCastMemberByName(seriesSlug: string, name: string): CastMember | undefined {
+  return getDb()
+    .select()
+    .from(castMembers)
+    .where(and(eq(castMembers.seriesSlug, seriesSlug), eq(castMembers.name, name)))
+    .get()
+}
+
+export function listCastMembersBySeries(seriesSlug: string): CastMember[] {
+  return getDb().select().from(castMembers).where(eq(castMembers.seriesSlug, seriesSlug)).all()
+}
+
+export function updateCastMember(
+  id: number,
+  values: Partial<Omit<NewCastMember, 'id' | 'seriesSlug'>>,
+): CastMember | undefined {
+  return getDb().update(castMembers).set(values).where(eq(castMembers.id, id)).returning().get()
+}
+
+/** Deletes only the member row — caller cleans up its refs/assets. */
+export function deleteCastMember(id: number): void {
+  getDb().delete(castMembers).where(eq(castMembers.id, id)).run()
+}
+
+// --- references ---------------------------------------------------------------
+
+export function insertRef(values: NewCastMemberRef): CastMemberRef {
+  return getDb().insert(castMemberRefs).values(values).returning().get()
+}
+
+export function listRefs(castMemberId: number): CastMemberRef[] {
+  return getDb()
+    .select()
+    .from(castMemberRefs)
+    .where(eq(castMemberRefs.castMemberId, castMemberId))
+    .all()
+}
+
+/**
+ * One reference image for the LLM vision prompt, which inlines a single face per
+ * character — N references would multiply the image tokens on every vision call.
+ * The CV matcher wants `listRefs` instead. Same table, two deliberately
+ * different queries; don't collapse them.
+ */
+export function getPrimaryRef(castMemberId: number): CastMemberRef | undefined {
+  return getDb()
+    .select()
+    .from(castMemberRefs)
+    .where(eq(castMemberRefs.castMemberId, castMemberId))
+    .orderBy(desc(castMemberRefs.id))
+    .limit(1)
+    .get()
+}
+
+/** Row delete only — delete each ref's `assetId` via storage first, this doesn't. */
+export function deleteRefsByCastMember(castMemberId: number): void {
+  getDb().delete(castMemberRefs).where(eq(castMemberRefs.castMemberId, castMemberId)).run()
+}

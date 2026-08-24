@@ -1,5 +1,5 @@
 import { getDb } from '../db'
-import { artifacts, assets, chapterRanges, chapters, characterReferences, series } from '../db/schema'
+import { artifacts, assets, castMemberRefs, chapterRanges, chapters, characterReferences, series } from '../db/schema'
 import { deleteAsset, importFile } from './index'
 import type { Asset } from '../db/schema'
 
@@ -45,7 +45,14 @@ export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: str
   // anymore (live crop / scratch wav), so any left over from before that
   // change is genuinely orphaned and this sweep is what reclaims that space.
   collect(db.select({ assetId: artifacts.assetId }).from(artifacts).all())
+  // BOTH cast tables are read during the characters -> cast_members cutover.
+  // These hold the same asset ids (backfillCastMembers.js copies them), so the
+  // union is redundant while both exist — and that redundancy is the point: a
+  // sweep that reads only one of them deletes every character face image the
+  // moment the other becomes the live table. Drop the `characterReferences`
+  // line together with the table itself, not before.
   collect(db.select({ assetId: characterReferences.assetId }).from(characterReferences).all())
+  collect(db.select({ assetId: castMemberRefs.assetId }).from(castMemberRefs).all())
   collect(db.select({ assetId: series.thumbnailAssetId }).from(series).all())
   collect(db.select({ assetId: series.endCreditsAssetId }).from(series).all())
   collect(db.select({ assetId: chapters.videoAssetId }).from(chapters).all())

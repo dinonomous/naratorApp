@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { blob, index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 /**
  * Drizzle table definitions. This is the single source of truth for the schema.
@@ -357,6 +357,91 @@ export const characterReferences = sqliteTable(
 
 export type CharacterReference = typeof characterReferences.$inferSelect
 export type NewCharacterReference = typeof characterReferences.$inferInsert
+
+// --- Cast (replaces characters + character_references) -------------------------
+
+/**
+ * Replacement for `characters`, carrying the CV identification data the old
+ * table has nowhere to put. Same identity fields, plus a cached face centroid.
+ *
+ * `centroid` is the mean of this member's centred reference embeddings — the
+ * scoring that measurably beat both a single reference and max-over-references
+ * (see cv-character-id/PLAN.md "Phase 0 result"). It is a **cache, not a source
+ * of truth**: the truth is the per-reference vectors in `cast_member_refs`.
+ *
+ * `centroidMean` is stored beside it and is not optional. Centring subtracts a
+ * corpus mean and renormalizes, so a centroid is only comparable against the
+ * exact mean it was derived from — a bare centroid silently drifts as the
+ * gallery grows. Duplicating the mean per member (a few KB across a series)
+ * buys self-describing rows and avoids a third table.
+ *
+ * `embeddingModel` invalidates everything above when the encoder changes. A
+ * swap (e.g. CLIP -> a Danbooru-trained encoder) makes every stored vector
+ * meaningless, and without this tag the failure is silent: plausible numbers,
+ * wrong names.
+ */
+export const castMembers = sqliteTable(
+  'cast_members',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    seriesSlug: text('series_slug')
+      .notNull()
+      .references(() => series.slug),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    firstSeenChapter: integer('first_seen_chapter').notNull().default(0),
+    firstSeenPanel: integer('first_seen_panel').notNull().default(0),
+    /** Float32LE bytes. Null until the member has at least one embedded reference. */
+    centroid: blob('centroid', { mode: 'buffer' }),
+    /** Float32LE bytes: the corpus mean `centroid` was centred against. */
+    centroidMean: blob('centroid_mean', { mode: 'buffer' }),
+    embeddingModel: text('embedding_model'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('cast_members_series_slug_name_unique').on(t.seriesSlug, t.name),
+    index('cast_members_series_slug_idx').on(t.seriesSlug),
+  ],
+)
+
+export type CastMember = typeof castMembers.$inferSelect
+export type NewCastMember = typeof castMembers.$inferInsert
+
+/**
+ * Replacement for `character_references`. One row per reference face image.
+ *
+ * `assetId` stays a real, queryable column rather than being folded into a JSON
+ * blob on `cast_members`: `sweepOrphanedAssets()` finds live assets by selecting
+ * `assetId` from every owning table, so a reference the sweep can't see is a
+ * face image deleted at next startup. That constraint is why this is a separate
+ * table at all.
+ *
+ * `chapterNumber` records where the reference came from, so a character whose
+ * art drifts across a long series can carry several references from different
+ * points rather than one averaged-out face.
+ */
+export const castMemberRefs = sqliteTable(
+  'cast_member_refs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    castMemberId: integer('cast_member_id')
+      .notNull()
+      .references(() => castMembers.id),
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => assets.id),
+    /** Free text: 'front' | 'profile' | 'face' | …, whatever enrolment records. */
+    label: text('label').notNull().default(''),
+    /** Float32LE bytes, uncentred. Null until embedded. */
+    embedding: blob('embedding', { mode: 'buffer' }),
+    chapterNumber: integer('chapter_number').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index('cast_member_refs_cast_member_id_idx').on(t.castMemberId)],
+)
+
+export type CastMemberRef = typeof castMemberRefs.$inferSelect
+export type NewCastMemberRef = typeof castMemberRefs.$inferInsert
 
 // --- Story memory & chapter summaries -----------------------------------------
 
