@@ -26,6 +26,21 @@ export function listByPanel(panelId: number): PanelFace[] {
   return getDb().select().from(panelFaces).where(eq(panelFaces.panelId, panelId)).all()
 }
 
+export function getById(id: number): PanelFace | undefined {
+  return getDb().select().from(panelFaces).where(eq(panelFaces.id, id)).get()
+}
+
+/**
+ * Manual correction path: the renderer lets a user click a detected face and
+ * assign/confirm its identity directly, rather than waiting for castId to
+ * re-run over the whole chapter. Only `name` changes — `best`/`gap`/
+ * `detectConf` stay as the model's original record of what it actually
+ * thought, which is what makes a bad threshold diagnosable later.
+ */
+export function setName(id: number, name: string): void {
+  getDb().update(panelFaces).set({ name }).where(eq(panelFaces.id, id)).run()
+}
+
 /** All faces for many panels in one query — the chapter view needs every panel's boxes at once. */
 export function listByPanelIds(panelIds: number[]): Map<number, PanelFace[]> {
   const byPanel = new Map<number, PanelFace[]>()

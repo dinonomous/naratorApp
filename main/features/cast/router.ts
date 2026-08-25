@@ -3,11 +3,12 @@ import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
+import * as panelsRepo from '~/shared/db/repository/panels'
+import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import { upsertCharacterFace } from './castRegistry'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { identifyPanel } from './faceMatch'
 import { castIdStage } from './castIdentify'
-import * as chaptersRepo2 from '~/shared/db/repository/chapters'
 import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import type { CastMember } from '~/shared/db/schema'
@@ -123,7 +124,7 @@ export const charactersRouter = router({
   identifyChapter: publicProcedure
     .input(z.number())
     .mutation(async ({ input: chapterId }) => {
-      const chapter = chaptersRepo2.getChapter(chapterId)
+      const chapter = chaptersRepo.getChapter(chapterId)
       if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
       await castIdStage({
         chapterId,
@@ -132,6 +133,55 @@ export const charactersRouter = router({
         signal: new AbortController().signal,
       })
       return { ok: true }
+    }),
+
+  // Click-to-correct for a face the castId stage already detected: the box is
+  // castId's own (panel-crop-relative) coordinates, shifted back into the
+  // chapter's raw-image space and run through the same upsertCharacterFace path
+  // createFromChapterBbox uses. This is now the ONLY way to tag a character
+  // from the renderer — the old "draw a box on the raw image" flow is gone,
+  // since castId already finds every face; re-drawing one by hand was
+  // redundant. `panel_faces.name` is updated in the same call, so the box
+  // renders as confirmed immediately, without waiting for castId to re-run.
+  assignDetectedFace: publicProcedure
+    .input(
+      z.object({
+        faceId: z.number(),
+        name: z.string(),
+        description: z.string().optional(),
+        mode: z.enum(['replace', 'add']).optional(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const face = panelFacesRepo.getById(input.faceId)
+      if (!face) throw new TRPCError({ code: 'NOT_FOUND', message: `No such detected face: ${input.faceId}` })
+      const panel = panelsRepo.getPanel(face.panelId)
+      if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${face.panelId}` })
+      const chapter = chaptersRepo.getChapter(panel.chapterId)
+      if (!chapter?.rawImageAssetId) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
+      }
+      const rawImagePath = resolvePath(chapter.rawImageAssetId)
+      if (!rawImagePath) throw new TRPCError({ code: 'NOT_FOUND', message: 'Raw image asset missing on disk' })
+
+      // panel_faces coordinates are relative to the panel crop (see
+      // schema.ts's panelFaces doc comment); shift by the panel's own offset
+      // in the raw image to get the space upsertCharacterFace expects.
+      const bx1 = panel.bboxX1 ?? 0
+      const by1 = panel.bboxY1 ?? 0
+
+      const member = await upsertCharacterFace({
+        seriesSlug: chapter.seriesSlug,
+        rawImagePath,
+        bbox: { x1: bx1 + face.x1, y1: by1 + face.y1, x2: bx1 + face.x2, y2: by1 + face.y2 },
+        name: input.name,
+        description: input.description,
+        mode: input.mode,
+        chapterNumber: chapter.chapterNumber,
+      })
+
+      panelFacesRepo.setName(input.faceId, input.name)
+      return withUrl(member)
     }),
 
   list: publicProcedure

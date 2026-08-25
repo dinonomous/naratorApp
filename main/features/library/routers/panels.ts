@@ -62,7 +62,7 @@ export const panelsRouter = router({
         panelWidth: (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0),
         panelHeight: (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0),
         faces: (facesByPanel.get(panel.id) ?? []).map((f) => ({
-          x1: f.x1, y1: f.y1, x2: f.x2, y2: f.y2,
+          id: f.id, x1: f.x1, y1: f.y1, x2: f.x2, y2: f.y2,
           name: f.name, best: f.best, gap: f.gap, detectConf: f.detectConf,
         })),
       }

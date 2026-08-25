@@ -140,12 +140,10 @@ export default function ChapterWorkspacePage() {
           <aside className="w-[clamp(20rem,28%,32rem)] shrink-0">
             <RawImageBboxCanvas
               imageUrl={chapter.rawImageUrl}
-              seriesSlug={slug}
               chapterId={chapter.id}
               panels={panels}
-              characters={characters}
+              characterCount={characters.length}
               onPanelsChanged={refetchPanels}
-              onCharacterSaved={refetchCharacters}
             />
           </aside>
         )}
@@ -202,10 +200,14 @@ export default function ChapterWorkspacePage() {
                     panel={p}
                     seriesSlug={slug}
                     chapterNumber={chapterNumber}
+                    characters={characters}
                     onDeleted={() => refetchPanels()}
                     onNarrationSaved={async () => {
                       setVideoStale(true)
                       await refetchPanels()
+                    }}
+                    onFaceAssigned={async () => {
+                      await Promise.all([refetchPanels(), refetchCharacters()])
                     }}
                   />
                 ))}

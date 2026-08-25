@@ -9,7 +9,6 @@ import {
   MousePointer2,
   Trash2,
   Undo2,
-  UserRoundPlus,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -27,8 +26,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { cn } from '@/lib/utils'
 import { getTrpc } from '@/lib/trpc'
-import type { RouterOutputs } from '@/lib/trpcTypes'
-import { FaceTagMenu } from './FaceTagMenu'
 import {
   clientToNat,
   normalizeBox,
@@ -51,7 +48,7 @@ export type BboxPanel = {
   bboxY2: number | null
 }
 
-type Mode = 'idle' | 'draw' | 'char'
+type Mode = 'idle' | 'draw'
 
 type DragState =
   | { kind: 'draft'; start: { x: number; y: number } }
@@ -83,13 +80,6 @@ const MODES = [
     icon: Frame,
     hint: 'Drag on the image to draw panel boxes · Esc when done',
   },
-  {
-    id: 'char' as const,
-    label: 'Character',
-    shortcut: 'C',
-    icon: UserRoundPlus,
-    hint: 'Drag a box around a character’s face, then name them',
-  },
 ]
 
 const ZOOM_MIN = 1
@@ -111,17 +101,8 @@ function SizeTag({ box, className }: { box: Box; className?: string }) {
   )
 }
 
-function DraftRect({
-  box,
-  natSize,
-  variant,
-  showSize = false,
-}: {
-  box: Box
-  natSize: NatSize
-  variant: 'panel' | 'character' | 'pendingCharacter'
-  showSize?: boolean
-}) {
+/** Live preview rectangle while a panel box is being dragged out. */
+function DraftRect({ box, natSize, showSize = false }: { box: Box; natSize: NatSize; showSize?: boolean }) {
   const n = normalizeBox(box)
   const style: React.CSSProperties = {
     position: 'absolute',
@@ -131,49 +112,9 @@ function DraftRect({
     height: pct(n.y2 - n.y1, natSize.h),
     pointerEvents: 'none',
   }
-  const cls =
-    variant === 'panel'
-      ? 'border-2 border-dashed border-amber-400 bg-amber-400/20'
-      : variant === 'character'
-        ? 'border-2 border-dashed border-violet-400 bg-violet-400/20'
-        : 'border-2 border-solid border-violet-400 bg-violet-400/10 ring-2 ring-violet-400/30'
   return (
-    <div style={style} className={cls}>
+    <div style={style} className="border-2 border-dashed border-amber-400 bg-amber-400/20">
       {showSize && <SizeTag box={n} />}
-    </div>
-  )
-}
-
-/** Square thumbnail of a bbox region, cropped purely with background-position. */
-export function CropPreview({
-  imageUrl,
-  box,
-  natSize,
-  size = 72,
-}: {
-  imageUrl: string
-  box: Box
-  natSize: NatSize
-  size?: number
-}) {
-  const n = normalizeBox(box)
-  const { w, h } = boxSize(n)
-  if (!w || !h || !natSize.w) return null
-  const scale = size / Math.max(w, h)
-  return (
-    <div
-      className="shrink-0 overflow-hidden rounded-md border bg-muted"
-      style={{ width: size, height: size }}
-    >
-      <div
-        className="h-full w-full"
-        style={{
-          backgroundImage: `url(${imageUrl})`,
-          backgroundRepeat: 'no-repeat',
-          backgroundSize: `${natSize.w * scale}px ${natSize.h * scale}px`,
-          backgroundPosition: `${(size - w * scale) / 2 - n.x1 * scale}px ${(size - h * scale) / 2 - n.y1 * scale}px`,
-        }}
-      />
     </div>
   )
 }
@@ -185,23 +126,26 @@ export function CropPreview({
  * natural (full-resolution) image pixels; percentages keep the overlay
  * pixel-aligned with the `<img>` regardless of its rendered CSS size — which is
  * also what lets the zoom control simply resize the wrapper.
+ *
+ * Character tagging does NOT live here. It used to (drag a box on the raw
+ * image, name it), but the castId pipeline stage now finds every face and its
+ * bbox automatically — hand-drawing a duplicate box was redundant work. That
+ * interaction now lives on the castId boxes themselves, in the panel gallery
+ * (see FaceBoxOverlay + PanelCard), where the model's own detections are
+ * click-to-correct instead of re-detected by hand.
  */
 export function RawImageBboxCanvas({
   imageUrl,
-  seriesSlug,
   chapterId,
   panels,
-  characters = [],
+  characterCount = 0,
   onPanelsChanged,
-  onCharacterSaved,
 }: {
   imageUrl: string
-  seriesSlug: string
   chapterId: number
   panels: BboxPanel[]
-  characters?: RouterOutputs['characters']['list']
+  characterCount?: number
   onPanelsChanged: () => void | Promise<void>
-  onCharacterSaved?: () => void | Promise<void>
 }) {
   const imgRef = useRef<HTMLImageElement>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -220,11 +164,6 @@ export function RawImageBboxCanvas({
   const [hovered, setHovered] = useState<number | null>(null)
   const [mode, setMode] = useState<Mode>('idle')
   const [draft, setDraft] = useState<Box | null>(null)
-  const [pendingChar, setPendingChar] = useState<Box | null>(null)
-  // Where the pointer let go — anchors the FaceTagMenu popup to the click,
-  // not to the box (a tall/wide box would put a corner-anchored menu far
-  // from where the user is actually looking).
-  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null)
 
   const [zoom, setZoom] = useState(1)
   const [showBoxes, setShowBoxes] = useState(true)
@@ -233,7 +172,6 @@ export function RawImageBboxCanvas({
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [savingChar, setSavingChar] = useState(false)
 
   // Merge server panels into local state, preserving any not-yet-saved edit.
   useEffect(() => {
@@ -269,13 +207,11 @@ export function RawImageBboxCanvas({
   const switchMode = (next: Mode) => {
     setMode(next)
     setDraft(null)
-    setPendingChar(null)
-    setMenuAnchor(null)
     if (next !== 'idle') setSelected(null)
   }
 
   const beginDraft = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mode === 'idle' || pendingChar || !imgRef.current) return
+    if (mode === 'idle' || !imgRef.current) return
     const rect = imgRef.current.getBoundingClientRect()
     const start = clientToNat(e.clientX, e.clientY, rect, natSize)
     dragRef.current = { kind: 'draft', start }
@@ -348,7 +284,7 @@ export function RawImageBboxCanvas({
     }
   }
 
-  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+  const onPointerUp = () => {
     const drag = dragRef.current
     dragRef.current = null
     if (!drag) return
@@ -361,10 +297,6 @@ export function RawImageBboxCanvas({
         // Draw mode stays armed so a whole chapter can be boxed without
         // re-arming the tool between panels; Esc (or Select) exits.
         if (mode === 'draw') void createPanel(box)
-        else if (mode === 'char') {
-          setPendingChar(box)
-          setMenuAnchor({ x: e.clientX, y: e.clientY })
-        }
       } else if (draggedRef.current) {
         toast.info(`Box too small — needs at least ${MIN_BOX_SIZE}px on each side`)
       }
@@ -450,52 +382,7 @@ export function RawImageBboxCanvas({
     }
   }
 
-  /** Shared by both FaceTagMenu branches — only `name`/`description`/`mode` differ. */
-  const submitFaceTag = async (
-    name: string,
-    description: string | undefined,
-    mode: 'replace' | 'add',
-    successMessage: string,
-  ) => {
-    if (!pendingChar) return
-    setSavingChar(true)
-    try {
-      const box = normalizeBox(pendingChar)
-      await getTrpc().characters.createFromChapterBbox.mutate({
-        seriesSlug,
-        chapterId,
-        name,
-        description,
-        mode,
-        bbox: { x1: Math.round(box.x1), y1: Math.round(box.y1), x2: Math.round(box.x2), y2: Math.round(box.y2) },
-      })
-      toast.success(successMessage)
-      setPendingChar(null)
-      setMenuAnchor(null)
-      setMode('idle')
-      await onCharacterSaved?.()
-    } catch (err) {
-      toast.error('Failed to save reference', { description: String(err) })
-    } finally {
-      setSavingChar(false)
-    }
-  }
-
-  // 'add': keeps the character's existing name/description untouched — this
-  // crop is only ever a new reference image for them, never a rename.
-  const pickExistingCharacter = (character: RouterOutputs['characters']['list'][number]) =>
-    submitFaceTag(character.name, undefined, 'add', `Added a reference to “${character.name}”`)
-
-  const createNewCharacter = (name: string, description: string) =>
-    submitFaceTag(name, description || undefined, 'replace', `Saved character “${name}”`)
-
-  const cancelCharacter = () => {
-    setPendingChar(null)
-    setMenuAnchor(null)
-    setMode('idle')
-  }
-
-  // Keyboard shortcuts. Typing in the character form must never trigger these.
+  // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
@@ -503,8 +390,7 @@ export function RawImageBboxCanvas({
         el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
 
       if (e.key === 'Escape') {
-        if (pendingChar) cancelCharacter()
-        else if (mode !== 'idle') switchMode('idle')
+        if (mode !== 'idle') switchMode('idle')
         else setSelected(null)
         return
       }
@@ -519,7 +405,6 @@ export function RawImageBboxCanvas({
 
       if (e.key === 'v' || e.key === 'V') return switchMode('idle')
       if (e.key === 'b' || e.key === 'B') return switchMode('draw')
-      if (e.key === 'c' || e.key === 'C') return switchMode('char')
 
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected !== null) {
         e.preventDefault()
@@ -538,12 +423,11 @@ export function RawImageBboxCanvas({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, selected, pendingChar, dirty, bboxes, natSize])
+  }, [mode, selected, dirty, bboxes, natSize])
 
   const dirtyCount = dirty.size
   const selectedPanel = selected !== null ? panels.find((p) => p.id === selected) : undefined
   const activeMode = MODES.find((m) => m.id === mode)!
-  const hint = pendingChar ? 'Pick who this is in the popup — Esc discards the crop' : activeMode.hint
   const drawing = mode !== 'idle'
 
   return (
@@ -563,7 +447,6 @@ export function RawImageBboxCanvas({
                   variant="ghost"
                   aria-pressed={active}
                   title={`${m.label} (${m.shortcut})`}
-                  disabled={!!pendingChar && m.id !== 'char'}
                   onClick={() => switchMode(m.id)}
                   className={cn(
                     'h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground',
@@ -647,9 +530,9 @@ export function RawImageBboxCanvas({
               <Badge variant="outline" className="font-mono">
                 {panels.length} {panels.length === 1 ? 'panel' : 'panels'}
               </Badge>
-              {characters.length > 0 && (
+              {characterCount > 0 && (
                 <Badge variant="outline" className="font-mono">
-                  {characters.length} {characters.length === 1 ? 'character' : 'characters'}
+                  {characterCount} {characterCount === 1 ? 'character' : 'characters'}
                 </Badge>
               )}
             </>
@@ -679,25 +562,8 @@ export function RawImageBboxCanvas({
           )}
         </div>
 
-        <p className="text-[11px] leading-tight text-muted-foreground">{hint}</p>
+        <p className="text-[11px] leading-tight text-muted-foreground">{activeMode.hint}</p>
       </div>
-
-      {/* Face-tag popup: portaled to <body>, positioned at the pointer that
-          finished the box — replaces what used to be an inline name/desc
-          strip pinned under the toolbar. */}
-      {pendingChar && menuAnchor && (
-        <FaceTagMenu
-          anchor={menuAnchor}
-          imageUrl={imageUrl}
-          box={pendingChar}
-          natSize={natSize}
-          characters={characters}
-          busy={savingChar}
-          onPickExisting={pickExistingCharacter}
-          onCreateNew={createNewCharacter}
-          onClose={cancelCharacter}
-        />
-      )}
 
       {/* ── Image + overlay ─────────────────────────────────────── */}
       <div className="custom-scrollbar relative flex-1 overflow-auto bg-muted/10 p-2">
@@ -706,7 +572,7 @@ export function RawImageBboxCanvas({
           style={{
             width: `${zoom * 100}%`,
             touchAction: 'none',
-            cursor: drawing && !pendingChar ? 'crosshair' : 'default',
+            cursor: drawing ? 'crosshair' : 'default',
           }}
           onPointerDown={beginDraft}
           onPointerMove={onPointerMove}
@@ -792,10 +658,7 @@ export function RawImageBboxCanvas({
               )
             })}
 
-          {draft && (
-            <DraftRect box={draft} natSize={natSize} variant={mode === 'char' ? 'character' : 'panel'} showSize />
-          )}
-          {pendingChar && <DraftRect box={pendingChar} natSize={natSize} variant="pendingCharacter" />}
+          {draft && <DraftRect box={draft} natSize={natSize} showSize />}
 
           {adding && (
             <div className="absolute inset-0 flex items-center justify-center rounded-md bg-background/60 text-sm text-muted-foreground backdrop-blur-[1px]">

@@ -6,8 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { CropPreview } from './RawImageBboxCanvas'
-import type { Box, NatSize } from './bboxGeometry'
+import { normalizeBox, boxSize, type Box, type NatSize } from './bboxGeometry'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type CastMember = RouterOutputs['characters']['list'][number]
@@ -16,20 +15,55 @@ const MENU_W = 288 // px — must match the w-72 below; used for viewport clampi
 const MENU_MAX_H = 420
 
 /**
- * Floating picker shown at the pointer when a face box is drawn: "who is
+ * Square thumbnail of a bbox region, cropped purely with background-position.
+ * Private to this file — its only consumer used to be the old raw-image
+ * "draw a character box" flow; now it's just the header preview here.
+ */
+function CropPreview({
+  imageUrl,
+  box,
+  natSize,
+  size = 72,
+}: {
+  imageUrl: string
+  box: Box
+  natSize: NatSize
+  size?: number
+}) {
+  const n = normalizeBox(box)
+  const { w, h } = boxSize(n)
+  if (!w || !h || !natSize.w) return null
+  const scale = size / Math.max(w, h)
+  return (
+    <div className="shrink-0 overflow-hidden rounded-md border bg-muted" style={{ width: size, height: size }}>
+      <div
+        className="h-full w-full"
+        style={{
+          backgroundImage: `url(${imageUrl})`,
+          backgroundRepeat: 'no-repeat',
+          backgroundSize: `${natSize.w * scale}px ${natSize.h * scale}px`,
+          backgroundPosition: `${(size - w * scale) / 2 - n.x1 * scale}px ${(size - h * scale) / 2 - n.y1 * scale}px`,
+        }}
+      />
+    </div>
+  )
+}
+
+/**
+ * Floating picker shown at the pointer when a face box is clicked: "who is
  * this" as a left-click popup rather than a form. It is a context menu in
  * spirit (dismisses on outside-click/Escape, portaled above everything,
- * pinned to the click point) but triggered by finishing a drag, not a
+ * pinned to the click point) but triggered by a left click, not a
  * right-click, and its options are character cards, not a text list — an
  * existing character is exactly this face, one click; a new one is a second
  * step, not the default.
  *
- * The one thing it deliberately does NOT own is Escape — the parent canvas's
- * existing global keydown handler already discards `pendingChar` on Escape,
- * and duplicating that listener here just risks two competing state updates
- * for one keystroke. Outside-click, which the parent has no DOM access to
- * (this is portaled to `document.body`, outside the canvas subtree), is the
- * one dismissal path only this component can implement.
+ * Owns both of its own dismissal paths (Escape and outside-click) rather than
+ * leaning on a parent's global keydown handler — it used to rely on one
+ * (RawImageBboxCanvas's), and when the character-tagging entry point moved to
+ * the panel gallery (PanelCard, which has no such listener) that assumption
+ * silently broke Escape. A portaled popup shouldn't depend on what a
+ * particular caller happens to wire up elsewhere in the tree.
  */
 export function FaceTagMenu({
   anchor,
@@ -41,6 +75,8 @@ export function FaceTagMenu({
   onPickExisting,
   onCreateNew,
   onClose,
+  subtitle = 'Pick who this is, or add someone new',
+  highlightName = null,
 }: {
   /** Viewport coordinates (clientX/clientY) of the pointer-up that finished the box. */
   anchor: { x: number; y: number }
@@ -52,6 +88,14 @@ export function FaceTagMenu({
   onPickExisting: (character: CastMember) => void
   onCreateNew: (name: string, description: string) => void
   onClose: () => void
+  /** Overrides the header's second line — e.g. what the model already guessed. */
+  subtitle?: string
+  /**
+   * Rings the matching character card, so re-opening a face the model already
+   * has an opinion on shows which card that opinion maps to, before the user
+   * touches anything.
+   */
+  highlightName?: string | null
 }) {
   const [view, setView] = useState<'pick' | 'create'>('pick')
   const [query, setQuery] = useState('')
@@ -64,6 +108,18 @@ export function FaceTagMenu({
     if (view === 'pick') searchRef.current?.focus()
     else nameRef.current?.focus()
   }, [view])
+
+  // Escape always cancels, including while typing in the search/name field —
+  // it's the one shortcut that means "never mind" rather than "do a thing",
+  // so unlike every other keyboard shortcut in this app it isn't suppressed
+  // by focus being in a text input.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   const filtered = characters.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase()))
 
@@ -91,7 +147,7 @@ export function FaceTagMenu({
               {view === 'pick' ? 'Tag this face' : 'New character'}
             </p>
             <p className="truncate text-[11px] leading-tight text-muted-foreground">
-              {view === 'pick' ? 'Pick who this is, or add someone new' : 'Named from this crop'}
+              {view === 'pick' ? subtitle : 'Named from this crop'}
             </p>
           </div>
         </div>
@@ -133,7 +189,10 @@ export function FaceTagMenu({
                   type="button"
                   disabled={busy}
                   onClick={() => onPickExisting(c)}
-                  className="flex w-full items-center gap-2.5 rounded-md border p-2 text-left transition-colors hover:border-primary/50 hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+                  className={cn(
+                    'flex w-full items-center gap-2.5 rounded-md border p-2 text-left transition-colors hover:border-primary/50 hover:bg-accent disabled:pointer-events-none disabled:opacity-50',
+                    c.name === highlightName && 'border-primary/60 bg-primary/5 ring-1 ring-primary/30',
+                  )}
                 >
                   {c.referenceUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
