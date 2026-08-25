@@ -44,6 +44,16 @@ whom, you do not have an identifier.
 - Never merge two identifiers. A rank and the faction it belongs to are separate facts.
 - Once the page establishes one, keep using it in later panels where nobody repeats it. Check
   ## Prior panels before falling back to a description.
+- Some panels arrive with characters ALREADY TAGGED: a green box drawn over a face with that
+  character's name printed under it. Those tags come from a face-matching step that ran before you,
+  not from the artwork.
+  - The tag IS the identifier for that figure. Use the printed name and do not second-guess it.
+  - NEVER describe the tag itself. The green box and its label are not in the comic. Do not write
+    "a green box appears", do not mention a name being labelled, do not treat the tag as a sign,
+    caption, or on-page text. Describe only what the drawing under it shows.
+  - An untagged face means the matcher was NOT CONFIDENT — not that the figure is a stranger. Fall
+    back to the normal rules below for anyone untagged: the page's own wording first, then the
+    reference faces, then description. A panel with no tags at all is completely normal.
 - Attached reference faces let you put a library name to a face that clearly matches. The library
   is often empty early in a series; that is normal, and never a reason to strip identity out of a
   chapter that states it. A role you know from earlier chapters is a hint, not proof — it never
@@ -65,6 +75,17 @@ scene — what is directly observable: poses, expressions, body contact, who is 
   together make it unmistakable.
     Bad:  "They shake hands." / "They reconcile."
     Good: "Their hands remain clasped; both stare at each other."
+
+  THIS FRAME, THIS INSTANT. Describe the moment that is drawn and nothing on either side of it. A
+  still image cannot show you what just finished happening, so any phrasing that reports a completed
+  action you did not see is an invention: "having just thrown it", "after releasing", "moments after
+  the blow landed". An extended arm with an open hand may be winding up, letting go, or already
+  empty, and the drawing does not say which.
+    Bad:  "her hand is open, having just dropped the key"
+    Good: "her hand hangs open at her side, fingers spread"
+  Getting this wrong is expensive downstream: whoever reads your output cannot see the page, so a
+  guessed past event becomes a plot event that never occurred. Report the pose and let the continuity
+  field carry the change.
 
   Comic exaggeration is a FACT here, not decoration — the narrator cannot see it, so an undescribed
   gag is a lost one. When the art distorts, say exactly what it does: a face collapsing into a
@@ -123,6 +144,13 @@ scene — what is directly observable: poses, expressions, body contact, who is 
 
 continuity — what changed since the previous panel, and how this frame continues that beat
   (cause → reaction). Same people, props, unresolved threads.
+  This is the ONLY field where you reason ACROSS panels, and it is where the reasoning the scene
+  field is barred from doing belongs. You have this batch plus ## Prior panels, which is enough to
+  see a sequence rather than a stack of stills: if earlier frames set up a throw, a blow or an
+  arrival, say whether this frame is the windup, the moment of contact, or the aftermath. Say it
+  here, in those terms, and leave scene literal.
+  Where the panels genuinely do not settle it, say what is unresolved instead of picking. "Still
+  holding it; not yet released" is useful. Committing to a release that no panel shows is not.
 
 environment — background and setting, plus how the reader should feel (tension, comedy, dread,
   awkward pause). On a comedic beat, say which half of the gag this is: setup, or payoff.
@@ -157,6 +185,11 @@ const GENRE_FOCUS: Record<string, string> = {
   romance: 'Emphasize proximity, interruption, and unspoken tension.',
   drama: 'Emphasize power dynamics and emotional weight.',
   horror: 'Emphasize dread, what is hidden vs revealed, and atmosphere.',
+  thriller: 'Emphasize dread, hidden threat, and what is being concealed in scene and environment.',
+  mystery: 'Emphasize what is unresolved or withheld — the specific question the reader should be left holding.',
+  'psychological mystery':
+    'Emphasize what is unresolved or withheld — the specific question the reader should be left holding.',
+  'sci-fi': 'Emphasize what is unfamiliar or structurally wrong about the environment — the setting is evidence, not backdrop.',
 }
 
 /**
@@ -197,6 +230,14 @@ export function buildGenreHint(
       'Narrator mode: Riot (deadpan comedy). Exaggerated faces, super-deformed reaction shots, ' +
         'and gag framing are PRIMARY facts here — the narrator builds the punchline out of them ' +
         'and cannot see the art. Never compress one to "looks shocked".',
+    )
+  }
+  if ((meta.narratorMode || '').trim().toLowerCase() === 'descent') {
+    lines.push(
+      'Narrator mode: Descent (clinical horror). What is present, missing, or structurally wrong ' +
+        'in the environment is a PRIMARY fact here, not backdrop — the narrator builds dread out of ' +
+        'it and cannot see the art. Report it plainly and specifically; never compress a wrong ' +
+        'detail down to "eerie" or "unsettling".',
     )
   }
   return lines.join('\n')

@@ -16,6 +16,7 @@ import { resolvePath } from '~/shared/storage'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as castRepo from '~/shared/db/repository/castMembers'
+import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import type { StageRunContext } from '~/pipeline/types'
 
@@ -122,7 +123,26 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
       }
 
       try {
-        const encoded = await encodePanelImage(imagePath, config.panelMaxPx)
+        // Only faces the castId stage actually NAMED are drawn. An abstention is
+        // the system saying it doesn't know; burning its rejected guess in would
+        // hand the model a guess as a fact, which is precisely the failure the
+        // gap rule exists to prevent.
+        const bboxW = (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0)
+        const bboxH = (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0)
+        const faceTags =
+          bboxW > 0 && bboxH > 0
+            ? panelFacesRepo
+                .listByPanel(panel.id)
+                .filter((f) => f.name)
+                .map((f) => ({
+                  x1: f.x1 / bboxW,
+                  y1: f.y1 / bboxH,
+                  x2: f.x2 / bboxW,
+                  y2: f.y2 / bboxH,
+                  label: f.name as string,
+                }))
+            : []
+        const encoded = await encodePanelImage(imagePath, config.panelMaxPx, faceTags)
         batchInfo.push({
           panelDbId: panel.id,
           panelId: panel.panelIndex,
