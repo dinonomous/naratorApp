@@ -47,7 +47,7 @@ export default function ChapterWorkspacePage() {
       setVideoStale(false)
     },
     onStageDone: (stage) => {
-      if (stage === 'video' || stage === 'tts' || stage === 'narration' || stage === 'vision') {
+      if (stage === 'video' || stage === 'tts' || stage === 'narration' || stage === 'vision' || stage === 'castId') {
         refetchChapter()
         refetchPanels()
         if (stage === 'video') setVideoStale(false)

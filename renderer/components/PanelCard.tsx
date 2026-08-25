@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Play, Trash2 } from 'lucide-react'
+import { Play, ScanFace, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -15,6 +16,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
+import { FaceBoxOverlay } from '@/components/FaceBoxOverlay'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
@@ -43,6 +45,7 @@ export function PanelCard({
   const [narration, setNarration] = useState(panel.narration ?? '')
   const [saving, setSaving] = useState(false)
   const [showAudio, setShowAudio] = useState(false)
+  const [showFaces, setShowFaces] = useState(true)
 
   // Panel cards stay mounted (keyed by id) across `refetchPanels()` calls, so
   // if this panel's narration changes server-side for any reason other than
@@ -91,10 +94,28 @@ export function PanelCard({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={panel.imageUrl} alt={`Panel ${panel.panelIndex}`} className="w-full" loading="lazy" />
         )}
+        {showFaces && (
+          <FaceBoxOverlay
+            faces={panel.faces}
+            panelWidth={panel.panelWidth}
+            panelHeight={panel.panelHeight}
+          />
+        )}
         <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/70 to-transparent p-2">
           <div className="flex items-center gap-2">
             <span className="text-xs font-medium text-white">#{panel.panelIndex}</span>
             {panel.emotion && <Badge variant={emotionVariant(panel.emotion)}>{panel.emotion}</Badge>}
+            {panel.faces.length > 0 && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className={cn('size-7 text-white hover:text-white', showFaces && 'bg-white/20')}
+                title={`${panel.faces.filter((f) => f.name).length}/${panel.faces.length} faces identified — click to toggle boxes`}
+                onClick={() => setShowFaces((v) => !v)}
+              >
+                <ScanFace className="size-3.5" />
+              </Button>
+            )}
           </div>
           <AlertDialog>
             <AlertDialogTrigger asChild>

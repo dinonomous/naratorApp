@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as panelsRepo from '~/shared/db/repository/panels'
+import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
@@ -29,6 +30,9 @@ export const panelsRouter = router({
       .listPanelsByChapter(input.chapterId)
       .sort((a, b) => a.panelIndex - b.panelIndex)
 
+    // One query for the whole chapter's boxes rather than one per panel.
+    const facesByPanel = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
+
     return panels.map((panel) => {
       const vision = visionResultsRepo.getLatestVisionResult(panel.id)
       const narration = narrationResultsRepo.getLatestNarrationResult(panel.id)
@@ -52,6 +56,15 @@ export const panelsRouter = router({
         intensity: narration?.intensity ?? null,
         audioUrl: audio ? panelAudioUrl(panel.id, audio.id) : null,
         durationSeconds: audio?.durationSeconds ?? null,
+        // Face boxes are in the panel crop's own pixel space; the renderer
+        // positions them as a fraction of the panel's own size, so it needs
+        // that size here rather than the parent image's.
+        panelWidth: (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0),
+        panelHeight: (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0),
+        faces: (facesByPanel.get(panel.id) ?? []).map((f) => ({
+          x1: f.x1, y1: f.y1, x2: f.x2, y2: f.y2,
+          name: f.name, best: f.best, gap: f.gap, detectConf: f.detectConf,
+        })),
       }
     })
   }),

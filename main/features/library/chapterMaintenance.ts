@@ -2,6 +2,7 @@ import fsp from 'fs/promises'
 import { STAGE_ORDER } from '~/pipeline/types'
 import { panelAudioPath } from '~/features/tts/ttsSynth'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
+import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as artifactsRepo from '~/shared/db/repository/artifacts'
@@ -23,6 +24,9 @@ import { deleteAsset } from '~/shared/storage'
  */
 export async function clearPanelResults(panelId: number): Promise<void> {
   visionResultsRepo.deleteByPanel(panelId)
+  // Must go with the rest: panel_faces FKs into panels, so leaving these behind
+  // makes deleting the panel row fail on the constraint.
+  panelFacesRepo.deleteByPanel(panelId)
   audioResultsRepo.deleteByPanel(panelId)
   await fsp.rm(panelAudioPath(panelId), { force: true }).catch(() => {})
   narrationResultsRepo.deleteByPanel(panelId)

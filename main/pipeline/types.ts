@@ -4,7 +4,7 @@
  * loop), so it's not part of this list either; see main/features/chunking/chunk.ts
  * (Phase 4) for that.
  */
-export const STAGE_ORDER = ['vision', 'narration', 'tts', 'video'] as const
+export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video'] as const
 
 export type Stage = (typeof STAGE_ORDER)[number]
 

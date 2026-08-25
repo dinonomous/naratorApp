@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import type { Stage, StageState } from '@/hooks/usePipelineRun'
 
 const STAGE_LABELS: Record<Stage, string> = {
+  castId: 'Cast ID',
   vision: 'Vision',
   narration: 'Narration',
   tts: 'TTS',

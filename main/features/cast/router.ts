@@ -6,6 +6,8 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { upsertCharacterFace } from './castRegistry'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { identifyPanel } from './faceMatch'
+import { castIdStage } from './castIdentify'
+import * as chaptersRepo2 from '~/shared/db/repository/chapters'
 import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import type { CastMember } from '~/shared/db/schema'
@@ -106,6 +108,24 @@ export const charactersRouter = router({
   identifyPanel: publicProcedure
     .input(z.number())
     .query(({ input: panelId }) => identifyPanel(panelId)),
+
+  // Re-run identification for one chapter on its own, without dragging the rest
+  // of the pipeline along. The cast grows as later chapters are narrated, so a
+  // chapter identified early is worth redoing once more of the cast exists —
+  // and pipeline.run(fromStage) would re-run narration/tts/video too.
+  identifyChapter: publicProcedure
+    .input(z.number())
+    .mutation(async ({ input: chapterId }) => {
+      const chapter = chaptersRepo2.getChapter(chapterId)
+      if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
+      await castIdStage({
+        chapterId,
+        seriesSlug: chapter.seriesSlug,
+        chapterNumber: chapter.chapterNumber,
+        signal: new AbortController().signal,
+      })
+      return { ok: true }
+    }),
 
   list: publicProcedure
     .input(z.string())

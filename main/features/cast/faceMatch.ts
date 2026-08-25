@@ -8,6 +8,7 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { EMBEDDING_MODEL, embedFaceImage } from './faceEmbedding'
 import { fromBlob, matchAgainstGallery, type GalleryEntry, type Match } from './faceVector'
 import type { Box } from '~/shared/media/panelGeometry'
+import type { Panel } from '~/shared/db/schema'
 
 /**
  * Reads the vectors faceEmbedding.ts writes: finds faces in a panel and names
@@ -48,6 +49,12 @@ export type FaceMatch = Match & {
   detectConf: number
 }
 
+/** Gallery centroids plus the corpus mean they were centred against — the two are only meaningful together. */
+export interface Gallery {
+  entries: GalleryEntry[]
+  mean: Float32Array
+}
+
 /**
  * The cast gallery in the space matching happens in.
  *
@@ -58,7 +65,7 @@ export type FaceMatch = Match & {
  * corpus means compares vectors from different spaces and produces confident
  * nonsense, so it's checked rather than assumed.
  */
-function loadGallery(seriesSlug: string): { entries: GalleryEntry[]; mean: Float32Array } | null {
+export function loadGallery(seriesSlug: string): Gallery | null {
   const members = castRepo.listCastMembersBySeries(seriesSlug)
   const usable = members.filter((m) => m.centroid && m.centroidMean && m.embeddingModel === EMBEDDING_MODEL)
   if (usable.length < 2) return null
@@ -100,7 +107,15 @@ export async function identifyPanel(panelId: number): Promise<FaceMatch[]> {
       `No usable face gallery for "${seriesSlug}" — needs 2+ members with centroids from ${EMBEDDING_MODEL}. Run characters.refreshEmbeddings.`,
     )
   }
+  return identifyPanelRow(panel, gallery)
+}
 
+/**
+ * Same work as `identifyPanel`, with the gallery supplied by the caller — the
+ * castId stage loads it once per chapter instead of re-reading and re-decoding
+ * every member's centroid for each of ~60 panels.
+ */
+export async function identifyPanelRow(panel: Panel, gallery: Gallery): Promise<FaceMatch[]> {
   const panelImage = await panelCropBuffer(panel)
   if (!panelImage) return []
 

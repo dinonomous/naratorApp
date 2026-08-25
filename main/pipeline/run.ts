@@ -2,11 +2,13 @@ import { getChapterByNumber } from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { STAGE_ORDER, type Stage, type StageHandler, type StageRunContext } from './types'
 import { visionStage } from '~/features/vision/vision'
+import { castIdStage } from '~/features/cast/castIdentify'
 import { narrationStage } from '~/features/narration/narration'
 import { ttsStage } from '~/features/tts/tts'
 import { videoStage } from '~/features/video/video'
 
 const handlers: Record<Stage, StageHandler> = {
+  castId: castIdStage,
   vision: visionStage,
   narration: narrationStage,
   tts: ttsStage,

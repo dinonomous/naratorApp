@@ -397,6 +397,43 @@ export const castMemberRefs = sqliteTable(
 export type CastMemberRef = typeof castMemberRefs.$inferSelect
 export type NewCastMemberRef = typeof castMemberRefs.$inferInsert
 
+/**
+ * Output of the `castId` stage: one row per face the detector found in a panel.
+ *
+ * Coordinates are in the **panel crop's** own pixel space, not the chapter raw
+ * image's — the same space `panelCropBuffer` produces and the renderer displays,
+ * so the UI can position a box as a percentage of the panel's own width/height
+ * without knowing anything about the parent image.
+ *
+ * `name` is null when the match was too close to call; `best` always holds what
+ * it would have guessed. Keeping the rejected guess is what makes a bad
+ * threshold diagnosable instead of invisible — an abstention that was actually
+ * right looks identical to a real unknown otherwise.
+ */
+export const panelFaces = sqliteTable(
+  'panel_faces',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    panelId: integer('panel_id')
+      .notNull()
+      .references(() => panels.id),
+    x1: integer('x1').notNull(),
+    y1: integer('y1').notNull(),
+    x2: integer('x2').notNull(),
+    y2: integer('y2').notNull(),
+    name: text('name'),
+    best: text('best').notNull().default(''),
+    /** Best-vs-runner-up margin; the value the accept/abstain decision was made on. */
+    gap: real('gap').notNull().default(0),
+    detectConf: real('detect_conf').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index('panel_faces_panel_id_idx').on(t.panelId)],
+)
+
+export type PanelFace = typeof panelFaces.$inferSelect
+export type NewPanelFace = typeof panelFaces.$inferInsert
+
 // --- Story memory & chapter summaries -----------------------------------------
 
 /**
@@ -491,7 +528,7 @@ export const jobs = sqliteTable(
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
     type: text('type', {
-      enum: ['chunk', 'vision', 'narration', 'tts', 'video', 'thumbnail', 'panel_narration_refresh'],
+      enum: ['chunk', 'castId', 'vision', 'narration', 'tts', 'video', 'thumbnail', 'panel_narration_refresh'],
     }).notNull(),
     entityType: text('entity_type', { enum: ['chapter', 'series', 'panel'] }).notNull(),
     entityId: text('entity_id').notNull(),

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getTrpc } from '@/lib/trpc'
 
-export type Stage = 'vision' | 'narration' | 'tts' | 'video'
+export type Stage = 'castId' | 'vision' | 'narration' | 'tts' | 'video'
 export type StageStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
 
 export interface StageState {
@@ -13,13 +13,22 @@ export interface StageState {
   total?: number
 }
 
-const STAGE_ORDER: Stage[] = ['vision', 'narration', 'tts', 'video']
+const STAGE_ORDER: Stage[] = ['castId', 'vision', 'narration', 'tts', 'video']
 
 export interface UsePipelineRunOptions {
   onComplete?: () => void
   onStageDone?: (stage: Stage) => void
 }
 
+/**
+ * Drives one chapter's pipeline run and keeps the UI in sync with it.
+ *
+ * The run itself lives in the main process and keeps going regardless of what
+ * the renderer does — so this hook must treat the backend, never local state,
+ * as the source of truth. On every mount it asks whether a run is already in
+ * flight for this chapter and re-attaches to it, which is what makes the
+ * progress bar survive navigating away mid-run and back.
+ */
 export function usePipelineRun(
   seriesSlug: string,
   chapterNumber: number,
@@ -33,28 +42,44 @@ export function usePipelineRun(
   const [error, setError] = useState<string | null>(null)
   const subRef = useRef<{ unsubscribe: () => void } | null>(null)
 
+  // Callers pass an object literal, so its identity changes every render.
+  // Holding it in a ref keeps `attach` stable — otherwise the mount effect
+  // below would tear down and rebuild the subscription on each render.
+  const optionsRef = useRef(options)
+  optionsRef.current = options
+
+  /**
+   * Pulls both halves of the truth and merges them: `pipeline.status` for
+   * durable per-stage state (survives restarts) and `activeRunForChapter` for
+   * the live within-stage counter (in-memory only, and the piece that used to
+   * be unrecoverable after a remount). Returns the live run, if any.
+   */
   const refreshStatus = useCallback(async () => {
     try {
-      const status = await getTrpc().pipeline.status.query({ seriesSlug, chapterNumber })
+      const [status, live] = await Promise.all([
+        getTrpc().pipeline.status.query({ seriesSlug, chapterNumber }),
+        getTrpc().pipeline.activeRunForChapter.query({ seriesSlug, chapterNumber }),
+      ])
       setStages(
-        status.map((s) => ({
-          stage: s.stage as Stage,
-          status: s.status as StageStatus,
-          error: s.error,
-        })),
+        status.map((s) => {
+          const base: StageState = {
+            stage: s.stage as Stage,
+            status: s.status as StageStatus,
+            error: s.error,
+          }
+          // Overlay the counter onto whichever stage the run is actually on.
+          if (live && live.lastStage === s.stage) {
+            return { ...base, status: 'running', current: live.current, total: live.total }
+          }
+          return base
+        }),
       )
+      return live
     } catch {
       /* chapter may not exist yet on first render */
+      return null
     }
   }, [seriesSlug, chapterNumber])
-
-  useEffect(() => {
-    refreshStatus().catch(() => {})
-    return () => {
-      subRef.current?.unsubscribe()
-      subRef.current = null
-    }
-  }, [seriesSlug, chapterNumber, refreshStatus])
 
   const stop = useCallback(
     (finalToast?: () => void) => {
@@ -66,6 +91,97 @@ export function usePipelineRun(
     },
     [refreshStatus],
   )
+
+  /** Subscribes to one run's event stream. Safe to call repeatedly. */
+  const attach = useCallback(
+    (id: string) => {
+      subRef.current?.unsubscribe()
+      subRef.current = getTrpc().pipeline.events.subscribe(
+        { runId: id },
+        {
+          onData: (event) => {
+            if (event.type === 'stage-start' && event.stage) {
+              setStages((prev) =>
+                prev.map((s) =>
+                  s.stage === event.stage
+                    ? { ...s, status: 'running', current: 0, total: undefined }
+                    : s,
+                ),
+              )
+            } else if (event.type === 'stage-progress' && event.stage) {
+              setStages((prev) =>
+                prev.map((s) =>
+                  s.stage === event.stage
+                    ? { ...s, status: 'running', current: event.current, total: event.total }
+                    : s,
+                ),
+              )
+            } else if (event.type === 'stage-done' && event.stage) {
+              setStages((prev) =>
+                prev.map((s) =>
+                  s.stage === event.stage
+                    ? { ...s, status: 'done', current: undefined, total: undefined }
+                    : s,
+                ),
+              )
+              optionsRef.current?.onStageDone?.(event.stage)
+            } else if (event.type === 'stage-failed' && event.stage) {
+              const errMsg = event.error || event.message || `Stage ${event.stage} failed`
+              setError(errMsg)
+              setStages((prev) =>
+                prev.map((s) =>
+                  s.stage === event.stage ? { ...s, status: 'failed', error: errMsg } : s,
+                ),
+              )
+              toast.error(`Stage ${event.stage} failed`, { description: errMsg })
+            } else if (event.type === 'run-complete') {
+              stop(() => {
+                toast.success(`Chapter ${chapterNumber}: pipeline complete`)
+                optionsRef.current?.onComplete?.()
+              })
+            } else if (event.type === 'run-cancelled') {
+              stop(() => toast.info(`Chapter ${chapterNumber}: pipeline cancelled`))
+            } else if (event.type === 'run-failed') {
+              const errMsg = event.error ?? event.message
+              setError(errMsg)
+              stop(() =>
+                toast.error(`Chapter ${chapterNumber}: pipeline failed`, { description: errMsg }),
+              )
+            }
+          },
+          onError: (err) => {
+            const errMsg = String(err)
+            setError(errMsg)
+            stop(() =>
+              toast.error('Lost connection to the pipeline event stream', { description: errMsg }),
+            )
+          },
+        },
+      )
+    },
+    [stop, chapterNumber],
+  )
+
+  // Re-attach on mount: if this chapter is already running (started here before
+  // navigating away, or from another page entirely), adopt it rather than
+  // showing a dead timeline next to a run that is very much alive.
+  useEffect(() => {
+    let cancelled = false
+    refreshStatus()
+      .then((live) => {
+        if (cancelled || !live) return
+        setRunId(live.runId)
+        setRunning(true)
+        attach(live.runId)
+      })
+      .catch(() => {})
+
+    return () => {
+      cancelled = true
+      subRef.current?.unsubscribe()
+      subRef.current = null
+    }
+  }, [seriesSlug, chapterNumber, refreshStatus, attach])
 
   const start = useCallback(
     async (fromStage?: Stage) => {
@@ -89,62 +205,7 @@ export function usePipelineRun(
           fromStage,
         })
         setRunId(newRunId)
-
-        subRef.current?.unsubscribe()
-        subRef.current = getTrpc().pipeline.events.subscribe(
-          { runId: newRunId },
-          {
-            onData: (event) => {
-              if (event.type === 'stage-start' && event.stage) {
-                setStages((prev) =>
-                  prev.map((s) =>
-                    s.stage === event.stage ? { ...s, status: 'running', current: 0 } : s,
-                  ),
-                )
-              } else if (event.type === 'stage-progress' && event.stage) {
-                setStages((prev) =>
-                  prev.map((s) =>
-                    s.stage === event.stage
-                      ? { ...s, status: 'running', current: event.current, total: event.total }
-                      : s,
-                  ),
-                )
-              } else if (event.type === 'stage-done' && event.stage) {
-                setStages((prev) =>
-                  prev.map((s) =>
-                    s.stage === event.stage ? { ...s, status: 'done', current: undefined } : s,
-                  ),
-                )
-                options?.onStageDone?.(event.stage)
-              } else if (event.type === 'stage-failed' && event.stage) {
-                const errMsg = event.error || event.message || `Stage ${event.stage} failed`
-                setError(errMsg)
-                setStages((prev) =>
-                  prev.map((s) =>
-                    s.stage === event.stage ? { ...s, status: 'failed', error: errMsg } : s,
-                  ),
-                )
-                toast.error(`Stage ${event.stage} failed`, { description: errMsg })
-              } else if (event.type === 'run-complete') {
-                stop(() => {
-                  toast.success(`Chapter ${chapterNumber}: pipeline complete`)
-                  options?.onComplete?.()
-                })
-              } else if (event.type === 'run-cancelled') {
-                stop(() => toast.info(`Chapter ${chapterNumber}: pipeline cancelled`))
-              } else if (event.type === 'run-failed') {
-                const errMsg = event.error ?? event.message
-                setError(errMsg)
-                stop(() => toast.error(`Chapter ${chapterNumber}: pipeline failed`, { description: errMsg }))
-              }
-            },
-            onError: (err) => {
-              const errMsg = String(err)
-              setError(errMsg)
-              stop(() => toast.error('Lost connection to the pipeline event stream', { description: errMsg }))
-            },
-          },
-        )
+        attach(newRunId)
       } catch (err) {
         setRunning(false)
         const message = err instanceof Error ? err.message : String(err)
@@ -152,7 +213,7 @@ export function usePipelineRun(
         toast.error('Failed to start pipeline run', { description: message })
       }
     },
-    [seriesSlug, chapterNumber, stop, options],
+    [seriesSlug, chapterNumber, attach],
   )
 
   const cancel = useCallback(async () => {
