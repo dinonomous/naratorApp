@@ -51,9 +51,13 @@ export const charactersRouter = router({
     }),
 
   // Drags-a-box-on-the-raw-image flow: crops a face out of the chapter's raw
-  // image, resizes to a square reference, and upserts the character by name
-  // (creating it if new, replacing its reference if it already exists) —
-  // mirrors Python's `crop_face_base64_from_chapter` + `upsert_character(replace_face=True)`.
+  // image, resizes to a square reference, and upserts the character by name —
+  // mirrors Python's `crop_face_base64_from_chapter` + `upsert_character()`.
+  //
+  // `mode` passes straight through to `upsertCharacterFace` (see its docs):
+  // 'replace' (default) for drawing a fresh character, 'add' for tagging
+  // another reference onto one that already exists — the renderer's
+  // FaceTagMenu is what picks between the two, by asking the user first.
   createFromChapterBbox: publicProcedure
     .input(
       z.object({
@@ -62,6 +66,7 @@ export const charactersRouter = router({
         name: z.string(),
         description: z.string().optional(),
         bbox: z.object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() }),
+        mode: z.enum(['replace', 'add']).optional(),
       }),
     )
     .mutation(async ({ input }) => {
@@ -79,6 +84,8 @@ export const charactersRouter = router({
           bbox: input.bbox,
           name: input.name,
           description: input.description,
+          mode: input.mode,
+          chapterNumber: chapter.chapterNumber,
         }),
       )
     }),

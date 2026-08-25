@@ -143,7 +143,7 @@ export default function ChapterWorkspacePage() {
               seriesSlug={slug}
               chapterId={chapter.id}
               panels={panels}
-              characterCount={characters.length}
+              characters={characters}
               onPanelsChanged={refetchPanels}
               onCharacterSaved={refetchCharacters}
             />

@@ -15,9 +15,6 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,6 +27,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { cn } from '@/lib/utils'
 import { getTrpc } from '@/lib/trpc'
+import type { RouterOutputs } from '@/lib/trpcTypes'
+import { FaceTagMenu } from './FaceTagMenu'
 import {
   clientToNat,
   normalizeBox,
@@ -146,7 +145,7 @@ function DraftRect({
 }
 
 /** Square thumbnail of a bbox region, cropped purely with background-position. */
-function CropPreview({
+export function CropPreview({
   imageUrl,
   box,
   natSize,
@@ -192,7 +191,7 @@ export function RawImageBboxCanvas({
   seriesSlug,
   chapterId,
   panels,
-  characterCount = 0,
+  characters = [],
   onPanelsChanged,
   onCharacterSaved,
 }: {
@@ -200,7 +199,7 @@ export function RawImageBboxCanvas({
   seriesSlug: string
   chapterId: number
   panels: BboxPanel[]
-  characterCount?: number
+  characters?: RouterOutputs['characters']['list']
   onPanelsChanged: () => void | Promise<void>
   onCharacterSaved?: () => void | Promise<void>
 }) {
@@ -222,8 +221,10 @@ export function RawImageBboxCanvas({
   const [mode, setMode] = useState<Mode>('idle')
   const [draft, setDraft] = useState<Box | null>(null)
   const [pendingChar, setPendingChar] = useState<Box | null>(null)
-  const [charName, setCharName] = useState('')
-  const [charDesc, setCharDesc] = useState('')
+  // Where the pointer let go — anchors the FaceTagMenu popup to the click,
+  // not to the box (a tall/wide box would put a corner-anchored menu far
+  // from where the user is actually looking).
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null)
 
   const [zoom, setZoom] = useState(1)
   const [showBoxes, setShowBoxes] = useState(true)
@@ -269,6 +270,7 @@ export function RawImageBboxCanvas({
     setMode(next)
     setDraft(null)
     setPendingChar(null)
+    setMenuAnchor(null)
     if (next !== 'idle') setSelected(null)
   }
 
@@ -346,7 +348,7 @@ export function RawImageBboxCanvas({
     }
   }
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
     dragRef.current = null
     if (!drag) return
@@ -359,7 +361,10 @@ export function RawImageBboxCanvas({
         // Draw mode stays armed so a whole chapter can be boxed without
         // re-arming the tool between panels; Esc (or Select) exits.
         if (mode === 'draw') void createPanel(box)
-        else if (mode === 'char') setPendingChar(box)
+        else if (mode === 'char') {
+          setPendingChar(box)
+          setMenuAnchor({ x: e.clientX, y: e.clientY })
+        }
       } else if (draggedRef.current) {
         toast.info(`Box too small — needs at least ${MIN_BOX_SIZE}px on each side`)
       }
@@ -445,11 +450,13 @@ export function RawImageBboxCanvas({
     }
   }
 
-  const saveCharacter = async () => {
-    if (!charName.trim()) {
-      toast.error('Character name is required')
-      return
-    }
+  /** Shared by both FaceTagMenu branches — only `name`/`description`/`mode` differ. */
+  const submitFaceTag = async (
+    name: string,
+    description: string | undefined,
+    mode: 'replace' | 'add',
+    successMessage: string,
+  ) => {
     if (!pendingChar) return
     setSavingChar(true)
     try {
@@ -457,27 +464,34 @@ export function RawImageBboxCanvas({
       await getTrpc().characters.createFromChapterBbox.mutate({
         seriesSlug,
         chapterId,
-        name: charName.trim(),
-        description: charDesc.trim() || undefined,
+        name,
+        description,
+        mode,
         bbox: { x1: Math.round(box.x1), y1: Math.round(box.y1), x2: Math.round(box.x2), y2: Math.round(box.y2) },
       })
-      toast.success(`Saved character “${charName.trim()}”`)
+      toast.success(successMessage)
       setPendingChar(null)
-      setCharName('')
-      setCharDesc('')
+      setMenuAnchor(null)
       setMode('idle')
       await onCharacterSaved?.()
     } catch (err) {
-      toast.error('Failed to save character', { description: String(err) })
+      toast.error('Failed to save reference', { description: String(err) })
     } finally {
       setSavingChar(false)
     }
   }
 
+  // 'add': keeps the character's existing name/description untouched — this
+  // crop is only ever a new reference image for them, never a rename.
+  const pickExistingCharacter = (character: RouterOutputs['characters']['list'][number]) =>
+    submitFaceTag(character.name, undefined, 'add', `Added a reference to “${character.name}”`)
+
+  const createNewCharacter = (name: string, description: string) =>
+    submitFaceTag(name, description || undefined, 'replace', `Saved character “${name}”`)
+
   const cancelCharacter = () => {
     setPendingChar(null)
-    setCharName('')
-    setCharDesc('')
+    setMenuAnchor(null)
     setMode('idle')
   }
 
@@ -529,7 +543,7 @@ export function RawImageBboxCanvas({
   const dirtyCount = dirty.size
   const selectedPanel = selected !== null ? panels.find((p) => p.id === selected) : undefined
   const activeMode = MODES.find((m) => m.id === mode)!
-  const hint = pendingChar ? 'Name the character, then save — Esc discards the crop' : activeMode.hint
+  const hint = pendingChar ? 'Pick who this is in the popup — Esc discards the crop' : activeMode.hint
   const drawing = mode !== 'idle'
 
   return (
@@ -633,9 +647,9 @@ export function RawImageBboxCanvas({
               <Badge variant="outline" className="font-mono">
                 {panels.length} {panels.length === 1 ? 'panel' : 'panels'}
               </Badge>
-              {characterCount > 0 && (
+              {characters.length > 0 && (
                 <Badge variant="outline" className="font-mono">
-                  {characterCount} {characterCount === 1 ? 'character' : 'characters'}
+                  {characters.length} {characters.length === 1 ? 'character' : 'characters'}
                 </Badge>
               )}
             </>
@@ -668,54 +682,21 @@ export function RawImageBboxCanvas({
         <p className="text-[11px] leading-tight text-muted-foreground">{hint}</p>
       </div>
 
-      {/* ── Character capture form ──────────────────────────────── */}
-      {pendingChar && (
-        <div className="flex gap-3 border-b bg-violet-500/5 p-3">
-          <CropPreview imageUrl={imageUrl} box={pendingChar} natSize={natSize} />
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className="space-y-1">
-              <Label htmlFor="bbox-char-name" className="text-xs">
-                Name
-              </Label>
-              <Input
-                id="bbox-char-name"
-                autoFocus
-                value={charName}
-                onChange={(e) => setCharName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    void saveCharacter()
-                  }
-                }}
-                placeholder="Major Kang"
-                className="h-8"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="bbox-char-desc" className="text-xs">
-                Description <span className="text-muted-foreground">(optional)</span>
-              </Label>
-              <Textarea
-                id="bbox-char-desc"
-                value={charDesc}
-                onChange={(e) => setCharDesc(e.target.value)}
-                placeholder="Short visual description"
-                rows={2}
-                className="resize-none text-sm"
-              />
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" className="h-7 flex-1 text-xs" onClick={saveCharacter} disabled={savingChar}>
-                {savingChar ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                {savingChar ? 'Saving…' : 'Save character'}
-              </Button>
-              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={cancelCharacter}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </div>
+      {/* Face-tag popup: portaled to <body>, positioned at the pointer that
+          finished the box — replaces what used to be an inline name/desc
+          strip pinned under the toolbar. */}
+      {pendingChar && menuAnchor && (
+        <FaceTagMenu
+          anchor={menuAnchor}
+          imageUrl={imageUrl}
+          box={pendingChar}
+          natSize={natSize}
+          characters={characters}
+          busy={savingChar}
+          onPickExisting={pickExistingCharacter}
+          onCreateNew={createNewCharacter}
+          onClose={cancelCharacter}
+        />
       )}
 
       {/* ── Image + overlay ─────────────────────────────────────── */}
