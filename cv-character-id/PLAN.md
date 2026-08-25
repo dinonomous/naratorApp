@@ -7,6 +7,17 @@ user; results and the raw verdicts are in `samples/verify.tsv`. See
 [README.md](README.md) for usage. This doc stays as the background/rationale —
 read it for *why*, README for *how to run*.
 
+**The cascade is now also live inside the app** (`main/features/cast/`:
+`faceVector.ts`, `faceEmbedding.ts`, `faceMatch.ts`), against `cast_members` +
+`cast_member_refs` which replaced `characters`/`character_references`. Verified
+end to end over CDP on 2026-08-25: 10 references embedded, 10 centroids written,
+re-run embeds 0, and three panels reproduced the hand-verified names
+(ch11 p20 -> mr. angelini + mikey, ch2 p55 -> davina + mr. angelini,
+ch18 p22 -> Niccolo). Cross-character centroid cosine came out -0.354..0.154,
+versus the 0.83..0.88 raw CLIP gives — the centring finding, confirmed in
+production code. This prototype stays the place to measure changes before
+they reach the app.
+
 Both models live in the repo's existing `resources/models/`, so they inherit the
 app's existing static packaging (`extraResources` + `main/ml/onnx.ts::modelPath`) —
 no HuggingFace cache, no runtime download, no `@huggingface/transformers`
