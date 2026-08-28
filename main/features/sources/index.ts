@@ -14,9 +14,7 @@ import { getMangaDexChapterImageUrls } from './mangadex/api'
 
 /**
  * Scrapes one webtoon episode URL, stitches it into a single tall image, and
- * registers/updates the chapter row — mirrors Python's "register a new
- * chapter from an already-stitched raw file" plus the scrape step that,
- * unlike everything else in TheNarrator, was already Node/TypeScript.
+ * registers/updates the chapter row.
  * Re-scraping an existing chapter number replaces its raw image via
  * `replaceAsset()` rather than orphaning the old one.
  */

@@ -2,19 +2,9 @@
  * Self-check for `normalizedBoxToPanelBox` — the coordinate mapping behind
  * auto cast enrollment (narrator flags a name -> vision returns a head box on
  * the PANEL crop -> that box has to land in RAW-image space to be cropped).
- *
- * Run (from the repo root):
- *
- *   npx tsc main/shared/media/castBox.check.ts --outDir node_modules/.cache/castbox-check \
- *     --module commonjs --target es2022 --moduleResolution node \
- *     --esModuleInterop --skipLibCheck && node node_modules/.cache/castbox-check/castBox.check.js
- *
- * This math is silent-failure shaped in the worst way: a wrong offset or a
- * swapped axis still produces a valid crop, so it fails as a permanent
- * reference image of somebody's elbow rather than as an error.
  */
 import assert from 'node:assert/strict'
-import { normalizedBoxToPanelBox } from './panelGeometry'
+import { normalizedBoxToPanelBox } from '../main/shared/media/panelGeometry'
 
 // A panel sitting 1000px down a webtoon strip: 800x600 at (100, 1000).
 const panel = { x1: 100, y1: 1000, x2: 900, y2: 1600 }

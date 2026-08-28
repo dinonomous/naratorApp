@@ -17,6 +17,6 @@
     },
     "typeRoots": ["node_modules/@types"]
   },
-  "include": ["main"],
+  "include": ["main", "checks"],
   "exclude": ["node_modules", "app", "dist", "renderer"]
 }

@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { panelFaces, type NewPanelFace, type PanelFace } from '../schema'
 
 /**

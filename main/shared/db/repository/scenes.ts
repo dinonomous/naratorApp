@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { scenes, type NewScene, type Scene } from '../schema'
 
 export function insertScene(values: NewScene): Scene {

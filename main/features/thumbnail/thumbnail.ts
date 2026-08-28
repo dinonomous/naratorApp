@@ -29,9 +29,9 @@ import { fetchThumbnailImageBytes } from './pollinationsClient'
 import { applyOverlay } from './overlay'
 
 /**
- * Ported from `app/thumbnail/runner.py::run` — context → character ref →
+ * context → character ref →
  * LLM prompt → Pollinations image → overlay → storage. Not part of
- * `STAGE_ORDER`/`runChapterPipeline`: like Python's thumbnail CLI/job route,
+ * `STAGE_ORDER`/`runChapterPipeline`:
  * this is a standalone, series-level, on-demand action, only needing
  * `series` + `character_references` (not gated on chunk/vision/narration/
  * tts/video having run for the *current* chapter, only that *some* chapter
@@ -81,7 +81,7 @@ interface ChapterContext {
   forRef: ThumbnailPanelRef[]
 }
 
-/** Ported from `load_chapter_context` — panels + chapter number for the most recent chapter with panels. */
+/** panels + chapter number for the most recent chapter with panels. */
 function loadChapterContext(seriesSlug: string): ChapterContext {
   const chapterNumber = latestChapterNumberWithPanels(seriesSlug)
   if (chapterNumber === null) {
@@ -156,9 +156,8 @@ export async function generateThumbnail(
 
   const ctx = buildContext(seriesSlug)
 
-  // Character appearance via Gemini vision — skipped silently on any failure,
-  // matching Python (a missing/failed appearance hint just means a slightly
-  // less-grounded prompt, not a failed thumbnail).
+  // Character appearance via Gemini vision — skipped silently on any failure:
+  // a missing hint means a slightly less-grounded prompt, not a failed thumbnail.
   let appearance = ''
   if (!options.promptOverride) {
     try {

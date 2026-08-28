@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useActiveRuns } from '@/hooks/useActiveRuns'
 
 type NavItem = {
   href: string
@@ -36,6 +37,9 @@ const COLLAPSE_KEY = 'narator.sidebar.collapsed'
 export function Sidebar() {
   const router = useRouter()
   const [collapsed, setCollapsed] = useState(false)
+  // Mounted app-wide, so background work stays visible from any page — the
+  // reason a run "disappearing" was only ever a UI illusion.
+  const { runs } = useActiveRuns()
 
   // Read after mount, not during render: Next static-exports these pages, so
   // the prerendered HTML has no localStorage and reading it inline would
@@ -56,6 +60,9 @@ export function Sidebar() {
   const renderItem = (item: NavItem) => {
     const Icon = item.icon
     const active = isActive(item)
+    // Only Activity carries the live count; every other item renders unchanged.
+    const count = item.href === '/activity' ? runs.length : 0
+
     return (
       <Link
         key={item.href}
@@ -63,7 +70,7 @@ export function Sidebar() {
         title={collapsed ? item.label : undefined}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex items-center gap-3 rounded-md px-2.5 py-2 text-sm outline-none',
+          'relative flex items-center gap-3 rounded-md px-2.5 py-2 text-sm outline-none',
           'focus-visible:ring-2 focus-visible:ring-ring',
           collapsed && 'justify-center px-0',
           active
@@ -73,6 +80,18 @@ export function Sidebar() {
       >
         <Icon className="size-4 shrink-0" aria-hidden="true" />
         {!collapsed && <span className="truncate">{item.label}</span>}
+
+        {count > 0 &&
+          (collapsed ? (
+            <span
+              className="absolute right-1.5 top-1.5 size-2 rounded-full bg-amber-500"
+              aria-label={`${count} running`}
+            />
+          ) : (
+            <span className="ml-auto flex min-w-5 items-center justify-center rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-amber-500">
+              {count}
+            </span>
+          ))}
       </Link>
     )
   }

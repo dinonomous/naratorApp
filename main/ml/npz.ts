@@ -8,7 +8,7 @@ export interface NpyArray {
 
 /**
  * Reads a numpy `.npz` file (a ZIP archive of named `.npy` arrays) with no
- * external dependency — validated in Phase 0 against `kokoro_onnx`'s own
+ * external dependency — validated against a reference implementation's own
  * `np.load()` output for `voices-v1.0.bin` (54 `<voice>.npy` entries, each
  * `(510, 1, 256)` float32, stored uncompressed). Handles DEFLATE too, in case
  * a future voices file compresses its entries; every entry in the one we ship

@@ -6,6 +6,7 @@ import { createIPCHandler } from 'electron-trpc/main'
 import log from '~/core/logger'
 import { createWindow } from '~/core/window'
 import { initDatabase } from '~/shared/db'
+import { reclaimOrphanedRunningJobs } from '~/shared/db/repository/jobs'
 import { initStorage } from '~/shared/storage'
 import { startMediaServer } from '~/shared/storage/server'
 import { shutdownWorkerPools } from '~/ml/workerPool'
@@ -50,6 +51,11 @@ function patchWebtoonsCdnReferer(): void {
 
   try {
     initDatabase()
+    // Must run before anything reads stage status: rows left `running` by a
+    // previous process can never finish, and would otherwise show as live work
+    // forever. Ordered after migrate() so the column set is current.
+    const reclaimed = reclaimOrphanedRunningJobs()
+    if (reclaimed > 0) log.info(`[startup] reclaimed ${reclaimed} interrupted job(s)`)
     await initStorage()
     await startMediaServer()
   } catch (err) {

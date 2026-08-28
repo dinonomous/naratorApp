@@ -1,14 +1,11 @@
 /**
- * Self-check for the face-vector math. Runs under plain tsc + node — no ONNX,
- * no Electron, no DB:
- *
- *   npx tsc --outDir /tmp/fvcheck main/features/cast/faceVector.check.ts && node /tmp/fvcheck/...
+ * Self-check for the face-vector math. No ONNX, no Electron, no DB.
  *
  * Covers the two things that fail silently rather than loudly: a BLOB round-trip
  * that corrupts a vector, and a centroid that isn't count-neutral.
  */
 import assert from 'assert'
-import { expandBox } from '../../shared/media/panelGeometry'
+import { expandBox } from '../main/shared/media/panelGeometry'
 import {
   centroidOf,
   centreVector,
@@ -18,7 +15,7 @@ import {
   matchAgainstGallery,
   meanVector,
   toBlob,
-} from './faceVector'
+} from '../main/features/cast/faceVector'
 
 const approx = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps
 const v = (...xs: number[]) => new Float32Array(xs)

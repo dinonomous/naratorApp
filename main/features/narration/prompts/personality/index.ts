@@ -1,14 +1,14 @@
 import { CHANNEL_DNA_CORE, getActivePersonBlock } from '../common'
 import { ACTION_DNA } from './actionDna'
-import { PROMPT as DESCENT_PROMPT } from './descent'
+import { DNA as DESCENT_DNA, PROMPT as DESCENT_PROMPT } from './descent'
 import { PROMPT as GHOST_PROMPT } from './ghost'
 import { PROMPT as HERALD_PROMPT } from './herald'
 import { DNA as RIOT_DNA, PROMPT as RIOT_PROMPT } from './riot'
 import { DNA as WITNESS_DNA, PROMPT as WITNESS_PROMPT } from './witness'
 
-/** Ported from `app/prompts/personality/__init__.py` — narrator personality modes. */
+/** Narrator personality modes: voice prompt + mode DNA + sampling, per mode. */
 
-export const PERSONALITIES = new Set(['ghost', 'herald', 'witness', 'descent', 'riot'])
+const PERSONALITIES = new Set(['ghost', 'herald', 'witness', 'descent', 'riot'])
 export const NARRATION_PERSONS = new Set(['third', 'first', 'interior_peaks'])
 
 const DEFAULT_MODE = 'ghost'
@@ -33,7 +33,7 @@ const MODE_DNA: Record<string, string> = {
   ghost: ACTION_DNA,
   herald: ACTION_DNA,
   witness: WITNESS_DNA,
-  descent: ACTION_DNA,
+  descent: DESCENT_DNA,
   riot: RIOT_DNA,
 }
 
@@ -43,7 +43,7 @@ export interface NarrationSampling {
   topP: number
 }
 
-export const NARRATION_SAMPLING: Record<string, NarrationSampling> = {
+const NARRATION_SAMPLING: Record<string, NarrationSampling> = {
   ghost: { temperature: 0.75, topK: 40, topP: 0.9 },
   herald: { temperature: 0.8, topK: 50, topP: 0.92 },
   witness: { temperature: 0.87, topK: 65, topP: 0.95 },
@@ -65,10 +65,6 @@ export function validateNarrationPerson(
   const key = (person || '').trim().toLowerCase()
   if (NARRATION_PERSONS.has(key)) return key
   return MODE_DEFAULT_PERSON[validateMode(mode)] ?? 'third'
-}
-
-export function getPersonalityPrompt(mode: string | null | undefined): string {
-  return PROMPTS[validateMode(mode)]
 }
 
 /** Personality voice + person rules + shared core + mode DNA. */

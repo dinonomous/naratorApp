@@ -1,10 +1,19 @@
-import { desc, eq } from 'drizzle-orm'
-import { getDb } from '../index'
-import { visionResults, type NewVisionResult, type VisionResult } from '../schema'
-import { listPanelsByChapter } from './panels'
+import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm'
+import { getDb } from '../connection'
+import { panels, visionResults, type NewVisionResult, type VisionResult } from '../schema'
 
+/**
+ * Replaces this panel's vision result rather than appending a new version.
+ *
+ * Every stage here is idempotent-by-rerun: re-running vision on a chapter used
+ * to leave the superseded rows behind forever, and since only the newest is
+ * ever read, the rest were dead weight that made the table unreadable by hand.
+ */
 export function insertVisionResult(values: NewVisionResult): VisionResult {
-  return getDb().insert(visionResults).values(values).returning().get()
+  return getDb().transaction((tx) => {
+    tx.delete(visionResults).where(eq(visionResults.panelId, values.panelId)).run()
+    return tx.insert(visionResults).values(values).returning().get()
+  })
 }
 
 export function getLatestVisionResult(panelId: number): VisionResult | undefined {
@@ -22,15 +31,28 @@ export function deleteByPanel(panelId: number): void {
   getDb().delete(visionResults).where(eq(visionResults.panelId, panelId)).run()
 }
 
-/** One row per panel that has a vision result yet (panels not yet processed are omitted). */
+/**
+ * Latest vision result per panel for a chapter, in panel order. Panels with no
+ * result yet are omitted.
+ *
+ * One statement. This used to run `getLatestVisionResult` in a loop — 1 + N
+ * queries, so a 120-panel chapter paid 121 round trips on every narration run
+ * just to read its own inputs. The correlated MAX(id) picks the newest row per
+ * panel, matching `getLatestVisionResult`'s `ORDER BY id DESC LIMIT 1`.
+ */
 export function listLatestVisionResultsByChapter(
   chapterId: number,
 ): (VisionResult & { panelIndex: number })[] {
-  const panels = listPanelsByChapter(chapterId)
-  const out: (VisionResult & { panelIndex: number })[] = []
-  for (const panel of panels) {
-    const result = getLatestVisionResult(panel.id)
-    if (result) out.push({ ...result, panelIndex: panel.panelIndex })
-  }
-  return out
+  return getDb()
+    .select({ ...getTableColumns(visionResults), panelIndex: panels.panelIndex })
+    .from(visionResults)
+    .innerJoin(panels, eq(panels.id, visionResults.panelId))
+    .where(
+      and(
+        eq(panels.chapterId, chapterId),
+        sql`${visionResults.id} = (SELECT MAX(v2.id) FROM vision_results v2 WHERE v2.panel_id = ${visionResults.panelId})`,
+      ),
+    )
+    .orderBy(panels.panelIndex)
+    .all()
 }

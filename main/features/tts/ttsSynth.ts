@@ -13,8 +13,7 @@ import { storageDirs } from '~/shared/storage/paths'
 import { encodeWavPCM16 } from '~/shared/media/wav'
 
 /**
- * Ported from `app/nodes/tts.py::synthesize_panel_audio` (+ its
- * `_register_panel_audio` write) and `_synthesize_with_retry`. Shared by the
+ * Shared by the
  * full-chapter `ttsStage` (main/features/tts/tts.ts) and the single-panel
  * `refreshPanelNarration` (main/pipeline/narrationRefresh.ts).
  *
@@ -22,7 +21,7 @@ import { encodeWavPCM16 } from '~/shared/media/wav'
  * worth keeping, and it already contains this audio. So the file lands in
  * `storage/tmp` (wiped on startup) under a name derived from the panel id,
  * and `ensurePanelAudio()` re-synthesizes it whenever it's gone. Nothing
- * accumulates, and the old "leaked orphaned .wav" failure mode can't exist
+ * accumulates, and the old "leaked orphaned.wav" failure mode can't exist
  * because there's no stored file to leak.
  */
 
@@ -54,7 +53,7 @@ export async function synthesizeWaveform(
 ): Promise<{ samples: Float32Array; sampleRate: number }> {
   const transformed = transformProsody(expandTitlesForSpeech(cleanNarrationText(text)))
   if (!transformed.trim()) {
-    // Ported from `synthesize()`'s empty-text branch: a near-silent 1-sample
+    // Empty text: a near-silent 1-sample
     // clip, matching `sf.write(output_path, np.zeros(1), 24000)`.
     return { samples: new Float32Array(1), sampleRate: 24000 }
   }
@@ -126,8 +125,7 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
   await fsp.writeFile(tmpPath, encodeWavPCM16(samples, sampleRate))
   await fsp.rename(tmpPath, panelAudioPath(input.panelId))
 
-  // Only ever one audio_results row per panel.
-  audioResultsRepo.deleteByPanel(input.panelId)
+  // One row per panel — insertAudioResult replaces, so no delete needed here.
   audioResultsRepo.insertAudioResult({
     panelId: input.panelId,
     narrationResultId: input.narrationResultId,
@@ -160,7 +158,7 @@ export async function synthesizeAdHocAudio(
 }
 
 /**
- * Ported from `_synthesize_with_retry` — no backoff sleep between attempts
+ * no backoff sleep between attempts
  * (local ONNX inference isn't rate-limited, unlike the LLM calls elsewhere in
  * this pipeline); returns rather than throws once retries are exhausted, so
  * one bad panel doesn't abort the whole stage.

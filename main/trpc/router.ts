@@ -14,7 +14,7 @@ import { jobsRouter } from '~/pipeline/routers/jobs'
 
 /**
  * Root tRPC router — the single typed contract between renderer and main.
- * Add a sub-router here per backend module as you port them from Python.
+ * Add a sub-router here per backend module.
  */
 export const appRouter = router({
   system: systemRouter,

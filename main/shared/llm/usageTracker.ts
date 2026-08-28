@@ -38,16 +38,38 @@ export interface LlmUsageEvent {
    * and trimming instruction text is the wrong lever.
    */
   cachedTokens: number
+  /**
+   * Which OpenRouter host actually served the call. One model id fans across
+   * many independent hosts that do NOT behave alike — minimax-m3 on one of
+   * them returns empty content after spending the whole budget on reasoning,
+   * while the same request on its sibling succeeds. Without this field the log
+   * shows two identical-looking lines with opposite outcomes and the only fix
+   * (naming the bad host in OPENROUTER_DENY_PROVIDERS) is unreachable.
+   * Absent for Gemini, which has no such fan-out.
+   */
+  provider?: string
   latencyMs: number
   error?: string
 }
 
 function record(event: LlmUsageEvent): void {
-  const { label, model, ok, inputTokens, outputTokens, totalTokens, cachedTokens, latencyMs, error } = event
+  const { label, model, ok, inputTokens, outputTokens, totalTokens, cachedTokens, provider, latencyMs, error } = event
   const status = ok ? 'ok' : `FAILED: ${error}`
+  const via = provider ? ` via=${provider}` : ''
   log.info(
-    `[llm-usage] ${label} model=${model} in=${inputTokens} cached=${cachedTokens} out=${outputTokens} total=${totalTokens} ${latencyMs}ms ${status}`,
+    `[llm-usage] ${label} model=${model}${via} in=${inputTokens} cached=${cachedTokens} out=${outputTokens} total=${totalTokens} ${latencyMs}ms ${status}`,
   )
+}
+
+/**
+ * OpenRouter names the serving host in the response body. LangChain drops
+ * unrecognised top-level fields into `response_metadata`, so read it from
+ * there rather than adding a second HTTP client to ask.
+ */
+function servingProvider(message: AIMessage | undefined): string | undefined {
+  const meta = message?.response_metadata as Record<string, unknown> | undefined
+  const provider = meta?.provider
+  return typeof provider === 'string' && provider ? provider : undefined
 }
 
 export class TokenUsageCallbackHandler extends BaseCallbackHandler {
@@ -86,6 +108,7 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
       // input_token_details.cache_read; absent entirely when nothing was
       // cached, which reads the same as 0 here.
       cachedTokens: usage?.input_token_details?.cache_read ?? 0,
+      provider: servingProvider(generation?.message),
       latencyMs: this.takeLatency(runId),
     })
   }

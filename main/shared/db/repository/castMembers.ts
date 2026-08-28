@@ -1,8 +1,9 @@
-import { and, desc, eq } from 'drizzle-orm'
-import { getDb } from '../index'
+import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
+import { getDb } from '../connection'
 import {
   castMemberRefs,
   castMembers,
+  panelFaces,
   type CastMember,
   type CastMemberRef,
   type NewCastMember,
@@ -31,6 +32,25 @@ export function getCastMemberByName(seriesSlug: string, name: string): CastMembe
 
 export function listCastMembersBySeries(seriesSlug: string): CastMember[] {
   return getDb().select().from(castMembers).where(eq(castMembers.seriesSlug, seriesSlug)).all()
+}
+
+/**
+ * Cast members castId actually detected on the given panels — the join between
+ * `panel_faces.name` and `cast_members.name`, done in SQL.
+ *
+ * Name-matched rather than id-matched because `panel_faces` stores the name
+ * castId resolved, not a cast_members FK. Case-insensitive for the same reason
+ * the old JS version lowercased both sides: castId and manual tagging don't
+ * agree on capitalization.
+ */
+export function listCastMembersOnPanels(seriesSlug: string, panelIds: number[]): CastMember[] {
+  if (panelIds.length === 0) return []
+  return getDb()
+    .selectDistinct(getTableColumns(castMembers))
+    .from(castMembers)
+    .innerJoin(panelFaces, sql`lower(${panelFaces.name}) = lower(${castMembers.name})`)
+    .where(and(eq(castMembers.seriesSlug, seriesSlug), inArray(panelFaces.panelId, panelIds)))
+    .all()
 }
 
 export function updateCastMember(

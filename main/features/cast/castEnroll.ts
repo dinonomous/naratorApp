@@ -1,12 +1,17 @@
 import fs from 'fs'
+import sharp from 'sharp'
 import { config } from '~/core/config'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
 import { LLMService, type ContentPart } from '~/shared/llm/llmService'
 import {
   CAST_ENROLL_SYSTEM,
+  CAST_NAME_SYSTEM,
   CAST_REFRESH_SYSTEM,
+  CAST_VERIFY_SYSTEM,
   CastEnrollSchema,
+  CastNameSchema,
   CastRefreshSchema,
+  CastVerifySchema,
   type CastEnrollOut,
 } from './prompts'
 
@@ -121,5 +126,90 @@ export async function refreshCharacterDescriptions(
     if (err instanceof Error && err.message === 'cancelled') throw err
     console.warn(`[castEnroll] Description refresh failed (skipping): ${err}`)
     return []
+  }
+}
+
+/** In-memory crop -> data URL, same re-encode as `encodeCharacterFaceAsset` but for a Buffer. */
+async function bufferToDataUrl(buf: Buffer): Promise<string> {
+  const jpeg = await sharp(buf).jpeg({ quality: 85 }).toBuffer()
+  return `data:image/jpeg;base64,${jpeg.toString('base64')}`
+}
+
+/**
+ * Detector-first naming (see CAST_NAME_SYSTEM): the face is already real —
+ * castId detected it and the CLIP matcher couldn't confidently place it —
+ * this only asks who it is, grounded in the batch's own finished narration.
+ * Returns `null` on failure or an unnamed answer, never throws except on cancel.
+ */
+export async function nameFaceFromNarration(
+  faceCrop: Buffer,
+  narration: string,
+  knownNames: string[],
+  signal?: AbortSignal,
+): Promise<string | null> {
+  try {
+    const dataUrl = await bufferToDataUrl(faceCrop)
+    const knownBlock = knownNames.length > 0 ? knownNames.join(', ') : '(none yet)'
+    const prompt =
+      `${CAST_NAME_SYSTEM}\n\nKnown names so far: ${knownBlock}\n\n` +
+      `Narration for the batch this face was detected in:\n${narration}`
+
+    const llm = new LLMService({ model: config.geminiVisionModel, signal, label: 'castName' })
+    const result = await llm.generateParsedWithContent(
+      [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: dataUrl } }],
+      CastNameSchema,
+    )
+    const name = (result.name ?? '').trim()
+    return name || null
+  } catch (err) {
+    if (err instanceof Error && err.message === 'cancelled') throw err
+    console.warn(`[castEnroll] Face naming failed (skipping): ${err}`)
+    return null
+  }
+}
+
+/**
+ * The are-you-sure tie-breaker for a CLIP match that scored close but under
+ * the confident gap (see CAST_VERIFY_SYSTEM). One round only — the caller
+ * must not loop this. Returns `null` (treat as "can't confirm") on failure,
+ * timeout, an uncertain answer, or cancellation-adjacent errors other than
+ * an actual cancel.
+ */
+export async function verifySameCharacter(
+  referenceImagePaths: string[],
+  newCrop: Buffer,
+  name: string,
+  description: string,
+  signal?: AbortSignal,
+): Promise<boolean | null> {
+  try {
+    const refs: ContentPart[] = []
+    for (const path of referenceImagePaths) {
+      if (!path || !fs.existsSync(path)) continue
+      const encoded = await encodePanelImage(path, config.panelMaxPx)
+      if (encoded?.dataUrl) refs.push({ type: 'image_url', image_url: { url: encoded.dataUrl } })
+    }
+    if (refs.length === 0) return null
+
+    const newDataUrl = await bufferToDataUrl(newCrop)
+    const prompt =
+      `${CAST_VERIFY_SYSTEM}\n\nCandidate name: ${name}\nStored description: ${description || '(none)'}\n\n` +
+      `${refs.length} existing reference image(s) follow, then the new crop to judge.`
+
+    const llm = new LLMService({ model: config.geminiVisionModel, signal, label: 'castVerify' })
+    const result = await llm.generateParsedWithContent(
+      [
+        { type: 'text', text: prompt },
+        ...refs,
+        { type: 'image_url', image_url: { url: newDataUrl } },
+      ],
+      CastVerifySchema,
+    )
+    if (result.uncertain) return null
+    return result.same ?? false
+  } catch (err) {
+    if (err instanceof Error && err.message === 'cancelled') throw err
+    console.warn(`[castEnroll] Same-character verification failed (skipping): ${err}`)
+    return null
   }
 }

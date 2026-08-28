@@ -1,16 +1,10 @@
 /**
- * Self-check for the face-tag overlay.
- *
- *   npx tsc main/shared/media/panelAnnotate.check.ts --outDir node_modules/.cache/annotate-check \
- *     --module commonjs --target es2022 --moduleResolution node --esModuleInterop --skipLibCheck \
- *     && node node_modules/.cache/annotate-check/panelAnnotate.check.js
- *
- * The invariants here are all "the model can actually read it": a label drawn
- * off-canvas, clipped, or two pixels tall is invisible to the vision model while
- * still occluding the art underneath — strictly worse than not tagging at all.
+ * Face-tag overlay. Every invariant is "the model can actually read it": a
+ * label off-canvas, clipped, or 2px tall still occludes art while telling the
+ * model nothing — worse than no tag.
  */
 import assert from 'assert'
-import { buildFaceTagSvg, type FaceTag } from './panelAnnotate'
+import { buildFaceTagSvg, panelFacesToTags, type FaceTag } from '../main/shared/media/panelAnnotate'
 
 const tag = (o: Partial<FaceTag> = {}): FaceTag => ({ x1: 0.2, y1: 0.2, x2: 0.5, y2: 0.5, label: 'davina', ...o })
 
@@ -69,6 +63,17 @@ assert.strictEqual(buildFaceTagSvg(512, 512, [tag({ x1: 0.5, x2: 0.5 })]), null)
   const svg = buildFaceTagSvg(512, 512, [tag({ label: 'A & B <script>' })])!
   assert.ok(!svg.includes('<script>'), 'label must be escaped')
   assert.ok(svg.includes('A &amp; B &lt;script&gt;'))
+}
+
+// panelFacesToTags: local pixel space -> normalized, unnamed faces dropped.
+{
+  const panel = { bboxX1: 0, bboxY1: 0, bboxX2: 200, bboxY2: 100 }
+  const tags = panelFacesToTags(panel, [
+    { x1: 20, y1: 10, x2: 60, y2: 50, name: 'davina' },
+    { x1: 0, y1: 0, x2: 10, y2: 10, name: null },
+  ])
+  assert.deepEqual(tags, [{ x1: 0.1, y1: 0.1, x2: 0.3, y2: 0.5, label: 'davina' }])
+  assert.deepEqual(panelFacesToTags({ bboxX1: 0, bboxY1: 0, bboxX2: 0, bboxY2: 0 }, []), [])
 }
 
 console.log('panelAnnotate.check.ts OK')

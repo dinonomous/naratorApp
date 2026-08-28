@@ -42,7 +42,7 @@ const FACE_MARGIN = 0.28
  * three correct ones were rejected below it). Per-character thresholds need far
  * more labelled data than the 15 faces that exist.
  */
-const MIN_GAP = 0.15
+export const MIN_GAP = 0.15
 
 export type FaceMatch = Match & {
   box: Box

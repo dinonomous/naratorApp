@@ -14,7 +14,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { PageBody, PageHeader } from '@/components/layout/Page'
+import { PageBody, PageHeader, Section } from '@/components/layout/Page'
+import { ActiveRunsPanel } from '@/components/ActiveRunsPanel'
+import { useActiveRuns } from '@/hooks/useActiveRuns'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
@@ -76,6 +78,7 @@ function entityLabel(job: JobRow): React.ReactNode {
 export default function ActivityPage() {
   const [jobs, setJobs] = useState<JobRow[]>([])
   const [loading, setLoading] = useState(true)
+  const { runs } = useActiveRuns()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -91,6 +94,14 @@ export default function ActivityPage() {
   useEffect(() => {
     load()
   }, [load])
+
+  // A stage only lands in the `jobs` log once it finishes, so the table below
+  // is stale the moment anything is running. Re-read it whenever the set of
+  // in-flight runs changes — that's precisely when a new row appeared.
+  const activeCount = runs.length
+  useEffect(() => {
+    load()
+  }, [activeCount, load])
 
   const failed = jobs.filter((j) => j.status === 'failed').length
   const running = jobs.filter((j) => j.status === 'running').length
@@ -117,13 +128,23 @@ export default function ActivityPage() {
       />
 
       <PageBody width="wide">
-        <div className="space-y-4">
-          {(failed > 0 || running > 0) && (
-            <div className="flex gap-2">
-              {running > 0 && <Badge variant="warning">{running} running</Badge>}
-              {failed > 0 && <Badge variant="destructive">{failed} failed</Badge>}
-            </div>
+        <div className="space-y-6">
+          {runs.length > 0 && (
+            <Section
+              title="Running now"
+              description="Live progress from the main process. These keep going while you work elsewhere in the app."
+            >
+              <ActiveRunsPanel runs={runs} />
+            </Section>
           )}
+
+          <div className="space-y-4">
+            {(failed > 0 || running > 0) && (
+              <div className="flex gap-2">
+                {running > 0 && <Badge variant="warning">{running} running</Badge>}
+                {failed > 0 && <Badge variant="destructive">{failed} failed</Badge>}
+              </div>
+            )}
 
           {loading && jobs.length === 0 ? (
             <div className="flex justify-center py-12">
@@ -180,6 +201,7 @@ export default function ActivityPage() {
               </Table>
             </div>
           )}
+          </div>
         </div>
       </PageBody>
     </>

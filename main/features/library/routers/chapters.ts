@@ -39,9 +39,8 @@ function requireChapterByNumber(seriesSlug: string, chapterNumber: number) {
 }
 
 export const chaptersRouter = router({
-  // Registers a chapter from an already-stitched raw image on disk (mirrors
-  // Python's "register a new chapter from an already-stitched raw file" —
-  // scraping/stitching itself is main/features/sources, Phase 4).
+  // Registers a chapter from an already-stitched raw image on disk.
+  // Scraping/stitching itself is main/features/sources.
   register: publicProcedure
     .input(
       z.object({
@@ -71,7 +70,7 @@ export const chaptersRouter = router({
     }),
 
   // Runs the chunk stage (YOLO panel detection) for a chapter that already
-  // has a raw image. Not part of `STAGE_ORDER`/`pipeline.run`, same as Python.
+  // has a raw image. Not part of `STAGE_ORDER`/`pipeline.run`.
   runChunk: publicProcedure
     .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
     .mutation(({ input }) => runChunkStage(input.seriesSlug, input.chapterNumber)),
@@ -120,9 +119,8 @@ export const chaptersRouter = router({
 
   /**
    * Full delete, cascading through panels/scenes/results/artifacts/jobs and
-   * their assets, then rebuilding the series' full recap — mirrors Python's
-   * `delete_chapter()` → `rebuild_full_recap()`, easy to miss since it isn't
-   * part of the "video stage" per se.
+   * their assets, then rebuilding the series' full recap — easy to miss, since
+   * the rebuild is not part of the "video stage" per se.
    */
   remove: publicProcedure.input(z.number()).mutation(async ({ input: chapterId }) => {
     const chapter = requireChapter(chapterId)

@@ -1,5 +1,5 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { jobs, type Job, type NewJob } from '../schema'
 
 export function createJob(values: NewJob): Job {
@@ -34,12 +34,9 @@ export function markFailed(id: number, error: string): Job | undefined {
 }
 
 /**
- * Python resets a cancelled stage straight back to "pending" (erasing that it
- * was ever cancelled), because `ChapterStage` is one mutable row per stage.
- * Jobs are an append-only log instead, so we keep "cancelled" as its own
- * terminal status — no information lost — and let the resume-scan (Phase 3's
- * `runChapterPipeline`) treat any latest status other than "done" as "needs
- * to (re)run," same effective behavior as Python's reset-to-pending.
+ * Jobs are an append-only log, so "cancelled" stays as its own terminal status
+ * rather than being reset to pending. `runChapterPipeline`'s resume-scan treats
+ * any latest status other than "done" as "needs to (re)run".
  */
 export function markCancelled(id: number): Job | undefined {
   return getDb()
@@ -48,6 +45,35 @@ export function markCancelled(id: number): Job | undefined {
     .where(eq(jobs.id, id))
     .returning()
     .get()
+}
+
+/**
+ * Fails every job still marked `running`, and returns how many were reclaimed.
+ *
+ * A run only ever lives in `jobRunner`'s in-memory map, so nothing can resume a
+ * row once the process that owned it is gone — a row left `running` at startup
+ * is orphaned by definition (nextron restarting the main process on save, a
+ * crash, a hard kill). Left alone it is permanent: `listLatestJobsForEntity`
+ * reads the newest row per stage, so a stale `running` makes the chapter page
+ * show a frozen "Running / 0 of ?" bar forever, and the Activity page count
+ * every dead run as live.
+ *
+ * Terminal-and-visible beats silently pending: the user sees the stage failed
+ * and can re-run it, and the resume scan already treats any non-`done` latest
+ * status as "needs to run", so this costs no extra work on the next run.
+ */
+export function reclaimOrphanedRunningJobs(): number {
+  const reclaimed = getDb()
+    .update(jobs)
+    .set({
+      status: 'failed',
+      error: 'Interrupted — the app stopped while this stage was running.',
+      finishedAt: sql`(current_timestamp)`,
+    })
+    .where(eq(jobs.status, 'running'))
+    .returning()
+    .all()
+  return reclaimed.length
 }
 
 export function getLatestJob(
@@ -84,10 +110,8 @@ export function deleteByEntity(entityType: Job['entityType'], entityId: string):
 }
 
 /**
- * Latest job per requested type for one entity, in the order given — the
- * equivalent of Python's `chapter_progress()`. Types with no job yet are
- * simply absent from the result, matching how Python treats a missing
- * `ChapterStage` row as "not started."
+ * Latest job per requested type for one entity, in the order given. A type
+ * with no job yet is absent from the result, meaning "not started".
  */
 export function listLatestJobsForEntity(
   entityType: Job['entityType'],

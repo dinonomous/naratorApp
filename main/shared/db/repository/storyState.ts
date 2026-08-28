@@ -1,20 +1,42 @@
 import { eq, sql } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { storyState } from '../schema'
 
 /**
- * The three keys Python's `StoryState` key/value rows hold today
- * (`total_summary`, `open_hooks`, `recent_chunks`) — here as one JSON blob per
- * series instead of N rows. This module owns the (de)serialization boundary;
- * every other caller works with `StoryStateData`, never raw JSON text.
+ * A series' narration memory as one JSON blob per series rather than N
+ * key/value rows. This module owns the (de)serialization boundary; every other
+ * caller works with `StoryStateData`, never raw JSON text.
  */
+
+/**
+ * A narration line already spoken this chapter, as carried in memory. Only
+ * `narration` is actually read back (continuityHint) — the rest is kept so the
+ * window is inspectable when a chapter reads wrong.
+ */
+export interface RecentChunk {
+  panelId: number
+  narration: string
+  emotion: string
+  intensity: number
+  openHook: string | null
+  resolvedHook: string | null
+}
+
 export interface StoryStateData {
   totalSummary: string
   openHooks: string[]
-  recentChunks: Record<string, unknown>[]
+  recentChunks: RecentChunk[]
+  /**
+   * Tiered chapter memory cursor (storyMemory.ts finalizeChapter): chapter
+   * summaries up through this number have already been folded into
+   * `totalSummary` and compressed away; chapters after it are kept in full
+   * detail. Defaulted here so every existing row (written before this field
+   * existed) backfills to 0 via `getStoryState`'s spread — no migration.
+   */
+  foldedThroughChapter: number
 }
 
-const DEFAULT_STATE: StoryStateData = { totalSummary: '', openHooks: [], recentChunks: [] }
+const DEFAULT_STATE: StoryStateData = { totalSummary: '', openHooks: [], recentChunks: [], foldedThroughChapter: 0 }
 
 export function getStoryState(seriesSlug: string): StoryStateData {
   const row = getDb().select().from(storyState).where(eq(storyState.seriesSlug, seriesSlug)).get()
@@ -33,6 +55,22 @@ export function putStoryState(seriesSlug: string, data: StoryStateData): void {
       set: { stateJson, version: sql`${storyState.version} + 1`, updatedAt: sql`(current_timestamp)` },
     })
     .run()
+}
+
+/**
+ * Read-modify-write in one call, inside a transaction. Every mutation of this
+ * blob is a read followed by a write of the WHOLE thing, so doing it caller-side
+ * meant two statements racing each other: two callers interleaving their
+ * select/upsert would silently drop one's change. Narration mutates this after
+ * every batch (hooks + recent chunks), so the window was real.
+ */
+export function updateStoryState(
+  seriesSlug: string,
+  mutate: (state: StoryStateData) => StoryStateData,
+): void {
+  getDb().transaction(() => {
+    putStoryState(seriesSlug, mutate(getStoryState(seriesSlug)))
+  })
 }
 
 export function clearStoryState(seriesSlug: string): void {

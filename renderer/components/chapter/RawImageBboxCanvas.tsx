@@ -120,7 +120,7 @@ function DraftRect({ box, natSize, showSize = false }: { box: Box; natSize: NatS
 }
 
 /**
- * Ported from TheNarrator's `PanelBboxEditor` — overlay `<div>`s positioned by
+ * Overlay `<div>`s positioned by
  * percentage over the raw chapter image (not a `<canvas>`; a full-res webtoon
  * image would make a canvas allocate a huge GPU texture). All bbox math is in
  * natural (full-resolution) image pixels; percentages keep the overlay

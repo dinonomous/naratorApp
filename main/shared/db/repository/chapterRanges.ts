@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { chapterRanges, type ChapterRange, type NewChapterRange } from '../schema'
 
 export function insertChapterRange(values: NewChapterRange): ChapterRange {

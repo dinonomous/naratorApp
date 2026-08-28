@@ -5,10 +5,6 @@
  * (main/ml/workers/yolo.worker.ts). Every threshold is an explicit parameter
  * rather than read from main/core/config.ts here, specifically so this file never
  * pulls the Electron-dependent config module into a worker thread.
- *
- * Ported from TheNarrator's `app/chunker/panel_detector.py` — see that file
- * for the algorithms this mirrors (`global_nms` in particular is ported
- * near-verbatim, including its somewhat non-obvious break/continue pattern).
  */
 
 export interface Box {
@@ -125,12 +121,10 @@ export function decodeYoloOutput(
 }
 
 /**
- * Greedy confidence-sorted NMS — replicates ultralytics' own internal
- * per-window NMS (default `iou=0.7`), which the Python code gets for free
- * from calling the high-level `model(window, ...)` API. Since this port talks
- * to the raw ONNX graph directly, this pass has to be explicit, or duplicate/
- * overlapping boxes within a single window leak through untouched (see the
- * Phase 0 finding in the migration plan).
+ * Greedy confidence-sorted NMS, replicating the per-window NMS (default
+ * `iou=0.7`) that ultralytics' high-level `model(window, ...)` API applies
+ * internally. We call the raw ONNX graph, so this pass has to be explicit or
+ * duplicate and overlapping boxes within a single window leak through.
  */
 export function standardNms<T extends ScoredBox>(boxes: T[], iouThresh: number): T[] {
   const sorted = [...boxes].sort((a, b) => b.conf - a.conf)
@@ -142,7 +136,7 @@ export function standardNms<T extends ScoredBox>(boxes: T[], iouThresh: number):
 }
 
 /**
- * Cross-window dedup + merge, ported from `panel_detector.py::global_nms`.
+ * Cross-window dedup + merge.
  * Two passes: (1) for heavily-overlapping pairs (IoS ≥ `iosThresh`), prefer
  * keeping the non-edge-clipped box (or the larger/higher-confidence one when
  * clip status ties) — dedupes the same real panel detected from adjacent
@@ -213,7 +207,7 @@ export function globalNms(boxes: RawBox[], iosThresh: number, iouThresh: number)
   return merged
 }
 
-/** Ported from `gap_detector.py::find_gaps` — gutter runs in a per-row stddev signal. */
+/** gutter runs in a per-row stddev signal. */
 export function findGaps(rowStd: ArrayLike<number>, rowStdThresh: number, minGapHeight: number): [number, number][] {
   const gaps: [number, number][] = []
   let inGap = false

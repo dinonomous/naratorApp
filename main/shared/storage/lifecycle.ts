@@ -9,8 +9,8 @@ import type { Asset } from '../db/schema'
  * never a moment where a row's FK points at an already-deleted asset, and a
  * failed delete never leaves the new asset half-wired.
  *
- * This exists because the Python app's storage bugs (leaked Kokoro audio
- * files) all trace to the same root cause: a path stored as a bare string,
+ * This exists because leaked-audio-file bugs all trace to one root cause:
+ * a path stored as a bare string,
  * overwritten without deleting the file it used to point to. Every call site
  * that regenerates/replaces a result (narration refresh, chapter reset, a
  * retried TTS/video render) should go through this instead of updating a

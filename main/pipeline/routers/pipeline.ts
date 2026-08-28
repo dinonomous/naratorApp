@@ -4,10 +4,18 @@ import { z } from 'zod'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
-import { cancelRun, getRunStatus, onPipelineEvent, startChapterRun, type PipelineEvent } from '../jobRunner'
+import {
+  cancelRun,
+  findActiveRunForChapter,
+  getRunStatus,
+  listActiveRuns,
+  onPipelineEvent,
+  startChapterRun,
+  type PipelineEvent,
+} from '../jobRunner'
 import { STAGE_ORDER } from '../types'
 
-/** Ported from Python's `chapter_progress()` — latest job row per stage, in `STAGE_ORDER`. */
+/** Latest job row per stage, in `STAGE_ORDER`. */
 function getChapterStageStatus(seriesSlug: string, chapterNumber: number) {
   const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
   if (!chapter) {
@@ -29,7 +37,7 @@ function getChapterStageStatus(seriesSlug: string, chapterNumber: number) {
 
 export const pipelineRouter = router({
   // Starts vision→narration→tts→video in the background; returns immediately
-  // with a runId. Thin wrapper over Phase 3's `runChapterPipeline` — the
+  // with a runId. Thin wrapper over `runChapterPipeline` — the
   // actual sequencing/resume logic lives there, this just backgrounds it and
   // gives the caller something to cancel/subscribe to.
   run: publicProcedure
@@ -63,6 +71,19 @@ export const pipelineRouter = router({
     if (!status) throw new TRPCError({ code: 'NOT_FOUND', message: `Unknown runId: ${input.runId}` })
     return status
   }),
+
+  // Every run currently in flight, across all series. This is what lets a
+  // renderer that mounted mid-run (or navigated away and back) recover live
+  // progress: the `jobs` table records per-stage status but never the
+  // within-stage counter, and the event stream only carries what happens next.
+  activeRuns: publicProcedure.query(() => listActiveRuns()),
+
+  // The in-flight run for one chapter, if any — the re-attach lookup for the
+  // chapter page. Returns null rather than throwing: "nothing running" is the
+  // normal answer here, not an error.
+  activeRunForChapter: publicProcedure
+    .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
+    .query(({ input }) => findActiveRunForChapter(input.seriesSlug, input.chapterNumber) ?? null),
 
   // Durable per-stage status for a chapter, derived from the `jobs` table —
   // survives app restarts, unlike `runStatus`.

@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { chapters, type Chapter, type NewChapter } from '../schema'
 
 export function insertChapter(values: NewChapter): Chapter {
@@ -59,8 +59,8 @@ export function updateChapter(id: number, values: Partial<NewChapter>): Chapter 
 
 /**
  * Deletes only the chapter row. Cascading cleanup — panels, results, assets,
- * and the full-recap rebuild this triggers in Python — is orchestration logic
- * that spans storage + multiple tables, and belongs in the Phase 3 tRPC
+ * and the full-recap rebuild it triggers — is orchestration logic
+ * that spans storage + multiple tables, and belongs in the tRPC
  * mutation, not this thin repository layer.
  */
 export function deleteChapter(id: number): void {

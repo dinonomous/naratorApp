@@ -3,7 +3,7 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import { generateThumbnail } from './thumbnail'
 
 export const thumbnailRouter = router({
-  // Mirrors Python's thumbnail CLI/job route: builds a series-level prompt +
+  // Builds a series-level prompt +
   // Pollinations image (main/features/thumbnail/thumbnail.ts). Skips the LLM + image
   // request entirely when the content fingerprint is unchanged, unless
   // `force` is set.

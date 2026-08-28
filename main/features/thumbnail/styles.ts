@@ -1,4 +1,4 @@
-/** Ported from `app/thumbnail/styles.py` — manhwa thumbnail composition styles. */
+/** manhwa thumbnail composition styles. */
 
 export const THUMBNAIL_STYLES = [
   'before_after',

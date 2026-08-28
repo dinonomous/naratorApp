@@ -1,6 +1,6 @@
 /**
  * Minimal dependency-free PCM16 mono WAV encoder — Kokoro's raw output is a
- * float32 waveform (matching Python's `soundfile.write`), and this is the
+ * float32 waveform (), and this is the
  * only place that needs turning it into a file on disk, so a 44-byte header
  * writer is simpler than adding an npm `wav`/`node-wav` dependency for it.
  */

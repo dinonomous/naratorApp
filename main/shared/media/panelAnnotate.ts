@@ -1,18 +1,10 @@
 /**
- * Builds the SVG overlay that tags identified faces directly on a panel image
- * before it goes to the vision model — a box round each face with the
- * character's name printed underneath.
+ * SVG overlay tagging identified faces on a panel image for the vision model:
+ * a box per face, name printed under it. Pure string building, no I/O.
  *
- * Pure string building, no I/O, so `panelAnnotate.check.ts` can run it under
- * plain tsc + node. The compositing itself lives in shared/llm/imageEncoding.ts,
- * which is the only place that knows the size the image is actually sent at.
- *
- * **Coordinates are normalized 0..1 on purpose.** The panel is downscaled to
- * `panelMaxPx` before being sent, so an overlay drawn at the panel's native
- * size would shrink with it — a 12px label on a 1000px-wide panel lands at
- * about 6px once it reaches 512px, which is unreadable and worse than no tag at
- * all. Normalized boxes let the caller draw at the final output size with a
- * font chosen for that size.
+ * Coordinates are normalized 0..1 because the panel is downscaled before being
+ * sent — an overlay drawn at native size shrinks with it, and a 6px label is
+ * worse than no tag. imageEncoding.ts composites at the size actually sent.
  */
 
 export interface FaceTag {
@@ -22,6 +14,32 @@ export interface FaceTag {
   x2: number
   y2: number
   label: string
+}
+
+interface PanelBbox {
+  bboxX1: number | null
+  bboxY1: number | null
+  bboxX2: number | null
+  bboxY2: number | null
+}
+
+interface NamedFaceBox {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  name: string | null
+}
+
+/** panel_faces rows (local pixel space) -> normalized FaceTag[], named faces only. */
+export function panelFacesToTags(panel: PanelBbox, faces: NamedFaceBox[]): FaceTag[] {
+  const w = (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0)
+  const h = (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0)
+  if (w <= 0 || h <= 0) return []
+
+  return faces
+    .filter((f): f is NamedFaceBox & { name: string } => !!f.name)
+    .map((f) => ({ x1: f.x1 / w, y1: f.y1 / h, x2: f.x2 / w, y2: f.y2 / h, label: f.name }))
 }
 
 function esc(s: string): string {

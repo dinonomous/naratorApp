@@ -1,82 +1,18 @@
-import { config } from '~/core/config'
 import type { LLMService } from '~/shared/llm/llmService'
-import type { CastMember, Panel } from '~/shared/db/schema'
-import type { StageRunContext } from '~/pipeline/types'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import { refreshCharacterDescriptions } from './castEnroll'
-import { registerCharacterFromPanels } from './castRegistry'
 
 /**
- * The narration stage's two hooks into the cast registry. They live here, in
- * the cast feature, rather than in narration.ts: the narrator is only the
- * thing that DECIDES who is worth enrolling (it is the one step with the full
- * cast list, story memory and 20 panels at once), while everything about what
- * an entry is and when to reject one belongs to cast.
+ * The narration stage's one remaining hook into the cast registry.
+ *
+ * `enrollFlaggedCharacters` (the narrator flags a NAME in JSON, this hunts for
+ * a matching face among candidate panels) used to live here too — removed:
+ * node 1 of the narration graph (graph.ts) no longer emits `new_characters`
+ * at all. New cast members are now found detector-first, by
+ * `main/features/cast/castVerify.ts`, off castId's own already-detected,
+ * still-unnamed faces — grounded in a real face throughout, rather than a
+ * name invented from written panel notes with no face attached.
  */
-
-/** What the narrator returns per flagged character — see JSON_OUTPUT's NEW CAST block. */
-export interface NewCharacterFlag {
-  name: string
-  panelIds: number[]
-  note: string
-}
-
-/**
- * Enrolls the characters this batch flagged. Every rejection here is silent and
- * cheap: the narrator flags them again next batch or next chapter. Returns how
- * many actually landed in the registry.
- */
-export async function enrollFlaggedCharacters(
-  ctx: StageRunContext,
-  flagged: NewCharacterFlag[],
-  opts: {
-    known: CastMember[]
-    panelByIndex: Map<number, Panel>
-    remaining: number
-  },
-): Promise<number> {
-  if (opts.remaining <= 0) {
-    console.warn(`[Narration Stage] Cast enrollment cap reached — ignoring ${flagged.length} flagged name(s)`)
-    return 0
-  }
-
-  const seen = new Set(opts.known.map((c) => c.name.trim().toLowerCase()))
-  let registered = 0
-
-  for (const flag of flagged) {
-    if (ctx.signal.aborted) throw new Error('cancelled')
-    if (registered >= opts.remaining) break
-
-    const key = flag.name.toLowerCase()
-    // The narrator re-flags known cast constantly despite the prompt rule, and
-    // an upsert would silently replace a good reference face with a worse one.
-    if (seen.has(key)) continue
-    seen.add(key)
-
-    const candidates = flag.panelIds
-      .map((id) => opts.panelByIndex.get(id))
-      .filter((p): p is Panel => !!p)
-    if (candidates.length === 0) {
-      console.warn(
-        `[Narration Stage] Flagged "${flag.name}" on panels ${flag.panelIds.join(', ')}, none of which are in this chapter`,
-      )
-      continue
-    }
-
-    const row = await registerCharacterFromPanels({
-      seriesSlug: ctx.seriesSlug,
-      chapterId: ctx.chapterId,
-      chapterNumber: ctx.chapterNumber,
-      candidates,
-      name: flag.name,
-      note: flag.note,
-      signal: ctx.signal,
-    })
-    if (row) registered++
-  }
-
-  return registered
-}
 
 /** End-of-chapter pass: the narration just written is what teaches roles. */
 export async function refreshCastDescriptions(

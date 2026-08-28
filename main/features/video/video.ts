@@ -5,7 +5,6 @@ import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
-import { normalizeEmotion } from '~/features/narration/narrationGuard'
 import { resolvePath, tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
 import { getTransition, type TrimBbox } from './kenBurnsGeometry'
@@ -16,17 +15,13 @@ import type { StageRunContext } from '~/pipeline/types'
 import type { Panel } from '~/shared/db/schema'
 
 /**
- * Ported from `app/nodes/video.py::video_node` + `app/services/video_service.py::stitch_video`.
- * Python threads image/audio paths through in-memory graph state built by
- * earlier nodes; here every input is read straight from its own repository
- * (panels/narration_results/audio_results), same pattern as every other
- * stage in this port.
+ * Every input is read straight from its own repository
+ * (panels/narration_results/audio_results), like every other stage.
  */
 
-/** Ported from `_emotion_for_ken_burns` — Ken Burns zoom table only knows tension/sadness/hype/neutral. */
+/** The Ken Burns zoom table has no entry for `humor`; everything else maps 1:1. */
 function emotionForKenBurns(emotion: string): string {
-  const e = normalizeEmotion(emotion)
-  return e === 'humor' ? 'neutral' : e
+  return emotion === 'humor' ? 'neutral' : emotion
 }
 
 function parseTrimBbox(json: string | null): TrimBbox | null {
@@ -37,7 +32,7 @@ function parseTrimBbox(json: string | null): TrimBbox | null {
       return { x1: arr[0], y1: arr[1], x2: arr[2], y2: arr[3] }
     }
   } catch {
-    // malformed — treat as absent, matching Python's silent `except: pass` in the same spot
+    // malformed — treat as absent rather than failing the render
   }
   return null
 }
@@ -225,11 +220,8 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
 }
 
 /**
- * Ported from `full_recap_concat.py::rebuild_full_recap`. Python globs
- * `chapter_*_recap.mp4` files off disk; here the equivalent listing is the
- * `chapters` table's `videoAssetId` column (already ordered by chapter
- * number), which is exactly the same "every chapter that currently has a
- * rendered video" set.
+ * "Every chapter that currently has a rendered video" is the `chapters` table's
+ * `videoAssetId` column, already ordered by chapter number.
  */
 export async function rebuildFullRecap(seriesSlug: string): Promise<void> {
   const chaptersWithVideo = chaptersRepo

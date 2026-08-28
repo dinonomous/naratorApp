@@ -1,6 +1,6 @@
 import { config, thumbnailConfig } from '~/core/config'
 
-/** Ported from `app/thumbnail/pollinations_client.py::fetch_image_bytes`. */
+/** */
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504])
 

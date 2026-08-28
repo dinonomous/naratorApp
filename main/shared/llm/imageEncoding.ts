@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { buildFaceTagSvg, type FaceTag } from '~/shared/media/panelAnnotate'
+import { buildFaceTagSvg, type FaceTag } from '../media/panelAnnotate'
 
 export interface EncodedImage {
   dataUrl: string
@@ -7,12 +7,23 @@ export interface EncodedImage {
   sentHeight: number
 }
 
+/** A panel may be this many times taller than it is wide before height caps it too. */
+const MAX_ASPECT = 8
+
 /**
  * Downscales an image for the vision API and returns it as a base64 JPEG data
- * URL — ported from `llm.py::encode_panel_image`. `fit: 'inside'` +
- * `withoutEnlargement: true` matches PIL's `img.thumbnail((limit, limit))`
- * exactly: scale down to fit within the box, preserving aspect ratio, never
- * upscale a smaller image.
+ * URL.
+ *
+ * `maxPx` caps the WIDTH, not a square box. Webtoon panels are tall strips, so
+ * fitting them inside a square destroys the dimension that carries the text:
+ * measured on one chapter, a 791x3692 panel went out at 110x512 and the mean
+ * panel reached the model 285px wide from a ~780px source. At that width a
+ * speech-bubble tail — the only thing that says WHO is speaking — is gone, and
+ * vision was mis-attributing dialogue as a result.
+ *
+ * The height bound is a backstop for absurdly long strips, so one panel cannot
+ * expand into an enormous number of image tiles. `withoutEnlargement` keeps a
+ * small panel at its own size rather than upscaling detail that isn't there.
  *
  * `faceTags` draws identified characters onto the image (box + name) for the
  * model to read. Two things about it that matter:
@@ -29,11 +40,16 @@ export interface EncodedImage {
  */
 export async function encodePanelImage(
   imagePath: string,
-  maxPx = 512,
+  maxPx = 768,
   faceTags: FaceTag[] = [],
 ): Promise<EncodedImage | null> {
   try {
-    const resized = sharp(imagePath).resize(maxPx, maxPx, { fit: 'inside', withoutEnlargement: true })
+    const resized = sharp(imagePath).resize({
+      width: maxPx,
+      height: maxPx * MAX_ASPECT,
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
     const { data, info } = await resized.jpeg({ quality: 85 }).toBuffer({ resolveWithObject: true })
 
     const svg = buildFaceTagSvg(info.width, info.height, faceTags)
@@ -60,14 +76,7 @@ export async function encodePanelImage(
   }
 }
 
-/**
- * Character reference image -> data URL for the vision prompt — ported from
- * `llm.py::encode_character_face`. Python decodes a stored base64 JPEG and
- * re-encodes it; here the reference lives as an `assets` row instead, so this
- * reads the file from disk — but the re-encode itself (JPEG quality 85, at
- * call time) is the same live behavior, not just a storage relocation. Called
- * inline for every vision batch, mirroring Python exactly.
- */
+/** Character reference image -> data URL, re-encoded at JPEG 85 on each call. */
 export async function encodeCharacterFaceAsset(assetPath: string): Promise<string | null> {
   try {
     const buf = await sharp(assetPath).jpeg({ quality: 85 }).toBuffer()

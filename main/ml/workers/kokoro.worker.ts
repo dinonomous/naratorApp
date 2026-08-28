@@ -8,19 +8,13 @@ import vocab from '../kokoroVocab.json'
  * Piscina worker for Kokoro TTS — see main/ml/workers/yolo.worker.ts for why
  * the model path arrives via `workerData` instead of being resolved here.
  *
- * The phonemize/tokenize/blend/inference logic below was validated in Phase 0
- * against real Python `kokoro_onnx` output on the same input: identical
- * phoneme string, identical token count, identical raw (untrimmed) sample
- * count, 0.998 waveform correlation. That validated path is untouched here.
+ * The phonemize/tokenize/blend/inference path was validated against a
+ * reference implementation: identical phoneme string, identical token count,
+ * identical raw sample count, 0.998 waveform correlation. Leave it alone.
  *
- * Phase 7 adds two post-processing steps on top of it, deferred at the time:
- *  - `trimSilence`: a standard amplitude-threshold trim of leading/trailing
- *    near-silence. `kokoro_onnx`'s own `trim.py` wasn't independently
- *    re-verified here (no local Python install — reading its source would
- *    have meant installing the package, and per standing guidance from an
- *    earlier phase that's not worth the setup cost for a pure post-process
- *    step). This trims the already-validated raw waveform, it doesn't touch
- *    inference.
+ * Two post-processing steps sit on top of it:
+ *  - `trimSilence`: amplitude-threshold trim of leading/trailing near-silence,
+ *    applied to the already-validated waveform. It does not touch inference.
  *  - Long-text splitting: when phonemization exceeds `MAX_PHONEME_LENGTH`,
  *    split the source text on sentence boundaries, synthesize each
  *    separately, and concatenate with a short silence gap. This is a safety
@@ -56,13 +50,10 @@ function getVoices(): Promise<Map<string, NpyArray>> {
 
 /**
  * The npm `phonemizer` package strips punctuation and splits by clause, but
- * Python's `phonemizer.phonemize(text, lang, preserve_punctuation=True,
- * with_stress=True)` keeps punctuation inline, and Kokoro's vocab assigns
- * real tokens to it (pause/prosody cues). Reproduce that by splitting on
- * punctuation runs ourselves, phonemizing only the non-punctuation spans, and
- * reinserting the original punctuation verbatim — deliberately NOT
- * kokoro-js's own wrapper, which applies extra IPA remapping Python's
- * `kokoro_onnx` doesn't do.
+ * Kokoro's vocab assigns real tokens to punctuation (pause/prosody cues), so
+ * it has to survive. Split on punctuation runs, phonemize only the spans
+ * between, and reinsert the punctuation verbatim. Deliberately NOT kokoro-js's
+ * own wrapper, which applies extra IPA remapping Kokoro does not expect.
  */
 /**
  * Note the apostrophes are NOT in this class, deliberately.
@@ -77,7 +68,7 @@ function getVoices(): Promise<Map<string, NpyArray>> {
  */
 const PUNCT_RUN = /(\s*[;:,.!?¡¿—…"“”()[\]{}]+\s*)+/g
 
-async function phonemizeLikePython(text: string, lang = 'en-us'): Promise<string> {
+async function phonemizeKeepingPunctuation(text: string, lang = 'en-us'): Promise<string> {
   const parts: { punct: boolean; text: string }[] = []
   let last = 0
   for (const m of text.matchAll(PUNCT_RUN)) {
@@ -123,7 +114,7 @@ function splitIntoSentences(text: string): string[] {
   return parts && parts.length > 0 ? parts.map((p) => p.trim()).filter(Boolean) : [text]
 }
 
-/** `(1-w)*v1 + w*v2, w = clamp(tension,0,1) ** power` — ported from tts_service.py exactly. */
+/** `(1-w)*v1 + w*v2, w = clamp(tension,0,1) ** power`. */
 function blendedStyleSlice(
   v1: NpyArray,
   v2: NpyArray,
@@ -188,10 +179,10 @@ export default async function synthesize(input: KokoroSynthInput): Promise<Kokor
   const v2 = voices.get(input.tensionVoice)
   if (!v1 || !v2) throw new Error(`unknown voice: ${input.baseVoice} / ${input.tensionVoice}`)
 
-  const fullPhonemes = await phonemizeLikePython(input.text)
+  const fullPhonemes = await phonemizeKeepingPunctuation(input.text)
   const phonemeSegments =
     fullPhonemes.length > MAX_PHONEME_LENGTH
-      ? await Promise.all(splitIntoSentences(input.text).map((s) => phonemizeLikePython(s)))
+      ? await Promise.all(splitIntoSentences(input.text).map((s) => phonemizeKeepingPunctuation(s)))
       : [fullPhonemes]
 
   const waveforms: Float32Array[] = []

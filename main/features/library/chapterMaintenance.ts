@@ -38,8 +38,7 @@ export async function clearPanelResults(panelId: number): Promise<void> {
  * pending jobs for vision/narration/tts/video so the next
  * `runChapterPipeline()` call resumes from vision — mirrors
  * `/library/.../chapters/{n}/reset`. Used directly by chapter reset, and by
- * the chunk stage when re-chunking (Python: "re-chunking invalidates
- * downstream work").
+ * the chunk stage, since re-chunking invalidates downstream work.
  */
 export async function clearDownstreamOutputs(
   chapterId: number,

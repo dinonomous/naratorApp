@@ -15,7 +15,7 @@ import type { CastMember, Panel } from '~/shared/db/schema'
  * and this module does the byte/db work behind that decision.
  */
 
-/** Matches Python's `crop_face_base64_from_chapter`: a 512x512 square reference. */
+/** A 512x512 square reference crop. */
 const FACE_REFERENCE_SIZE = 512
 
 /** Below this the crop is mush once it's upscaled to the reference size. */

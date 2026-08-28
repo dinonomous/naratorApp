@@ -1,6 +1,5 @@
 /**
- * Ported from `app/services/tts_service.py`'s `_expand_titles_for_speech` and
- * `KokoroTTSService._transform_prosody` — TTS-only text transforms, applied
+ * TTS-only text transforms, applied
  * on top of `cleanNarrationText` (main/features/narration/prompts/common.ts) right before
  * synthesis. They never touch the stored/displayed narration text.
  */

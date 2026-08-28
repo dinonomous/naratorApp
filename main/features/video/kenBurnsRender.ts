@@ -4,14 +4,9 @@ import { OUT_H, OUT_W, computeKenBurnsGeometry, cropFromTrimBbox, type KenBurnsG
 /**
  * sharp/libvips port of `_prepare_ken_burns_layers`'s pixel work (the
  * geometry itself lives in kenBurnsGeometry.ts). This is an aesthetic
- * compositing step, not a data-correctness one — sharp's blur/resize
- * kernels aren't byte-identical to PIL's, and that wasn't independently
- * verified pixel-for-pixel here (would require a Python install just to
- * diff images, which isn't worth the setup cost per standing guidance from
- * an earlier phase — see the same call made for Kokoro's silence trim in
- * Phase 7). The structural math (crop, resize targets, shadow/pan/zoom
- * parameters) is ported exactly; only the specific blur/resize algorithm
- * differs from PIL's.
+ * compositing step, not a data-correctness one — the exact blur/resize kernel
+ * is sharp's and has never been pixel-diffed against anything. The structural
+ * math (crop, resize targets, shadow/pan/zoom parameters) is what matters.
  */
 
 /** Renders the background (blurred, darkened) and foreground (shadowed panel) layers to PNG files. */
@@ -28,7 +23,7 @@ export async function renderKenBurnsLayers(
   let imgH = meta.height ?? 0
   if (!imgW || !imgH) throw new Error(`Could not read image dimensions: ${imagePath}`)
 
-  // Python's `Image.open(...).convert("RGB")` — drop alpha unconditionally,
+  // Drop alpha unconditionally,
   // no compositing against a background color.
   let source = sharp(imagePath).removeAlpha()
   const crop = cropFromTrimBbox(imgW, imgH, trimBbox)

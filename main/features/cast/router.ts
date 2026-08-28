@@ -26,7 +26,7 @@ function requireCharacter(id: number) {
 }
 
 export const charactersRouter = router({
-  // `referenceImagePath` mirrors Python's "create from a face bbox crop" flow —
+  // `referenceImagePath` is the create-from-a-face-bbox-crop flow:
   // the renderer already has a cropped image on disk by the time this is called,
   // same as files.import.
   create: publicProcedure
@@ -52,8 +52,7 @@ export const charactersRouter = router({
     }),
 
   // Drags-a-box-on-the-raw-image flow: crops a face out of the chapter's raw
-  // image, resizes to a square reference, and upserts the character by name —
-  // mirrors Python's `crop_face_base64_from_chapter` + `upsert_character()`.
+  // image, resizes to a square reference, and upserts the character by name.
   //
   // `mode` passes straight through to `upsertCharacterFace` (see its docs):
   // 'replace' (default) for drawing a fresh character, 'add' for tagging

@@ -4,18 +4,12 @@ import { synthesizePanelAudioWithRetry } from './ttsSynth'
 import type { StageRunContext } from '~/pipeline/types'
 
 /**
- * Ported from `app/nodes/tts.py::tts_node` — Kokoro synthesis, one call per
- * panel narration result. Panels synthesize in parallel (Kokoro's ONNX
- * inference releases the GIL/event loop during the actual compute); actual
- * concurrency is capped by piscina's `maxThreads: config.ttsParallelWorkers`
- * inside `getKokoroPool()`, not here — no manual batching needed, matching
- * Python's `ThreadPoolExecutor(max_workers=Config.TTS_PARALLEL_WORKERS)`
- * functionally.
+ * Kokoro synthesis, one call per panel narration result. Concurrency is capped
+ * by piscina's `maxThreads: config.ttsParallelWorkers` inside `getKokoroPool()`,
+ * so no manual batching here.
  *
- * Unlike Python's `tts_node`, this doesn't check for already-synthesized
- * panels to skip — every stage in this port (vision/narration included)
- * processes its whole input set on each run, with resume/retry handled at
- * the stage level via `jobs`, not via per-panel dedup inside the stage.
+ * No already-synthesized check: every stage reprocesses its whole input set,
+ * with resume/retry handled at stage level via `jobs`, not per-panel dedup.
  */
 export async function ttsStage(ctx: StageRunContext): Promise<void> {
   const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(ctx.chapterId)

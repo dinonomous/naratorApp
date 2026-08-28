@@ -18,15 +18,15 @@ import * as jobsRepo from '~/shared/db/repository/jobs'
 import { resolvePath } from '~/shared/storage'
 
 /**
- * Ultralytics' own default per-window NMS threshold — Python's
+ * Ultralytics' own default per-window NMS threshold — the
  * `_model(window, conf=cfg.YOLO_CONF, imgsz=cfg.YOLO_IMGSZ)` never overrides
  * `iou`, so it uses this library default. Not in `chunkerConfig` because it's
  * not this app's tuning knob — it belongs to ultralytics' own defaults that
- * this port has to reproduce explicitly (see Phase 0 finding).
+ * we have to reproduce explicitly, since we call the raw ONNX graph.
  */
 const ULTRALYTICS_DEFAULT_IOU = 0.7
 
-/** Ported from `panel_detector.py::sliding_window_detect`. */
+/** */
 async function slidingWindowDetect(imagePath: string, imgWidth: number, imgHeight: number): Promise<RawBox[]> {
   const pool = getYoloPool()
   const windowH = chunkerConfig.yoloWindowHeight
@@ -100,7 +100,7 @@ async function computeRowStd(imagePath: string, imgWidth: number, yStart: number
   return rowStd
 }
 
-/** Ported from `gap_detector.py::_gap_split_region`. */
+/** */
 async function gapSplitRegion(imagePath: string, imgWidth: number, yStart: number, yEnd: number): Promise<Box[]> {
   const rowStd = await computeRowStd(imagePath, imgWidth, yStart, yEnd)
   const gaps = findGaps(rowStd, chunkerConfig.gapRowStdThresh, chunkerConfig.minGapHeight)
@@ -126,7 +126,7 @@ async function gapSplitRegion(imagePath: string, imgWidth: number, yStart: numbe
   return panels
 }
 
-/** Ported from `gap_detector.py::fill_uncovered_regions`. */
+/** */
 async function fillUncoveredRegions(
   imagePath: string,
   imgWidth: number,
@@ -155,7 +155,7 @@ async function fillUncoveredRegions(
   return [...panels, ...extraPanels]
 }
 
-/** Ported from `app/chunker/main.py::detect_panels`: sliding window → global NMS → gap fallback → reading order. */
+/** Sliding window → global NMS → gap fallback → reading order. */
 export async function detectPanels(imagePath: string): Promise<{ panels: Box[]; width: number; height: number }> {
   const meta = await sharp(imagePath).metadata()
   const width = meta.width ?? 0
@@ -180,10 +180,9 @@ async function clearExistingPanels(chapterId: number): Promise<void> {
 }
 
 /**
- * The chunk stage — not part of `STAGE_ORDER`/`runChapterPipeline()`, same as
- * Python's `run_chunker()` being separate from `run_chapter()`. Detects
- * panels and registers `panels` rows (1-indexed, matching Python's
- * `enumerate(bboxes, start=1)`) — bboxes only, no crop files: the image bytes
+ * The chunk stage — deliberately not part of `STAGE_ORDER`/`runChapterPipeline()`.
+ * Detects panels and registers `panels` rows (1-indexed), bboxes only, no crop
+ * files: the image bytes
  * are already in the chapter's raw image, cut live by
  * `panelImage.ts::panelCropBuffer` wherever a panel picture is needed.
  */
@@ -203,7 +202,7 @@ export async function runChunkStage(
   jobsRepo.markRunning(job.id)
 
   try {
-    // Re-chunking invalidates downstream work, same as Python.
+    // Re-chunking invalidates downstream work.
     if (chapter.panelCount > 0) {
       await clearExistingPanels(chapter.id)
     }

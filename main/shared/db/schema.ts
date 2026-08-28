@@ -5,12 +5,9 @@ import { blob, index, integer, real, sqliteTable, text, uniqueIndex } from 'driz
  * Drizzle table definitions. This is the single source of truth for the schema.
  * After editing, run `pnpm db:generate` to create a SQL migration in `drizzle/`.
  *
- * Ported from TheNarrator's `app/catalog/db.py`, with one deliberate structural
- * change: Python's `Panel` mixes panel metadata with vision/narration/TTS
- * output in one row. Here `panels` holds only metadata, and each pipeline stage
- * owns a separate, versioned result table (`vision_results`,
- * `narration_results`, `audio_results`) — regenerating one stage's output never
- * touches another's row. See the migration plan for the full rationale.
+ * `panels` holds only metadata; each pipeline stage owns a separate, versioned
+ * result table (`vision_results`, `narration_results`, `audio_results`), so
+ * regenerating one stage's output never touches another's row.
  */
 
 const timestamps = {
@@ -52,8 +49,7 @@ export const series = sqliteTable('series', {
   // sha256 of the exact inputs the current thumbnail was generated from (see
   // main/features/thumbnail/prompts.ts::contentFingerprint) — lets a regenerate
   // request skip the Gemini + Pollinations calls entirely when nothing that
-  // would change the output has changed, mirroring Python's
-  // `content_fingerprint`/meta-JSON skip-cache (runner.py).
+  // would change the output has changed.
   thumbnailFingerprint: text('thumbnail_fingerprint'),
   // Where this series came from, if it was created via the Browse flow (main/features/sources) —
   // null for manually-created or hand-migrated series. Lets `series.syncChapters` re-fetch
@@ -62,7 +58,7 @@ export const series = sqliteTable('series', {
   // (e.g. webtoons' titleNo, MangaDex's UUID) — see main/features/sources/types.ts's `externalId`.
   sourceId: text('source_id'),
   sourceExternalId: text('source_external_id'),
-  // User-uploaded loop video (memes, b-roll, ...) used as the visual background
+  // User-uploaded loop video (memes, b-roll,...) used as the visual background
   // for every chapter range's end-credits segment — see chapterRanges.outroText
   // and main/features/video/videoRender.ts::renderEndCredits. One per series, not per
   // range: it's a reusable channel asset, the outro line is what's per-range.
@@ -115,8 +111,8 @@ export type NewChapter = typeof chapters.$inferInsert
 
 /**
  * Chunk stage creates exactly one default scene per chapter and assigns every
- * panel to it — real scene segmentation doesn't exist in the Python app either,
- * this is schema-only groundwork for later, not a feature to build now.
+ * panel to it. Real scene segmentation does not exist yet — this is
+ * schema-only groundwork, not a feature to build now.
  */
 export const scenes = sqliteTable(
   'scenes',
@@ -147,9 +143,8 @@ export const panels = sqliteTable(
     panelIndex: integer('panel_index').notNull(),
     // No stored crop: the bbox below + the chapter's raw image ARE the panel.
     // Every consumer (vision, video, thumbnail, the gallery) cuts it live via
-    // main/shared/media/panelImage.ts, same as the Python app's dynamic
-    // `/media/panel/<slug>/<ch>/<idx>` route. Pre-cropping cost one PNG per
-    // panel on disk for bytes that are already in the raw image.
+    // main/shared/media/panelImage.ts. Pre-cropping cost one PNG per panel on
+    // disk for bytes that are already in the raw image.
     bboxX1: integer('bbox_x1'),
     bboxY1: integer('bbox_y1'),
     bboxX2: integer('bbox_x2'),
@@ -437,10 +432,8 @@ export type NewPanelFace = typeof panelFaces.$inferInsert
 // --- Story memory & chapter summaries -----------------------------------------
 
 /**
- * Replaces the old `StoryState` key/value row store. `stateJson` holds the
- * same three keys Python reads/writes today (totalSummary, openHooks,
- * recentChunks) as one JSON blob — no information loss, just one row instead
- * of N.
+ * `stateJson` holds totalSummary, openHooks and recentChunks as one JSON blob
+ * — one row instead of N key/value rows.
  */
 export const storyState = sqliteTable('story_state', {
   seriesSlug: text('series_slug')

@@ -65,3 +65,6 @@ Thumbs.db
 # reasons; do not add more binaries of this size to the repo.
 resources/models/vision_model.onnx
 resources/models/anime-face-detector.onnx
+
+# generated debug artifacts
+cv-character-id/samples/

@@ -3,10 +3,7 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import { refreshPanelNarration } from './narrationRefresh'
 
 export const narrationRouter = router({
-  // Mirrors Python's panel-narration-refresh job route: edits one panel's
-  // narration and re-synthesizes just that panel's audio (main/pipeline/
-  // narrationRefresh.ts). Queues the video stage as pending; the caller is
-  // responsible for triggering the actual re-render.
+  // Queues the video stage as pending; the caller triggers the actual re-render.
   refreshPanel: publicProcedure
     .input(
       z.object({

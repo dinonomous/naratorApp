@@ -1,9 +1,13 @@
 import { desc, eq } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { audioResults, type AudioResult, type NewAudioResult } from '../schema'
 
+/** Replaces this panel's audio row rather than appending — see visionResults. */
 export function insertAudioResult(values: NewAudioResult): AudioResult {
-  return getDb().insert(audioResults).values(values).returning().get()
+  return getDb().transaction((tx) => {
+    tx.delete(audioResults).where(eq(audioResults.panelId, values.panelId)).run()
+    return tx.insert(audioResults).values(values).returning().get()
+  })
 }
 
 export function getLatestAudioResult(panelId: number): AudioResult | undefined {

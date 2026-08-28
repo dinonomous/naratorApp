@@ -4,6 +4,11 @@ import Database from 'better-sqlite3'
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as schema from './schema'
+import { getDb, setDb } from './connection'
+
+/** Re-exported so `~/shared/db` stays the app-facing entry point. Repositories
+ * import it from `./connection` directly, which is electron-free. */
+export { getDb }
 
 let db: BetterSQLite3Database<typeof schema> | null = null
 
@@ -20,6 +25,7 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
   sqlite.pragma('journal_mode = WAL')
 
   db = drizzle(sqlite, { schema })
+  setDb(db)
 
   // Migrations are generated into `drizzle/` and shipped via electron-builder's
   // `extraResources`, so the folder resolves differently in dev vs a packaged app.
@@ -39,13 +45,5 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
   migrate(db, { migrationsFolder })
   sqlite.pragma('foreign_keys = ON')
 
-  return db
-}
-
-/** Returns the initialized Drizzle instance. Throws if `initDatabase()` hasn't run. */
-export function getDb(): BetterSQLite3Database<typeof schema> {
-  if (!db) {
-    throw new Error('Database not initialized — call initDatabase() first.')
-  }
   return db
 }

@@ -1,4 +1,9 @@
-/** Structural DNA shared by Ghost, Herald, and Descent (causal recap modes). */
+/**
+ * Structural DNA shared by Ghost and Herald (causal recap modes). Descent used
+ * to share this too, but its own environment-is-evidence and non-human-threat
+ * needs conflict with this block's "never describe setting" — see descent.ts's
+ * own DNA export.
+ */
 
 export const ACTION_DNA = `━━ MODE DNA (causal recap) ━━
 Talk DIRECTLY to the viewer. They SEE the panel. Narrate STORY FLOW, not panel captions.
@@ -11,8 +16,13 @@ Talk DIRECTLY to the viewer. They SEE the panel. Narrate STORY FLOW, not panel c
 - No abstract noun stacks or re-labeling the same person by clothing every panel.
 
 ━━ HARD RULES ━━
-- Present tense. Most panels 15–30 words; montage beats can be shorter. Hard cap 40. Let big moments breathe — one line plus skip panels beats a rushed paragraph.
-- Never describe setting, who's in frame, or what action looks like.
+- Present tense. Do not budget words per panel — budget them for the BATCH. Across a 20-panel
+  batch, spend roughly 250-350 spoken words total, wherever the story is heavy: a decisive hit or
+  a reveal can take real room, a routine beat can take a fragment or nothing at all. Let big
+  moments breathe — one line plus skip panels beats a rushed paragraph, and a longer line at the
+  one moment that earns it is not a violation just because most of the batch runs shorter.
+- Never describe setting, who's in frame, or what an ordinary action looks like — the
+  abnormal-visual exception in the shared rules still applies; this does not cancel it.
 - The batch reads as one flowing recap. No choppy panel-by-panel resets.
 
 ━━ COMBAT ━━

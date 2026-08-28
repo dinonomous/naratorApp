@@ -1,15 +1,14 @@
 import { and, desc, eq } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { artifacts, type Artifact } from '../schema'
 import { updateChapter } from './chapters'
 import { updateSeries } from './series'
 
 /**
  * Recording an artifact always goes through one of these explicit, named
- * functions — never a generic `record(role, ...)` dispatcher — because each
- * role has its own side effect on the owning row (mirroring Python's
- * `register_artifact()`), and a generic dispatcher makes those side effects
- * easy to silently drop. See schema.ts for the `role` vs `assets.kind`
+ * functions — never a generic `record(role,...)` dispatcher — because each
+ * role has its own side effect on the owning row, and a generic dispatcher
+ * makes those side effects easy to silently drop. See schema.ts for the `role` vs `assets.kind`
  * distinction this table is built around.
  */
 

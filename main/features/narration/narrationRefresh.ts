@@ -4,21 +4,16 @@ import * as jobsRepo from '~/shared/db/repository/jobs'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import { synthesizePanelAudio } from '~/features/tts/ttsSynth'
+import { applyChunkPacing } from './pacing'
 
 /**
- * Ported from `app/services/panel_narration_refresh.py::refresh_panel_narration`
- * — edits one panel's narration and re-synthesizes only that panel's audio.
- * Video restitch is deliberately separate (queues the video stage as
- * pending; the caller triggers the actual re-render).
+ * Edits one panel's narration and re-synthesizes only that panel's audio. Video
+ * restitch is deliberately separate — this queues the video stage as pending
+ * and the caller triggers the actual re-render.
  *
- * Python keeps the panel's *existing* emotion/intensity but resets
- * voice_speed/voice_tension/voice_pause to flat defaults on every manual
- * edit (`_chunk_for_panel` in `panel_narration_refresh.py`) — it does NOT
- * recompute pacing from the new text via `apply_chunk_pacing`. That's a
- * deliberate (if perhaps surprising) choice in the source app: a manual
- * narration edit loses the "smart" auto-pacing a full narration-stage run
- * would have given it. Ported as-is, not "fixed," per the migration's
- * fidelity mandate.
+ * Keeps the panel's existing emotion/intensity (the edit changes the words, not
+ * the beat) but re-derives pacing from the NEW text, so an edited panel is
+ * spoken exactly the way a full narration run would have spoken it.
  */
 export async function refreshPanelNarration(
   seriesSlug: string,
@@ -35,16 +30,14 @@ export async function refreshPanelNarration(
   const previous = narrationResultsRepo.getLatestNarrationResult(panel.id)
   const emotion = previous?.emotion || 'neutral'
   const intensity = previous?.intensity ?? 0.5
-  const voiceSpeed = 1.0
-  const voiceTension = config.ttsVoiceDefaultTension
-  const voicePause = 0.0
+  const { voiceSpeed, voiceTension, voicePause } = applyChunkPacing(emotion, intensity, narration)
 
   const narrationResult = narrationResultsRepo.insertNarrationResult({
     panelId: panel.id,
     text: narration,
     emotion,
     intensity,
-    duration: previous?.duration ?? 1.2,
+    duration: null,
     voiceSpeed,
     voiceTension,
     voicePause,

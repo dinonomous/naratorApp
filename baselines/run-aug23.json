@@ -1,0 +1,809 @@
+{
+  "capturedAt": "2026-08-23T09:28:36.971Z",
+  "chapter": {
+    "id": 201,
+    "number": 1,
+    "series": "return-of-the-mad-demon",
+    "genre": "Action, Comedy, Murim, Martial Arts, Reincarnation",
+    "tone": "Deadpan, chaotic, brutally blunt, absurdly serious about nonsense",
+    "narratorMode": "riot",
+    "narrationPerson": "third"
+  },
+  "model": {
+    "narration": "deepseek/deepseek-v4-flash-0731",
+    "vision": "minimax/minimax-m3"
+  },
+  "cost": {
+    "narration": {
+      "calls": 12,
+      "failures": 1,
+      "inputTokens": 103313,
+      "cachedTokens": 6912,
+      "outputTokens": 80068,
+      "medianMs": 40540
+    },
+    "vision": {
+      "calls": 17,
+      "failures": 0,
+      "inputTokens": 79027,
+      "cachedTokens": 21760,
+      "outputTokens": 28947,
+      "medianMs": 8107
+    },
+    "castEnroll": {
+      "calls": 1,
+      "failures": 0,
+      "inputTokens": 1748,
+      "cachedTokens": 128,
+      "outputTokens": 143,
+      "medianMs": 14714
+    }
+  },
+  "rhythm": {
+    "narratedLines": 117,
+    "mean": 18.4,
+    "median": 16,
+    "under6": 3,
+    "under10": 21,
+    "longest": 59
+  },
+  "rules": {
+    "intensityOutOfRange": 0,
+    "intensityMin": 0.3,
+    "intensityMax": 0.9,
+    "skipPct": 2,
+    "suspiciousSkips": 1,
+    "clicheLines": 0,
+    "emotions": {
+      "tension": 47,
+      "humor": 39,
+      "neutral": 31,
+      "warmth": 2
+    },
+    "castRegistered": 2,
+    "descriptiveCastNames": 1
+  },
+  "characters": [
+    {
+      "name": "Officer of Shining Light Demonic Cult",
+      "description": "Appearance: Sharp, angular face with a strong jawline and high cheekbones, pale skin, stern thin-lipped mouth. Narrow, sharp eyes with dark irises and heavy lowered brows giving a perpetual scowl. Long dark brown/black hair worn loose past the shoulders with a small topknot secured by a blue ribbon, two long face-framing strands falling in front. Tall, lean build, apparent age late 20s to 30s. Most recognizable: the topknot with blue ribbon plus the long face-framing hair strands, and the sharp scowling eyes. Wears a dark navy/black high-collared robe with a blue sash. | Role: Officer of the Shining Light Demonic Cult, loyal to its leader; he pursues the stolen Jade of Heaven and wants to capture the Mad Demon alive and deliver him to the cult leader.",
+      "first_seen_chapter": 1,
+      "first_seen_panel": 16
+    },
+    {
+      "name": "Jaha Lee",
+      "description": "Appearance: Young man, pale skin, sharp angular face with pointed chin. Dark brown/black eyes with a slightly heavy-lidded, intense gaze. Long, straight black hair past the shoulders, messy with a prominent ahoge sticking up at the bottom and long side-fringes framing the face. Most recognizable: the long black hair with the single ahoge and the heavy-lidded dark eyes. Wears a white robe with a dark inner collar. | Role: The protagonist, revealed to be the Mad Demon; he hates the Shining Light Demonic Cult's leader for not seeing people as people and swallowed the Jade of Heaven to keep the leader from gaining power.",
+      "first_seen_chapter": 1,
+      "first_seen_panel": 119
+    }
+  ],
+  "narration": [
+    {
+      "panel": 1,
+      "text": "The Cliffs of Manjangae. A man in a red robe stands at the edge of the world, having what he clearly believes is a private moment with the void.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 2,
+      "text": "His name is the Mad Demon, and he is remembering the days he dreamed of becoming the God of Martial Arts.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 3,
+      "text": "He knew it wouldn't be easy. He wanted it so badly.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 4,
+      "text": "When he talked about his dream, people acted like he'd lost his mind. So he trained day and night, relentlessly, to prove them right or wrong, he wasn't sure which.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 5,
+      "text": "He didn't become the God of Martial Arts. He thought his training was enough. Now he's starting to think it wasn't.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 6,
+      "text": "The moment is broken by a voice from behind him. 'Mad Demon.'",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 7,
+      "text": "He takes the news about as well as expected. Which is to say, he does not turn around.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 8,
+      "text": "The speaker is an officer of the Shining Light Demonic Cult, and he's brought the entire office. He demands the Jade of Heaven, the one the Mad Demon stole from them, and suggests the running is over.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 9,
+      "text": "The Mad Demon's reply is pure gravitas: 'Can't you see I'm speaking?' The officer is not moved. The stalling is over, he says. There's nowhere left to run.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 10,
+      "text": "The Mad Demon, in response to this death sentence, produces the requested bead and asks a clarifying question. This is the Jade of Heaven, right?",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 11,
+      "text": "He holds it over the edge. Should he throw it? The man who came to take the Jade just apologized and asked him to continue his speech. The officer of the Shining Light Demonic Cult just apologized and asked him to continue his speech. The man with the entire army just apologized to the man he came to rob.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 12,
+      "text": "The Mad Demon now stands at the peak of a jagged spire, alone in the sky, with the wind as his only witness and the entire Shining Light Demonic Cult below.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 13,
+      "text": "He lists his credentials, and they are: psychological warfare, stratagems, tactics, lying, and pitting people against each other.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 14,
+      "text": "And an exceptional tolerance for alcohol. The résumé ends there. That is the final qualification.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 15,
+      "text": "The officer looks shocked. The Mad Demon says what you think doesn't matter, because the officer's little schemes didn't work, and he says this while looking completely unbothered.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 16,
+      "text": "The officer's counter: maybe the badger games didn't work because no beautiful woman was ever interested in the Mad Demon in the first place. It's a sharp burn, and he knows it.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 17,
+      "text": "He follows it up with the claim that the women were simply of the Mad Demon's caliber, and that everyone in the land knows it. Across the vast distance between them, the Mad Demon stands alone on the cliff edge, completely unmoved by the insult.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 18,
+      "text": "",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 19,
+      "text": "History repeats, this time at closer range. He holds the bead out again and asks if he should toss it. The officer says continue.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 20,
+      "text": "The most versatile and talented in the land, pursuing the title of the God of Martial Arts, is him. The mountain, for scale, is not impressed.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 21,
+      "text": "The officer's group holds formation, watching the display from a safe distance. They are not clapping.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 22,
+      "text": "The title lands with a sound effect that suggests a heavy impact. The Mad Demon receives it with the enthusiasm of a man reading his own obituary.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 23,
+      "text": "A large man steps forward from the group. He is built like a wall and looks about as flexible.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 24,
+      "text": "The Mad Demon asks if they are finished. The officer says not yet. The Mad Demon waits, which is more patience than the officer deserves.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 25,
+      "text": "He reflects that traveling far and wide to meet other masters was all in vain. A profound realization, delivered with the energy of a man who has just discovered his favorite tea is lukewarm.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 26,
+      "text": "The large man is not having it. He points out that the Mad Demon is pursued across the entire land, higher on the list than a cult member, and the name was given by the traditional faction. The Mad Demon's credentials are, apparently, a matter of public record.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 27,
+      "text": "The Mad Demon holds up the bead again. It glows faintly, which is the only thing about this conversation that is doing any work.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 28,
+      "text": "The large man grits his teeth and apologizes. The Mad Demon acknowledges this with a flat 'hm.' The bead has won the argument.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 29,
+      "text": "The Mad Demon notes that the officer keeping his temper in check suggests the bead matters a great deal to him. A reasonable deduction, delivered with the smugness of a man who has just solved a puzzle he was not asked to solve.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 30,
+      "text": "The officer counters with his credentials: over a hundred elite fighters dead by his hands. The Mad Demon is not visibly impressed, which is a statement about the Mad Demon's standards.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 31,
+      "text": "The officer clenches his jaw and starts to speak. The Mad Demon cuts him off, calling it thoughtless babbling. The officer's jaw is doing a lot of work today.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 32,
+      "text": "The Mad Demon throws the bead. It arcs toward the officer's group, a small red streak against the sky. The standoff has officially become a projectile situation.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 33,
+      "text": "He accepts the officer's bloodthirsty decision with the resignation of a man who has already mentally moved on to his next meal. This will be their final battle.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 34,
+      "text": "But first, he says, it will be bothersome to fight with this on him, so he throws it off the cliff. The officer's face, in the inset, does the math and finds the answer unacceptable.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 35,
+      "text": "The officer approaches with a placating gesture, apologizing for getting emotional. He suggests they can resolve this. The Mad Demon's response is not a response.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 36,
+      "text": "The Mad Demon erupts. He has nothing to say to the bastard who chased him for days, who came at him from all sides, who cost him sleep and food. The grievance is real, and it is petty.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 37,
+      "text": "He could not even shit, he says. That was the point, he adds, of being hunted down. The officer absorbs this with the posture of a man who has lost the argument and is now just waiting for the verdict.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 38,
+      "text": "The Mad Demon raises his fist. The sound effect suggests motion. His expression suggests he is about to do something he will not regret.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 39,
+      "text": "The officer asks what he is going to do now. The question is reasonable. The answer will not be.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 40,
+      "text": "The Mad Demon says he is going to take a big shit on him. The officer says what. The Mad Demon's finger is still pointing, which suggests he means it.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 41,
+      "text": "His own forehead is the first casualty of the plan.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 42,
+      "text": "At the edge of the cliff, he swallows. The gulp carries across the sky.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 43,
+      "text": "The officer and his masked squad watch the whole performance from the shadows.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 44,
+      "text": "The officer's face files an emergency complaint.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 45,
+      "text": "From the cliff comes the review: Huh, didn't expect that flavor.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 46,
+      "text": "He adds, It tastes like peaches, and the officer's shout lands right after: You ate it?!",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 47,
+      "text": "He absorbs the yelling with one sweat drop and zero regret.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 48,
+      "text": "Then the smirk arrives: Judging by your reaction, I think that was the right move.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 49,
+      "text": "The officer's eye bulges out of its lane, and all composure checks out of the hotel.",
+      "emotion": "humor",
+      "intensity": 0.9
+    },
+    {
+      "panel": 50,
+      "text": "The order arrives in two versions: Kill him! No, capture him alive!",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 51,
+      "text": "The officer finishes with, We'll grind him up alive and deliver him to the leader. The masked subordinates answer, Yes, sir.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 52,
+      "text": "The whole row charges across the field, and the small red figure at the other end does not seem to care.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 53,
+      "text": "The red-robed man takes his stance like a man about to check a box.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 54,
+      "text": "The first blade cuts in and hits the empty space he just left.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 55,
+      "text": "His fist lands in the masked man's stomach. The body bends, and blood starts its own arc.",
+      "emotion": "tension",
+      "intensity": 0.8
+    },
+    {
+      "panel": 56,
+      "text": "The attacker flies into the air, and the next man has to watch his colleague become a projectile.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 57,
+      "text": "He carries the momentum straight into the next robe, and the impact folds another one over.",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 58,
+      "text": "A wide swing sweeps the charging line, with blood and shockwave marking his side of the exchange.",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 59,
+      "text": "Two swords close in from both sides, and his expression does not upgrade to concerned.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 60,
+      "text": "He catches one blade by the flat, bare-handed, and the masked man's entire future changes.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 61,
+      "text": "His answer isn't aimed at a man. It's aimed at the general area.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 62,
+      "text": "The general area loses.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 63,
+      "text": "The masked men hit the ground in sequence, and none of them get back up.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 64,
+      "text": "Two of them are still on their feet.",
+      "emotion": "tension",
+      "intensity": 0.4
+    },
+    {
+      "panel": 65,
+      "text": "The red-robed man invites the Officer of Shining Light to take a look around. The view is mostly his men, horizontal.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 66,
+      "text": "He has been killing this officer's men for days, which took a lot out of him. He suggests the officer face him directly.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 67,
+      "text": "The officer accepts the invitation, with visible fury.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 68,
+      "text": "The officer orders everyone back to clear the field for single combat.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 69,
+      "text": "The red-robed man interrupts the standoff to compliment the officer's physique.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 70,
+      "text": "The officer's answer is a lunge.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 71,
+      "text": "The red-robed man plants himself and gathers his energy.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 72,
+      "text": "He tells the officer to come and get it.",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 73,
+      "text": "The officer obliges with everything he has.",
+      "emotion": "tension",
+      "intensity": 0.8
+    },
+    {
+      "panel": 74,
+      "text": "The officer calls him a bastard, mid-blast.",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 75,
+      "text": "Of course, this is when the chase wound flares up. He decides to take the officer down with him anyway. His body is not cooperating.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 76,
+      "text": "Both blasts meet in the middle.",
+      "emotion": "tension",
+      "intensity": 0.8
+    },
+    {
+      "panel": 77,
+      "text": "The collision throws both of them backward.",
+      "emotion": "tension",
+      "intensity": 0.7
+    },
+    {
+      "panel": 78,
+      "text": "The blast leaves a crater in the ground.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 79,
+      "text": "The red-robed man is thrown clear and lands hard.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 80,
+      "text": "He lies on his back, bleeding, and asks himself if it was too much to face the officer in this state. It was.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 81,
+      "text": "The officer stands over him, boots in the spreading blood, like he is admiring his own landscaping work.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 82,
+      "text": "He kneels, clutching his arm, and revises his estimate upward.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 83,
+      "text": "But the force of the blow sends Jaha flying backward, over the cliff, and out of reach.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 84,
+      "text": "He takes the news about as well as expected.",
+      "emotion": "humor",
+      "intensity": 0.7
+    },
+    {
+      "panel": 85,
+      "text": "So he leaves them a departing gift: the sincere hope that their leader kills them all.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 86,
+      "text": "The officer screams for everyone to move to the base of the cliff and find the body.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 87,
+      "text": "Jaha, meanwhile, uses his final moments for a full performance review of his own life. Fought to the bitter end, killed the elite, swallowed the sacred treasure. Conclusion: a pretty stylish exit.",
+      "emotion": "humor",
+      "intensity": 0.4
+    },
+    {
+      "panel": 88,
+      "text": "Would the League have honored him as a chivalrous fighter?",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 89,
+      "text": "Probably not, he decides, and moves on to the real question.",
+      "emotion": "humor",
+      "intensity": 0.4
+    },
+    {
+      "panel": 90,
+      "text": "Why was he never able to date a beautiful woman?",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 91,
+      "text": "Then he lands. On his feet. In a bright, barren plain.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 92,
+      "text": "He looks up with the expression of a man who did not plan this landing.",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 93,
+      "text": "The white-haired elder stands right beside him, unimpressed. Swallowing an item full of spirits, he notes, takes a certain lack of judgment.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 94,
+      "text": "Jaha stares, then realizes who he is talking to.",
+      "emotion": "warmth",
+      "intensity": 0.4
+    },
+    {
+      "panel": 95,
+      "text": "The elder waves that off and gets to the point: the Jade of Heaven held the souls of countless masters.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 96,
+      "text": "By eating it, Jaha has attached all those souls to his own.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 97,
+      "text": "When he sleeps, they wake. When he eats, they take a share of the energy.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 98,
+      "text": "They also stick to anyone he touches.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 99,
+      "text": "And the influx of qi will be, the elder says, difficult to handle.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 100,
+      "text": "Jaha pumps his fist. More qi.",
+      "emotion": "humor",
+      "intensity": 0.8
+    },
+    {
+      "panel": 101,
+      "text": "The old man processes this information. It does not compute.",
+      "emotion": "humor",
+      "intensity": 0.55
+    },
+    {
+      "panel": 102,
+      "text": "He decides the only rational move is to ask a direct question.",
+      "emotion": "neutral",
+      "intensity": 0.35
+    },
+    {
+      "panel": 103,
+      "text": "His glare becomes a weapon. The question follows it: why did you swallow the Jade of Heaven?",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 104,
+      "text": "He feels like he could be killed with just a glance. A fair assessment.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 105,
+      "text": "The old man's aura flares. He calls him a true master, and offers a final option: answer, or cease to exist.",
+      "emotion": "tension",
+      "intensity": 0.8
+    },
+    {
+      "panel": 106,
+      "text": "No tricks. A straight answer.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 107,
+      "text": "He explains he didn't eat it for the power. He ate it to keep the leader of the demonic cult from swallowing it instead.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 108,
+      "text": "The old man presses. Why?",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 109,
+      "text": "Because he hates him. The cult leader doesn't see people as people, and letting him get stronger was not an option.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    },
+    {
+      "panel": 110,
+      "text": "The old man repeats this back, as if saying it slower will make it make more sense. It does not.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 111,
+      "text": "He considers it. Then, surprisingly, he approves. He supposes that's a good reason.",
+      "emotion": "warmth",
+      "intensity": 0.5
+    },
+    {
+      "panel": 112,
+      "text": "",
+      "emotion": "neutral",
+      "intensity": 0.3
+    },
+    {
+      "panel": 113,
+      "text": "The old man delivers his final warning. This is the last help he can offer, and after this, he'll be punished for it.",
+      "emotion": "tension",
+      "intensity": 0.6
+    },
+    {
+      "panel": 114,
+      "text": "He takes the cryptic warning about as well as expected.",
+      "emotion": "humor",
+      "intensity": 0.6
+    },
+    {
+      "panel": 115,
+      "text": "In due time, the old man says, it will become a gift. He presses his hands together and departs.",
+      "emotion": "tension",
+      "intensity": 0.5
+    },
+    {
+      "panel": 116,
+      "text": "A golden light engulfs the red-robed man, and he is gone.",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 117,
+      "text": "He lands on a bed, somewhere entirely unfamiliar.",
+      "emotion": "humor",
+      "intensity": 0.5
+    },
+    {
+      "panel": 118,
+      "text": "He has one question. Where is he?",
+      "emotion": "neutral",
+      "intensity": 0.4
+    },
+    {
+      "panel": 119,
+      "text": "Jaha Lee recognizes it immediately. This is the inn he lived at when he was younger.",
+      "emotion": "neutral",
+      "intensity": 0.5
+    }
+  ],
+  "visionSpeakers": {
+    "Red-robed man": 51,
+    "White-robed old man": 16,
+    "Foreground figure": 8,
+    "Officer": 4,
+    "Officer of Shining Light": 3,
+    "Large man": 2,
+    "Man with topknot": 2,
+    "Narrator": 1,
+    "Unidentified figure": 1,
+    "Young man": 1,
+    "Jaha Lee": 1
+  }
+}

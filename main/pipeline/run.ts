@@ -26,7 +26,7 @@ export type StageEventCallback = (
 export interface RunOptions {
   fromStage?: Stage
   signal?: AbortSignal
-  /** Fired around each stage — feeds the in-memory job runner's event stream (Phase 10). */
+  /** Fired around each stage — feeds the in-memory job runner's event stream. */
   onStageEvent?: StageEventCallback
 }
 

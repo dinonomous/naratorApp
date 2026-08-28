@@ -72,7 +72,7 @@ export const panelsRouter = router({
   // Deletes one panel and every result that depends on it — same cascade
   // `clearPanelResults` already gives `chapters.remove`, just scoped to a
   // single panel instead of every panel in a chapter. Remaining panels are
-  // renumbered down to stay contiguous, matching Python's `delete_panel()`.
+  // renumbered down to stay contiguous.
   remove: publicProcedure.input(z.number()).mutation(async ({ input: panelId }) => {
     const panel = panelsRepo.getPanel(panelId)
     if (!panel) return true
@@ -86,7 +86,7 @@ export const panelsRouter = router({
 
   // Draws a new panel bbox on the raw image and inserts it at its correct
   // reading-order position (by vertical position on the page), shifting
-  // every panel below it down — mirrors Python's `add_panel()`.
+  // every panel below it down.
   add: publicProcedure
     .input(z.object({ chapterId: z.number(), bbox: bboxSchema }))
     .mutation(({ input }) => {
@@ -117,8 +117,7 @@ export const panelsRouter = router({
 
   // Moves/resizes an existing panel's bbox. Nothing to re-crop: the bbox *is*
   // the panel, so every consumer (gallery, vision, video) sees the new framing
-  // on its next read — this is what Python's bbox PATCH was faking by clearing
-  // `image_path` for lazy regeneration.
+  // on its next read. No stored crop to invalidate.
   updateBbox: publicProcedure
     .input(z.object({ panelId: z.number(), bbox: bboxSchema }))
     .mutation(({ input }) => {

@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm'
-import { getDb } from '../index'
+import { getDb } from '../connection'
 import { series, type NewSeries, type Series } from '../schema'
 
 export function insertSeries(values: NewSeries): Series {

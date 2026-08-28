@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { THUMBNAIL_STYLES, compositionAddon, type ThumbnailStyle } from './styles'
 
 /**
- * Ported from `app/thumbnail/prompt_builder.py` — pure context/prompt
+ * pure context/prompt
  * building. LLM calls and DB reads live in `main/features/thumbnail/thumbnail.ts`,
  * matching how `panelVision.ts`/`narration.ts` separate pure prompt-string
  * building from the pipeline files that actually call the LLM.
@@ -11,7 +11,7 @@ import { THUMBNAIL_STYLES, compositionAddon, type ThumbnailStyle } from './style
 
 export interface ThumbnailPanelFacts {
   panelIndex: number
-  /** `null` when vision hasn't run for this panel yet — matches Python's `scene is not None` check. */
+  /** `null` when vision hasn't run for this panel yet — means vision has no row for it check. */
   scene: string | null
   environment: string
   characterDialogue: string
@@ -96,7 +96,7 @@ export interface ThumbnailContext {
 
 const TOP_PANEL_FACTS_DEFAULT = 12
 
-/** Pure context assembly — ported from `build_context_from_raw`. */
+/** Pure context assembly. */
 export function buildContextFromRaw(
   seriesSlug: string,
   chapter: number,
@@ -229,7 +229,7 @@ export interface FinalizePromptInput {
 }
 
 /**
- * Ported from `finalize_prompt`. The upstream image provider crashes on
+ * The upstream image provider crashes on
  * overlong prompts (see `thumbnailConfig.maxUrlChars`) — the tail
  * (style suffix + safety/avoid clause) must never be the part that gets
  * truncated away, so budget for it first and only trim the variable, lower-

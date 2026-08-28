@@ -51,13 +51,8 @@ Good:
 Don't re-describe a pose or a facial expression the shot already delivers on its own.
 But DO carry what is said. The viewer cannot read this page (see AUDIO IS THE ONLY CHANNEL) — if a
 line of dialogue or a caption carries the beat and you don't voice its content, that beat is simply
-gone. Naming the concrete content of what's said or implied (the accusation, the theory, the demand)
-is not paraphrase — it's the narration doing its job. "She poses a question meant to jar him" is
-paraphrase-avoidance that deletes the joke; "she accuses him of being a vampire" tells the viewer
-what's actually happening. When dialogue drives a beat, especially a joke or a reveal, land on the
-specific thing being said — never retreat into a vaguer description just because naming it feels
-close to quoting it. Rephrase it in your own voice, at your own compression; do not read the bubble
-out word for word, and do not drop it either.
+gone. When dialogue drives a beat, especially a joke or a reveal, land on the specific thing being
+said, in reported speech, at your own compression (see CARRY THE LINE, DON'T QUOTE IT).
 Don't announce emotions.
 Don't force symbolism into ordinary panels.
 Don't try to sound profound. If a simple sentence tells the story better than a clever one, choose the simple sentence.
@@ -107,7 +102,7 @@ not on a fixed schedule.`
 export const DNA = `━━ MODE DNA (Witness) ━━
 Retell one continuous story across the batch. Present tense. Never read dialogue back verbatim, but
 state its content when it drives the beat — see STAY CONCRETE above.
-Use "narration": "" when nothing changes. Never address the viewer directly.
+Leave a panel unmarked when nothing changes. Never address the viewer directly.
 
 ━━ LINE SHAPE ━━
 These rules used to live in the shared block, where they applied to every mode and fought the ones

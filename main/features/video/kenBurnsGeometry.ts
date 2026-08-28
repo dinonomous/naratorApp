@@ -1,15 +1,11 @@
 /**
- * Pure Ken Burns pan/zoom geometry — no I/O, no Electron import, ported from
- * `app/services/video_service.py`. Kept Electron-free deliberately (matches
- * main/shared/media/panelGeometry.ts's precedent): `VIDEO_OUT_W`/`VIDEO_OUT_H`/
- * `VIDEO_FPS` are plain module constants in Python too, not `Config.*`
- * tunables, so hardcoding them here isn't a fidelity gap.
+ * Pure Ken Burns pan/zoom geometry — no I/O, no Electron import, so
+ * `VIDEO_OUT_W`/`VIDEO_OUT_H`/`VIDEO_FPS` are hardcoded rather than read from
+ * config (same reason as main/shared/media/panelGeometry.ts).
  *
- * The ffmpeg expression strings this produces (`easeProgressExpr`,
- * `kenBurnsExpr`) are evaluated by ffmpeg's own per-frame expression
- * evaluator at render time — porting the exact string construction (not
- * re-deriving the math) is what makes the rendered output match Python's,
- * regardless of any host-language differences elsewhere in this file.
+ * The strings this produces (`easeProgressExpr`, `kenBurnsExpr`) are evaluated
+ * by ffmpeg's own per-frame expression evaluator at render time. Treat them as
+ * literal output, not as arithmetic to re-derive.
  */
 
 export const OUT_W = 1920
@@ -43,8 +39,7 @@ const ZOOM_RANGES: Record<string, [number, number]> = {
   hype: [1.0, 1.07],
   sadness: [1.02, 1.0],
   // Gentler push-in than neutral: leans toward the characters without the
-  // tightening that reads as threat. Not in Python's table — see the
-  // `warmth` note in narrationGuard.ts.
+  // tightening that reads as threat.
   warmth: [1.0, 1.025],
   neutral: [1.0, 1.03],
 }
@@ -72,7 +67,7 @@ export interface KenBurnsGeometry {
   useVerticalPan: boolean
 }
 
-/** Ported from `_prepare_ken_burns_layers` — everything except the actual pixel work. */
+/** everything except the actual pixel work. */
 export function computeKenBurnsGeometry(
   imgW: number,
   imgH: number,
@@ -83,7 +78,7 @@ export function computeKenBurnsGeometry(
   const bgW = OUT_W
   const bgH = Math.trunc(imgH * bgScale)
   // PIL's `.crop()` silently pads an out-of-bounds box; sharp's `.extract()`
-  // throws (same gap first hit in the chunk stage, Phase 4) — so when the
+  // throws (the same gap the chunk stage hits) — so when the
   // scaled background is shorter than the output frame, pad instead of
   // letting the extract fail.
   const bgCropTop = Math.max(0, Math.trunc((bgH - OUT_H) / 2))
@@ -196,13 +191,7 @@ export function kenBurnsExpr(
   }
 }
 
-/**
- * Ported from `get_transition`. Python returns `(crossfade_duration, hard_cut)`
- * but `hard_cut` is unconditionally `False` in every branch and the caller
- * discards it (`crossfade_dur, _ = get_transition(...)`) — dropped here as
- * dead output, not a behavior change. The `index` parameter Python also
- * takes is likewise unused inside the function body.
- */
+/** Crossfade duration for a transition into `emotion`. */
 export function getTransition(emotion: string): number {
   switch (emotion) {
     case 'hype':

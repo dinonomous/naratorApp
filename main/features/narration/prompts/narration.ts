@@ -1,91 +1,66 @@
 import { z } from 'zod'
-import { CHAPTER_OPEN_BLOCK, FINAL_CHECK, JSON_OUTPUT } from './common'
-import { buildBatchPacingBrief, type PanelFactsLike } from './continuity'
+import { CHAPTER_OPEN_BLOCK, FINAL_CHECK, PROSE_OUTPUT, TAG_OUTPUT } from './common'
+import { EMOTIONS } from '../pacing.config'
+import type { PanelFactsLike } from './continuity'
 import { getNarrationSystem } from './personality'
 
 /**
- * Ported from `app/prompts/narration.py` — manga recap narration prompt
- * builder (personality voice + shared rules + mode DNA).
+ * Narration prompt builders: personality voice + shared rules + mode DNA.
+ *
+ * `narrate` is a plain-text call with zero panel structure, so it has no schema
+ * here. `tag` is the schema-enforced one — see PROSE_OUTPUT/TAG_OUTPUT in
+ * common.ts for the split.
  */
 
-/**
- * Mirrors panelVision.ts's `PanelVisionOutSchema`/`PanelVisionBatchSchema` —
- * field names stay snake_case since they're what tells Gemini which keys to
- * produce (see JSON_OUTPUT above, which describes these exact names/shape).
- * `emotion` stays a plain string, not a zod enum of the 5 canonical values:
- * `normalizeEmotion()` (narrationGuard.ts) already maps broader synonyms
- * ("determination"->"tension", "joy"->"hype", ...) onto the canonical set,
- * and a strict enum here would reject those synonyms as a validation
- * failure instead of letting the existing normalization handle them.
- * `chunks.min(1)`: the caller only reaches this prompt when the batch has
- * at least one meaningful panel, and CHANNEL_DNA_CORE's PANEL SKIP rule
- * requires an entry (narration: "") even for skip panels — a genuinely
- * empty array means the model failed the batch, not that it skipped it.
- */
-export const NarrationChunkOutSchema = z.object({
+/** Re-exported so the schema and the pacing table that consumes it cannot drift. */
+export { EMOTIONS } from '../pacing.config'
+
+export const TagChunkOutSchema = z.object({
   panel_id: z.number(),
-  narration: z.string().default(''),
-  emotion: z.string().default('neutral'),
-  intensity: z.number().default(0),
+  /**
+   * 1-based inclusive range into the numbered segments of narrate's prose; 0 = nothing.
+   * tag picks WHERE the cuts go, it never returns text — asked for the prose it
+   * rewrote it (quotes added, third person flipped to first, words dropped), and
+   * every one of those reached TTS as narration nobody wrote.
+   */
+  from: z.number().catch(0),
+  to: z.number().catch(0),
+  // `.catch` rather than `.default`: an off-list value must degrade to neutral,
+  // not fail the whole batch's parse.
+  emotion: z.enum(EMOTIONS).catch('neutral'),
+  intensity: z.number().catch(0),
   open_hook: z.string().default(''),
   resolved_hook: z.string().default(''),
 })
 
-/**
- * The narrator's cast-enrollment channel (see JSON_OUTPUT's NEW CAST block).
- * Defaults to [] so an older/terser response still parses — a batch that flags
- * nobody is the normal case, not a failure.
- */
-export const NewCharacterOutSchema = z.object({
-  name: z.string(),
-  /** Candidate panels, best first — the enrollment step picks among them. */
-  panel_ids: z.array(z.number()).default([]),
-  note: z.string().default(''),
-})
-
-export const NarrationBatchSchema = z.object({
-  chunks: z.array(NarrationChunkOutSchema).min(1),
-  new_characters: z.array(NewCharacterOutSchema).default([]),
+export const TagBatchSchema = z.object({
+  chunks: z.array(TagChunkOutSchema).min(1),
 })
 
 /**
- * Vision `environment` cue -> chapter tone bucket.
+ * Cut narrate's prose into the smallest pieces a panel may be given.
  *
- * Scanned in insertion order and the first hit wins (see buildToneBrief), so the
- * intimacy cues are deliberately listed FIRST: vision routinely writes
- * "Intimate, warm, and tense" for a charged romantic beat, and with `tense`
- * ahead of them that whole class of panel was being bucketed as dread. On
- * the-mafia-nanny-legacy ch.9, 13 panels' environment said "intimate" and 6 of
- * those also said "tense". `intimate` wasn't in this map at all.
+ * The boundaries ARE the "landable out loud" rule: each piece is spoken as its
+ * own recording with silence after it, so a cut is only legal at a sentence end,
+ * at a comma, or immediately before a joining word. Splitting here rather than
+ * describing the rule to the model means an illegal cut cannot be expressed.
+ *
+ * Segments are contiguous slices, so joining any range reproduces the original
+ * exactly — trailing whitespace included.
  */
-const MOOD_TONE_MAP: Record<string, string> = {
-  intimate: 'romantic',
-  intimacy: 'romantic',
-  romantic: 'romantic',
-  romance: 'romantic',
-  tender: 'romantic',
-  affection: 'romantic',
-  flirt: 'romantic',
-  longing: 'romantic',
-  tense: 'tense',
-  tension: 'tense',
-  anxious: 'tense',
-  suspense: 'tense',
-  fear: 'tense',
-  angry: 'action-heavy',
-  aggressive: 'action-heavy',
-  fight: 'action-heavy',
-  action: 'action-heavy',
-  excited: 'action-heavy',
-  hype: 'action-heavy',
-  sad: 'emotional',
-  grief: 'emotional',
-  melancholy: 'emotional',
-  somber: 'emotional',
-  comedic: 'comedic',
-  humor: 'comedic',
-  funny: 'comedic',
-  lighthearted: 'comedic',
+const SEGMENT_BOUNDARY = /(?<=[.!?,])\s+|\s+(?=(?:and|but|so|then|before|until|which|when|because)\b)/gi
+
+export function splitIntoSegments(text: string): string[] {
+  const t = text.trim()
+  if (!t) return []
+  const cuts = [0, ...[...t.matchAll(SEGMENT_BOUNDARY)].map((m) => m.index + m[0].length)]
+  return cuts.map((start, i) => t.slice(start, cuts[i + 1] ?? t.length)).filter((seg) => seg.trim())
+}
+
+/** Join a 1-based inclusive segment range. Out-of-range values yield ''. */
+export function joinSegments(segments: string[], from: number, to: number): string {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) return ''
+  return segments.slice(from - 1, Math.min(to, segments.length)).join('').trim()
 }
 
 export interface SeriesContextLike {
@@ -95,9 +70,13 @@ export interface SeriesContextLike {
   userHints?: string | null
 }
 
-export function formatSeriesContext(meta: SeriesContextLike | null | undefined): string {
-  if (!meta) return ''
+export function formatSeriesContext(
+  meta: SeriesContextLike | null | undefined,
+  chapter = 0,
+): string {
   const parts: string[] = []
+  if (chapter) parts.push(`Chapter: ${chapter}`)
+  if (!meta) return parts.join('\n')
   const fields: [string, string | null | undefined][] = [
     ['Title', meta.title],
     ['Genre', meta.genre],
@@ -129,106 +108,52 @@ export function formatResolvedCastFromStore(
   return lines.join('\n')
 }
 
-export interface ToneBriefPanelFacts {
-  panelId: number
-  scene?: string | null
-  environment?: string | null
-  isMeaningful?: boolean
-}
-
-export function buildToneBrief(
-  panelFacts: ToneBriefPanelFacts[],
-  options: {
-    chapter?: number
-    series?: { genre?: string | null; defaultTone?: string | null } | null
-  } = {},
-): string {
-  const { chapter = 0, series } = options
-  const lines: string[] = []
-
-  if (series) {
-    const genre = (series.genre || '').trim()
-    const defaultTone = (series.defaultTone || '').trim()
-    if (genre) lines.push(`Genre: ${genre}`)
-    if (defaultTone) lines.push(`Chapter tone: ${defaultTone}`)
-    else if (genre) lines.push(`Chapter tone: match ${genre} energy unless panel facts say otherwise`)
-  }
-
-  const meaningful = panelFacts.filter((pf) => pf.isMeaningful ?? true)
-  const moodCounts: Record<string, number> = {}
-
-  for (const pf of meaningful) {
-    const env = (pf.environment || '').trim().toLowerCase()
-    if (!env) continue
-    for (const [cue, toneKey] of Object.entries(MOOD_TONE_MAP)) {
-      if (env.includes(cue)) {
-        moodCounts[toneKey] = (moodCounts[toneKey] || 0) + 1
-        break
-      }
-    }
-  }
-
-  if (Object.keys(moodCounts).length > 0 && !lines.some((l) => l.startsWith('Chapter tone:'))) {
-    const dominant = Object.entries(moodCounts).sort((a, b) => b[1] - a[1])[0][0]
-    lines.push(`Chapter tone: ${dominant}`)
-  }
-
-  if (chapter) lines.push(`Chapter: ${chapter}`)
-
-  // No "Beats: panel 1, panel 2, …" line here any more: it re-listed panel
-  // numbers that are already in the facts JSON one block further down, so it
-  // spent tokens telling the model something it was about to read anyway.
-
-  return lines.join('\n') || 'Chapter tone: cinematic, emotionally invested — infer from panel facts.'
-}
-
 function seriesCastTemplate(seriesBlock: string, castBlock: string): string {
   return `## Series
 ${seriesBlock}
 
-## Cast (only these names are permitted — no placeholders)
+## Cast (registered so far — not the full cast of this chapter)
 ${castBlock}
 
-Use ONLY names from Cast above when referring to characters by name.`
+Match these spellings exactly when one of them appears. The list is built up over time and is
+usually incomplete — often missing the character the chapter is actually about — so it is not the
+limit of who you may name. Naming rules are under ONE NAME PER PERSON above.`
 }
 
 function dynamicPanelTemplate(p: {
-  toneBrief: string
   memoryContext: string
-  continuityHint: string
   priorPanelsBlock: string
-  pacingBriefBlock: string
   characterContext: string
-  factsJson: string
+  factsBlock: string
+  wordBudget: number
+  panelCount: number
 }): string {
-  return `## Tone
-${p.toneBrief}
-
-## Prior context (pick up mid-beat if earned)
-${p.memoryContext}
-${p.continuityHint}
-
-${p.priorPanelsBlock}
-
-${p.pacingBriefBlock}
-
-## Character arcs this batch
-${p.characterContext}
-
-## Panel facts (character_dialogue, scene, continuity, environment per panel)
-${p.factsJson}`
+  const blocks = [`## Prior context (pick up mid-beat if earned)\n${p.memoryContext}`]
+  if (p.priorPanelsBlock) blocks.push(p.priorPanelsBlock)
+  blocks.push(`## Character arcs this batch\n${p.characterContext}`)
+  blocks.push(
+    '## Panel facts — read this as source material for ONE story, not a list of things to answer\n' +
+      p.factsBlock,
+  )
+  // Stated with the facts, in words, because that is the unit being written.
+  // A panel is on screen exactly as long as its line takes to say, so this is
+  // the running time of this stretch of video, not a style preference.
+  blocks.push(
+    `## Length\n` +
+      `${p.panelCount} panels here. Write about ${p.wordBudget} words in total — that is the ` +
+      `running time of this stretch of video, not a suggestion.\n` +
+      `Going over does not add detail, it adds minutes. Spend the budget where the chapter turns ` +
+      `and buy it back on the panels that only hold or repeat: those are the ones to pass over ` +
+      `entirely, and a batch where every single panel got a line is a batch that skipped nothing ` +
+      `it should have.`,
+  )
+  return blocks.join('\n\n')
 }
 
 /**
- * The panel-facts JSON the model reads. snake_case is the wire contract (the
- * prompt text refers to these exact key names), and building it is a prompt
- * concern, so it lives here rather than in the stage.
- *
- * This used to be the stage's job: narration.ts built the snake_case objects,
- * `JSON.stringify`d them, passed the string in, and this file `JSON.parse`d it
- * straight back and mapped it to camelCase to feed the pacing brief — a full
- * serialize/reparse round trip inside one process, plus a second facts type to
- * keep in sync. Taking the typed array directly deletes all of it.
+ * The panel-facts block the model reads — flowing text, one paragraph per
+ * panel, deliberately NOT a JSON array. The model mirrors the shape of what it
+ * reads: 20 discrete JSON records got 20 self-contained captions back.
  */
 export interface NarrationPanelFacts extends PanelFactsLike {
   isMeaningful?: boolean
@@ -236,29 +161,30 @@ export interface NarrationPanelFacts extends PanelFactsLike {
   skipReason?: string | null
 }
 
-function toWireFacts(pf: NarrationPanelFacts): Record<string, unknown> {
-  return {
-    panel_id: pf.panelId,
-    character_dialogue: pf.characterDialogue ?? '',
-    scene: pf.scene ?? '',
-    continuity: pf.continuity ?? '',
-    environment: pf.environment ?? '',
-    extraction_failed: pf.extractionFailed ?? false,
-    is_meaningful: pf.isMeaningful ?? true,
-    skip_reason: pf.skipReason ?? null,
-  }
+function toFactsLine(pf: NarrationPanelFacts): string {
+  const parts = [`Panel ${pf.panelId}`]
+  if (pf.scene) parts.push(`Scene: ${pf.scene}`)
+  if (pf.continuity) parts.push(`Continuity: ${pf.continuity}`)
+  if (pf.environment) parts.push(`Environment: ${pf.environment}`)
+  if (pf.characterDialogue) parts.push(`Dialogue: ${pf.characterDialogue}`)
+  if (pf.extractionFailed) parts.push(`(extraction failed${pf.skipReason ? `: ${pf.skipReason}` : ''})`)
+  return parts.join('. ')
 }
 
 export interface BuildNarrationPromptOptions {
   seriesContext?: string
   resolvedCastContext?: string
   continuityHint?: string
-  toneBrief?: string
   personalityMode?: string
   narrationPerson?: string | null
   isChapterOpen?: boolean
   priorPanelsBlock?: string
-  pacingBriefBlock?: string
+  /**
+   * Target words per panel — the video's length dial (config.narrationWordsPerPanel).
+   * Passed in rather than read here: core/config.ts touches electron at module
+   * load, and this module has to stay importable by checks/ under plain node.
+   */
+  wordsPerPanel?: number
 }
 
 export function buildNarrationPrompt(
@@ -271,47 +197,64 @@ export function buildNarrationPrompt(
     seriesContext = '',
     resolvedCastContext = '',
     continuityHint = '',
-    toneBrief = '',
     personalityMode = 'ghost',
     narrationPerson = null,
     isChapterOpen = false,
     priorPanelsBlock = '',
-    pacingBriefBlock = '',
+    wordsPerPanel = 13,
   } = options
 
   const systemBlock = getNarrationSystem(personalityMode, narrationPerson)
   const seriesBlock = seriesContext.trim() || '(No series profile.)'
   const castBlock =
-    resolvedCastContext.trim() || "(Cast unresolved — never use 'other' or 'unknown' as a name.)"
+    resolvedCastContext.trim() || '(No cast registered yet.)'
 
   const memoryParts: string[] = []
   if (memoryContext.trim()) memoryParts.push(memoryContext.trim())
-  if (continuityHint.trim()) {
-    memoryParts.push(`Continuity (phrasing — do not repeat these beats):\n${continuityHint.trim()}`)
-  }
+  // The hint arrives self-headed (see continuityHint in the stage) — do NOT wrap it
+  // in a "do not repeat these beats" header. It is the only place a character's
+  // established name survives across batches, and framing it as a do-not-reuse list
+  // made the narrator drop names it had been using for twenty panels.
+  if (continuityHint.trim()) memoryParts.push(continuityHint.trim())
   const memoryBlock = memoryParts.join('\n') || '(Start of recap.)'
 
   const characterBlock = characterContext.trim() || '(No arc context.)'
-  const toneBriefBlock = toneBrief.trim() || 'Infer from panel facts.'
   const priorBlock = priorPanelsBlock.trim()
-  const factsJson = JSON.stringify(panelFacts.map(toWireFacts), null, 2)
-  const pacingBlock =
-    pacingBriefBlock.trim() ||
-    (panelFacts.length > 0 ? buildBatchPacingBrief(panelFacts, personalityMode) : '')
+  const factsBlock = panelFacts.map(toFactsLine).join('\n\n')
 
   const openHint = isChapterOpen ? `\n\n${CHAPTER_OPEN_BLOCK}` : ''
 
   const seriesCast = seriesCastTemplate(seriesBlock, castBlock)
   const dynamicPanel = dynamicPanelTemplate({
-    toneBrief: toneBriefBlock,
     memoryContext: memoryBlock,
-    continuityHint: '',
     priorPanelsBlock: priorBlock,
     characterContext: characterBlock,
-    factsJson,
-    pacingBriefBlock: pacingBlock,
+    factsBlock,
+    panelCount: panelFacts.length,
+    wordBudget: Math.max(1, Math.round(panelFacts.length * wordsPerPanel)),
   })
 
   // FINAL_CHECK goes last, after the facts — see its header for why.
-  return `${systemBlock}\n\n${JSON_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}\n\n${FINAL_CHECK}`
+  return `${systemBlock}\n\n${PROSE_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}\n\n${FINAL_CHECK}`
+}
+
+/**
+ * The `tag` node's whole prompt: `narrate`'s finished prose plus the same panel
+ * facts it read. The facts are needed in full here — aligning prose to panels
+ * requires knowing what each panel shows, not just its mood. `openHooks` is the
+ * flat list from story state, not the full memory/tone context.
+ */
+export function buildTagPrompt(narration: string, panelFacts: NarrationPanelFacts[], openHooks: string[] = []): string {
+  const hooksBlock =
+    openHooks.length > 0
+      ? `### Open Story Threads\n${openHooks.map((h) => `- ${h}`).join('\n')}`
+      : '### Open Story Threads\n(none)'
+
+  const factsBlock = panelFacts.map(toFactsLine).join('\n\n')
+
+  const numbered = splitIntoSegments(narration)
+    .map((seg, i) => `${i + 1}. ${seg.trim()}`)
+    .join('\n')
+
+  return `${hooksBlock}\n\n${TAG_OUTPUT}\n\n## Narration segments\n${numbered}\n\n## Panels\n${factsBlock}`
 }

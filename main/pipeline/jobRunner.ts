@@ -31,6 +31,15 @@ interface ActiveRun {
   status: RunStatusValue
   lastStage?: Stage
   error?: string
+  // Last progress seen for `lastStage`. This is the ONLY place a run's
+  // current/total lives: the `jobs` table records per-stage pending/running/done
+  // but never the within-stage counter, so without holding it here a renderer
+  // that reconnects mid-run can only show a stalled 0/? bar.
+  current?: number
+  total?: number
+  message?: string
+  startedAt: number
+  finishedAt?: number
 }
 
 export interface RunStatus {
@@ -40,11 +49,43 @@ export interface RunStatus {
   status: RunStatusValue
   lastStage?: Stage
   error?: string
+  current?: number
+  total?: number
+  message?: string
 }
 
 const bus = new EventEmitter()
 bus.setMaxListeners(50)
 const activeRuns = new Map<string, ActiveRun>()
+
+/** Finished runs stay queryable this long so a late `runStatus` still resolves. */
+const FINISHED_RETENTION_MS = 10 * 60 * 1000
+
+/**
+ * Drops long-finished runs. Called on each start rather than from a timer:
+ * entries are tiny, but the map is process-lifetime and would otherwise grow
+ * one entry per run forever.
+ */
+function pruneFinishedRuns(): void {
+  const cutoff = Date.now() - FINISHED_RETENTION_MS
+  for (const [id, run] of activeRuns) {
+    if (run.finishedAt !== undefined && run.finishedAt < cutoff) activeRuns.delete(id)
+  }
+}
+
+function toRunStatus(runId: string, run: ActiveRun): RunStatus {
+  return {
+    runId,
+    seriesSlug: run.seriesSlug,
+    chapterNumber: run.chapterNumber,
+    status: run.status,
+    lastStage: run.lastStage,
+    error: run.error,
+    current: run.current,
+    total: run.total,
+    message: run.message,
+  }
+}
 
 function emit(event: PipelineEvent): void {
   bus.emit('event', event)
@@ -66,9 +107,17 @@ export function startChapterRun(
   chapterNumber: number,
   options: StartChapterRunOptions = {},
 ): string {
+  pruneFinishedRuns()
+
   const runId = randomUUID()
   const controller = new AbortController()
-  const run: ActiveRun = { controller, seriesSlug, chapterNumber, status: 'running' }
+  const run: ActiveRun = {
+    controller,
+    seriesSlug,
+    chapterNumber,
+    status: 'running',
+    startedAt: Date.now(),
+  }
   activeRuns.set(runId, run)
 
   runChapterPipeline(seriesSlug, chapterNumber, {
@@ -77,8 +126,16 @@ export function startChapterRun(
     onStageEvent: (stage, phase, error, progress) => {
       run.lastStage = stage
       if (phase === 'start') {
+        // New stage, new counter — carrying the previous stage's numbers over
+        // would render a full bar the instant the next stage begins.
+        run.current = 0
+        run.total = undefined
+        run.message = `${stage} started`
         emit({ type: 'stage-start', runId, seriesSlug, chapterNumber, stage, message: `${stage} started` })
       } else if (phase === 'progress') {
+        run.current = progress?.current
+        run.total = progress?.total
+        run.message = progress?.message || `${stage} in progress`
         emit({
           type: 'stage-progress',
           runId,
@@ -90,6 +147,9 @@ export function startChapterRun(
           total: progress?.total,
         })
       } else if (phase === 'done') {
+        run.current = undefined
+        run.total = undefined
+        run.message = `${stage} done`
         emit({ type: 'stage-done', runId, seriesSlug, chapterNumber, stage, message: `${stage} done` })
       } else {
         emit({ type: 'stage-failed', runId, seriesSlug, chapterNumber, stage, message: `${stage} failed`, error })
@@ -99,6 +159,9 @@ export function startChapterRun(
     .then((result: RunResult) => {
       run.status = result.status
       run.error = result.error
+      run.finishedAt = Date.now()
+      run.current = undefined
+      run.total = undefined
       if (result.status === 'done') {
         emit({ type: 'run-complete', runId, seriesSlug, chapterNumber, message: 'Pipeline complete' })
       } else if (result.status === 'cancelled') {
@@ -118,6 +181,9 @@ export function startChapterRun(
       const message = err instanceof Error ? err.message : String(err)
       run.status = 'failed'
       run.error = message
+      run.finishedAt = Date.now()
+      run.current = undefined
+      run.total = undefined
       emit({
         type: 'run-failed',
         runId,
@@ -141,13 +207,28 @@ export function cancelRun(runId: string): boolean {
 
 export function getRunStatus(runId: string): RunStatus | undefined {
   const run = activeRuns.get(runId)
-  if (!run) return undefined
-  return {
-    runId,
-    seriesSlug: run.seriesSlug,
-    chapterNumber: run.chapterNumber,
-    status: run.status,
-    lastStage: run.lastStage,
-    error: run.error,
-  }
+  return run ? toRunStatus(runId, run) : undefined
+}
+
+/**
+ * Every run still in flight, oldest first — the snapshot a renderer needs to
+ * re-attach after a remount. The event stream alone can't do this: it only
+ * carries what happens NEXT, so a client that reconnects between two progress
+ * ticks would sit blank until the stage advanced.
+ */
+export function listActiveRuns(): RunStatus[] {
+  return [...activeRuns.entries()]
+    .filter(([, run]) => run.status === 'running')
+    .sort(([, a], [, b]) => a.startedAt - b.startedAt)
+    .map(([runId, run]) => toRunStatus(runId, run))
+}
+
+/** The in-flight run for one chapter, if any. */
+export function findActiveRunForChapter(
+  seriesSlug: string,
+  chapterNumber: number,
+): RunStatus | undefined {
+  return listActiveRuns().find(
+    (run) => run.seriesSlug === seriesSlug && run.chapterNumber === chapterNumber,
+  )
 }

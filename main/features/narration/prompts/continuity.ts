@@ -1,15 +1,10 @@
 /**
- * Ported from `app/prompts/continuity.py` — five-panel lookback continuity
- * shared by vision and narration. `formatPanelSnapshot` is used starting in
- * Phase 5 (vision's rolling cross-batch window); `formatPriorPanelsBlock` and
- * `buildBatchPacingBrief` aren't needed until Phase 6 (narration) but are
- * ported now since this file is small and self-contained — no reason to
- * revisit it later.
+ * Five-panel lookback continuity, shared by vision and narration.
+ * `formatPanelSnapshot` feeds vision's rolling cross-batch window;
+ * `formatPriorPanelsBlock` feeds narration.
  */
 
-export const DEFAULT_LOOKBACK = 5
-
-const TIME_SKIP_RE = /\b(\d+\s*(?:months?|years?|weeks?|days?)\s+later|years?\s+ago|flashback|meanwhile)\b/i
+const DEFAULT_LOOKBACK = 5
 
 export interface PanelFactsLike {
   panelId: number
@@ -17,6 +12,13 @@ export interface PanelFactsLike {
   continuity?: string | null
   environment?: string | null
   characterDialogue?: string | null
+}
+
+/** The vision_results row shape — written by vision, read back by narration. */
+export interface VisionPanelFacts extends PanelFactsLike {
+  isMeaningful: boolean
+  extractionFailed: boolean
+  skipReason: string | null
 }
 
 function truncate(text: string, maxLen = 200): string {
@@ -76,114 +78,4 @@ export function formatPriorPanelsBlock(
     lines.push('')
   }
   return lines.join('\n').trim()
-}
-
-function dialogueLinesFromFacts(batchFacts: PanelFactsLike[]): string[] {
-  const lines: string[] = []
-  for (const pf of batchFacts) {
-    const dlg = (pf.characterDialogue || '').trim()
-    if (!dlg) continue
-    for (const row of dlg.split('\n').slice(0, 4)) {
-      const trimmed = row.trim()
-      if (trimmed) lines.push(`P${pf.panelId} ${trimmed.slice(0, 90)}`)
-    }
-  }
-  return lines
-}
-
-function timeSkipHints(batchFacts: PanelFactsLike[]): string[] {
-  const hints: string[] = []
-  for (const pf of batchFacts) {
-    for (const field of ['characterDialogue', 'scene', 'continuity', 'environment'] as const) {
-      const text = pf[field]
-      if (typeof text === 'string') {
-        const match = TIME_SKIP_RE.exec(text)
-        if (match) {
-          hints.push(`P${pf.panelId}: ${match[0]}`)
-          break
-        }
-      }
-    }
-  }
-  return hints
-}
-
-/** Compact flow/pacing hint from panel facts. */
-export function buildBatchPacingBrief(
-  batchFacts: PanelFactsLike[],
-  personalityMode: string = 'ghost',
-): string {
-  if (batchFacts.length === 0) return ''
-
-  const mode = (personalityMode || 'ghost').trim().toLowerCase()
-  const lines = ['## Batch pacing (story flow — not panel captions)']
-
-  const envBits: string[] = []
-  for (const pf of batchFacts) {
-    const env = (pf.environment || '').trim()
-    if (env) envBits.push(`P${pf.panelId}: ${truncate(env, 60)}`)
-  }
-  if (envBits.length > 0) lines.push('Feeling arc: ' + envBits.slice(0, 6).join(' | '))
-
-  const first = batchFacts[0]
-  const last = batchFacts[batchFacts.length - 1]
-  const openScene = (first.scene || '').trim()
-  const closeScene = (last.scene || '').trim()
-  if (openScene || closeScene) {
-    if (batchFacts.length === 1 && openScene) {
-      lines.push(`Action: ${truncate(openScene, 140)}`)
-    } else {
-      const parts: string[] = []
-      if (openScene) parts.push(`opens P${first.panelId} (${truncate(openScene, 80)})`)
-      if (closeScene && closeScene !== openScene) parts.push(`closes P${last.panelId} (${truncate(closeScene, 80)})`)
-      if (parts.length > 0) lines.push('Action shift: ' + parts.join(' → '))
-    }
-  }
-
-  const dlg = dialogueLinesFromFacts(batchFacts)
-  if (dlg.length > 0) {
-    lines.push(
-      'Key dialogue (state its content in your own words when it drives the beat — ' +
-        'do not read it back verbatim):',
-    )
-    lines.push(...dlg.slice(0, 4).map((row) => `  - ${row}`))
-  }
-
-  const hints = timeSkipHints(batchFacts)
-  if (hints.length > 0) {
-    lines.push('Time jump hint:')
-    lines.push(...hints.slice(0, 2).map((h) => `  - ${h}`))
-  } else {
-    lines.push("Time jump: none detected — do NOT say 'months later' or flash-forward without evidence.")
-  }
-
-  if (mode === 'witness') {
-    lines.push(
-      '',
-      'Retell as one flowing story — panel IDs are backend structure, not narration beats.',
-      'Bridge context the viewer would miss; skip panels where nothing changes.',
-    )
-  } else if (mode === 'riot') {
-    lines.push(
-      '',
-      'Find the setup and the punchline in this batch — they are usually two adjacent panels.',
-      'The reaction-face panel is the punchline: it gets its own short line, never "".',
-      'Pick the FEW panels here that hand you a trigger (gap, face, disproportion, exact object,',
-      'callback, drop). Swing on those. Narrate every other panel straight, plain and fast.',
-      'Roughly one swing every four or five panels. Do not force a joke onto a panel that has none.',
-    )
-  } else if (mode === 'descent') {
-    lines.push(
-      '',
-      'Clinical third-person flow. Ordinary sentences around the wrong final word.',
-      'Use "narration": "" on hold/duplicate panels. Never caption the frame.',
-    )
-  } else {
-    lines.push(
-      '',
-      'Write causal story flow across the batch. Plain sentences, one clear thought per line.',
-      'Use "narration": "" on hold/duplicate panels. Never caption the frame.',
-    )
-  }
-  return lines.join('\n')
 }

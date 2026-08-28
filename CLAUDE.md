@@ -23,6 +23,7 @@ LangChain and other logic). SQLite persistence via better-sqlite3 + Drizzle ORM.
 pnpm dev          # start renderer (:8888) + Electron with hot reload
 pnpm build        # package the app with electron-builder (output in dist/)
 pnpm typecheck    # tsc for BOTH main and renderer — run this, see note below
+pnpm check        # compile + run every assert script in checks/ (no API/DB/Electron)
 pnpm db:generate  # generate a Drizzle SQL migration from main/shared/db/schema.ts
 ```
 
@@ -46,6 +47,7 @@ main/
     db/
       schema.ts       # Drizzle tables (source of truth)
       index.ts        # opens userData/app.db, wires Drizzle, runs migrations on startup
+      connection.ts   # getDb/setDb only — electron-free, so repositories stay testable
       repository/     # one module per table; the only place queries are written
     storage/
       paths.ts        # storage-root layout (userData/storage): media/ cache/ tmp/; id-sharded
@@ -65,7 +67,7 @@ main/
   features/           # one folder per pipeline stage / domain
     chunking/         # chunk.ts — panel detection stage
     vision/           # vision.ts + panelVision.ts (prompt)
-    narration/        # narration.ts, narrationGuard.ts, pacing.ts, storyMemory.ts,
+    narration/        # narration.ts, graph.ts, pacing.ts + pacing.config.ts, storyMemory.ts,
                       # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
                       # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot)
     cast/             # castEnroll.ts, castRegistry.ts, characterRef.ts, prompts.ts, router.ts
@@ -114,8 +116,10 @@ tsconfig.json         # main-process TS config + the `~/*` path alias; renderer 
   features never import `pipeline/` except for the `StageRunContext` type. Features should not
   import each other — a few do today (`tts` and `thumbnail` use narration's `cleanNarrationText`);
   move that into `shared/` if it spreads further.
-- Standalone `*.check.ts` scripts are colocated with what they test and run under plain
-  `tsc` + `node`, so everything they transitively reach must resolve without a bundler.
+- Standalone `*.check.ts` scripts live in `checks/` at the repo root — NOT beside the code they
+  test. They import into `main/` by relative path (`../main/features/...`), never via `~/`, and run
+  under plain `tsc` + `node` (`pnpm check`), so everything they transitively reach must resolve
+  without a bundler and must not touch electron, the DB, or a live model.
 
 ## IPC — tRPC (end-to-end typed)
 
@@ -145,6 +149,13 @@ Binary bytes never go over tRPC — media is served by the http server (see File
   fails on child rows. `initDatabase()` therefore turns FKs off around `migrate()` and back
   on after — keep that ordering.
 - Drizzle runs synchronously (better-sqlite3), so handlers return query results directly.
+- **Repositories import `getDb` from `./connection`, never from `./index`.** `index.ts` imports
+  `electron` and calls `app.getPath()` at module load, so importing it drags Electron into
+  everything downstream; `connection.ts` imports only types. That is what lets `checks/db.check.ts`
+  point the real repositories at an in-memory DB and test the actual SQL under plain node.
+- Query logic belongs in `repository/`, not in a feature. A feature loading rows and joining or
+  deduping them in JS is a query that hasn't been written yet — it was 1+N round trips per chapter
+  in the narration stage before `listLatestVisionResultsByChapter` became one statement.
 - `drizzle-kit studio`/`push` run under plain Node, but the compiled native binary targets
   Electron's ABI — they won't load it as-is. Use `db:generate` + runtime migrations.
 

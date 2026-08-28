@@ -3,16 +3,12 @@ import type { OverlayCopy } from './prompts'
 import { THUMBNAIL_STYLES, type ThumbnailStyle } from './styles'
 
 /**
- * Ported from `app/thumbnail/overlay.py` — bakes bold clickbait-style text +
+ * bakes bold clickbait-style text +
  * arrow accents onto a generated thumbnail. PIL has no equivalent here;
  * sharp has no text-drawing API either, so this renders one SVG overlay
- * (text + arrow shapes) and composites it once via sharp/librsvg, rather
- * than PIL's per-label raster-layer-then-paste approach.
- *
- * That SVG approach is actually simpler than Python's for one thing: SVG
- * supports `transform="rotate(...)"` on text natively, so rotated labels
- * don't need PIL's rasterize-then-rotate-the-layer step — not a fidelity
- * loss, just a cleaner path to the same visual result.
+ * (text + arrow shapes) and composites it once via sharp/librsvg, rather than
+ * rastering a layer per label. SVG rotates text natively, so rotated labels
+ * need no rasterize-then-rotate step.
  *
  * One real gap: PIL's `ImageDraw.textbbox` measures exact glyph metrics
  * before drawing, so `_fit_font` shrinks to an exact pixel width. Sharp/

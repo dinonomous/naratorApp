@@ -1,0 +1,15 @@
+{
+  "//": "Standalone assert scripts. Compiled to plain CommonJS and run under node with no bundler, so nothing they reach may use the ~/ alias or import electron. Run with `pnpm check`.",
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "rootDir": "..",
+    "outDir": "../node_modules/.cache/checks"
+  },
+  "include": ["../checks/**/*.ts"]
+}

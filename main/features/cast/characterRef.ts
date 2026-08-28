@@ -4,7 +4,7 @@ import { encodePanelImage } from '~/shared/llm/imageEncoding'
 import { LLMService, type ContentPart } from '~/shared/llm/llmService'
 
 /**
- * Ported from `app/thumbnail/character_ref.py` — pick a reference panel and
+ * pick a reference panel and
  * describe the main character's appearance via Gemini vision, for injecting
  * a "character look" hint into the thumbnail prompt.
  */
@@ -17,7 +17,7 @@ export interface CharacterRefLike {
 
 export interface ThumbnailPanelRef {
   panelId: number
-  /** `null` when vision hasn't run for this panel — matches Python's `scene is not None`. */
+  /** `null` when vision hasn't run for this panel — means vision has no row for it. */
   scene: string | null
   characterDialogue: string
   isMeaningful: boolean
@@ -47,9 +47,8 @@ function mainCharacterName(characters: CharacterRefLike[]): string | null {
 }
 
 /**
- * Returns the id of the best reference panel, or null. Python picked among
- * panels whose crop file existed; crops are cut live now, so every panel is
- * equally available and the caller crops just the one this returns.
+ * Returns the id of the best reference panel, or null. Crops are cut live, so
+ * every panel is equally available; the caller crops just the one returned.
  */
 export function pickReferencePanel(
   panels: ThumbnailPanelRef[],

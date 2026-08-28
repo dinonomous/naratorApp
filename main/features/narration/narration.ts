@@ -1,190 +1,57 @@
 import { config } from '~/core/config'
+import log from '~/core/logger'
 import { LLMService, type ThinkingLevel } from '~/shared/llm/llmService'
-import {
-  narrationContainsForbiddenNames,
-  normalizeEmotion,
-  normalizeIntensity,
-  sanitizeNarration,
-  scrubForbiddenNames,
-} from './narrationGuard'
-import { applyChunkPacing } from './pacing'
-import { formatPriorPanelsBlock, type PanelFactsLike } from './prompts/continuity'
-import {
-  buildNarrationPrompt,
-  buildToneBrief,
-  formatResolvedCastFromStore,
-  formatSeriesContext,
-  NarrationBatchSchema,
-} from './prompts/narration'
+import { createNarrationGraph, type NarrationGraphResult, type NarrativeChunk } from './graph'
+import { formatPriorPanelsBlock, type VisionPanelFacts } from './prompts/continuity'
+import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from './prompts/narration'
 import { getNarrationSampling, validateMode, validateNarrationPerson } from './prompts/personality'
-import { enrollFlaggedCharacters, refreshCastDescriptions, type NewCharacterFlag } from '~/features/cast/enrollment'
+import { verifyAndEnrollBatchFaces } from '~/features/cast/castVerify'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
-import type { CastMember, Panel } from '~/shared/db/schema'
 import * as storyMemory from './storyMemory'
 import type { StageRunContext } from '~/pipeline/types'
 
 const CONTINUITY_LINE_COUNT = 8
 
-interface PanelFacts {
-  panelId: number // panelIndex, matches Python's "panel_id"
-  characterDialogue: string
-  scene: string
-  continuity: string
-  environment: string
-  isMeaningful: boolean
-  extractionFailed: boolean
-  skipReason: string | null
-}
-
-interface NarrativeChunk {
-  panelId: number
-  narration: string
-  emotion: string
-  intensity: number
-  duration: number
-  voiceSpeed: number
-  voiceTension: number
-  voicePause: number
-  openHook: string | null
-  resolvedHook: string | null
-}
-
-function toFactsJson(pf: PanelFacts): Record<string, unknown> {
-  return {
-    panel_id: pf.panelId,
-    character_dialogue: pf.characterDialogue,
-    scene: pf.scene,
-    continuity: pf.continuity,
-    environment: pf.environment,
-    extraction_failed: pf.extractionFailed,
-    is_meaningful: pf.isMeaningful,
-    skip_reason: pf.skipReason,
-    trim_bbox: null,
-  }
-}
-
-/** Characters actually named in this batch's panels — see storyMemory.formatCharacterCards. */
-function charactersInBatch(rows: CastMember[], batchFacts: PanelFacts[]): CastMember[] {
-  const text = batchFacts
-    .map((pf) => `${pf.characterDialogue} ${pf.scene}`)
+/**
+ * Built from narrate's own prose, NOT from the tagged chunks it becomes.
+ *
+ * That is what lets narrate(N+1) start before tag(N) finishes: reading it back
+ * out of story memory would make every batch wait for the attribution pass that
+ * writes it. The content is the same either way — tag only splits narrate's
+ * wording, it never rewrites it (see TAG_OUTPUT) — so the hint loses nothing by
+ * reading the prose directly, one batch earlier.
+ */
+function continuityHint(spokenSoFar: string[]): string {
+  const tail = spokenSoFar
     .join(' ')
-    .toLowerCase()
-  return rows.filter((r) => text.includes(r.name.toLowerCase()))
-}
-
-function continuityHint(seriesSlug: string): string {
-  const recent = storyMemory.getRecentChunks(seriesSlug)
-  const tail = recent
-    .slice(-CONTINUITY_LINE_COUNT)
-    .map((c) => String((c as { narration?: unknown }).narration ?? '').trim())
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
     .filter(Boolean)
+    .slice(-CONTINUITY_LINE_COUNT)
   if (tail.length === 0) return ''
   return (
     'Lines you have already spoken in this chapter, most recent last. Everything here is established:\n' +
-    'whatever you called a person in these lines is that person\'s name for the rest of the chapter,\n' +
+    "whatever you called a person in these lines is that person's name for the rest of the chapter,\n" +
     'and these beats have already been told. Continue straight on from them — same voice, same\n' +
     'identifiers — without re-telling a beat or reusing a phrasing:\n' +
     tail.map((line) => `- ${line}`).join('\n')
   )
 }
 
-async function tryGenerateNarrationChunks(
-  llm: LLMService,
-  prompt: string,
-  knownNames: string[],
-  signal: AbortSignal,
-): Promise<{ chunks: NarrativeChunk[]; newCharacters: NewCharacterFlag[] }> {
-  for (let attempt = 1; attempt <= config.narrationMaxRetries; attempt++) {
-    if (signal.aborted) throw new Error('cancelled')
-    try {
-      console.log(`[Narration Stage] LLM generation attempt ${attempt}/${config.narrationMaxRetries}...`)
-      const extra =
-        attempt > 1
-          ? '\nSTRICT: Use only character names from the cast list. ' +
-            'Never use unknown, new character, or other as names. Rewrite every chunk.\n'
-          : ''
-      // Schema-validated (NarrationBatchSchema) — LLMService itself now
-      // handles shape failures (a cheap same-call repair, then its own
-      // retry budget) before this ever throws, so a chunk reaching here
-      // always has panel_id/narration/emotion/intensity/hooks present.
-      const result = await llm.generateParsed(prompt + extra, NarrationBatchSchema)
-
-      const chunks: NarrativeChunk[] = []
-      for (const c of result.chunks) {
-        // zod's `.default()` only coerces the *input*; the resolved output
-        // type still carries `| undefined` (same known gap documented on
-        // vision.ts/thumbnail.ts's schemas) — `?? fallback` here matches the
-        // schema's own defaults, just enforced again for the type checker.
-        const emotion = normalizeEmotion(c.emotion ?? 'neutral')
-        const intensity = normalizeIntensity(c.intensity ?? 0)
-
-        let narr = sanitizeNarration(c.narration ?? '', knownNames)
-        if (narr.trim() && narrationContainsForbiddenNames(narr)) {
-          narr = scrubForbiddenNames(narr, knownNames)
-        }
-
-        const pacing = applyChunkPacing(emotion, intensity, narr)
-
-        chunks.push({
-          panelId: c.panel_id,
-          narration: narr,
-          emotion,
-          intensity,
-          duration: pacing.duration,
-          voiceSpeed: pacing.voiceSpeed,
-          voiceTension: pacing.voiceTension,
-          voicePause: pacing.voicePause,
-          // "" is the LLM's normal "no hook here" answer (see JSON_OUTPUT) —
-          // coerce to null to match the narration_results column and
-          // persistBatchHooks's `if (chunk.openHook)` truthy check.
-          openHook: c.open_hook || null,
-          resolvedHook: c.resolved_hook || null,
-        })
-      }
-
-      const newCharacters = (result.new_characters ?? [])
-        .map((c) => ({
-          name: (c.name ?? '').trim(),
-          // Dedupe: the model happily lists the same panel three times, which
-          // would send the same image three times and defeat the comparison.
-          panelIds: [...new Set(c.panel_ids ?? [])].slice(0, config.castEnrollCandidatePanels),
-          note: c.note ?? '',
-        }))
-        // The description-vs-name check needs the chapter's source text, so it
-        // lives in enrollFlaggedCharacters rather than here.
-        .filter((c) => c.name && c.panelIds.length > 0 && !narrationContainsForbiddenNames(c.name))
-
-      return { chunks, newCharacters }
-    } catch (err) {
-      if (err instanceof Error && err.message === 'cancelled') throw err
-      const message = err instanceof Error ? err.message : String(err)
-      console.warn(`[Narration Stage] Retry narration (${attempt}/${config.narrationMaxRetries}): ${message}`)
-    }
-  }
-  console.warn(`[Narration Stage] Failed narration batch after ${config.narrationMaxRetries} attempts.`)
-  return { chunks: [], newCharacters: [] }
-}
-
 function persistBatchHooks(seriesSlug: string, chunks: NarrativeChunk[]): void {
   for (const chunk of chunks) {
-    if ((chunk.narration || '').trim()) {
+    if (chunk.narration.trim()) {
       storyMemory.appendRecentChunk(seriesSlug, {
-        panel_id: chunk.panelId,
+        panelId: chunk.panelId,
         narration: chunk.narration,
         emotion: chunk.emotion,
         intensity: chunk.intensity,
-        duration: chunk.duration,
-        voice_speed: chunk.voiceSpeed,
-        voice_tension: chunk.voiceTension,
-        voice_pause: chunk.voicePause,
-        exaggeration: null,
-        delivery: null,
-        open_hook: chunk.openHook,
-        resolved_hook: chunk.resolvedHook,
+        openHook: chunk.openHook,
+        resolvedHook: chunk.resolvedHook,
       })
     }
     if (chunk.openHook) storyMemory.addOpenHook(seriesSlug, chunk.openHook)
@@ -192,24 +59,28 @@ function persistBatchHooks(seriesSlug: string, chunks: NarrativeChunk[]): void {
   }
 }
 
-function dedupeNarrativeChunks(chunks: NarrativeChunk[]): NarrativeChunk[] {
-  const seen = new Map<number, NarrativeChunk>()
-  for (const c of chunks) seen.set(c.panelId, c)
-  return [...seen.values()].sort((a, b) => a.panelId - b.panelId)
-}
+/**
+ * One row per panel, in panel order, with consecutive duplicate lines blanked.
+ *
+ * A panel can be narrated twice (a retried batch, an overlapping re-run) — last
+ * write wins. A blanked duplicate keeps its row rather than being dropped: the
+ * row is what records that the panel WAS narrated, and empty narration already
+ * means "skip" to TTS and video (video.ts's collectValidPanels).
+ */
+function finalizeChunks(chunks: NarrativeChunk[]): NarrativeChunk[] {
+  const byPanel = new Map<number, NarrativeChunk>()
+  for (const c of chunks) byPanel.set(c.panelId, c)
 
-function suppressRepeatedNarration(chunks: NarrativeChunk[]): NarrativeChunk[] {
+  const ordered = [...byPanel.values()].sort((a, b) => a.panelId - b.panelId)
+
   let lastText = ''
-  for (const c of chunks) {
-    const text = (c.narration || '').trim()
+  for (const c of ordered) {
+    const text = c.narration.trim()
     if (!text) continue
-    if (text.toLowerCase() === lastText.toLowerCase()) {
-      c.narration = ''
-    } else {
-      lastText = text
-    }
+    if (text.toLowerCase() === lastText.toLowerCase()) c.narration = ''
+    else lastText = text
   }
-  return chunks
+  return ordered
 }
 
 const VALID_THINKING_LEVELS = new Set(['low', 'medium', 'high'])
@@ -232,7 +103,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   ctx.onProgress?.(0, totalPanels, `0/${totalPanels} panels`)
 
   const visionRows = visionResultsRepo.listLatestVisionResultsByChapter(ctx.chapterId)
-  const panelFacts: PanelFacts[] = visionRows
+  const panelFacts: VisionPanelFacts[] = visionRows
     .map((v) => ({
       panelId: v.panelIndex,
       characterDialogue: v.characterDialogue ?? '',
@@ -257,95 +128,168 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   const narrationPerson = validateNarrationPerson(series?.narrationPerson, personalityMode)
   const sampling = getNarrationSampling(personalityMode)
 
-  const llm = new LLMService({
-    model: config.geminiNarrationModel,
+  const thinkingLevel = resolveThinkingLevel(config.geminiNarrationThinkingLevel)
+
+  // narrate carries the mode's sampling — that looseness is the voice.
+  const narrateLlm = new LLMService({
+    model: config.narrateModel || config.geminiNarrationModel,
     temperature: sampling.temperature,
     topP: sampling.topP,
     topK: sampling.topK,
-    thinkingLevel: resolveThinkingLevel(config.geminiNarrationThinkingLevel),
+    thinkingLevel: resolveThinkingLevel(config.narrateThinkingLevel),
     signal: ctx.signal,
-    label: 'narration',
+    label: 'narrate',
   })
 
-  // Mutable across batches: a character enrolled in batch 1 has to be in the
-  // cast list batch 2 sees, or the narrator flags them again on every batch.
-  let characterRows = castRepo.listCastMembersBySeries(ctx.seriesSlug)
-  let allNames = characterRows.map((c) => c.name)
-  let resolvedCast = formatResolvedCastFromStore(characterRows)
-  const panelByIndex = new Map(panels.map((p) => [p.panelIndex, p]))
-  let enrolledThisChapter = 0
+  // tag is mechanical: it picks segment ranges against a schema. Creative
+  // sampling there buys nothing and costs attribution accuracy, so it runs
+  // greedy (LLMService defaults temperature to 0) on the schema-capable model.
+  const tagLlm =
+    config.narrateModel && config.narrateModel !== config.geminiNarrationModel
+      ? new LLMService({
+          model: config.geminiNarrationModel,
+          thinkingLevel,
+          signal: ctx.signal,
+          label: 'tag',
+        })
+      : narrateLlm
+
+  const llm = tagLlm // story-memory summarisation reuses the schema-capable one
+
+  const narrationGraph = createNarrationGraph({ narrate: narrateLlm, tag: tagLlm }, verifyAndEnrollBatchFaces, ctx.signal, {
+    // Plain console.log only reaches whichever terminal spawned the process —
+    // the real logger writes to userData/logs/main.log too, so narrate/tag
+    // output is inspectable after the fact regardless of who started the app.
+    logger: { log: (m) => log.info(m), warn: (m) => log.warn(m) },
+  })
+
+  const characterRows = castRepo.listCastMembersBySeries(ctx.seriesSlug)
+  const resolvedCast = formatResolvedCastFromStore(characterRows)
 
   const masterChunks: NarrativeChunk[] = []
   const batchSize = config.narrationBatchSize
-
+  const batches: VisionPanelFacts[][] = []
   for (let i = 0; i < panelFacts.length; i += batchSize) {
-    if (ctx.signal.aborted) throw new Error('cancelled')
-    const batchFacts = panelFacts.slice(i, i + batchSize)
-    const meaningful = batchFacts.filter((pf) => pf.isMeaningful)
-
-    console.log(`[Narration Stage] Processing batch ${Math.floor(i / batchSize) + 1}/${Math.ceil(panelFacts.length / batchSize)} (panels ${batchFacts[0].panelId} to ${batchFacts[batchFacts.length - 1].panelId})`)
-
-    if (meaningful.length === 0) {
-      console.log(`[Narration Stage] Skipping batch (${batchFacts.length} non-meaningful panels)`)
-      const processedCount = Math.min(i + batchSize, totalPanels)
-      ctx.onProgress?.(processedCount, totalPanels, `${processedCount}/${totalPanels} panels`)
-      continue
-    }
-
-    const memoryContext = storyMemory.getNarrationContext(ctx.seriesSlug, ctx.chapterNumber)
-    const hint = continuityHint(ctx.seriesSlug)
-    const priorPanelsBlock = formatPriorPanelsBlock(panelFacts, meaningful[0].panelId)
-    const isChapterOpen = meaningful[0].panelId === 1
-
-    const toneBrief = buildToneBrief(meaningful, { chapter: ctx.chapterNumber, series })
-
-    const batchCharacters = charactersInBatch(characterRows, meaningful)
-    const characterCards = storyMemory.formatCharacterCards(batchCharacters)
-    const characterContext = characterCards ? `## Known Characters\n${characterCards}` : ''
-
-    const prompt = buildNarrationPrompt(memoryContext, characterContext, meaningful, {
-      seriesContext: formatSeriesContext(series),
-      resolvedCastContext: resolvedCast,
-      continuityHint: hint,
-      toneBrief,
-      personalityMode,
-      narrationPerson,
-      isChapterOpen,
-      priorPanelsBlock,
-    })
-
-    const { chunks: batchChunks, newCharacters } = await tryGenerateNarrationChunks(
-      llm,
-      prompt,
-      allNames,
-      ctx.signal,
-    )
-    console.log(`[Narration Stage] Generated ${batchChunks.length} narration chunks for batch`)
-    persistBatchHooks(ctx.seriesSlug, batchChunks)
-    masterChunks.push(...batchChunks)
-
-    if (newCharacters.length > 0) {
-      const registered = await enrollFlaggedCharacters(ctx, newCharacters, {
-        known: characterRows,
-        panelByIndex,
-        remaining: config.castEnrollMaxPerChapter - enrolledThisChapter,
-      })
-      if (registered > 0) {
-        enrolledThisChapter += registered
-        characterRows = castRepo.listCastMembersBySeries(ctx.seriesSlug)
-        allNames = characterRows.map((c) => c.name)
-        resolvedCast = formatResolvedCastFromStore(characterRows)
-      }
-    }
-
-    const processedCount = Math.min(i + batchSize, totalPanels)
-    ctx.onProgress?.(processedCount, totalPanels, `${processedCount}/${totalPanels} panels`)
+    batches.push(panelFacts.slice(i, i + batchSize))
   }
 
-  const finalChunks = suppressRepeatedNarration(dedupeNarrativeChunks(masterChunks))
+  // Seeded from story memory so the first batch still sees where the previous
+  // chapter left off; every batch after that appends its own prose (see
+  // continuityHint).
+  const spokenSoFar = storyMemory
+    .getRecentChunks(ctx.seriesSlug)
+    .map((c) => (c.narration ?? '').trim())
+    .filter(Boolean)
 
-  const narratedLines = finalChunks.map((c) => c.narration.trim()).filter(Boolean)
-  await refreshCastDescriptions(llm, ctx.seriesSlug, narratedLines)
+  // Progress: `tagged` is the only count that means a panel is FINISHED.
+  // Narrated-but-not-yet-attributed panels get half credit so the bar still
+  // moves during the long narrate call instead of sitting still for minutes.
+  // Both counters only ever increase, so the bar cannot run backwards.
+  let narrated = 0
+  let tagged = 0
+  const reportProgress = (note: string) => {
+    const done = Math.min(totalPanels, tagged + Math.floor((narrated - tagged) / 2))
+    ctx.onProgress?.(done, totalPanels, `${done}/${totalPanels} panels — ${note}`)
+  }
+
+  // tag(N) is left in flight while narrate(N+1) runs; `pending` holds it until
+  // the next iteration collects it. Collecting before firing the next tag keeps
+  // the tag calls themselves ordered, which openHooks depends on.
+  let pending: {
+    promise: Promise<NarrationGraphResult>
+    panels: number
+  } | null = null
+  const collectPending = async () => {
+    if (!pending) return
+    const { promise, panels } = pending
+    pending = null
+    const { chunks } = await promise
+    console.log(`[Narration Stage] Generated ${chunks.length} narration chunks for batch`)
+    persistBatchHooks(ctx.seriesSlug, chunks)
+    masterChunks.push(...chunks)
+    tagged += panels
+    reportProgress('attributed')
+  }
+
+  try {
+    for (const [batchIndex, batchFacts] of batches.entries()) {
+      if (ctx.signal.aborted) throw new Error('cancelled')
+      const meaningful = batchFacts.filter((pf) => pf.isMeaningful)
+
+      console.log(
+        `[Narration Stage] Processing batch ${batchIndex + 1}/${batches.length} (panels ${batchFacts[0].panelId} to ${batchFacts[batchFacts.length - 1].panelId})`,
+      )
+
+      if (meaningful.length === 0) {
+        console.log(`[Narration Stage] Skipping batch (${batchFacts.length} non-meaningful panels)`)
+        narrated += batchFacts.length
+        tagged += batchFacts.length
+        reportProgress('skipped')
+        continue
+      }
+
+      const memoryContext = storyMemory.getNarrationContext(ctx.seriesSlug, ctx.chapterNumber)
+      const priorPanelsBlock = formatPriorPanelsBlock(panelFacts, meaningful[0].panelId)
+      const isChapterOpen = meaningful[0].panelId === 1
+
+      const batchPanelDbIds = meaningful
+        .map((pf) => panelIndexToDbId.get(pf.panelId))
+        .filter((id): id is number => id !== undefined)
+      // Only the characters castId actually detected on THIS batch's panels — a
+      // 15-character series was otherwise paying for ~13 irrelevant bios per call.
+      const batchCharacters = castRepo.listCastMembersOnPanels(ctx.seriesSlug, batchPanelDbIds)
+      const characterCards = storyMemory.formatCharacterCards(batchCharacters)
+      const characterContext = characterCards ? `## Known Characters\n${characterCards}` : ''
+
+      const prompt = buildNarrationPrompt(memoryContext, characterContext, meaningful, {
+        seriesContext: formatSeriesContext(series, ctx.chapterNumber),
+        resolvedCastContext: resolvedCast,
+        continuityHint: continuityHint(spokenSoFar),
+        personalityMode,
+        narrationPerson,
+        isChapterOpen,
+        priorPanelsBlock,
+      })
+
+      const narratedText = await narrationGraph.narrate({ prompt })
+      if (narratedText.trim()) spokenSoFar.push(narratedText.trim())
+      narrated += batchFacts.length
+      reportProgress('narrated')
+
+      // Collect the PREVIOUS batch's tag — by now it has been running for the
+      // whole of this batch's narrate call, so this usually returns immediately.
+      await collectPending()
+
+      pending = {
+        promise: narrationGraph.tag({
+          narratedText,
+          expectedIds: meaningful.map((pf) => pf.panelId),
+          openHooks: storyMemory.getOpenHooks(ctx.seriesSlug),
+          panelFacts: meaningful,
+        }),
+        panels: batchFacts.length,
+      }
+    }
+    await collectPending()
+  } finally {
+    // Cancellation throws out of the loop with tag(N) still in flight. Nobody
+    // would await that promise, and tagNode rethrows 'cancelled' rather than
+    // swallowing it — an unobserved rejection that electron-unhandled turns
+    // into a process-level error dialog. Observe and discard it.
+    if (pending) {
+      pending.promise.catch(() => {})
+      pending = null
+    }
+  }
+
+  const finalChunks = finalizeChunks(masterChunks)
+
+  // DISABLED alongside castVerify — the other character call in this stage, and
+  // the single most expensive one in the run: 270s and 10,644 output tokens on
+  // one chapter, spent re-describing cast the registry already has, after every
+  // panel is already narrated. Nothing downstream in this stage reads it.
+  // const narratedLines = finalChunks.map((c) => c.narration.trim()).filter(Boolean)
+  // await refreshCastDescriptions(llm, ctx.seriesSlug, narratedLines)
 
   console.log(`[Narration Stage] Finalizing chapter story memory...`)
   await storyMemory.finalizeChapter(
@@ -356,24 +300,30 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     finalChunks.map((c) => ({ panelId: c.panelId, narration: c.narration })),
   )
 
-  for (const chunk of finalChunks) {
-    const panelDbId = panelIndexToDbId.get(chunk.panelId)
-    if (!panelDbId) continue
-    narrationResultsRepo.insertNarrationResult({
-      panelId: panelDbId,
-      text: chunk.narration,
-      emotion: chunk.emotion,
-      intensity: chunk.intensity,
-      duration: chunk.duration,
-      voiceSpeed: chunk.voiceSpeed,
-      voiceTension: chunk.voiceTension,
-      voicePause: chunk.voicePause,
-      exaggeration: null,
-      delivery: null,
-      openHook: chunk.openHook,
-      resolvedHook: chunk.resolvedHook,
-    })
-  }
+  // One write for the whole chapter: anything this run did NOT narrate must not
+  // keep the previous run's line (see replaceChapterNarration).
+  narrationResultsRepo.replaceChapterNarration(
+    ctx.chapterId,
+    finalChunks.flatMap((chunk) => {
+      const panelDbId = panelIndexToDbId.get(chunk.panelId)
+      if (!panelDbId) return []
+      return [{
+        panelId: panelDbId,
+        text: chunk.narration,
+        emotion: chunk.emotion,
+        intensity: chunk.intensity,
+        // Dead column: video reads audio_results.durationSeconds, never this. See schema.ts.
+        duration: null,
+        voiceSpeed: chunk.voiceSpeed,
+        voiceTension: chunk.voiceTension,
+        voicePause: chunk.voicePause,
+        exaggeration: null,
+        delivery: null,
+        openHook: chunk.openHook,
+        resolvedHook: chunk.resolvedHook,
+      }]
+    }),
+  )
 
   console.log(`[Narration Stage] Completed narration stage for ${ctx.seriesSlug} #${ctx.chapterNumber}`)
 }

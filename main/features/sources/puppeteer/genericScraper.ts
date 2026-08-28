@@ -4,11 +4,8 @@ import { scraperConfig as cfg } from '~/core/config'
 import log from '~/core/logger'
 
 /**
- * Ported from `frontend/src/server/scraper/{scraper,downloader,stitcher}.ts`
- * — already TypeScript, so this is a relocation with path/logging
- * adjustments, not a translation: writes to storage tmp + `importFile()`
- * instead of fixed `data/panels`/`data/raw` folders, and logs through this
- * app's existing `electron-log` setup instead of a standalone logger.
+ * Scrape + download + stitch. Writes to storage tmp and hands off to
+ * `importFile()` rather than fixed folders, and logs through `electron-log`.
  */
 
 const SYSTEM_CHROME_CANDIDATES = [
@@ -25,7 +22,7 @@ async function resolveChromeExecutable(): Promise<string | undefined> {
     const bundled = await puppeteer.executablePath()
     if (existsSync(bundled)) return bundled
   } catch {
-    // Puppeteer's bundled Chromium download is skipped on purpose — see .puppeteerrc.cjs.
+    // Puppeteer's bundled Chromium download is skipped on purpose — see.puppeteerrc.cjs.
   }
   return SYSTEM_CHROME_CANDIDATES.find((p) => existsSync(p))
 }
@@ -47,10 +44,15 @@ async function autoScroll(page: Page): Promise<void> {
   `)
 }
 
-async function forceImageLoad(page: Page): Promise<void> {
+function imageSelectorFor(url: string): string {
+  const host = new URL(url).hostname.replace(/^www\./, '')
+  return cfg.hostImageSelectors[host] ?? cfg.imageItemsSelector
+}
+
+async function forceImageLoad(page: Page, selector: string): Promise<void> {
   await page.evaluate(`
     (function() {
-      const imgs = document.querySelectorAll(${JSON.stringify(cfg.imageItemsSelector)});
+      const imgs = document.querySelectorAll(${JSON.stringify(selector)});
       for (let i = 0; i < imgs.length; i++) {
         const el = imgs[i];
         const real = el.dataset.url || el.dataset.src || el.getAttribute('data-lazy-src');
@@ -61,10 +63,10 @@ async function forceImageLoad(page: Page): Promise<void> {
   `)
 }
 
-async function waitForImages(page: Page): Promise<void> {
+async function waitForImages(page: Page, selector: string): Promise<void> {
   await page.waitForFunction(`
     (function() {
-      const imgs = document.querySelectorAll(${JSON.stringify(cfg.imageItemsSelector)});
+      const imgs = document.querySelectorAll(${JSON.stringify(selector)});
       if (imgs.length === 0) return false;
       for (let i = 0; i < imgs.length; i++) {
         if (!imgs[i].complete || imgs[i].naturalHeight === 0) return false;
@@ -74,12 +76,12 @@ async function waitForImages(page: Page): Promise<void> {
   `, { timeout: cfg.imageLoadWait })
 }
 
-async function extractImageUrls(page: Page): Promise<string[]> {
+async function extractImageUrls(page: Page, selector: string): Promise<string[]> {
   // The string form of `evaluate` is untyped (`unknown`) — the IIFE below
   // returns string[].
   return page.evaluate(`
     (function() {
-      const imgs = document.querySelectorAll(${JSON.stringify(cfg.imageItemsSelector)});
+      const imgs = document.querySelectorAll(${JSON.stringify(selector)});
       const urls = [];
       for (let i = 0; i < imgs.length; i++) {
         const src = imgs[i].src;
@@ -105,6 +107,7 @@ export async function scrapeEpisode(url: string): Promise<{ urls: string[]; titl
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
   })
 
+  const selector = imageSelectorFor(url)
   try {
     const page = await browser.newPage()
     await page.setViewport(cfg.viewport)
@@ -139,13 +142,13 @@ export async function scrapeEpisode(url: string): Promise<{ urls: string[]; titl
     await new Promise((r) => setTimeout(r, 500))
 
     log.info('[scrape] Forcing eager image load...')
-    await forceImageLoad(page)
+    await forceImageLoad(page, selector)
 
     log.info('[scrape] Waiting for all panel images to finish loading...')
-    await waitForImages(page)
+    await waitForImages(page, selector)
 
     log.info('[scrape] Extracting image URLs...')
-    const urls = await extractImageUrls(page)
+    const urls = await extractImageUrls(page, selector)
 
     if (urls.length === 0) {
       throw new Error('No images found. The selector may need updating or the site blocked the request.')

@@ -9,7 +9,7 @@ let kokoroPool: Piscina | undefined
 
 /**
  * Sliding-window panel detection is one sequential loop over windows for a
- * single chapter, same as Python's `sliding_window_detect()` — not a
+ * single chapter — not a
  * parallel hot path, so one worker thread is enough. It still runs off the
  * main thread so a big chapter's inference loop never blocks tRPC/IPC.
  */
@@ -47,10 +47,8 @@ export function getFaceDetectorPool(): Piscina {
 }
 
 /**
- * Mirrors Python's `TTS_PARALLEL_WORKERS` — synthesize several panels'
- * narration concurrently. Each worker thread loads its own copy of the
- * Kokoro session (worker threads can't share JS objects), so this is sized
- * the same as Python sizes its thread pool, not larger.
+ * Synthesizes several panels concurrently. Each worker loads its own Kokoro
+ * session (threads can't share JS objects), so keep this pool small.
  */
 export function getKokoroPool(): Piscina {
   if (!kokoroPool) {

@@ -1,8 +1,6 @@
 /**
- * `app/pipeline/graph.py`'s `STAGE_ORDER` — chunking is a separate, one-off
- * pre-stage in Python (run via `run_chunker()`, not part of `run_chapter()`'s
- * loop), so it's not part of this list either; see main/features/chunking/chunk.ts
- * (Phase 4) for that.
+ * Chunking is deliberately absent: it is a one-off pre-stage run before this
+ * loop, not part of it. See main/features/chunking/chunk.ts.
  */
 export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video'] as const
 

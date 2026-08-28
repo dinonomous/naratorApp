@@ -1,22 +1,15 @@
 import { config } from '~/core/config'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
-import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as storyStateRepo from '~/shared/db/repository/storyState'
+import type { RecentChunk } from '~/shared/db/repository/storyState'
 import type { CastMember } from '~/shared/db/schema'
 import type { LLMService } from '~/shared/llm/llmService'
 import { buildCompressionPrompt } from './prompts/compression'
 
 /**
- * Ported from `app/memory/store.py`'s `MemoryStore` — only the narration-
- * relevant surface (character cards, total/chapter summaries, open hooks,
- * recent chunks, finalize_chapter). As plain functions over the existing
- * `storyState`/`chapterSummaries`/`characters` repositories rather than a
- * class facade, matching this codebase's repository-module convention
- * (jobs.ts, chapters.ts, ... are all function modules, not classes).
- *
- * Python keys chapter summaries by chapter *number*; here `chapter_summaries`
- * is keyed by `chapterId`, so lookups resolve chapter number -> row via
- * `chapters.getChapterByNumber` first.
+ * The narrator's memory: character cards, total/chapter summaries, open hooks,
+ * recent chunks. Formatting and policy only — all querying lives in the
+ * storyState/chapterSummaries repositories.
  */
 
 const CHAPTER_SUMMARY_TYPE = 'story'
@@ -36,18 +29,21 @@ export function formatCharacterCards(rows: CastMember[]): string {
   return cards.join('\n\n')
 }
 
-function getChapterSummaryText(seriesSlug: string, chapterNumber: number): string {
-  const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
-  if (!chapter) return ''
-  const row = chapterSummariesRepo.getLatestChapterSummary(chapter.id, CHAPTER_SUMMARY_TYPE)
-  return row?.text ?? ''
-}
-
-export function getRecentChunks(seriesSlug: string): Record<string, unknown>[] {
+export function getRecentChunks(seriesSlug: string): RecentChunk[] {
   return storyStateRepo.getStoryState(seriesSlug).recentChunks
 }
 
-/** Ported from `MemoryStore.get_narration_context`. */
+/** For graph.ts's `tag` node — the flat list, not the formatted prose block getNarrationContext builds. */
+export function getOpenHooks(seriesSlug: string): string[] {
+  return storyStateRepo.getStoryState(seriesSlug).openHooks
+}
+
+/**
+ * Tiered memory: the last K chapters (`config.narrationMemoryTierChapters`) are
+ * read in full detail here; anything older survives only as the compressed
+ * `totalSummary`. `finalizeChapter` below is what folds a chapter out of this
+ * window.
+ */
 export function getNarrationContext(seriesSlug: string, chapterNumber: number): string {
   const state = storyStateRepo.getStoryState(seriesSlug)
   const parts = [
@@ -57,16 +53,17 @@ export function getNarrationContext(seriesSlug: string, chapterNumber: number): 
     '',
   ]
 
-  const prior: string[] = []
-  for (const prev of [chapterNumber - 2, chapterNumber - 1]) {
-    if (prev < 1) continue
-    const s = getChapterSummaryText(seriesSlug, prev)
-    if (s) prior.push(`Chapter ${prev}: ${s}`)
-  }
-  if (prior.length > 0) {
-    parts.push('### Previous Chapter Summaries')
-    parts.push(...prior)
-    parts.push('')
+  const from = Math.max(1, chapterNumber - config.narrationMemoryTierChapters)
+  const to = chapterNumber - 1
+  if (to >= from) {
+    const prior = chapterSummariesRepo
+      .listLatestBySeries(seriesSlug, CHAPTER_SUMMARY_TYPE, from, to)
+      .map((r) => `Chapter ${r.chapterNumber}: ${r.text}`)
+    if (prior.length > 0) {
+      parts.push('### Previous Chapter Summaries')
+      parts.push(...prior)
+      parts.push('')
+    }
   }
 
   if (state.openHooks.length > 0) {
@@ -79,32 +76,36 @@ export function getNarrationContext(seriesSlug: string, chapterNumber: number): 
 
 export function addOpenHook(seriesSlug: string, hook: string): void {
   if (!hook) return
-  const state = storyStateRepo.getStoryState(seriesSlug)
-  if (!state.openHooks.includes(hook)) {
-    storyStateRepo.putStoryState(seriesSlug, { ...state, openHooks: [...state.openHooks, hook] })
-  }
+  storyStateRepo.updateStoryState(seriesSlug, (s) =>
+    s.openHooks.includes(hook) ? s : { ...s, openHooks: [...s.openHooks, hook] },
+  )
 }
 
 export function resolveHook(seriesSlug: string, resolvedText: string): void {
   if (!resolvedText) return
   const needle = resolvedText.toLowerCase()
-  const state = storyStateRepo.getStoryState(seriesSlug)
-  storyStateRepo.putStoryState(seriesSlug, {
-    ...state,
-    openHooks: state.openHooks.filter((h) => !h.toLowerCase().includes(needle)),
-  })
+  storyStateRepo.updateStoryState(seriesSlug, (s) => ({
+    ...s,
+    openHooks: s.openHooks.filter((h) => !h.toLowerCase().includes(needle)),
+  }))
 }
 
-export function appendRecentChunk(seriesSlug: string, chunk: Record<string, unknown>): void {
-  const state = storyStateRepo.getStoryState(seriesSlug)
-  const recentChunks = [...state.recentChunks, chunk].slice(-config.recentWindow)
-  storyStateRepo.putStoryState(seriesSlug, { ...state, recentChunks })
+export function appendRecentChunk(seriesSlug: string, chunk: RecentChunk): void {
+  storyStateRepo.updateStoryState(seriesSlug, (s) => ({
+    ...s,
+    recentChunks: [...s.recentChunks, chunk].slice(-config.recentWindow),
+  }))
 }
 
 /**
- * Ported from `MemoryStore.finalize_chapter` — non-fatal by design (Python
- * swallows the exception and just logs); a summarization failure must never
- * fail the narration stage after real narration was already written.
+ * Stores this chapter's summary in FULL detail (getNarrationContext reads it
+ * verbatim for the next K chapters), and folds only a chapter falling OUT of
+ * that window into `totalSummary`, once, with `foldedThroughChapter` as the
+ * cursor. Compressing every chapter on completion instead would destroy detail
+ * on contact — chapter N+1 would only ever see 2-3 sentences of chapter N.
+ *
+ * Non-fatal by design: a summarization failure must never fail the narration
+ * stage after real narration was already written.
  */
 export async function finalizeChapter(
   llm: LLMService,
@@ -130,11 +131,19 @@ export async function finalizeChapter(
     })
 
     const state = storyStateRepo.getStoryState(seriesSlug)
-    const newTotal = (
-      await llm.generate(buildCompressionPrompt(state.totalSummary, chapterSummary))
-    ).trim()
+    const foldTarget = chapterNumber - config.narrationMemoryTierChapters
+    if (foldTarget < 1 || foldTarget <= state.foldedThroughChapter) return
+
+    const foldedText = chapterSummariesRepo.getLatestByChapterNumber(
+      seriesSlug,
+      foldTarget,
+      CHAPTER_SUMMARY_TYPE,
+    )
+    if (!foldedText) return // that chapter was never summarized (gap in the run) — nothing to fold yet
+
+    const newTotal = (await llm.generate(buildCompressionPrompt(state.totalSummary, foldedText))).trim()
     if (newTotal) {
-      storyStateRepo.putStoryState(seriesSlug, { ...state, totalSummary: newTotal })
+      storyStateRepo.putStoryState(seriesSlug, { ...state, totalSummary: newTotal, foldedThroughChapter: foldTarget })
     }
   } catch (err) {
     console.warn(`[narration] Chapter summary failed for chapter ${chapterNumber}:`, err)

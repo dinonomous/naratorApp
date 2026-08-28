@@ -1,9 +1,4 @@
-/**
- * Ported from `app/prompts/compression.py`. `build_scene_summary_prompt` is
- * NOT ported — it's dead code even in Python (never called from
- * `sequence_narration.py` or `memory/store.py`), just a RAG-summary prompt
- * for a feature that was never wired up.
- */
+/** Folds a chapter that has aged out of the detail window into the running total summary. */
 export function buildCompressionPrompt(previousSummary: string, recentText: string): string {
   return `Compress these story events into a running summary.
 
