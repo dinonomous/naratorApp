@@ -9,7 +9,8 @@
 // back in this list and re-enable their handlers in run.ts to turn them on.
 // (music belongs after tts: a cue is placed in absolute chapter seconds, which
 // only exist once the panels have been voiced.)
-// export const STAGE_ORDER = ['castId', 'vision', 'narration', 'castEnroll', 'tts', 'music', 'video'] as const
+// `castEnroll` is deliberately NOT here — it runs as the tail of `narration`,
+// see narrationThenEnroll in ./run.ts for why. `music` is still disabled.
 export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video'] as const
 
 export type Stage = (typeof STAGE_ORDER)[number]

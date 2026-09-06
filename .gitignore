@@ -68,3 +68,4 @@ resources/models/anime-face-detector.onnx
 
 # generated debug artifacts
 cv-character-id/samples/
+eval-out/

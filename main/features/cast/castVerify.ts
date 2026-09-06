@@ -2,7 +2,7 @@ import sharp from 'sharp'
 import { nameFaceFromNarration, verifySameCharacter } from './castEnroll'
 import { upsertCharacterFace } from './castRegistry'
 import { embedFaces } from './faceEmbedding'
-import { centreVector, cosineSim, fromBlob, meanVector } from './faceVector'
+import { centreVector, cosineSim, fromBlob, meanVector, pickReferenceFaces, REFS_PER_IDENTITY } from './faceVector'
 import { loadGallery, MIN_GAP } from './faceMatch'
 import { matchAgainstGallery, triageFace, type FaceTriage } from './faceVector'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
@@ -53,10 +53,13 @@ interface Candidate {
 
 interface Cluster {
   representative: Candidate
+  /** Every face in this identity — the pool `pickReferences` draws from. */
+  members: Candidate[]
   faceIds: number[]
   /** Every panel this identity was detected in — drives narration and co-presence. */
   panelIds: number[]
 }
+
 
 function checkCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error('cancelled')
@@ -129,10 +132,11 @@ function clusterCandidates(candidates: Candidate[], mean: Float32Array): Cluster
     const centred = centreVector(c.embedding, mean)
     const match = clusters.find((cl) => cosineSim(centred, centreVector(cl.representative.embedding, mean)) >= CLUSTER_SIM_THRESHOLD)
     if (match) {
+      match.members.push(c)
       match.faceIds.push(c.face.id)
       if (!match.panelIds.includes(c.face.panelId)) match.panelIds.push(c.face.panelId)
     } else {
-      clusters.push({ representative: c, faceIds: [c.face.id], panelIds: [c.face.panelId] })
+      clusters.push({ representative: c, members: [c], faceIds: [c.face.id], panelIds: [c.face.panelId] })
     }
   }
   return clusters
@@ -158,6 +162,12 @@ function rawImageTargetFor(face: PanelFace): { rawImagePath: string; bbox: { x1:
  * `castMemberId` is what stops a label creating an identity: when the vector
  * already decided who this is, the write attaches to THAT member and the name
  * is only a label (recorded as an alias if it differs). See castRegistry.
+ *
+ * Writes up to REFS_PER_IDENTITY crops, not one. The FIRST carries the caller's
+ * mode — 'replace' for a new identity, so a wrong guess is still self-correcting
+ * next chapter (see upsertCharacterFace) — and the rest always append, so the
+ * replace clears the old set exactly once instead of each crop wiping the one
+ * before it.
  */
 async function writeName(
   seriesSlug: string,
@@ -166,18 +176,30 @@ async function writeName(
   description: string | undefined,
   mode: 'add' | 'replace',
   castMemberId?: number,
+  refLimit = REFS_PER_IDENTITY,
 ): Promise<void> {
-  const target = rawImageTargetFor(cluster.representative.face)
-  if (!target) return
-  await upsertCharacterFace({
-    seriesSlug,
-    rawImagePath: target.rawImagePath,
-    bbox: target.bbox,
-    name,
-    description,
-    mode,
-    castMemberId,
-  })
+  // An identity we were already attached to stays named even when refLimit is 0
+  // (it has its full set already) or every crop fails to resolve.
+  const attachedToExisting = castMemberId !== undefined
+  let written = 0
+  for (const candidate of pickReferenceFaces(cluster.members, (c) => c.face, refLimit)) {
+    const target = rawImageTargetFor(candidate.face)
+    if (!target) continue
+    const member = await upsertCharacterFace({
+      seriesSlug,
+      rawImagePath: target.rawImagePath,
+      bbox: target.bbox,
+      name,
+      description,
+      mode: written === 0 ? mode : 'add',
+      castMemberId,
+    })
+    // The first write may have CREATED the member; the appends must land on it
+    // rather than resolving the name again.
+    castMemberId = member.id
+    written++
+  }
+  if (written === 0 && !attachedToExisting) return
   for (const faceId of cluster.faceIds) panelFacesRepo.setName(faceId, name)
 }
 
@@ -346,7 +368,23 @@ export async function castEnrollStage(ctx: StageRunContext): Promise<void> {
 
     const existing = memberId ? castRepo.getCastMember(memberId) : undefined
     const name = existing?.name ?? label!
-    await writeName(seriesSlug, cluster, name, existing?.description, existing ? 'add' : 'replace', existing?.id)
+    // A new identity gets the full set. A known one is only TOPPED UP to the
+    // target — an identity seen in ten chapters would otherwise accumulate
+    // forty references, and the ones after the first few add nothing but
+    // matching cost and a centroid that drifts toward whichever chapter had
+    // the most panels.
+    const refLimit = existing
+      ? Math.max(0, REFS_PER_IDENTITY - castRepo.listRefs(existing.id).length)
+      : REFS_PER_IDENTITY
+    await writeName(
+      seriesSlug,
+      cluster,
+      name,
+      existing?.description,
+      existing ? 'add' : 'replace',
+      existing?.id,
+      refLimit,
+    )
     if (existing) result.attached.push(name)
     else result.created.push(name)
   }

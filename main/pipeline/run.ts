@@ -1,22 +1,49 @@
 import { getChapterByNumber } from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { STAGE_ORDER, type ChapterStage, type Stage, type StageHandler, type StageRunContext } from './types'
+import log from '~/core/logger'
 import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
 import { visionStage } from '~/features/vision/vision'
 import { castIdStage } from '~/features/cast/castIdentify'
-// DISABLED with the stage below — see STAGE_ORDER in ./types.
-// import { castEnrollStage } from '~/features/cast/castVerify'
+import { castEnrollStage } from '~/features/cast/castVerify'
 import { narrationStage } from '~/features/narration/narration'
 import { ttsStage } from '~/features/tts/tts'
 // DISABLED with the stage below — see STAGE_ORDER in ./types.
 // import { musicStage } from '~/features/music/musicStage'
 import { videoStage } from '~/features/video/video'
 
+/**
+ * Enrolment is not a stage of its own — it is the tail of narration.
+ *
+ * It has to run ONCE, after the whole chapter is narrated: it names faces from
+ * `narration_results`, so per-batch it would be reading prose that does not
+ * exist yet, and a character seen in batches 1 and 5 would be two competing
+ * decisions instead of one. And it must not be a separate STAGE_ORDER entry,
+ * because then resuming from `tts` skips it while a re-run of `narration`
+ * alone silently leaves the chapter's new faces unnamed.
+ *
+ * Composed here rather than called from narration.ts so the import stays in
+ * pipeline/ — orchestration knows every feature, features do not know each
+ * other (see CLAUDE.md's dependency direction).
+ *
+ * Never fails the chapter: enrolment is additive, and a face left unnamed
+ * costs nothing because castId re-runs against a grown gallery next chapter.
+ */
+const narrationThenEnroll: StageHandler = async (ctx) => {
+  await narrationStage(ctx)
+  if (ctx.signal.aborted) return
+  try {
+    await castEnrollStage(ctx)
+  } catch (err) {
+    if (err instanceof Error && err.message === 'cancelled') throw err
+    log.warn(`[Narration Stage] cast enrolment failed (chapter is still narrated): ${err}`)
+  }
+}
+
 const handlers: Record<Stage, StageHandler> = {
   castId: castIdStage,
-  // castEnroll: castEnrollStage,
   vision: visionStage,
-  narration: narrationStage,
+  narration: narrationThenEnroll,
   tts: ttsStage,
   // music: musicStage,
   video: videoStage,

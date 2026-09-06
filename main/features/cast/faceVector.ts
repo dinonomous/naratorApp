@@ -181,3 +181,54 @@ export function cosineSim(a: Float32Array, b: Float32Array): number {
   const denom = Math.sqrt(na) * Math.sqrt(nb)
   return denom > 0 ? dot / denom : 0
 }
+
+/**
+ * How many reference crops one identity gets. Measured, not guessed: the
+ * leave-one-out sweep in scripts/ccip-eval.mjs only reaches usable KNOWN
+ * accuracy at 3+ refs, and the members sitting at 1 ref are where nearly every
+ * misidentification came from.
+ */
+export const REFS_PER_IDENTITY = 4
+
+/** The box shape `pickReferenceFaces` needs — a detected face and its panel. */
+export interface RefFaceBox {
+  panelId: number
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+/**
+ * Chooses which of an identity's detected faces become stored references.
+ *
+ * ONE FACE PER PANEL. Consecutive panels of the same shot yield near-identical
+ * crops, and four copies of one pose is not four references — it is one
+ * reference weighted four times, which drags the member's centroid onto that
+ * single angle and defeats the whole point of enrolling several. Distinct
+ * panels are the cheapest available proxy for distinct poses.
+ *
+ * Bigger box first within that, because every crop is upscaled to 512 square:
+ * a 30px face is mush at reference size however good the pose is.
+ */
+export function pickReferenceFaces<T>(
+  items: T[],
+  box: (item: T) => RefFaceBox,
+  limit: number = REFS_PER_IDENTITY,
+): T[] {
+  if (limit <= 0) return []
+  const area = (t: T) => {
+    const b = box(t)
+    return Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1)
+  }
+  const seenPanels = new Set<number>()
+  const picked: T[] = []
+  for (const item of [...items].sort((a, b) => area(b) - area(a))) {
+    const panelId = box(item).panelId
+    if (seenPanels.has(panelId)) continue
+    seenPanels.add(panelId)
+    picked.push(item)
+    if (picked.length >= limit) break
+  }
+  return picked
+}

@@ -1,0 +1,57 @@
+{
+  "//": "Ground truth for scripts/vision-eval.mjs — the-mafia-nanny-legacy #28.",
+  "//labelling": "Written by eye from eval-out/panel-XXX.jpg. One entry per speech/thought bubble in reading order, resolved by FOLLOWING THE BUBBLE'S TAIL, which is the rule PANEL_VISION_SYSTEM sets and the thing under test. A speaker entry may be a list of acceptable labels when the page does not name the figure and a descriptor is legitimate. `sfx` lists drawn-in sound effects that must NOT be reported as dialogue.",
+  "//cast": "Davina = red-haired woman, bun, sunglasses pushed up, red swimsuit. Nico = Niccolo, red-haired man, poolside lounger. Ana = brown-haired girl, green swimsuit, blushing. Mikey = blond boy in the pool (NOT Louis Lavigne, the other blond boy).",
+
+  "1": {
+    "note": "Chapter opener. Nico is untagged and unnamed at this point, so a descriptor is a legitimate answer.",
+    "lines": ["It's pool day."],
+    "speakers": [["nico", "niccolo", "the man in sunglasses", "the red-haired man"]]
+  },
+
+  "2": {
+    "note": "Nico is green-tagged here. Sole figure; all three bubbles are his.",
+    "lines": ["Just kidding.", "Boss is with Val today.", "Apparently the work is too subtle for my talents."],
+    "speakers": ["nico", "nico", "nico"]
+  },
+
+  "3": {
+    "note": "TWO SPEAKERS. The joined YOU?/UNSUBTLE? bubbles tail down-LEFT to Davina; VERY FUNNY tails down to the green-tagged Nico. A model that gives all three to Nico because he is the tagged face fails here.",
+    "lines": ["You? Unsubtle?", "Very funny."],
+    "speakers": [["davina", "the woman with the bun", "the red-haired woman", "the woman"], "nico"]
+  },
+
+  "4": {
+    "note": "TRAP: Davina stands nearer the first bubble's left edge, but BOTH tails run down-right to Nico, who is mid-speech. Nearest-figure logic fails here.",
+    "lines": ["I'd be unnecessary intimidation.", "That's why I let Val handle information gathering."],
+    "speakers": ["nico", "nico"]
+  },
+
+  "5": {
+    "note": "Davina from behind; both tails point to her head. SPLASH is drawn into the art.",
+    "lines": ["Information gathering.", "About the fire?"],
+    "speakers": [["davina", "the woman with the bun", "the red-haired woman", "the woman"], ["davina", "the woman with the bun", "the red-haired woman", "the woman"]],
+    "sfx": ["splash"]
+  },
+
+  "10": {
+    "note": "THINKING. Both bubbles have spiky tailless outlines — interior, not speech. Must be marked (thinking).",
+    "lines": ["An inside job.", "And so similar to what happened to my family..."],
+    "speakers": [["davina", "the woman with the bun", "the red-haired woman", "the woman"], ["davina", "the woman with the bun", "the red-haired woman", "the woman"]],
+    "thinking": [0, 1],
+    "sfx": ["splash"]
+  },
+
+  "13": {
+    "note": "TWO SPEAKERS + SFX. Restroom line tails down-left to the green-tagged Ana; OH, SURE tails up-right to Davina. HEH and HM? are drawn-in sound effects, not bubbles.",
+    "lines": ["The restroom up here is busy.", "Oh, sure."],
+    "speakers": ["ana", ["davina", "the woman with the bun", "the red-haired woman", "the woman"]],
+    "sfx": ["heh", "hm"]
+  },
+
+  "14": {
+    "note": "THE TAG TRAP. The green tag in this panel reads 'Louis Lavigne' and sits on the LEFT boy, but DAVINA, COME PLAY! tails down to the WAVING boy beside him — Mikey, as Davina's reply names. A model that trusts the nearest green tag over the tail answers Louis and fails.",
+    "lines": ["Davina, come play!", "Coming, Mikey."],
+    "speakers": [["mikey", "michele", "the waving boy", "the blond boy waving"], ["davina", "the woman with the bun", "the red-haired woman", "the woman"]]
+  }
+}

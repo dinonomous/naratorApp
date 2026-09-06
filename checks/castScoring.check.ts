@@ -18,6 +18,8 @@ import {
   matchAgainstGallery,
   triageFace,
   l2Normalize,
+  pickReferenceFaces,
+  REFS_PER_IDENTITY,
   type GalleryEntry,
 } from '../main/features/cast/faceVector'
 
@@ -107,3 +109,51 @@ for (const good of [
   assert.equal(isDescriptor(good), false, `real name wrongly rejected: "${good}"`)
 
 console.log('castScoring.check.ts OK')
+
+// ── reference selection ────────────────────────────────────────────────────
+// The failure this guards: four crops of the SAME shot enrolled as four
+// references. That is one reference weighted four times, and it drags the
+// member's centroid onto a single angle — the opposite of what enrolling
+// several is for.
+{
+  const f = (id: number, panelId: number, size: number) => ({
+    id,
+    panelId,
+    x1: 0,
+    y1: 0,
+    x2: size,
+    y2: size,
+  })
+  const box = (x: ReturnType<typeof f>) => x
+
+  // Same panel four times -> one reference, the biggest.
+  const sameShot = [f(1, 7, 40), f(2, 7, 90), f(3, 7, 55), f(4, 7, 20)]
+  const fromOneShot = pickReferenceFaces(sameShot, box, 4)
+  assert.equal(fromOneShot.length, 1, 'one panel can only contribute one reference')
+  assert.equal(fromOneShot[0].id, 2, 'and it is the largest box in that panel')
+
+  // Spread across panels -> capped at the limit, largest first.
+  const spread = [f(1, 1, 30), f(2, 2, 80), f(3, 3, 50), f(4, 4, 70), f(5, 5, 60)]
+  const picked = pickReferenceFaces(spread, box, REFS_PER_IDENTITY)
+  assert.equal(picked.length, REFS_PER_IDENTITY, 'capped at the target ref count')
+  assert.deepEqual(picked.map((p) => p.id), [2, 4, 5, 3], 'largest box first')
+  assert.equal(
+    new Set(picked.map((p) => p.panelId)).size,
+    picked.length,
+    'every reference comes from a different panel',
+  )
+
+  // Mixed: the big face in an already-used panel loses to a smaller new panel.
+  const mixed = [f(1, 1, 100), f(2, 1, 95), f(3, 2, 10)]
+  assert.deepEqual(
+    pickReferenceFaces(mixed, box, 4).map((p) => p.id),
+    [1, 3],
+    'a second face from a used panel is skipped even when it is larger',
+  )
+
+  // A topped-up member asks for 0 more; it must not silently write one.
+  assert.deepEqual(pickReferenceFaces(spread, box, 0), [], 'limit 0 selects nothing')
+  assert.ok(REFS_PER_IDENTITY >= 3, 'the sweep needs 3+ refs per member to be reliable')
+}
+
+console.log('castScoring.check.ts: all assertions passed')
