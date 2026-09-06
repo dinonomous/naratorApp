@@ -1,0 +1,117 @@
+# Vision model eval — which model should PANEL_VISION_SYSTEM run on?
+# Run 2026-09-06 via: node scripts/vision-eval.mjs --limit 8
+#
+# VERDICT: keep google/gemini-3.5-flash. It is the most expensive candidate by
+# a wide margin and it is the only one that can do the job. 100% vs 50% for the
+# runner-up is not a tuning gap, it is the difference between a model that
+# follows a speech-bubble tail and one that guesses.
+#
+# What the failures actually look like (eval-out/vision-eval.json has them all):
+#   qwen3-vl-32b / -8b   schema-valid replies with character_dialogue EMPTY on
+#                        every panel. They describe the art and never read a
+#                        bubble. Cheapest per token and worth nothing here.
+#   qwen2.5-vl-72b       attributes to "Off-panel" when a speaker is right
+#                        there, and merges three separate bubbles from two
+#                        different speakers into one line.
+#   deepseek-v4-flash-vision-exp
+#                        returned 2 of 6 panels, then an empty response.
+#   minimax-m3           0 panels on the first batch — the same failure already
+#                        documented in main/core/config.ts.
+#   ernie-4.5-vl         provider 400s on both batches; never ran.
+#   step-3.7-flash       the only real contender at 50%, but 1.17 invented
+#                        speakers per panel and it never marks interior
+#                        bubbles as (thinking).
+#
+# Cost is real (from OpenRouter /api/v1/models, not estimated): gemini-3.5-flash
+# is $1.50/$9.00 per Mtok against glm-5.3-flash's $0.075/$0.25. That is ~18x for
+# the input and ~36x for the output, and still correct: ~$0.58 for a 63-panel
+# chapter. Vision is the one stage where a wrong answer is unrecoverable —
+# every later stage builds on the panel facts — so this is where the money goes.
+#
+# The ground truth is 8 hand-labelled panels (scripts/vision-eval.truth.json),
+# read off the crops by eye. Two are deliberate traps:
+#   panel 3   two speakers whose bubbles tail in opposite directions
+#   panel 14  the green name tag says "Louis Lavigne" but the tail points at
+#             the boy NEXT to him. Only gemini got this one.
+# 8 panels is a thin sample. It is enough to eliminate the models that score
+# 0-25%; it is not enough to separate two models that both score high.
+
+the-mafia-nanny-legacy #28: 8 dialogue panels (indexes 1, 2, 3, 4, 5, 10, 13, 14)
+encoding panels...
+
+google/gemini-3.5-flash
+  batch 1/2 ... ok 6 panels, 5102ms
+  batch 2/2 ... ok 2 panels, 3484ms
+
+google/gemini-3.5-flash-lite
+  batch 1/2 ... ok 6 panels, 3369ms
+  batch 2/2 ... ok 2 panels, 2550ms
+
+qwen/qwen2.5-vl-72b-instruct
+  batch 1/2 ... ok 6 panels, 3810ms
+  batch 2/2 ... FAIL http 429: {"error":{"message":"Provider returned error","code":429,"metadata":{"raw":"qwen
+
+qwen/qwen3-vl-235b-a22b-instruct
+  batch 1/2 ... ok 6 panels, 5236ms
+  batch 2/2 ... ok 2 panels, 3159ms
+
+qwen/qwen3-vl-32b-instruct
+  batch 1/2 ... ok 6 panels, 2787ms
+  batch 2/2 ... ok 2 panels, 1272ms
+
+qwen/qwen3-vl-8b-instruct
+  batch 1/2 ... ok 6 panels, 2276ms
+  batch 2/2 ... ok 2 panels, 776ms
+
+deepseek/deepseek-v4-flash-vision-exp
+  batch 1/2 ... ok 2 panels, 1239ms
+  batch 2/2 ... FAIL unparseable
+
+minimax/minimax-m3
+  batch 1/2 ... ok 0 panels, 3776ms
+  batch 2/2 ... ok 2 panels, 692ms
+
+z-ai/glm-5.3-flash
+  batch 1/2 ... ok 6 panels, 10163ms
+  batch 2/2 ... ok 2 panels, 2037ms
+
+stepfun/step-3.7-flash
+  batch 1/2 ... ok 6 panels, 10115ms
+  batch 2/2 ... FAIL unparseable
+
+mistralai/mistral-medium-3.1
+  batch 1/2 ... ok 6 panels, 6574ms
+  batch 2/2 ... ok 2 panels, 3968ms
+
+baidu/ernie-4.5-vl-424b-a47b
+  batch 1/2 ... FAIL http 400: {"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"c
+  batch 2/2 ... FAIL http 400: {"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"c
+
+================================================================================================================
+vision model eval — the-mafia-nanny-legacy #28, 8 dialogue panels, batches of 6, 768px
+ground truth: 11 labelled panels
+================================================================================================================
+model                                     spk acc  spur  sfx  think   dlg  ret  s/batch  $/chapter  notes
+----------------------------------------------------------------------------------------------------------------
+google/gemini-3.5-flash                      100%  0.13    0    2/2  100%    8      4.3    $0.5762  
+stepfun/step-3.7-flash                        50%  1.17    0    0/2  100%    6      9.3    $0.1624  1 error(s): unparseable response (0 chars)
+z-ai/glm-5.3-flash                            31%  0.75    0    2/2   75%    8      6.1    $0.0313  
+google/gemini-3.5-flash-lite                  25%  0.88    0    1/2  100%    8      3.0    $0.0564  
+qwen/qwen3-vl-235b-a22b-instruct              19%  1.88    2    1/2  100%    8      4.2    $0.0510  
+minimax/minimax-m3                            13%  0.25    0    0/2   25%    2      2.2    $0.0410  
+mistralai/mistral-medium-3.1                  13%  1.25    2    0/2  100%    8      5.3    $0.0682  
+deepseek/deepseek-v4-flash-vision-exp          8%  0.00    0    0/2   33%    2      1.1    $0.0989  1 error(s): unparseable response (0 chars)
+qwen/qwen2.5-vl-72b-instruct                   0%  1.00    0    0/2  100%    6      2.5    $0.0742  1 error(s): http 429: {"error":{"message":"Provider 
+qwen/qwen3-vl-32b-instruct                     0%  0.00    0    0/2    0%    8      2.0    $0.0137  
+qwen/qwen3-vl-8b-instruct                      0%  0.00    0    0/2    0%    8      1.5    $0.0151  
+baidu/ernie-4.5-vl-424b-a47b                    —     —    0      —     —    0      2.0    $0.0000  2 error(s): http 400: {"error":{"message":"Provider 
+----------------------------------------------------------------------------------------------------------------
+spk acc  = share of ground-truth speaker attributions the model got right (the headline number)
+spurious = extra speakers per labelled panel that the page does not support (invented attributions)
+sfx      = drawn-in sound effects ("SPLASH", "HEH") wrongly reported as spoken dialogue — lower is better
+think    = interior/spiky bubbles correctly marked (thinking)
+dlg      = share of panels the model reported ANY dialogue for (all of these panels have some)
+ret      = panels returned across all batches; below the panel count means dropped panels
+$/chapter= list price x measured tokens, scaled from 8 panels to this chapter's 63
+
+full responses: /home/dineshwar/Documents/GitHub/naratorApp/eval-out/vision-eval.json
