@@ -11,6 +11,7 @@ import { upsertCharacterFace } from './castRegistry'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { identifyPanel } from './faceMatch'
 import { castIdStage } from './castIdentify'
+import { castEnrollStage } from './castVerify'
 import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import type { CastMember } from '~/shared/db/schema'
@@ -148,6 +149,29 @@ export const charactersRouter = router({
       const chapter = chaptersRepo.getChapter(chapterId)
       if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
       await castIdStage({
+        chapterId,
+        seriesSlug: chapter.seriesSlug,
+        chapterNumber: chapter.chapterNumber,
+        signal: new AbortController().signal,
+      })
+      return { ok: true }
+    }),
+
+  /**
+   * Run enrolment for one chapter on its own.
+   *
+   * Enrolment normally rides on the tail of narration (see narrationThenEnroll
+   * in pipeline/run.ts), which is right for a pipeline run but wrong for every
+   * other case: correcting a few faces by hand, or re-enrolling after castId
+   * re-ran against a grown gallery, should not cost another full narration
+   * pass. It reads narration_results, so the chapter must already be narrated.
+   */
+  enrollChapter: publicProcedure
+    .input(z.number())
+    .mutation(async ({ input: chapterId }) => {
+      const chapter = chaptersRepo.getChapter(chapterId)
+      if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
+      await castEnrollStage({
         chapterId,
         seriesSlug: chapter.seriesSlug,
         chapterNumber: chapter.chapterNumber,

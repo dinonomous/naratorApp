@@ -17,14 +17,19 @@ import type { StageRunContext } from '~/pipeline/types'
  * than guess at the same question independently.
  *
  * That ordering has one real consequence. The cast is enrolled *during*
- * narration: the narrator flags who is worth registering and castRegistry
- * writes the reference image. So the gallery is always behind — on a series'
- * first chapters it is empty or too small and this stage has nothing to match
- * against. That is expected, not a failure: it skips, and later chapters do the
- * real work. A chapter identified early is worth re-running once the cast has
- * filled out, which is what `characters.identifyChapter` is for — and the
- * second run is much cheaper, because it reuses the vectors the first one wrote
- * (measured on an 85-panel chapter: 123s cold, 27s re-run).
+ * narration: enrolment reads the faces THIS stage detected and asks who they
+ * are. So the gallery is always behind — on a series' first chapters it is
+ * empty and there is nothing to match against.
+ *
+ * When that happens this stage still DETECTS AND EMBEDS, and simply leaves the
+ * names null. That is the whole bootstrap: unnamed faces are exactly what
+ * enrolment consumes. It used to return early instead, which deadlocked a new
+ * series — no detection meant no enrolment meant no gallery meant no detection.
+ *
+ * A chapter identified early is worth re-running once the cast has filled out,
+ * which is what `characters.identifyChapter` is for — and the second run is
+ * much cheaper, because it reuses the vectors the first one wrote (measured on
+ * an 85-panel chapter: 123s cold, 27s re-run).
  *
  * Never fails the pipeline. Identification is additive information; a chapter
  * that can't be identified should still narrate, and a missing ONNX model or an
@@ -40,14 +45,20 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
     console.warn(`[Cast ID] Could not refresh embeddings: ${(err as Error).message}`)
   }
 
+  // No gallery is NOT a reason to skip: DETECTION does not need one, only
+  // naming does. Returning early here was a cold-start deadlock — enrolment
+  // (narration's tail) names faces this stage detected, the gallery only grows
+  // through enrolment, and the gallery gated detection. A brand-new series
+  // therefore detected nothing, enrolled nobody, and stayed empty forever;
+  // the only escape was tagging the first two characters by hand in the UI.
+  // Verified on morgana-and-oz #1: six stages ran, 0 panel_faces, 0 cast.
+  // So detect and embed regardless, and write the faces unnamed.
   const gallery = loadGallery(ctx.seriesSlug)
   if (!gallery) {
     console.log(
-      `[Cast ID] Skipping ${ctx.seriesSlug} #${ctx.chapterNumber}: gallery needs 2+ embedded cast members (has too few). ` +
-        `Normal for early chapters — the cast is enrolled during narration.`,
+      `[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: no gallery yet (needs 2+ embedded members) — ` +
+        `detecting faces without naming them, so enrolment has something to work from.`,
     )
-    ctx.onProgress?.(1, 1, 'skipped — no cast gallery yet')
-    return
   }
 
   const chapter = await openChapter(ctx.chapterId)
@@ -66,7 +77,12 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
       const previous = reusableFaces(cached.get(panel.id))
       if (previous) reused++
       const detected = previous ?? (await detectPanelFaces(chapter, panel))
-      const matches = detected.map((face) => nameFace(face, gallery))
+      // Without a gallery every face is a box with no verdict — the same shape
+      // nameFace returns for a face it cannot encode, so `toRow` writes
+      // name = NULL and castEnroll picks it up.
+      const matches = detected.map((face) =>
+        gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf },
+      )
 
       panelFacesRepo.replaceForPanel(panel.id, matches.map((match, i) => toRow(match, detected[i])))
       faces += matches.length
@@ -87,7 +103,8 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
 
   console.log(
     `[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: ${faces} faces, ${named} named, ` +
-      `${faces - named} left unknown across ${panels.length} panels (${reused} panels reused cached vectors)`,
+      `${faces - named} left unknown across ${panels.length} panels (${reused} panels reused cached vectors)` +
+      (gallery ? '' : ' — no gallery, so all of them are for enrolment to name'),
   )
 }
 
