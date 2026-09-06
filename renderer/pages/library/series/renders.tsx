@@ -36,7 +36,6 @@ function Renders({ slug, series, refetchSeries }: SeriesContext) {
             loading={loading}
             seriesSlug={slug}
             hasEndCredits={Boolean(series.endCreditsUrl)}
-            seriesThumbnailUrl={series.thumbnailUrl}
             onChanged={refetch}
           />
         </Section>

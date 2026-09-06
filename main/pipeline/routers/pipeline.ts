@@ -13,17 +13,17 @@ import {
   startChapterRun,
   type PipelineEvent,
 } from '../jobRunner'
-import { STAGE_ORDER } from '../types'
+import { CHAPTER_STAGES, STAGE_ORDER } from '../types'
 
-/** Latest job row per stage, in `STAGE_ORDER`. */
+/** Latest job row per stage, in `CHAPTER_STAGES` (so `chunk` shows up too). */
 function getChapterStageStatus(seriesSlug: string, chapterNumber: number) {
   const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
   if (!chapter) {
     throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${seriesSlug} #${chapterNumber}` })
   }
-  const jobs = jobsRepo.listLatestJobsForEntity('chapter', String(chapter.id), [...STAGE_ORDER])
+  const jobs = jobsRepo.listLatestJobsForEntity('chapter', String(chapter.id), [...CHAPTER_STAGES])
   const byType = new Map(jobs.map((job) => [job.type, job]))
-  return STAGE_ORDER.map((stage) => {
+  return CHAPTER_STAGES.map((stage) => {
     const job = byType.get(stage)
     return {
       stage,

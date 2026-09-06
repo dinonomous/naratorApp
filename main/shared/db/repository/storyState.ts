@@ -76,3 +76,15 @@ export function updateStoryState(
 export function clearStoryState(seriesSlug: string): void {
   putStoryState(seriesSlug, { ...DEFAULT_STATE })
 }
+
+/**
+ * Removes the row entirely, unlike `clearStoryState`, which RESETS it — that
+ * one goes through `putStoryState`, an upsert, so it leaves a live row behind.
+ *
+ * That distinction is the whole reason this exists: `series.remove` used
+ * clearStoryState and then failed with "FOREIGN KEY constraint failed",
+ * because story_state.series_slug still referenced the series being deleted.
+ */
+export function deleteStoryState(seriesSlug: string): void {
+  getDb().delete(storyState).where(eq(storyState.seriesSlug, seriesSlug)).run()
+}

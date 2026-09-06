@@ -132,12 +132,38 @@ export function PanelCard({
   const createNewCharacter = (name: string, description: string) =>
     submitFaceAssignment(name, description || undefined, 'replace', `Saved character “${name}”`)
 
+  const unassignFace = async () => {
+    if (!activeFace) return
+    setAssigning(true)
+    try {
+      await getTrpc().characters.unassignDetectedFace.mutate(activeFace.id)
+      toast.success('Unassigned')
+      closeFaceMenu()
+      await onFaceAssigned?.()
+    } catch (err) {
+      toast.error('Failed to unassign', { description: String(err) })
+    } finally {
+      setAssigning(false)
+    }
+  }
+
   return (
     <div className="mb-3 break-inside-avoid overflow-hidden rounded-lg border bg-card">
       <div className="relative">
         {panel.imageUrl && (
+          // width/height are what make loading="lazy" actually lazy: without them
+          // every card collapses to zero height, so the browser sees the whole
+          // chapter inside the viewport and fetches every crop at once.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={panel.imageUrl} alt={`Panel ${panel.panelIndex}`} className="w-full" loading="lazy" />
+          <img
+            src={panel.imageUrl}
+            alt={`Panel ${panel.panelIndex}`}
+            className="w-full"
+            loading="lazy"
+            decoding="async"
+            width={panel.panelWidth}
+            height={panel.panelHeight}
+          />
         )}
         {showFaces && (
           <FaceBoxOverlay
@@ -201,6 +227,7 @@ export function PanelCard({
             busy={assigning}
             onPickExisting={pickExistingCharacter}
             onCreateNew={createNewCharacter}
+            onUnassign={unassignFace}
             onClose={closeFaceMenu}
             subtitle={
               activeFace.name
@@ -208,6 +235,7 @@ export function PanelCard({
                 : `Model guessed ${activeFace.best} but wasn't confident`
             }
             highlightName={activeFace.name ?? activeFace.best}
+            named={activeFace.name !== null}
           />
         )}
       </div>

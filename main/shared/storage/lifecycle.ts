@@ -1,7 +1,17 @@
+import { eq } from 'drizzle-orm'
 import { getDb } from '../db'
-import { artifacts, assets, castMemberRefs, chapterRanges, chapters, series } from '../db/schema'
+import {
+  artifacts,
+  assets,
+  audioLayers,
+  castMemberRefs,
+  chapterRanges,
+  chapters,
+  musicTracks,
+  series,
+} from '../db/schema'
 import { deleteAsset, importFile } from './index'
-import type { Asset } from '../db/schema'
+import type { Asset, AssetOrigin } from '../db/schema'
 
 /**
  * Imports `sourcePath` as a new asset, lets the caller point the owning row's
@@ -20,11 +30,31 @@ export async function replaceAsset(
   oldAssetId: string | null | undefined,
   sourcePath: string,
   onImported: (newAssetId: string) => void,
+  // Most callers are pipeline outputs. The two that hand this a file the user
+  // picked (a series thumbnail, the end-credits loop) pass 'import' so the
+  // asset manager shows them as the user's material, not the app's.
+  origin: AssetOrigin = 'generated',
 ): Promise<Asset> {
-  const newAsset = await importFile(sourcePath)
+  const newAsset = await importFile(sourcePath, origin)
   onImported(newAsset.id)
   if (oldAssetId) await deleteAsset(oldAssetId)
   return newAsset
+}
+
+/**
+ * Unhooks an asset from the row that pointed at it, and deletes the FILE only
+ * if the app made it.
+ *
+ * This is the asset-manager rule: pipeline output nobody references is garbage
+ * and goes immediately, but a file the USER imported stays in the library even
+ * once it is detached — they may want it on another series tomorrow, and it is
+ * theirs to delete from the Assets page. Callers still have to clear their own
+ * FK; this only decides the fate of the bytes.
+ */
+export async function detachAsset(assetId: string | null | undefined): Promise<void> {
+  if (!assetId) return
+  const asset = getDb().select().from(assets).where(eq(assets.id, assetId)).get()
+  if (asset?.origin === 'generated') await deleteAsset(assetId)
 }
 
 /**
@@ -34,7 +64,7 @@ export async function replaceAsset(
  * site, a crash mid-operation) by finding `assets` rows nothing references
  * anymore and deleting them. Run at startup alongside `cleanupTmp()`.
  */
-export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: string[] }> {
+export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: string[]; keptImports: number }> {
   const db = getDb()
   const inUse = new Set<string>()
   const collect = (rows: { assetId: string | null }[]) => {
@@ -52,10 +82,23 @@ export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: str
   collect(db.select({ assetId: chapters.rawImageAssetId }).from(chapters).all())
   collect(db.select({ assetId: chapterRanges.videoAssetId }).from(chapterRanges).all())
   collect(db.select({ assetId: chapterRanges.thumbnailAssetId }).from(chapterRanges).all())
+  // Imported SFX / music. Missing from this list, every sound a user places
+  // would be deleted from disk on the next startup.
+  collect(db.select({ assetId: audioLayers.assetId }).from(audioLayers).all())
+  // Music the user tagged but hasn't scored into a chapter yet.
+  collect(db.select({ assetId: musicTracks.assetId }).from(musicTracks).all())
 
-  const allAssetIds = db.select({ id: assets.id }).from(assets).all()
-  const orphaned = allAssetIds.map((a) => a.id).filter((id) => !inUse.has(id))
+  // Only pipeline OUTPUT is reclaimed. A file the user imported is library
+  // material and stays until they delete it — that is what makes an asset
+  // manager possible: music sitting unplaced is not garbage.
+  const all = db.select({ id: assets.id, origin: assets.origin }).from(assets).all()
+  const unreferenced = all.filter((a) => !inUse.has(a.id))
+  const orphaned = unreferenced.filter((a) => a.origin === 'generated').map((a) => a.id)
 
   for (const id of orphaned) await deleteAsset(id)
-  return { deleted: orphaned.length, ids: orphaned }
+  return {
+    deleted: orphaned.length,
+    ids: orphaned,
+    keptImports: unreferenced.length - orphaned.length,
+  }
 }

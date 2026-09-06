@@ -14,7 +14,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { StageTimeline } from '@/components/StageTimeline'
-import type { Stage, usePipelineRun } from '@/hooks/usePipelineRun'
+import type { ChapterStage, usePipelineRun } from '@/hooks/usePipelineRun'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Chapter = RouterOutputs['chapters']['getByNumber']
@@ -27,7 +27,7 @@ type PipelineSidebarProps = {
   clearRecentChunks: boolean
   onClearSummaryChange: (v: boolean) => void
   onClearRecentChunksChange: (v: boolean) => void
-  onRunStage: (stage: Stage) => void
+  onRunStage: (stage: ChapterStage) => void
   onRunFullPipeline: () => void
   onResetPipeline: () => void
 }

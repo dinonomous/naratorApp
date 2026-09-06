@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Loader2, Search, UserRoundPlus } from 'lucide-react'
+import { Loader2, Search, UserRoundPlus, UserRoundX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -74,9 +74,11 @@ export function FaceTagMenu({
   busy,
   onPickExisting,
   onCreateNew,
+  onUnassign,
   onClose,
   subtitle = 'Pick who this is, or add someone new',
   highlightName = null,
+  named = false,
 }: {
   /** Viewport coordinates (clientX/clientY) of the pointer-up that finished the box. */
   anchor: { x: number; y: number }
@@ -87,6 +89,8 @@ export function FaceTagMenu({
   busy: boolean
   onPickExisting: (character: CastMember) => void
   onCreateNew: (name: string, description: string) => void
+  /** Clears the name off this face. Only reachable when it has one. */
+  onUnassign: () => void
   onClose: () => void
   /** Overrides the header's second line — e.g. what the model already guessed. */
   subtitle?: string
@@ -96,6 +100,8 @@ export function FaceTagMenu({
    * touches anything.
    */
   highlightName?: string | null
+  /** Whether the face carries a name — there is nothing to unassign otherwise. */
+  named?: boolean
 }) {
   const [view, setView] = useState<'pick' | 'create'>('pick')
   const [query, setQuery] = useState('')
@@ -212,6 +218,24 @@ export function FaceTagMenu({
                 </p>
               )}
             </div>
+
+            {/* Outside the scrolling list so it stays reachable however long
+                the cast gets. */}
+            {named && (
+              <div className="border-t p-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onUnassign}
+                  className="flex w-full items-center gap-2.5 rounded-md p-2 text-left transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-dashed border-destructive/40 text-destructive">
+                    <UserRoundX className="size-4" />
+                  </div>
+                  <span className="text-xs font-medium text-destructive">Unassign</span>
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <div className="space-y-2 p-2.5">

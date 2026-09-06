@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { mergeCastMembers, purgeDescriptorMembers } from './castMaintenance'
+import { isDescriptor } from './prompts'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as castRepo from '~/shared/db/repository/castMembers'
@@ -13,11 +15,31 @@ import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import type { CastMember } from '~/shared/db/schema'
 
-/** Attaches the primary reference image's resolved URL — same pattern as files.ts's `withUrl`. */
-const withUrl = (c: CastMember) => ({
-  ...c,
-  referenceUrl: mediaUrlOrNull(castRepo.getPrimaryRef(c.id)?.assetId),
-})
+/**
+ * The shape the characters UI needs, and deliberately NOT the raw row.
+ *
+ * `centroid`/`centroidMean` are stripped: they are 512 float32s each, so
+ * sending them serialises ~4KB of vector per member to a renderer that can do
+ * nothing with the numbers — only with whether they exist. `inGallery` carries
+ * the one fact that matters (this member can actually be matched against), and
+ * `refCount` is what makes the page diagnosable: a member with no references and
+ * a descriptor name is exactly the junk that needs removing.
+ */
+function toView(c: CastMember) {
+  const { centroid, centroidMean, ...rest } = c
+  return {
+    ...rest,
+    referenceUrl: mediaUrlOrNull(castRepo.getPrimaryRef(c.id)?.assetId),
+    aliases: castRepo.aliasesOf(c),
+    refCount: castRepo.listRefs(c.id).length,
+    /** Has a usable centroid, so `loadGallery` will actually match against it. */
+    inGallery: Boolean(centroid && centroidMean && c.embeddingModel),
+    /** True when the name reads as a description, not a person. */
+    looksLikeDescriptor: isDescriptor(c.name),
+  }
+}
+
+const withUrl = (c: CastMember) => toView(c)
 
 function requireCharacter(id: number) {
   const character = castRepo.getCastMember(id)
@@ -183,17 +205,54 @@ export const charactersRouter = router({
       return withUrl(member)
     }),
 
+  /**
+   * Clears the name off a detected face — the undo for a wrong tag, reached
+   * from the same popup that set it.
+   *
+   * Label only. The reference that tagging enrolled into the character's
+   * gallery stays; remove it from the characters page if it was a bad crop.
+   */
+  unassignDetectedFace: publicProcedure.input(z.number()).mutation(({ input: faceId }) => {
+    if (!panelFacesRepo.getById(faceId)) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: `No such detected face: ${faceId}` })
+    }
+    panelFacesRepo.setName(faceId, null)
+    return true
+  }),
+
   list: publicProcedure
     .input(z.string())
-    .query(({ input }) => castRepo.listCastMembersBySeries(input).map(withUrl)),
+    .query(({ input }) => castRepo.listCastMembersBySeries(input).map(toView)),
+
+  /** Registry-wide health for the characters page header. */
+  registryStats: publicProcedure.input(z.string()).query(({ input }) => {
+    const members = castRepo.listCastMembersBySeries(input)
+    return {
+      total: members.length,
+      inGallery: members.filter((m) => m.centroid && m.centroidMean && m.embeddingModel).length,
+      descriptors: members.filter((m) => isDescriptor(m.name)).length,
+      unnamedFaces: panelFacesRepo.countUnnamedFaces(input),
+    }
+  }),
 
   get: publicProcedure.input(z.number()).query(({ input }) => withUrl(requireCharacter(input))),
 
   update: publicProcedure
-    .input(z.object({ id: z.number(), name: z.string().optional(), description: z.string().optional() }))
-    .mutation(({ input: { id, ...values } }) => {
+    .input(
+      z.object({
+        id: z.number(),
+        name: z.string().optional(),
+        description: z.string().optional(),
+        /** Replaces the alias list wholesale; the UI edits it as one field. */
+        aliases: z.array(z.string()).optional(),
+      }),
+    )
+    .mutation(({ input: { id, aliases, ...values } }) => {
       requireCharacter(id)
-      return withUrl(castRepo.updateCastMember(id, values)!)
+      const patch = aliases
+        ? { ...values, aliases: JSON.stringify([...new Set(aliases.map((a) => a.trim()).filter(Boolean))]) }
+        : values
+      return withUrl(castRepo.updateCastMember(id, patch)!)
     }),
 
   remove: publicProcedure.input(z.number()).mutation(async ({ input: id }) => {
@@ -218,4 +277,20 @@ export const charactersRouter = router({
     }
     return true
   }),
+
+  // --- registry repair (main/features/cast/castMaintenance.ts) --------------
+
+  /** Descriptor entries that would be purged. Read-only — nothing is deleted. */
+  descriptorCandidates: publicProcedure
+    .input(z.string())
+    .query(({ input }) => purgeDescriptorMembers(input, true)),
+
+  purgeDescriptors: publicProcedure
+    .input(z.object({ seriesSlug: z.string(), confirm: z.literal(true) }))
+    .mutation(({ input }) => purgeDescriptorMembers(input.seriesSlug)),
+
+  /** Folds `loserId` into `winnerId`, keeping the loser's name as an alias. */
+  merge: publicProcedure
+    .input(z.object({ seriesSlug: z.string(), winnerId: z.number(), loserId: z.number() }))
+    .mutation(({ input }) => mergeCastMembers(input.seriesSlug, input.winnerId, input.loserId)),
 })

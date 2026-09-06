@@ -56,6 +56,10 @@ export const panelsRouter = router({
         intensity: narration?.intensity ?? null,
         audioUrl: audio ? panelAudioUrl(panel.id, audio.id) : null,
         durationSeconds: audio?.durationSeconds ?? null,
+        // Silence the render puts BEFORE this panel's line; the picture is
+        // already moving through it, so a clip lasts pause + audio. The editor's
+        // timeline needs it to match the exported runtime.
+        appliedPause: audio?.appliedPause ?? null,
         // Face boxes are in the panel crop's own pixel space; the renderer
         // positions them as a fraction of the panel's own size, so it needs
         // that size here rather than the parent image's.
@@ -118,6 +122,11 @@ export const panelsRouter = router({
   // Moves/resizes an existing panel's bbox. Nothing to re-crop: the bbox *is*
   // the panel, so every consumer (gallery, vision, video) sees the new framing
   // on its next read. No stored crop to invalidate.
+  //
+  // `panel_faces` is the exception and must be dropped. Its boxes are in the
+  // panel crop's own pixel space and its embeddings describe those boxes, so
+  // moving the crop leaves both pointing at the wrong pixels — the renderer
+  // draws stale rectangles, and castId would reuse stale vectors.
   updateBbox: publicProcedure
     .input(z.object({ panelId: z.number(), bbox: bboxSchema }))
     .mutation(({ input }) => {
@@ -130,6 +139,7 @@ export const panelsRouter = router({
         bboxX2: Math.round(input.bbox.x2),
         bboxY2: Math.round(input.bbox.y2),
       })!
+      panelFacesRepo.deleteByPanel(input.panelId)
       return { ...updated, imageUrl: panelUrl(updated) }
     }),
 })

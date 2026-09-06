@@ -6,6 +6,8 @@ import { lookup as mimeLookup } from 'mime-types'
 import { eq } from 'drizzle-orm'
 import { getDb } from '../db'
 import { assets, type Asset } from '../db/schema'
+import { deleteMusicAnalysis } from '../db/repository/musicAnalysis'
+import type { AssetOrigin } from '../db/schema'
 import log from '~/core/logger'
 import {
   absFromRel,
@@ -34,8 +36,13 @@ export async function initStorage(): Promise<void> {
  * Imports a file from an arbitrary source path into the managed library:
  * copies the bytes in (atomically), records metadata in the DB, and returns the row.
  * The renderer should pass a path (from a dialog or `webUtils.getPathForFile`) — never bytes.
+ *
+ * `origin` defaults to `import` because that is the safe direction: an asset
+ * wrongly marked `import` merely lingers, while one wrongly marked `generated`
+ * is deleted by the orphan sweep the moment nothing references it. Pipeline
+ * outputs pass `generated` explicitly (see `replaceAsset`).
  */
-export async function importFile(sourcePath: string): Promise<Asset> {
+export async function importFile(sourcePath: string, origin: AssetOrigin = 'import'): Promise<Asset> {
   const stat = await fsp.stat(sourcePath)
   if (!stat.isFile()) throw new Error(`Not a file: ${sourcePath}`)
 
@@ -61,6 +68,7 @@ export async function importFile(sourcePath: string): Promise<Asset> {
       mime,
       size: stat.size,
       relPath,
+      origin,
       originalName: path.basename(sourcePath),
     })
     .returning()
@@ -84,6 +92,9 @@ export function resolvePath(id: string): string | null {
 export async function deleteAsset(id: string): Promise<boolean> {
   const asset = getAsset(id)
   if (!asset) return false
+  // Derived rows die with the file: `music_analysis` holds an FK, so leaving it
+  // would make deleting a measured track fail on a constraint.
+  deleteMusicAnalysis(id)
   getDb().delete(assets).where(eq(assets.id, id)).run()
   await fsp.rm(absFromRel(asset.relPath), { force: true })
   return true

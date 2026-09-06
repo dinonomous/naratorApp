@@ -1,38 +1,42 @@
 import sharp from 'sharp'
-import { config } from '~/core/config'
 import { nameFaceFromNarration, verifySameCharacter } from './castEnroll'
 import { upsertCharacterFace } from './castRegistry'
-import { embedFaceImage } from './faceEmbedding'
-import { centreVector, cosineSim, meanVector, type GalleryEntry } from './faceVector'
+import { embedFaces } from './faceEmbedding'
+import { centreVector, cosineSim, fromBlob, meanVector } from './faceVector'
 import { loadGallery, MIN_GAP } from './faceMatch'
-import { panelCropBuffer } from '~/shared/media/panelImage'
+import { matchAgainstGallery, triageFace, type FaceTriage } from './faceVector'
+import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import log from '~/core/logger'
+import type { StageRunContext } from '~/pipeline/types'
+import { openChapter, type ChapterImage } from '~/shared/media/panelImage'
+import { cropRaw, rawInput } from '~/shared/media/rawImage'
 import { resolvePath } from '~/shared/storage'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
-import type { PanelFace } from '~/shared/db/schema'
+import type { Panel, PanelFace } from '~/shared/db/schema'
 
 /**
- * Detector-first cast enrollment for the `castVerify` graph node — replaces
- * the old flow where the narrator flagged a NAME in JSON and enrollment then
- * hunted for a matching face (main/features/cast/enrollment.ts, now unused by
- * the narration graph). castId already ran before narration and detected
- * every face in the chapter; the candidates here are exactly the ones it
- * couldn't confidently name (`panel_faces.name IS NULL`). Grounded in a real
- * detected face throughout, so nothing here can register a cast member who
- * was never actually on screen.
+ * Detector-first cast enrolment: the `castEnroll` pipeline stage.
  *
- * This is DB/ONNX/Electron-heavy (upsertCharacterFace, embedFaceImage,
- * loadGallery), unlike the rest of graph.ts — kept as its own module so
- * graph.ts's `narrate`/`tag` nodes stay Electron-free and testable under
- * plain node (see graph.ts's own header comment); graph.ts's castVerify node
- * is a thin DI wrapper calling `verifyAndEnrollBatchFaces` here.
+ * castId ran before narration and detected every face in the chapter; the
+ * candidates here are exactly the ones it could not confidently name
+ * (`panel_faces.name IS NULL`). Grounded in a real detected face throughout,
+ * so nothing here can register a cast member who was never on screen — unlike
+ * the original flow, where the narrator invented a NAME from written panel
+ * notes and enrolment then hunted for a face to attach it to.
+ *
+ * Two ordering facts this file depends on:
+ * - it runs AFTER narration, so `narration_results` exists to name faces from;
+ * - it runs ONCE per chapter, not per narration batch. The batch version
+ *   re-ran castId for the whole chapter on any change, restarting
+ *   ctx.onProgress mid-run, which is why it was disabled.
  */
 
 /**
  * ponytail: one fixed cosine-similarity threshold for "same person within
- * this batch", not a proper clustering algorithm — greedy single-pass against
+ * this chapter", not a proper clustering algorithm — greedy single-pass against
  * each cluster's first member. Unmeasured (no labelled data for
  * within-batch-only clustering the way MIN_GAP had a 42-face sweep). Upgrade
  * path: measure against real batches once this has run for a while, the same
@@ -40,12 +44,6 @@ import type { PanelFace } from '~/shared/db/schema'
  */
 const CLUSTER_SIM_THRESHOLD = 0.5
 
-/**
- * ponytail: below this centred score, a gallery candidate isn't worth an
- * LLM verification call — clearly a different person, not just an
- * under-the-gap one. Unmeasured, same caveat as CLUSTER_SIM_THRESHOLD.
- */
-const VERIFY_WORTH_ASKING_FLOOR = 0.25
 
 interface Candidate {
   face: PanelFace
@@ -56,43 +54,72 @@ interface Candidate {
 interface Cluster {
   representative: Candidate
   faceIds: number[]
-}
-
-export interface CastVerifyInput {
-  seriesSlug: string
-  /** This batch's panel DB ids (not panelIndex). */
+  /** Every panel this identity was detected in — drives narration and co-presence. */
   panelIds: number[]
-  /** Node 1's finished prose for this batch — the only naming signal, per CAST_NAME_SYSTEM. */
-  narrationText: string
-  knownNames: string[]
-  signal?: AbortSignal
-}
-
-export interface CastVerifyResult {
-  /** Names newly enrolled or confirmed against this batch. */
-  enrolledNames: string[]
-  /** True if any panel_faces row changed — caller should re-run castIdStage so later panels see it. */
-  anyChange: boolean
 }
 
 function checkCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error('cancelled')
 }
 
-/** Crops exactly the stored (already margin-expanded) face box out of the panel image. */
-async function cropFace(face: PanelFace): Promise<Buffer | null> {
-  const panel = panelsRepo.getPanel(face.panelId)
-  if (!panel) return null
-  const panelBuf = await panelCropBuffer(panel)
-  if (!panelBuf) return null
-  const width = Math.max(1, face.x2 - face.x1)
-  const height = Math.max(1, face.y2 - face.y1)
+/**
+ * Crops the stored (already margin-expanded) face boxes out of their panels and
+ * encodes them, one open chapter image and one batched encoder pass per call.
+ *
+ * A face already identified by castId carries its vector on the row; only the
+ * crop still has to be cut, because the LLM verification steps below need a
+ * picture to send. Faces from panels in other chapters are skipped rather than
+ * opening a second strip — a chapter's panels are all in one strip.
+ */
+async function loadCandidates(panelIds: number[], faces: PanelFace[], signal?: AbortSignal): Promise<Candidate[]> {
+  const panels = panelIds.map((id) => panelsRepo.getPanel(id)).filter((p): p is Panel => !!p)
+  if (panels.length === 0) return []
+
+  const chapterId = panels[0].chapterId
+  const byId = new Map(panels.filter((p) => p.chapterId === chapterId).map((p) => [p.id, p]))
+  const chapter = await openChapter(chapterId)
+  if (!chapter) return []
+
   try {
-    return await sharp(panelBuf).extract({ left: face.x1, top: face.y1, width, height }).png().toBuffer()
-  } catch (err) {
-    console.warn(`[castVerify] Failed to crop face ${face.id}: ${err}`)
+    const cut: { face: PanelFace; crop: Buffer }[] = []
+    for (const face of faces) {
+      checkCancelled(signal)
+      const panel = byId.get(face.panelId)
+      const crop = panel ? await cropFace(chapter, panel, face) : null
+      if (crop) cut.push({ face, crop })
+    }
+
+    // castId already embedded whatever it could; only re-encode what has no vector.
+    const missing = cut.filter((c) => !c.face.embedding)
+    const fresh = await embedFaces(missing.map((c) => c.crop))
+    const byFaceId = new Map(missing.map((c, i) => [c.face.id, fresh[i]]))
+
+    return cut.map(({ face, crop }) => ({
+      face,
+      crop,
+      embedding: face.embedding ? fromBlob(face.embedding as Buffer) : byFaceId.get(face.id)!,
+    }))
+  } finally {
+    chapter.close()
+  }
+}
+
+/** PNG bytes for one stored face box — what the LLM verification calls take. */
+async function cropFace(chapter: ChapterImage, panel: Panel, face: PanelFace): Promise<Buffer | null> {
+  const panelImage = chapter.crop(panel)
+  if (!panelImage) return null
+
+  const crop = cropRaw(panelImage, {
+    left: face.x1,
+    top: face.y1,
+    width: face.x2 - face.x1,
+    height: face.y2 - face.y1,
+  })
+  if (!crop) {
+    log.warn(`[Cast Enroll] Face ${face.id} box falls outside its panel`)
     return null
   }
+  return sharp(crop.data, rawInput(crop)).png().toBuffer()
 }
 
 /** Greedy single-pass clustering — see CLUSTER_SIM_THRESHOLD's ponytail note. */
@@ -101,8 +128,12 @@ function clusterCandidates(candidates: Candidate[], mean: Float32Array): Cluster
   for (const c of candidates) {
     const centred = centreVector(c.embedding, mean)
     const match = clusters.find((cl) => cosineSim(centred, centreVector(cl.representative.embedding, mean)) >= CLUSTER_SIM_THRESHOLD)
-    if (match) match.faceIds.push(c.face.id)
-    else clusters.push({ representative: c, faceIds: [c.face.id] })
+    if (match) {
+      match.faceIds.push(c.face.id)
+      if (!match.panelIds.includes(c.face.panelId)) match.panelIds.push(c.face.panelId)
+    } else {
+      clusters.push({ representative: c, faceIds: [c.face.id], panelIds: [c.face.panelId] })
+    }
   }
   return clusters
 }
@@ -123,7 +154,19 @@ function rawImageTargetFor(face: PanelFace): { rawImagePath: string; bbox: { x1:
   }
 }
 
-async function writeName(seriesSlug: string, cluster: Cluster, name: string, description: string | undefined, mode: 'add' | 'replace'): Promise<void> {
+/**
+ * `castMemberId` is what stops a label creating an identity: when the vector
+ * already decided who this is, the write attaches to THAT member and the name
+ * is only a label (recorded as an alias if it differs). See castRegistry.
+ */
+async function writeName(
+  seriesSlug: string,
+  cluster: Cluster,
+  name: string,
+  description: string | undefined,
+  mode: 'add' | 'replace',
+  castMemberId?: number,
+): Promise<void> {
   const target = rawImageTargetFor(cluster.representative.face)
   if (!target) return
   await upsertCharacterFace({
@@ -133,87 +176,184 @@ async function writeName(seriesSlug: string, cluster: Cluster, name: string, des
     name,
     description,
     mode,
+    castMemberId,
   })
   for (const faceId of cluster.faceIds) panelFacesRepo.setName(faceId, name)
 }
 
-export async function verifyAndEnrollBatchFaces(input: CastVerifyInput): Promise<CastVerifyResult> {
-  const { seriesSlug, panelIds, narrationText, knownNames, signal } = input
-  const result: CastVerifyResult = { enrolledNames: [], anyChange: false }
-  if (panelIds.length === 0) return result
+export interface CastEnrollResult {
+  /** Identities newly created this chapter. */
+  created: string[]
+  /** Clusters attached to an already-known identity. */
+  attached: string[]
+  /** Clusters left unnamed because no decision was safe. */
+  deferred: number
+}
 
-  const facesByPanel = panelFacesRepo.listByPanelIds(panelIds)
-  const unnamed: PanelFace[] = []
-  for (const faces of facesByPanel.values()) {
-    for (const f of faces) if (f.name === null) unnamed.push(f)
+/** Narration for the panels an identity appears in, plus one panel either side for context. */
+function narrationForPanels(
+  chapterId: number,
+  panelIds: number[],
+): { text: string; panelIndexes: number[] } {
+  const panels = panelsRepo.listPanelsByChapter(chapterId)
+  const indexById = new Map(panels.map((p) => [p.id, p.panelIndex]))
+  const wanted = new Set<number>()
+  for (const id of panelIds) {
+    const idx = indexById.get(id)
+    if (idx === undefined) continue
+    // +/-1: a face often appears a beat before or after it is named.
+    for (const n of [idx - 1, idx, idx + 1]) wanted.add(n)
   }
-  if (unnamed.length === 0) return result
 
-  const candidates: Candidate[] = []
-  for (const face of unnamed) {
-    checkCancelled(signal)
-    const crop = await cropFace(face)
-    if (!crop) continue
-    try {
-      const embedding = await embedFaceImage(crop)
-      candidates.push({ face, embedding, crop })
-    } catch (err) {
-      console.warn(`[castVerify] Embedding failed for face ${face.id}: ${err}`)
+  const lines = narrationResultsRepo
+    .listLatestNarrationResultsByChapter(chapterId)
+    .filter((n) => wanted.has(n.panelIndex))
+    .sort((a, b) => a.panelIndex - b.panelIndex)
+
+  return {
+    text: lines.map((n) => `Panel ${n.panelIndex}: ${n.text.trim()}`).join('\n'),
+    panelIndexes: [...wanted].sort((a, b) => a - b),
+  }
+}
+
+/** Names already confidently on OTHER faces in the same panels — a hard exclusion for naming. */
+function coPresentNames(panelIds: number[], ownFaceIds: number[]): string[] {
+  const own = new Set(ownFaceIds)
+  const names = new Set<string>()
+  for (const faces of panelFacesRepo.listByPanelIds(panelIds).values()) {
+    for (const f of faces) {
+      if (!own.has(f.id) && f.name) names.add(f.name)
     }
   }
-  if (candidates.length === 0) return result
+  return [...names]
+}
+
+/**
+ * `castEnroll` stage: decide who this chapter's still-unnamed faces are, once
+ * per identity, after narration has been written.
+ *
+ * Chapter-level on purpose. The previous design ran per narration batch and
+ * re-ran castId for the WHOLE chapter whenever it changed anything, which
+ * restarted `ctx.onProgress` from zero mid-run and made the progress bar jump
+ * backwards — that is why the graph node was disabled. Running once, after
+ * narration, removes the mid-batch re-run entirely, and clustering across the
+ * whole chapter means a character seen in batches 1 and 5 is one decision
+ * rather than two competing ones.
+ *
+ * **The vector decides identity; the model only supplies a label.** A name can
+ * no longer create a character: `triageFace` says whether this face is someone
+ * already enrolled, someone new, or too close to call, and only the last-resort
+ * `new` branch asks a model what to call them. That inversion is the fix for
+ * duplicate identities — the old flow resolved identity by name string, so one
+ * nickname ("Michael" for "Mickey") forked a second member for a face already
+ * in the gallery.
+ *
+ * Never fails the chapter: enrolment is additive, and a deferred face costs
+ * nothing because castId re-runs against a grown gallery later.
+ */
+export async function castEnrollStage(ctx: StageRunContext): Promise<void> {
+  const { seriesSlug, chapterId, signal } = ctx
+  const result: CastEnrollResult = { created: [], attached: [], deferred: 0 }
+
+  const panels = panelsRepo.listPanelsByChapter(chapterId)
+  if (panels.length === 0) return
+  const panelIds = panels.map((p) => p.id)
+
+  const unnamed: PanelFace[] = []
+  for (const faces of panelFacesRepo.listByPanelIds(panelIds).values()) {
+    for (const f of faces) if (f.name === null) unnamed.push(f)
+  }
+  if (unnamed.length === 0) {
+    log.info(`[Cast Enroll] ${seriesSlug} #${ctx.chapterNumber}: no unnamed faces`)
+    ctx.onProgress?.(1, 1, 'nothing to enroll')
+    return
+  }
+
+  const candidates = await loadCandidates(panelIds, unnamed, signal)
+  if (candidates.length === 0) return
 
   const gallery = loadGallery(seriesSlug)
   const clusterMean = gallery?.mean ?? meanVector(candidates.map((c) => c.embedding))
   const clusters = clusterCandidates(candidates, clusterMean)
+  log.info(
+    `[Cast Enroll] ${seriesSlug} #${ctx.chapterNumber}: ${unnamed.length} unnamed faces -> ${clusters.length} identities`,
+  )
 
+  let done = 0
   for (const cluster of clusters) {
     checkCancelled(signal)
-    const { representative } = cluster
+    ctx.onProgress?.(done, clusters.length, `${done}/${clusters.length} identities`)
+    done++
 
-    let matchedName: string | null = null
-    let matchedMode: 'add' | 'replace' = 'add'
+    let memberId: number | null = null
+    let label: string | null = null
 
-    if (gallery && gallery.entries.length > 0) {
-      const centred = centreVector(representative.embedding, gallery.mean)
-      const ranked = gallery.entries
-        .map((e: GalleryEntry) => ({ name: e.name, score: cosineSim(centred, e.centroid) }))
-        .sort((a, b) => b.score - a.score)
-      const top = ranked[0]
-      const gap = ranked.length > 1 ? top.score - ranked[1].score : top.score
+    // --- 1. does the vector recognise this face? ---------------------------
+    let decision: FaceTriage = 'new'
+    let topName = ''
+    if (gallery && gallery.entries.length >= 2) {
+      const m = matchAgainstGallery(cluster.representative.embedding, gallery.entries, gallery.mean, MIN_GAP)
+      decision = triageFace(m.score, m.gap, MIN_GAP)
+      topName = m.best
+      log.info(
+        `[Cast Enroll]   identity ${done}/${clusters.length} (${cluster.faceIds.length} faces): ` +
+          `${decision} — closest "${m.best}" s1=${m.score.toFixed(3)} gap=${m.gap.toFixed(3)}`,
+      )
 
-      if (gap >= MIN_GAP) {
-        // Confidently matches an existing member after all (gallery may have
-        // grown since castId ran and left this face unnamed).
-        matchedName = top.name
-      } else if (top.score >= VERIFY_WORTH_ASKING_FLOOR) {
-        const member = castRepo.getCastMemberByName(seriesSlug, top.name)
-        if (member) {
-          const refs = castRepo.listRefs(member.id).map((r) => resolvePath(r.assetId)).filter((p): p is string => !!p)
-          const same = await verifySameCharacter(refs, representative.crop, top.name, member.description, signal)
-          if (same === true) matchedName = top.name
+      if (decision === 'existing') {
+        memberId = castRepo.getCastMemberByName(seriesSlug, topName)?.id ?? null
+      } else if (decision === 'defer') {
+        // The one model call that is a VISUAL question, not a naming one:
+        // "are these the same drawn character?" — which is what models are
+        // actually reliable at, unlike inventing identities from prose.
+        const member = castRepo.getCastMemberByName(seriesSlug, topName)
+        const refs = member
+          ? castRepo.listRefs(member.id).map((r) => resolvePath(r.assetId)).filter((p): p is string => !!p)
+          : []
+        if (member && refs.length > 0) {
+          const same = await verifySameCharacter(refs, cluster.representative.crop, topName, member.description, signal)
+          if (same === true) memberId = member.id
         }
       }
     }
 
-    if (!matchedName) {
-      const named = await nameFaceFromNarration(representative.crop, narrationText, knownNames, signal)
-      if (named) {
-        matchedName = named
-        // Naming may have picked an existing member's name (e.g. gallery was
-        // too small for loadGallery to return one at all) — add to it rather
-        // than replacing its reference wholesale.
-        matchedMode = castRepo.getCastMemberByName(seriesSlug, named) ? 'add' : 'replace'
+    // --- 2. only a genuinely unrecognised face gets named ------------------
+    if (!memberId && decision !== 'defer') {
+      const { text } = narrationForPanels(chapterId, cluster.panelIds)
+      const coPresent = coPresentNames(cluster.panelIds, cluster.faceIds)
+      const registry = castRepo
+        .listCastMembersBySeries(seriesSlug)
+        .map((m) => ({ name: m.name, description: m.description }))
+
+      if (text.trim()) {
+        label = await nameFaceFromNarration(
+          cluster.representative.crop,
+          { narration: text, registry, coPresent },
+          signal,
+        )
+      }
+      // A nickname for someone already enrolled joins them instead of forking.
+      if (label) {
+        const known = castRepo.findByNameOrAlias(seriesSlug, label)
+        if (known) memberId = known.id
       }
     }
 
-    if (!matchedName) continue
+    if (!memberId && !label) {
+      result.deferred++
+      continue
+    }
 
-    const existing = castRepo.getCastMemberByName(seriesSlug, matchedName)
-    await writeName(seriesSlug, cluster, matchedName, existing?.description, matchedMode)
-    result.enrolledNames.push(matchedName)
-    result.anyChange = true
+    const existing = memberId ? castRepo.getCastMember(memberId) : undefined
+    const name = existing?.name ?? label!
+    await writeName(seriesSlug, cluster, name, existing?.description, existing ? 'add' : 'replace', existing?.id)
+    if (existing) result.attached.push(name)
+    else result.created.push(name)
   }
 
-  return result
+  log.info(
+    `[Cast Enroll] ${seriesSlug} #${ctx.chapterNumber}: created ${result.created.length} ` +
+      `[${result.created.join(', ')}], attached ${result.attached.length}, deferred ${result.deferred}`,
+  )
+  ctx.onProgress?.(clusters.length, clusters.length, `${result.created.length} new, ${result.attached.length} matched`)
 }

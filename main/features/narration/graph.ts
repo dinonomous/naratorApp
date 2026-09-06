@@ -28,13 +28,16 @@ import {
  * fact, so a rewrite pass armed with the same facts would talk it back into
  * the error.
  *
- * castVerify (node 3) is DISABLED — see the comment on castVerifyNode.
+ * Cast enrolment used to be node 3 here and is now its own chapter-level stage
+ * (features/cast/castVerify.ts::castEnrollStage). It ran per batch and re-ran
+ * castId for the whole chapter on any change, which restarted ctx.onProgress
+ * mid-run; after narration, once, it cannot.
  *
  * The two phases take SEPARATE llms. narrate returns plain prose, so it is free
  * to run on a model chosen for how it writes; tag has to hold a JSON schema.
  *
- * llms/castVerify/logger are injected, never imported: config.ts touches
- * electron at module load, which the plain-node graph.check.ts cannot survive.
+ * llms/logger are injected, never imported: config.ts touches electron at
+ * module load, which the plain-node graph.check.ts cannot survive.
  */
 
 interface NarrationLLM {
@@ -49,17 +52,6 @@ interface NarrationLLM {
 interface NarrationLogger {
   log(message: string): void
   warn(message: string): void
-}
-
-/** Structural match for `main/features/cast/castVerify.ts`'s `verifyAndEnrollBatchFaces`. */
-interface CastVerifyFn {
-  (input: {
-    seriesSlug: string
-    panelIds: number[]
-    narrationText: string
-    knownNames: string[]
-    signal?: AbortSignal
-  }): Promise<{ enrolledNames: string[]; anyChange: boolean }>
 }
 
 /**
@@ -86,6 +78,37 @@ export function rescaleIntensity(raw: number): number {
   if (!Number.isFinite(n) || n <= 0) return 0
   if (n <= 1) return n
   return n <= 10 ? n / 10 : 1
+}
+
+
+/**
+ * Forces tag's ranges to be disjoint and in panel order.
+ *
+ * TAG_OUTPUT asks for non-overlapping ranges, and that was the only thing
+ * enforcing it. When the model gave two panels the same range — which it does
+ * exactly when the panel facts are vague enough that it can't tell where one
+ * panel's content ends — `joinSegments` handed both panels the same sentences,
+ * so the finished video SPEAKS them twice. That is the repeated-sentence bug,
+ * and no prompt wording can make it unrepresentable; clamping can.
+ *
+ * Each panel starts after the previous one ended. A range left with nothing
+ * (`to` below `from`, or the model's own 0/0 "cut this panel") drops out
+ * entirely, same as an unassigned panel.
+ */
+export function clampToDisjointRanges<T extends { panel_id: number; from?: number; to?: number }>(
+  chunks: T[],
+): T[] {
+  let lastTo = 0
+  const out: T[] = []
+  for (const c of [...chunks].sort((a, b) => a.panel_id - b.panel_id)) {
+    const to = Number(c.to ?? 0)
+    if (!Number.isFinite(to) || to <= lastTo) continue // cut, or entirely inside what came before
+    const from = Math.max(Number(c.from ?? 0) || 0, lastTo + 1)
+    if (from > to) continue
+    out.push({ ...c, from, to })
+    lastTo = to
+  }
+  return out
 }
 
 export interface NarrativeChunk extends ChunkPacing {
@@ -156,7 +179,7 @@ async function tagNode(
     const expected = new Set(state.expectedIds)
     const segments = splitIntoSegments(state.narratedText)
     const tagByPanel = new Map<number, ResolvedTag>()
-    for (const c of result.chunks) {
+    for (const c of clampToDisjointRanges(result.chunks)) {
       if (!expected.has(c.panel_id)) continue // hallucinated/misremembered id — drop, don't invent a panel
       // The words are always the source's; tag only chose the range.
       tagByPanel.set(c.panel_id, { ...c, narration: joinSegments(segments, Number(c.from), Number(c.to)) })
@@ -175,50 +198,6 @@ async function tagNode(
     const message = err instanceof Error ? err.message : String(err)
     logger.warn(`[Narration Stage] Tag/attribution pass failed — batch lost, not just tags: ${message}`)
     return { tagByPanel: new Map() }
-  }
-}
-
-/**
- * DISABLED — not wired into either graph.
- *
- * It re-sent every panel's facts plus the full tagged narration to name faces
- * that castId had already had a go at, and its `anyChange` result triggered a
- * whole-chapter castId re-run mid-batch — which is what made the progress bar
- * jump backwards (castIdStage drives the same ctx.onProgress from 0 again).
- *
- * Kept, not deleted: if it comes back it should take only the narration text
- * and the unnamed face ids, not the panel facts — the narration already names
- * whoever it introduced, so the panel facts are redundant input.
- */
-async function castVerifyNode(
-  state: NarrationGraphStateT,
-  castVerify: CastVerifyFn,
-  signal: AbortSignal,
-  logger: NarrationLogger,
-): Promise<Partial<NarrationGraphStateT>> {
-  const narrationText = [...state.tagByPanel.values()]
-    .map((t) => t.narration ?? '')
-    .filter((t) => t.trim())
-    .join(' ')
-  if (state.panelDbIds.length === 0 || !narrationText) {
-    return { castResult: { enrolledNames: [], anyChange: false } }
-  }
-  if (signal.aborted) throw new Error('cancelled')
-
-  try {
-    const castResult = await castVerify({
-      seriesSlug: state.seriesSlug,
-      panelIds: state.panelDbIds,
-      narrationText,
-      knownNames: state.knownNames,
-      signal,
-    })
-    return { castResult }
-  } catch (err) {
-    if (err instanceof Error && err.message === 'cancelled') throw err
-    const message = err instanceof Error ? err.message : String(err)
-    logger.warn(`[Narration Stage] castVerify failed for this batch (skipping): ${message}`)
-    return { castResult: { enrolledNames: [], anyChange: false } }
   }
 }
 
@@ -279,14 +258,10 @@ export interface TagInput {
  */
 export function createNarrationGraph(
   llms: { narrate: NarrationLLM; tag: NarrationLLM },
-  castVerify: CastVerifyFn,
   signal: AbortSignal,
   options: NarrationGraphOptions,
 ) {
   const logger = options.logger ?? console
-  // castVerify is disabled (see castVerifyNode). The parameter stays so
-  // re-enabling is a wiring change here, not a signature change at every caller.
-  void castVerify
 
   const narrateGraph = new StateGraph(NarrationGraphState)
     .addNode('narrate', (state) => narrateNode(state, llms.narrate, signal, logger))

@@ -1,7 +1,10 @@
-import * as panelsRepo from '~/shared/db/repository/panels'
+import { castConfig } from '~/core/config'
+import { openChapter, type ChapterImage } from '~/shared/media/panelImage'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
-import { identifyPanelRow, loadGallery } from './faceMatch'
-import { refreshSeriesEmbeddings } from './faceEmbedding'
+import { EMBEDDING_MODEL, refreshSeriesEmbeddings } from './faceEmbedding'
+import { detectAndEmbedFaces, loadGallery, nameFace, type DetectedFace, type FaceMatch } from './faceMatch'
+import { fromBlob, toBlob } from './faceVector'
+import type { NewPanelFace, Panel, PanelFace } from '~/shared/db/schema'
 import type { StageRunContext } from '~/pipeline/types'
 
 /**
@@ -19,16 +22,15 @@ import type { StageRunContext } from '~/pipeline/types'
  * first chapters it is empty or too small and this stage has nothing to match
  * against. That is expected, not a failure: it skips, and later chapters do the
  * real work. A chapter identified early is worth re-running once the cast has
- * filled out, which is what `characters.identifyChapter` is for.
+ * filled out, which is what `characters.identifyChapter` is for — and the
+ * second run is much cheaper, because it reuses the vectors the first one wrote
+ * (measured on an 85-panel chapter: 123s cold, 27s re-run).
  *
  * Never fails the pipeline. Identification is additive information; a chapter
  * that can't be identified should still narrate, and a missing ONNX model or an
  * empty gallery must not block the run.
  */
 export async function castIdStage(ctx: StageRunContext): Promise<void> {
-  const panels = panelsRepo.listPanelsByChapter(ctx.chapterId)
-  if (panels.length === 0) return
-
   // Enrolments from previous chapters may not have been embedded yet (the model
   // can be absent when a reference is written). Cheap when everything is
   // current — it only embeds what's missing.
@@ -44,44 +46,106 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
       `[Cast ID] Skipping ${ctx.seriesSlug} #${ctx.chapterNumber}: gallery needs 2+ embedded cast members (has too few). ` +
         `Normal for early chapters — the cast is enrolled during narration.`,
     )
-    ctx.onProgress?.(panels.length, panels.length, 'skipped — no cast gallery yet')
+    ctx.onProgress?.(1, 1, 'skipped — no cast gallery yet')
     return
   }
 
-  ctx.onProgress?.(0, panels.length, `0/${panels.length} panels`)
+  const chapter = await openChapter(ctx.chapterId)
+  if (!chapter || chapter.panels.length === 0) return
 
-  let identified = 0
-  let faceCount = 0
-  for (const [i, panel] of panels.entries()) {
+  const { panels } = chapter
+  const cached = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
+  let done = 0
+  let named = 0
+  let faces = 0
+  let reused = 0
+
+  const identify = async (panel: Panel): Promise<void> => {
     if (ctx.signal.aborted) return
-
     try {
-      const faces = await identifyPanelRow(panel, gallery)
-      panelFacesRepo.replaceForPanel(
-        panel.id,
-        faces.map((f) => ({
-          x1: Math.round(f.box.x1),
-          y1: Math.round(f.box.y1),
-          x2: Math.round(f.box.x2),
-          y2: Math.round(f.box.y2),
-          name: f.name,
-          best: f.best,
-          gap: f.gap,
-          detectConf: f.detectConf,
-        })),
-      )
-      faceCount += faces.length
-      identified += faces.filter((f) => f.name).length
+      const previous = reusableFaces(cached.get(panel.id))
+      if (previous) reused++
+      const detected = previous ?? (await detectPanelFaces(chapter, panel))
+      const matches = detected.map((face) => nameFace(face, gallery))
+
+      panelFacesRepo.replaceForPanel(panel.id, matches.map((match, i) => toRow(match, detected[i])))
+      faces += matches.length
+      named += matches.filter((m) => m.name).length
     } catch (err) {
       // One unreadable panel shouldn't cost the whole chapter's identifications.
       console.warn(`[Cast ID] panel ${panel.panelIndex}: ${(err as Error).message}`)
     }
+    ctx.onProgress?.(++done, panels.length, `${done}/${panels.length} panels, ${named} named`)
+  }
 
-    ctx.onProgress?.(i + 1, panels.length, `${i + 1}/${panels.length} panels, ${identified} named`)
+  ctx.onProgress?.(0, panels.length, `0/${panels.length} panels`)
+  try {
+    await forEachConcurrent(panels, castConfig.panelConcurrency, identify)
+  } finally {
+    chapter.close()
   }
 
   console.log(
-    `[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: ${faceCount} faces, ${identified} named, ` +
-      `${faceCount - identified} left unknown across ${panels.length} panels`,
+    `[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: ${faces} faces, ${named} named, ` +
+      `${faces - named} left unknown across ${panels.length} panels (${reused} panels reused cached vectors)`,
   )
+}
+
+async function detectPanelFaces(chapter: ChapterImage, panel: Panel): Promise<DetectedFace[]> {
+  const image = chapter.crop(panel)
+  return image ? detectAndEmbedFaces(image) : []
+}
+
+/**
+ * Rows a previous run left that are still valid, or null to detect afresh.
+ *
+ * The boxes and vectors are a pure function of the panel crop, so re-running
+ * against a grown gallery only needs the naming step. `panels.updateBbox` drops
+ * these rows when the crop moves, and `embeddingModel` catches an encoder swap.
+ *
+ * ponytail: a panel where the detector found nothing has no rows to check, so
+ * it is re-detected every run — 19 of 85 panels in the measured chapter, which
+ * is all 27 seconds of its 27-second re-run. Fixing it needs a per-panel
+ * "detector ran" marker; inferring it from the chapter having any rows at all
+ * is NOT safe, because a cancelled run would then look complete and leave its
+ * unreached panels permanently unidentified.
+ */
+function reusableFaces(rows: PanelFace[] | undefined): DetectedFace[] | null {
+  if (!rows || rows.length === 0) return null
+  if (rows.some((r) => r.embeddingModel !== EMBEDDING_MODEL)) return null
+  return rows.map((r) => ({
+    box: { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2 },
+    detectConf: r.detectConf,
+    embedding: r.embedding ? fromBlob(r.embedding as Buffer) : null,
+  }))
+}
+
+function toRow(match: FaceMatch, face: DetectedFace): Omit<NewPanelFace, 'panelId'> {
+  return {
+    x1: Math.round(match.box.x1),
+    y1: Math.round(match.box.y1),
+    x2: Math.round(match.box.x2),
+    y2: Math.round(match.box.y2),
+    name: match.name ?? null,
+    best: match.best ?? '',
+    gap: match.gap ?? 0,
+    detectConf: match.detectConf,
+    embedding: face.embedding ? toBlob(face.embedding) : null,
+    embeddingModel: EMBEDDING_MODEL,
+  }
+}
+
+/**
+ * Runs `task` over `items` with at most `limit` in flight, in order.
+ *
+ * The detector's `session.run()` holds its worker thread for the whole forward
+ * pass, so the only concurrency that pays is the caller preparing the next
+ * panel's crop and encode while the current one is inside the model.
+ */
+async function forEachConcurrent<T>(items: T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    while (next < items.length) await task(items[next++])
+  })
+  await Promise.all(workers)
 }

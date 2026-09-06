@@ -1,6 +1,6 @@
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
-import { panelFaces, type NewPanelFace, type PanelFace } from '../schema'
+import { chapters, panelFaces, panels, type NewPanelFace, type PanelFace } from '../schema'
 
 /**
  * Face-identification results, one row per detected face.
@@ -32,12 +32,14 @@ export function getById(id: number): PanelFace | undefined {
 
 /**
  * Manual correction path: the renderer lets a user click a detected face and
- * assign/confirm its identity directly, rather than waiting for castId to
- * re-run over the whole chapter. Only `name` changes — `best`/`gap`/
- * `detectConf` stay as the model's original record of what it actually
- * thought, which is what makes a bad threshold diagnosable later.
+ * assign, confirm, or unassign its identity directly, rather than waiting for
+ * castId to re-run over the whole chapter. `null` clears the label.
+ *
+ * Only `name` changes — `best`/`gap`/`detectConf` stay as the model's original
+ * record of what it actually thought, which is what makes a bad threshold
+ * diagnosable later.
  */
-export function setName(id: number, name: string): void {
+export function setName(id: number, name: string | null): void {
   getDb().update(panelFaces).set({ name }).where(eq(panelFaces.id, id)).run()
 }
 
@@ -55,4 +57,46 @@ export function listByPanelIds(panelIds: number[]): Map<number, PanelFace[]> {
 
 export function deleteByPanel(panelId: number): void {
   getDb().delete(panelFaces).where(eq(panelFaces.panelId, panelId)).run()
+}
+
+/**
+ * Rewrites every face labelled `from` to `to` across a series, or clears the
+ * label when `to` is null. Case-insensitive on `from`, because castId and
+ * manual tagging disagree on capitalisation (the same reason
+ * `listCastMembersOnPanels` lowercases both sides).
+ *
+ * Scoped through panels -> chapters so one series' merge cannot touch another's
+ * faces. Returns the number of rows changed.
+ */
+export function renameAcrossSeries(seriesSlug: string, from: string, to: string | null): number {
+  const result = getDb()
+    .update(panelFaces)
+    .set({ name: to })
+    .where(
+      and(
+        sql`lower(${panelFaces.name}) = lower(${from})`,
+        inArray(
+          panelFaces.panelId,
+          getDb()
+            .select({ id: panels.id })
+            .from(panels)
+            .innerJoin(chapters, eq(chapters.id, panels.chapterId))
+            .where(eq(chapters.seriesSlug, seriesSlug)),
+        ),
+      ),
+    )
+    .run()
+  return result.changes
+}
+
+/** Faces in a series that no cast member claims — the castEnroll backlog. */
+export function countUnnamedFaces(seriesSlug: string): number {
+  const row = getDb()
+    .select({ n: sql<number>`count(*)` })
+    .from(panelFaces)
+    .innerJoin(panels, eq(panels.id, panelFaces.panelId))
+    .innerJoin(chapters, eq(chapters.id, panels.chapterId))
+    .where(and(eq(chapters.seriesSlug, seriesSlug), sql`${panelFaces.name} is null`))
+    .get()
+  return Number(row?.n ?? 0)
 }

@@ -1,75 +1,38 @@
-import sharp from 'sharp'
-import { InferenceSession, Tensor } from 'onnxruntime-node'
-import { modelPath } from '~/ml/onnx'
+import { getFaceEmbedPool, runCastInference } from '~/ml/workerPool'
 import { resolvePath } from '~/shared/storage'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import { centroidOf, fromBlob, l2Normalize, meanVector, toBlob } from './faceVector'
+import type { EmbedSource } from '~/ml/workers/clip.worker'
 
 /**
  * Writes face embeddings for the cast gallery: CLIP ViT-B/32's vision tower over
  * each reference image, plus the per-member centroid matching is done against.
  *
- * Reading side deliberately not built yet — nothing in the app matches on these
- * vectors. This is the write half only, so the data exists to match on.
+ * The forward pass itself lives in main/ml/workers/clip.worker.ts — this module
+ * owns what gets embedded and where the vectors are stored.
  */
 
 /**
  * Tags every vector written. A different encoder produces incomparable numbers,
  * and without this the failure is silent: plausible cosines, wrong names. Bump
- * it whenever the model file or the preprocessing below changes, which forces a
- * re-embed instead of quietly mixing two vector spaces.
+ * it whenever the model file or the worker's preprocessing changes, which forces
+ * a re-embed instead of quietly mixing two vector spaces.
  */
 export const EMBEDDING_MODEL = 'clip-vit-base-patch32/vision'
 
-const MODEL_FILE = 'vision_model.onnx'
-
-// CLIP's own preprocessing, from resources/models/preprocessor_config.json.
-// NOT the YOLO letterbox used elsewhere in this app: CLIP trained on
-// shortest-edge resize + centre crop, and grey bars it never saw are noise in
-// the embedding.
-const SIZE = 224
-const MEAN = [0.48145466, 0.4578275, 0.40821073]
-const STD = [0.26862954, 0.26130258, 0.27577711]
-
-let sessionPromise: Promise<InferenceSession> | undefined
-function getSession(): Promise<InferenceSession> {
-  if (!sessionPromise) sessionPromise = InferenceSession.create(modelPath(MODEL_FILE), { executionProviders: ['cpu'] })
-  return sessionPromise
-}
-
-async function toTensor(image: string | Buffer): Promise<Tensor> {
-  // fit:'cover' + centre == "resize shortest edge to 224, then centre-crop 224".
-  const { data, info } = await sharp(image)
-    .resize(SIZE, SIZE, { fit: 'cover', position: 'centre', kernel: 'cubic' })
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true })
-
-  const { width: W, height: H, channels: C } = info
-  const chw = new Float32Array(C * H * W)
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      for (let c = 0; c < C; c++) {
-        chw[c * H * W + y * W + x] = (data[(y * W + x) * C + c] / 255 - MEAN[c]) / STD[c]
-      }
-    }
-  }
-  return new Tensor('float32', chw, [1, C, H, W])
-}
-
 /**
- * L2-normalized `image_embeds` (512-d) for one face image, from a path or from
- * raw bytes (panel faces are cropped in memory and never hit disk).
+ * L2-normalized `image_embeds` (512-d) per input, in order. Sources may be a
+ * path, encoded bytes, or already-decoded pixels — panel faces are cut in
+ * memory and never hit disk.
  *
- * ponytail: runs on the calling thread, unlike the YOLO/Kokoro piscina pools.
- * One forward pass is ~100ms and the gallery is tens of images, so a worker (and
- * its extra webpack entry) buys nothing here. Move it to a pool if this ever
- * embeds panel faces in bulk rather than references.
+ * Batched, because the graph's batch dimension is dynamic and one pass over 8
+ * crops costs 85ms against 8x32ms one at a time. Callers with a set of faces
+ * should hand over the whole set rather than looping.
  */
-export async function embedFaceImage(image: string | Buffer): Promise<Float32Array> {
-  const session = await getSession()
-  const results = await session.run({ [session.inputNames[0]]: await toTensor(image) })
-  return l2Normalize(new Float32Array(results[session.outputNames[0]].data as Float32Array))
+export async function embedFaces(sources: EmbedSource[]): Promise<Float32Array[]> {
+  if (sources.length === 0) return []
+  const raw = await runCastInference<Float32Array[]>(getFaceEmbedPool(), sources)
+  return raw.map(l2Normalize)
 }
 
 /**
@@ -87,31 +50,34 @@ export async function refreshSeriesEmbeddings(
   const refs = castRepo.listRefsBySeries(seriesSlug)
   if (refs.length === 0) return { embedded: 0, centroids: 0, skipped: 0 }
 
-  let embedded = 0
   let skipped = 0
   const vectors = new Map<number, Float32Array>()
+  const pending: { id: number; path: string }[] = []
 
   for (const ref of refs) {
     if (ref.embedding) {
       vectors.set(ref.id, fromBlob(ref.embedding as Buffer))
       continue
     }
-    const imagePath = resolvePath(ref.assetId)
-    if (!imagePath) {
+    const path = resolvePath(ref.assetId)
+    if (!path) {
       // Asset row exists but the file is gone — skip rather than abort, so one
       // broken reference can't block the rest of the gallery.
       console.warn(`[Cast Embedding] ref ${ref.id}: asset ${ref.assetId} missing on disk`)
       skipped++
       continue
     }
-    const v = await embedFaceImage(imagePath)
-    castRepo.setRefEmbedding(ref.id, toBlob(v))
-    vectors.set(ref.id, v)
-    embedded++
+    pending.push({ id: ref.id, path })
   }
 
+  const fresh = await embedFaces(pending.map((p) => p.path))
+  pending.forEach(({ id }, i) => {
+    castRepo.setRefEmbedding(id, toBlob(fresh[i]))
+    vectors.set(id, fresh[i])
+  })
+
   const all = [...vectors.values()]
-  if (all.length === 0) return { embedded, centroids: 0, skipped }
+  if (all.length === 0) return { embedded: pending.length, centroids: 0, skipped }
 
   const mean = meanVector(all)
   const meanBlob = toBlob(mean)
@@ -132,5 +98,5 @@ export async function refreshSeriesEmbeddings(
     })
   }
 
-  return { embedded, centroids: byMember.size, skipped }
+  return { embedded: pending.length, centroids: byMember.size, skipped }
 }

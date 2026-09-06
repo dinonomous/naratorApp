@@ -6,9 +6,9 @@ export function useCharacters(seriesSlug: string | undefined) {
   const [characters, setCharacters] = useState<RouterOutputs['characters']['list']>([])
   const [loading, setLoading] = useState(true)
 
+  // See usePanels: refetch must not re-enter the loading state.
   const refetch = useCallback(async () => {
     if (!seriesSlug) return
-    setLoading(true)
     try {
       setCharacters(await getTrpc().characters.list.query(seriesSlug))
     } finally {
@@ -17,6 +17,7 @@ export function useCharacters(seriesSlug: string | undefined) {
   }, [seriesSlug])
 
   useEffect(() => {
+    setLoading(true)
     refetch()
   }, [refetch])
 

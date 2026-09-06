@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto'
 import { EventEmitter } from 'events'
-import { runChapterPipeline, type RunResult } from './run'
-import type { Stage } from './types'
+import { runChapterPipeline, type RunResult, type StageEventCallback } from './run'
+import { runChunkStage } from '~/features/chunking/chunk'
+import type { ChapterStage, Stage } from './types'
 
 export interface PipelineEvent {
   type:
@@ -15,7 +16,7 @@ export interface PipelineEvent {
   runId: string
   seriesSlug: string
   chapterNumber: number
-  stage?: Stage
+  stage?: ChapterStage
   message: string
   error?: string
   current?: number
@@ -29,7 +30,7 @@ interface ActiveRun {
   seriesSlug: string
   chapterNumber: number
   status: RunStatusValue
-  lastStage?: Stage
+  lastStage?: ChapterStage
   error?: string
   // Last progress seen for `lastStage`. This is the ONLY place a run's
   // current/total lives: the `jobs` table records per-stage pending/running/done
@@ -47,7 +48,7 @@ export interface RunStatus {
   seriesSlug: string
   chapterNumber: number
   status: RunStatusValue
-  lastStage?: Stage
+  lastStage?: ChapterStage
   error?: string
   current?: number
   total?: number
@@ -101,11 +102,15 @@ export interface StartChapterRunOptions {
   fromStage?: Stage
 }
 
-/** Starts a chapter pipeline run in the background and returns its runId immediately. */
-export function startChapterRun(
+/**
+ * The bookkeeping every background run shares: an entry in `activeRuns`, the
+ * event stream, and the terminal status. `exec` is the only part that differs —
+ * the whole pipeline for `startChapterRun`, one stage for `startChunkRun`.
+ */
+function startRun(
   seriesSlug: string,
   chapterNumber: number,
-  options: StartChapterRunOptions = {},
+  exec: (signal: AbortSignal, onStageEvent: StageEventCallback) => Promise<RunResult>,
 ): string {
   pruneFinishedRuns()
 
@@ -120,41 +125,37 @@ export function startChapterRun(
   }
   activeRuns.set(runId, run)
 
-  runChapterPipeline(seriesSlug, chapterNumber, {
-    fromStage: options.fromStage,
-    signal: controller.signal,
-    onStageEvent: (stage, phase, error, progress) => {
-      run.lastStage = stage
-      if (phase === 'start') {
-        // New stage, new counter — carrying the previous stage's numbers over
-        // would render a full bar the instant the next stage begins.
-        run.current = 0
-        run.total = undefined
-        run.message = `${stage} started`
-        emit({ type: 'stage-start', runId, seriesSlug, chapterNumber, stage, message: `${stage} started` })
-      } else if (phase === 'progress') {
-        run.current = progress?.current
-        run.total = progress?.total
-        run.message = progress?.message || `${stage} in progress`
-        emit({
-          type: 'stage-progress',
-          runId,
-          seriesSlug,
-          chapterNumber,
-          stage,
-          message: progress?.message || `${stage} in progress`,
-          current: progress?.current,
-          total: progress?.total,
-        })
-      } else if (phase === 'done') {
-        run.current = undefined
-        run.total = undefined
-        run.message = `${stage} done`
-        emit({ type: 'stage-done', runId, seriesSlug, chapterNumber, stage, message: `${stage} done` })
-      } else {
-        emit({ type: 'stage-failed', runId, seriesSlug, chapterNumber, stage, message: `${stage} failed`, error })
-      }
-    },
+  exec(controller.signal, (stage, phase, error, progress) => {
+    run.lastStage = stage
+    if (phase === 'start') {
+      // New stage, new counter — carrying the previous stage's numbers over
+      // would render a full bar the instant the next stage begins.
+      run.current = 0
+      run.total = undefined
+      run.message = `${stage} started`
+      emit({ type: 'stage-start', runId, seriesSlug, chapterNumber, stage, message: `${stage} started` })
+    } else if (phase === 'progress') {
+      run.current = progress?.current
+      run.total = progress?.total
+      run.message = progress?.message || `${stage} in progress`
+      emit({
+        type: 'stage-progress',
+        runId,
+        seriesSlug,
+        chapterNumber,
+        stage,
+        message: progress?.message || `${stage} in progress`,
+        current: progress?.current,
+        total: progress?.total,
+      })
+    } else if (phase === 'done') {
+      run.current = undefined
+      run.total = undefined
+      run.message = `${stage} done`
+      emit({ type: 'stage-done', runId, seriesSlug, chapterNumber, stage, message: `${stage} done` })
+    } else {
+      emit({ type: 'stage-failed', runId, seriesSlug, chapterNumber, stage, message: `${stage} failed`, error })
+    }
   })
     .then((result: RunResult) => {
       run.status = result.status
@@ -195,6 +196,44 @@ export function startChapterRun(
     })
 
   return runId
+}
+
+/** Starts a chapter pipeline run in the background and returns its runId immediately. */
+export function startChapterRun(
+  seriesSlug: string,
+  chapterNumber: number,
+  options: StartChapterRunOptions = {},
+): string {
+  return startRun(seriesSlug, chapterNumber, (signal, onStageEvent) =>
+    runChapterPipeline(seriesSlug, chapterNumber, { fromStage: options.fromStage, signal, onStageEvent }),
+  )
+}
+
+/**
+ * Chunking as a background run, so it reports progress and can be cancelled
+ * like every other stage instead of blocking one tRPC call for minutes.
+ *
+ * It is NOT `runChapterPipeline({ fromStage: 'chunk' })` — chunk deliberately
+ * isn't in STAGE_ORDER (see types.ts), and it writes its own `jobs` row, so the
+ * only thing it needs from here is the event stream.
+ */
+export function startChunkRun(seriesSlug: string, chapterNumber: number): string {
+  return startRun(seriesSlug, chapterNumber, async (signal, onStageEvent) => {
+    onStageEvent('chunk', 'start')
+    try {
+      await runChunkStage(seriesSlug, chapterNumber, {
+        signal,
+        onProgress: (current, total, message) => onStageEvent('chunk', 'progress', undefined, { current, total, message }),
+      })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (signal.aborted) return { status: 'cancelled', ranStages: [] }
+      onStageEvent('chunk', 'failed', message)
+      return { status: 'failed', ranStages: [], error: message }
+    }
+    onStageEvent('chunk', 'done')
+    return { status: 'done', ranStages: [] }
+  })
 }
 
 /** Aborts an in-flight run. Returns false if the run is unknown or already finished. */

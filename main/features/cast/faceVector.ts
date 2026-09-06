@@ -2,10 +2,9 @@
  * Pure vector math + BLOB codec for cast face embeddings. No ONNX, no Electron,
  * no DB — so `faceVector.check.ts` runs it under plain tsc + node.
  *
- * Mirrors cv-character-id/geometry.js, which is where the behaviour was
- * measured. Kept as a copy rather than shared: the prototype is deliberately
- * standalone (it runs outside main/ against the DB read-only), and coupling the
- * two would drag Electron-bound code into it.
+ * Every constant and choice below came out of a standalone prototype that ran
+ * this cascade against the real DB read-only over 18 chapters. The prototype is
+ * gone; its findings are the comments here and in faceMatch.ts.
  */
 
 /** Float32LE round-trip. SQLite BLOB in, typed array out. */
@@ -33,7 +32,10 @@ export function l2Normalize(v: Float32Array): Float32Array {
  * CLIP image vectors share a large common component, so raw cosine between any
  * two sits in a narrow high band and mostly reports "both are CLIP vectors".
  * Removing this is what makes identity visible (measured: median best-vs-runner
- * -up gap 0.027 -> 0.119). See cv-character-id/PLAN.md.
+ * -up gap 0.027 -> 0.119).
+ *
+ * Confirmed in production: cross-character centroid cosine spans -0.354..0.154
+ * after centring, against 0.83..0.88 for raw CLIP.
  */
 export function meanVector(vectors: Float32Array[]): Float32Array {
   const mean = new Float32Array(vectors[0].length)
@@ -76,6 +78,58 @@ export interface Match {
   runnerUp: string
   score: number
   gap: number
+  /** Third-best score, or null with a two-entry gallery. See `triageFace`. */
+  third: number | null
+}
+
+/**
+ * What to do with a face that `matchAgainstGallery` would not name.
+ *
+ * `existing` — same person as `best`, confidently.
+ * `new`      — resembles nobody in the gallery; a genuinely new identity.
+ * `defer`    — not confident either way. Leave it unnamed and let a later
+ *              chapter re-run decide against a bigger gallery.
+ */
+export type FaceTriage = 'existing' | 'new' | 'defer'
+
+/**
+ * Thresholds measured by leave-one-out over the enrolled references (hold out
+ * one ref with the member kept = KNOWN; hold out a whole member with the mean
+ * rebuilt = UNKNOWN), 59 known / 61 unknown cases.
+ *
+ * They are deliberately PRECISION-biased with a wide defer band between them,
+ * not tuned for accuracy. No vector-only rule got past ~76% balanced accuracy
+ * on that data, which is nowhere near safe enough to act on every face — but
+ * both tails are clean, and a deferred face costs nothing because castId
+ * re-runs against a grown gallery anyway.
+ *
+ *   existing: gap >= MIN_GAP and s1 >= 0.48 -> 86% precision, 3 wrong merges
+ *   new:      s1 < 0.28                     -> 82% precision, 5 wrong forks
+ *
+ * Together they decide ~35% of faces and defer the rest, which is the intended
+ * trade: a wrong merge poisons a centroid permanently (see upsertCharacterFace's
+ * replace-vs-add note), a deferral costs one re-run.
+ */
+export const EXISTING_MIN_SCORE = 0.48
+export const NEW_MAX_SCORE = 0.28
+
+/**
+ * Identity decision for one ranked face. Absolute score, NOT the runner-up gap,
+ * is what answers this question — measured, and it is a different question from
+ * the one `matchAgainstGallery` answers.
+ *
+ * The gap tells you WHICH member a face is, once you already believe it is one
+ * of them. It cannot tell you whether the face belongs to anybody at all: a
+ * stranger still ranks somebody first, and that ordering is noise. Measured over
+ * the same 120 cases, the gap scored 69% at the is-this-anyone question while
+ * absolute score scored 76%, and the ratio of consecutive gaps — (s1-s2) against
+ * (s2-s3) — scored 53%, barely better than chance, because s2-s3 is small and
+ * noisy and dividing by it amplifies the noise rather than the signal.
+ */
+export function triageFace(score: number, gap: number, minGap: number): FaceTriage {
+  if (gap >= minGap && score >= EXISTING_MIN_SCORE) return 'existing'
+  if (score < NEW_MAX_SCORE) return 'new'
+  return 'defer'
 }
 
 /**
@@ -87,7 +141,7 @@ export interface Match {
  *
  * `minGap` is a margin, not a similarity floor. After centring, absolute cosine
  * still barely separates identities in this space, but the gap to the runner-up
- * does — measured over 42 hand-verified faces (cv-character-id/PLAN.md).
+ * does — measured over 42 hand-verified faces.
  * Requires at least two entries: without a runner-up there is no gap, and
  * "closest of one" is not evidence of anything.
  */
@@ -111,6 +165,7 @@ export function matchAgainstGallery(
     runnerUp: ranked[1].name,
     score: ranked[0].score,
     gap,
+    third: ranked[2]?.score ?? null,
   }
 }
 

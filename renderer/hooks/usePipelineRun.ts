@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getTrpc } from '@/lib/trpc'
 
+// Mirrors main's STAGE_ORDER — castEnroll and music are disabled there.
 export type Stage = 'castId' | 'vision' | 'narration' | 'tts' | 'video'
+/** Mirrors main's CHAPTER_STAGES: what the timeline shows, chunk included. */
+export type ChapterStage = 'chunk' | Stage
 export type StageStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
 
 export interface StageState {
-  stage: Stage
+  stage: ChapterStage
   status: StageStatus
   error?: string | null
   current?: number
@@ -14,10 +17,11 @@ export interface StageState {
 }
 
 const STAGE_ORDER: Stage[] = ['castId', 'vision', 'narration', 'tts', 'video']
+const CHAPTER_STAGES: ChapterStage[] = ['chunk', ...STAGE_ORDER]
 
 export interface UsePipelineRunOptions {
   onComplete?: () => void
-  onStageDone?: (stage: Stage) => void
+  onStageDone?: (stage: ChapterStage) => void
 }
 
 /**
@@ -35,7 +39,7 @@ export function usePipelineRun(
   options?: UsePipelineRunOptions,
 ) {
   const [stages, setStages] = useState<StageState[]>(
-    STAGE_ORDER.map((stage) => ({ stage, status: 'pending' })),
+    CHAPTER_STAGES.map((stage) => ({ stage, status: 'pending' })),
   )
   const [running, setRunning] = useState(false)
   const [runId, setRunId] = useState<string | null>(null)
@@ -63,7 +67,7 @@ export function usePipelineRun(
       setStages(
         status.map((s) => {
           const base: StageState = {
-            stage: s.stage as Stage,
+            stage: s.stage as ChapterStage,
             status: s.status as StageStatus,
             error: s.error,
           }
@@ -189,8 +193,8 @@ export function usePipelineRun(
       setRunning(true)
 
       setStages((prev) => {
-        const targetStage = fromStage || prev.find((s) => s.status !== 'done')?.stage || 'vision'
-        const targetIdx = STAGE_ORDER.indexOf(targetStage)
+        const targetStage = fromStage || prev.find((s) => s.status !== 'done' && s.stage !== 'chunk')?.stage || 'vision'
+        const targetIdx = CHAPTER_STAGES.indexOf(targetStage)
         return prev.map((s, i) => {
           if (i === targetIdx) return { ...s, status: 'running', current: 0 }
           if (i > targetIdx) return { ...s, status: 'pending', current: undefined }
@@ -216,6 +220,27 @@ export function usePipelineRun(
     [seriesSlug, chapterNumber, attach],
   )
 
+  /**
+   * Chunking is a background run like any other now, so it goes through the
+   * same attach/event path — it just isn't part of `pipeline.run`, because a
+   * re-chunk deletes every panel (see main's CHAPTER_STAGES).
+   */
+  const startChunk = useCallback(async () => {
+    setError(null)
+    setRunning(true)
+    setStages((prev) => prev.map((s) => (s.stage === 'chunk' ? { ...s, status: 'running', current: 0 } : s)))
+    try {
+      const { runId: newRunId } = await getTrpc().chapters.runChunk.mutate({ seriesSlug, chapterNumber })
+      setRunId(newRunId)
+      attach(newRunId)
+    } catch (err) {
+      setRunning(false)
+      const message = err instanceof Error ? err.message : String(err)
+      setError(message)
+      toast.error('Failed to start the chunk stage', { description: message })
+    }
+  }, [seriesSlug, chapterNumber, attach])
+
   const cancel = useCallback(async () => {
     if (!runId) return
     try {
@@ -231,6 +256,7 @@ export function usePipelineRun(
     error,
     runId,
     start,
+    startChunk,
     cancel,
     refreshStatus,
   }

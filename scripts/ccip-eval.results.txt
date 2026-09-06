@@ -1,0 +1,126 @@
+# CCIP vs CLIP — cast face encoder evaluation
+# Run 2026-09-05 via: node scripts/ccip-eval.mjs   (CCIP_DIR=ccip-b36 for the larger model)
+
+===== ccip-caformer-24-randaug-pruned (150MB, default) =====
+
+!! The SAME image is enrolled under more than one name — a labelling error,
+   not an encoder problem. These identities are either duplicates that need
+   merging, or a mistag. Excluded below; fix them and re-run.
+   Wiz#53  ==  Raguel Angelini#67  ==  Raguel Angelini#77
+   Wiz#55  ==  Raguel Angelini#78  ==  Raguel Angelini#88
+
+   3 byte-identical duplicate(s) within a member — deduped (they skew min-over-refs).
+
+59 distinct references (of 66) over 19 cast members
+  refs/member: 11 6 6 5 5 4 3 3 3 2 2 2 1 1 1 1 1 1 1
+
+
+CCIP pairwise distances   (published threshold 0.1785, dims clip 512 / ccip 768)
+  same character: n=123 min=0.020 p25=0.067 median=0.104 p75=0.143 max=0.317
+  diff character: n=1588 min=0.035 p25=0.214 median=0.269 p75=0.320 max=0.512
+
+  A/clip       precision  96.0%  recall  46.2%  F1  62.3%  abstain  51.9%  reject-stranger  84.7%  balanced  65.4%  [24/52 named right, 50/59 strangers rejected]
+  A/ccip       precision  92.6%  recall  48.1%  F1  63.3%  abstain  48.1%  reject-stranger  52.5%  balanced  50.3%  [25/52 named right, 31/59 strangers rejected]
+  B/ccip min   precision  78.4%  recall  76.9%  F1  77.7%  abstain   1.9%  reject-stranger  10.2%  balanced  43.5%  [40/52 named right, 6/59 strangers rejected]
+  C/ccip med   precision  66.0%  recall  63.5%  F1  64.7%  abstain   3.8%  reject-stranger  28.8%  balanced  46.1%  [33/52 named right, 17/59 strangers rejected]
+  D/ccip mean  precision  74.5%  recall  73.1%  F1  73.8%  abstain   1.9%  reject-stranger  23.7%  balanced  48.4%  [38/52 named right, 14/59 strangers rejected]
+
+  rule A gap sweep — 0.15 was measured for CLIP; a different encoder needs its own:
+    clip gap=0.05 precision  88.9%  recall  61.5%  F1  72.7%  abstain  30.8%  reject-stranger  52.5%  balanced  57.0%  [32/52 named right, 31/59 strangers rejected]
+    ccip gap=0.05 precision  81.6%  recall  59.6%  F1  68.9%  abstain  26.9%  reject-stranger  25.4%  balanced  42.5%  [31/52 named right, 15/59 strangers rejected]
+    clip gap=0.10 precision  96.6%  recall  53.8%  F1  69.1%  abstain  44.2%  reject-stranger  69.5%  balanced  61.7%  [28/52 named right, 41/59 strangers rejected]
+    ccip gap=0.10 precision  87.1%  recall  51.9%  F1  65.1%  abstain  40.4%  reject-stranger  42.4%  balanced  47.1%  [27/52 named right, 25/59 strangers rejected]
+    clip gap=0.15 precision  96.0%  recall  46.2%  F1  62.3%  abstain  51.9%  reject-stranger  84.7%  balanced  65.4%  [24/52 named right, 50/59 strangers rejected]
+    ccip gap=0.15 precision  92.6%  recall  48.1%  F1  63.3%  abstain  48.1%  reject-stranger  52.5%  balanced  50.3%  [25/52 named right, 31/59 strangers rejected]
+    clip gap=0.20 precision  93.3%  recall  26.9%  F1  41.8%  abstain  71.2%  reject-stranger  94.9%  balanced  60.9%  [14/52 named right, 56/59 strangers rejected]
+    ccip gap=0.20 precision  95.0%  recall  36.5%  F1  52.8%  abstain  61.5%  reject-stranger  64.4%  balanced  50.5%  [19/52 named right, 38/59 strangers rejected]
+    clip gap=0.25 precision 100.0%  recall  15.4%  F1  26.7%  abstain  84.6%  reject-stranger  94.9%  balanced  55.1%  [8/52 named right, 56/59 strangers rejected]
+    ccip gap=0.25 precision  94.7%  recall  34.6%  F1  50.7%  abstain  63.5%  reject-stranger  71.2%  balanced  52.9%  [18/52 named right, 42/59 strangers rejected]
+    clip gap=0.30 precision 100.0%  recall   3.8%  F1   7.4%  abstain  96.2%  reject-stranger  98.3%  balanced  51.1%  [2/52 named right, 58/59 strangers rejected]
+    ccip gap=0.30 precision  94.1%  recall  30.8%  F1  46.4%  abstain  67.3%  reject-stranger  83.1%  balanced  56.9%  [16/52 named right, 49/59 strangers rejected]
+    clip gap=0.40 precision 100.0%  recall   1.9%  F1   3.8%  abstain  98.1%  reject-stranger 100.0%  balanced  51.0%  [1/52 named right, 59/59 strangers rejected]
+    ccip gap=0.40 precision 100.0%  recall  21.2%  F1  34.9%  abstain  78.8%  reject-stranger  94.9%  balanced  58.0%  [11/52 named right, 56/59 strangers rejected]
+
+  rule D threshold sweep:
+    t=0.100    precision  81.0%  recall  65.4%  F1  72.3%  abstain  19.2%  reject-stranger  64.4%  balanced  64.9%  [34/52 named right, 38/59 strangers rejected]
+    t=0.130    precision  75.5%  recall  71.2%  F1  73.3%  abstain   5.8%  reject-stranger  40.7%  balanced  55.9%  [37/52 named right, 24/59 strangers rejected]
+    t=0.160    precision  74.5%  recall  73.1%  F1  73.8%  abstain   1.9%  reject-stranger  27.1%  balanced  50.1%  [38/52 named right, 16/59 strangers rejected]
+    t=0.178    precision  74.5%  recall  73.1%  F1  73.8%  abstain   1.9%  reject-stranger  23.7%  balanced  48.4%  [38/52 named right, 14/59 strangers rejected]
+    t=0.200    precision  74.5%  recall  73.1%  F1  73.8%  abstain   1.9%  reject-stranger   8.5%  balanced  40.8%  [38/52 named right, 5/59 strangers rejected]
+    t=0.240    precision  73.1%  recall  73.1%  F1  73.1%  abstain   0.0%  reject-stranger   1.7%  balanced  37.4%  [38/52 named right, 1/59 strangers rejected]
+    t=0.280    precision  73.1%  recall  73.1%  F1  73.1%  abstain   0.0%  reject-stranger   0.0%  balanced  36.5%  [38/52 named right, 0/59 strangers rejected]
+
+  recall by references-per-member (rule A/clip, gap 0.15 — the shipping rule):
+    2   refs ( 6 faces):  clip  16.7%   ccip  50.0%
+    3   refs ( 9 faces):  clip  33.3%   ccip  11.1%
+    4   refs ( 4 faces):  clip   0.0%   ccip  25.0%
+    5+  refs (33 faces):  clip  60.6%   ccip  60.6%
+
+  rule E — threshold 0.20 plus a runner-up gap:
+    gap=0.02   precision  82.9%  recall  55.8%  F1  66.7%  abstain  32.7%  reject-stranger  35.6%  balanced  45.7%  [29/52 named right, 21/59 strangers rejected]
+    gap=0.04   precision  95.7%  recall  42.3%  F1  58.7%  abstain  55.8%  reject-stranger  67.8%  balanced  55.1%  [22/52 named right, 40/59 strangers rejected]
+    gap=0.06   precision 100.0%  recall  32.7%  F1  49.3%  abstain  67.3%  reject-stranger  83.1%  balanced  57.9%  [17/52 named right, 49/59 strangers rejected]
+    gap=0.10   precision 100.0%  recall  23.1%  F1  37.5%  abstain  76.9%  reject-stranger  93.2%  balanced  58.1%  [12/52 named right, 55/59 strangers rejected]
+
+
+===== ccip-caformer_b36-24 (383MB, best published F1) =====
+
+!! The SAME image is enrolled under more than one name — a labelling error,
+   not an encoder problem. These identities are either duplicates that need
+   merging, or a mistag. Excluded below; fix them and re-run.
+   Wiz#53  ==  Raguel Angelini#67  ==  Raguel Angelini#77
+   Wiz#55  ==  Raguel Angelini#78  ==  Raguel Angelini#88
+
+   3 byte-identical duplicate(s) within a member — deduped (they skew min-over-refs).
+
+59 distinct references (of 66) over 19 cast members
+  refs/member: 11 6 6 5 5 4 3 3 3 2 2 2 1 1 1 1 1 1 1
+
+
+CCIP pairwise distances   (published threshold 0.2132, dims clip 512 / ccip 768)
+  same character: n=123 min=0.019 p25=0.077 median=0.114 p75=0.159 max=0.347
+  diff character: n=1588 min=0.039 p25=0.236 median=0.303 p75=0.369 max=0.561
+
+  A/clip       precision  96.0%  recall  46.2%  F1  62.3%  abstain  51.9%  reject-stranger  84.7%  balanced  65.4%  [24/52 named right, 50/59 strangers rejected]
+  A/ccip       precision  87.9%  recall  55.8%  F1  68.2%  abstain  36.5%  reject-stranger  54.2%  balanced  55.0%  [29/52 named right, 32/59 strangers rejected]
+  B/ccip min   precision  80.8%  recall  80.8%  F1  80.8%  abstain   0.0%  reject-stranger   8.5%  balanced  44.6%  [42/52 named right, 5/59 strangers rejected]
+  C/ccip med   precision  61.2%  recall  57.7%  F1  59.4%  abstain   5.8%  reject-stranger  18.6%  balanced  38.2%  [30/52 named right, 11/59 strangers rejected]
+  D/ccip mean  precision  76.5%  recall  75.0%  F1  75.7%  abstain   1.9%  reject-stranger  15.3%  balanced  45.1%  [39/52 named right, 9/59 strangers rejected]
+
+  rule A gap sweep — 0.15 was measured for CLIP; a different encoder needs its own:
+    clip gap=0.05 precision  88.9%  recall  61.5%  F1  72.7%  abstain  30.8%  reject-stranger  52.5%  balanced  57.0%  [32/52 named right, 31/59 strangers rejected]
+    ccip gap=0.05 precision  80.9%  recall  73.1%  F1  76.8%  abstain   9.6%  reject-stranger  16.9%  balanced  45.0%  [38/52 named right, 10/59 strangers rejected]
+    clip gap=0.10 precision  96.6%  recall  53.8%  F1  69.1%  abstain  44.2%  reject-stranger  69.5%  balanced  61.7%  [28/52 named right, 41/59 strangers rejected]
+    ccip gap=0.10 precision  83.8%  recall  59.6%  F1  69.7%  abstain  28.8%  reject-stranger  39.0%  balanced  49.3%  [31/52 named right, 23/59 strangers rejected]
+    clip gap=0.15 precision  96.0%  recall  46.2%  F1  62.3%  abstain  51.9%  reject-stranger  84.7%  balanced  65.4%  [24/52 named right, 50/59 strangers rejected]
+    ccip gap=0.15 precision  87.9%  recall  55.8%  F1  68.2%  abstain  36.5%  reject-stranger  54.2%  balanced  55.0%  [29/52 named right, 32/59 strangers rejected]
+    clip gap=0.20 precision  93.3%  recall  26.9%  F1  41.8%  abstain  71.2%  reject-stranger  94.9%  balanced  60.9%  [14/52 named right, 56/59 strangers rejected]
+    ccip gap=0.20 precision  95.7%  recall  42.3%  F1  58.7%  abstain  55.8%  reject-stranger  72.9%  balanced  57.6%  [22/52 named right, 43/59 strangers rejected]
+    clip gap=0.25 precision 100.0%  recall  15.4%  F1  26.7%  abstain  84.6%  reject-stranger  94.9%  balanced  55.1%  [8/52 named right, 56/59 strangers rejected]
+    ccip gap=0.25 precision 100.0%  recall  30.8%  F1  47.1%  abstain  69.2%  reject-stranger  81.4%  balanced  56.1%  [16/52 named right, 48/59 strangers rejected]
+    clip gap=0.30 precision 100.0%  recall   3.8%  F1   7.4%  abstain  96.2%  reject-stranger  98.3%  balanced  51.1%  [2/52 named right, 58/59 strangers rejected]
+    ccip gap=0.30 precision 100.0%  recall  28.8%  F1  44.8%  abstain  71.2%  reject-stranger  86.4%  balanced  57.6%  [15/52 named right, 51/59 strangers rejected]
+    clip gap=0.40 precision 100.0%  recall   1.9%  F1   3.8%  abstain  98.1%  reject-stranger 100.0%  balanced  51.0%  [1/52 named right, 59/59 strangers rejected]
+    ccip gap=0.40 precision 100.0%  recall  23.1%  F1  37.5%  abstain  76.9%  reject-stranger  93.2%  balanced  58.1%  [12/52 named right, 55/59 strangers rejected]
+
+  rule D threshold sweep:
+    t=0.100    precision  85.0%  recall  65.4%  F1  73.9%  abstain  23.1%  reject-stranger  71.2%  balanced  68.3%  [34/52 named right, 42/59 strangers rejected]
+    t=0.130    precision  78.7%  recall  71.2%  F1  74.7%  abstain   9.6%  reject-stranger  55.9%  balanced  63.5%  [37/52 named right, 33/59 strangers rejected]
+    t=0.160    precision  76.5%  recall  75.0%  F1  75.7%  abstain   1.9%  reject-stranger  44.1%  balanced  59.5%  [39/52 named right, 26/59 strangers rejected]
+    t=0.213    precision  76.5%  recall  75.0%  F1  75.7%  abstain   1.9%  reject-stranger  15.3%  balanced  45.1%  [39/52 named right, 9/59 strangers rejected]
+    t=0.200    precision  76.5%  recall  75.0%  F1  75.7%  abstain   1.9%  reject-stranger  18.6%  balanced  46.8%  [39/52 named right, 11/59 strangers rejected]
+    t=0.240    precision  76.9%  recall  76.9%  F1  76.9%  abstain   0.0%  reject-stranger   3.4%  balanced  40.2%  [40/52 named right, 2/59 strangers rejected]
+    t=0.280    precision  76.9%  recall  76.9%  F1  76.9%  abstain   0.0%  reject-stranger   1.7%  balanced  39.3%  [40/52 named right, 1/59 strangers rejected]
+
+  recall by references-per-member (rule A/clip, gap 0.15 — the shipping rule):
+    2   refs ( 6 faces):  clip  16.7%   ccip  50.0%
+    3   refs ( 9 faces):  clip  33.3%   ccip  22.2%
+    4   refs ( 4 faces):  clip   0.0%   ccip  25.0%
+    5+  refs (33 faces):  clip  60.6%   ccip  69.7%
+
+  rule E — threshold 0.20 plus a runner-up gap:
+    gap=0.02   precision  81.8%  recall  69.2%  F1  75.0%  abstain  15.4%  reject-stranger  40.7%  balanced  55.0%  [36/52 named right, 24/59 strangers rejected]
+    gap=0.04   precision  87.1%  recall  51.9%  F1  65.1%  abstain  40.4%  reject-stranger  64.4%  balanced  58.2%  [27/52 named right, 38/59 strangers rejected]
+    gap=0.06   precision 100.0%  recall  40.4%  F1  57.5%  abstain  59.6%  reject-stranger  78.0%  balanced  59.2%  [21/52 named right, 46/59 strangers rejected]
+    gap=0.10   precision 100.0%  recall  25.0%  F1  40.0%  abstain  75.0%  reject-stranger  88.1%  balanced  56.6%  [13/52 named right, 52/59 strangers rejected]
+

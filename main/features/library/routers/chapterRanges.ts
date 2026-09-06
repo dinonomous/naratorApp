@@ -11,7 +11,7 @@ import { deleteAsset, resolvePath, tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import { rebuildFullRecapVideo, renderEndCredits } from '~/features/video/videoRender'
-import { applyPartLabel } from '~/features/thumbnail/overlay'
+import { generateThumbnailImage } from '~/features/thumbnail/thumbnail'
 import { synthesizeAdHocAudio } from '~/features/tts/ttsSynth'
 import { generateOutroText } from '~/features/video/outro'
 import type { Chapter, ChapterRange } from '~/shared/db/schema'
@@ -193,30 +193,34 @@ export const chapterRangesRouter = router({
     return withUrl(requireChapterRange(rangeId))
   }),
 
-  // Stamps a "PT N" badge on a COPY of the series' existing thumbnail — not a
-  // new AI image, no LLM/Pollinations call (see thumbnailOverlay.ts::applyPartLabel).
-  // `label` defaults to this range's position among its series' ranges but is
-  // always overridable, same review-before-commit pattern as the outro line.
+  // A fresh AI image for THIS range alone: its own narration decides the hook,
+  // its own panels are the art reference, and `label` is baked into the image
+  // in bold by the image model (main/features/thumbnail/thumbnail.ts). It used
+  // to stamp a "PT N" badge on a copy of the series thumbnail, so every range
+  // of a series shipped the same picture — and the button was dead until a
+  // series thumbnail existed, which it no longer depends on.
+  //
+  // ~30s and three model calls per press, so this stays an explicit button.
   generateThumbnail: publicProcedure
     .input(z.object({ id: z.number(), label: z.string().optional() }))
     .mutation(async ({ input }) => {
       const range = requireChapterRange(input.id)
-      const series = seriesRepo.getSeries(range.seriesSlug)
-      if (!series?.thumbnailAssetId) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'This series has no thumbnail yet — generate one in Series tools first.',
-        })
-      }
-      const basePath = resolvePath(series.thumbnailAssetId)
-      if (!basePath) throw new TRPCError({ code: 'NOT_FOUND', message: 'Series thumbnail file is missing' })
+      const chapters = memberChapters(range)
+      // range.label ("Chapters 13-18") outranks partLabel: partLabel is a
+      // leftover from the deleted corner-badge feature and still holds "PT 3"
+      // on older ranges. A two-character badge was fine stamped in a corner;
+      // as the headline drawn INTO the image it tells a viewer nothing.
+      const label = (input.label ?? range.label ?? range.partLabel ?? suggestPartLabel(range)).trim()
 
-      const label = (input.label ?? range.partLabel ?? suggestPartLabel(range)).trim()
-      const baseBytes = await fsp.readFile(basePath)
-      const stamped = await applyPartLabel(baseBytes, label)
+      console.log(`[chapterRanges] generateThumbnail #${input.id}: "${label}" over ${chapters.length} chapter(s)`)
+      const result = await generateThumbnailImage({
+        seriesSlug: range.seriesSlug,
+        chapterIds: chapters.map((c) => c.id),
+        titleText: label,
+      })
 
       const tmpPath = tmpFile('.png')
-      await fsp.writeFile(tmpPath, stamped)
+      await fsp.writeFile(tmpPath, result.bytes)
       try {
         await replaceAsset(range.thumbnailAssetId, tmpPath, (newAssetId) => {
           chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId, partLabel: label })

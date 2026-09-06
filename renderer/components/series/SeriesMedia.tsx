@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import Link from 'next/link'
 import { Loader2, Sparkles, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useAssets } from '@/hooks/useAssets'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
@@ -26,9 +28,9 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
   const generate = async () => {
     setGenerating(true)
     try {
-      const result = await getTrpc().thumbnail.generate.mutate({ seriesSlug: slug, force: true })
+      const result = await getTrpc().thumbnail.generate.mutate({ seriesSlug: slug })
       await onChanged()
-      toast.success(`Thumbnail generated (${result.style})`)
+      toast.success('Thumbnail generated', { description: result.hook })
     } catch (err) {
       toast.error('Failed to generate thumbnail', { description: String(err) })
     } finally {
@@ -120,6 +122,24 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
 /** The looping background every chapter range's spoken outro is rendered over. */
 export function EndCreditsCard({ slug, series, onChanged }: MediaCardProps) {
   const [uploading, setUploading] = useState(false)
+  // Any video already on disk is a candidate — an outro loop is exactly the
+  // kind of file that gets reused across series, so it belongs in the library
+  // rather than being re-uploaded per series.
+  const { items: videos } = useAssets({ kind: 'video', origin: 'import', limit: 100 })
+
+  const pickFromLibrary = async (assetId: string) => {
+    if (!assetId) return
+    setUploading(true)
+    try {
+      await getTrpc().series.setEndCredits.mutate({ slug, assetId })
+      await onChanged()
+      toast.success('End-credits background set')
+    } catch (err) {
+      toast.error('Failed to set end-credits video', { description: String(err) })
+    } finally {
+      setUploading(false)
+    }
+  }
 
   const upload = async () => {
     const filePath = await getTrpc().files.pickPath.mutate()
@@ -151,8 +171,12 @@ export function EndCreditsCard({ slug, series, onChanged }: MediaCardProps) {
       <CardHeader>
         <CardTitle className="text-base">End-credits background</CardTitle>
         <CardDescription>
-          Uploaded once and reused by every range in this series. Without it, ranges render with no
-          outro.
+          Set once and reused by every range in this series. Without it, ranges render with no
+          outro. The file lives in{' '}
+          <Link href="/assets" className="underline underline-offset-2 hover:text-foreground">
+            Assets
+          </Link>
+          , so removing it here only detaches it.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-start gap-4">
@@ -180,14 +204,33 @@ export function EndCreditsCard({ slug, series, onChanged }: MediaCardProps) {
             <div className="flex aspect-video w-56 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
               No background
             </div>
-            <Button variant="outline" size="sm" onClick={upload} disabled={uploading}>
-              {uploading ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : (
-                <Upload className="mr-2 size-4" />
+            <div className="space-y-2">
+              <Button variant="outline" size="sm" onClick={upload} disabled={uploading}>
+                {uploading ? (
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                ) : (
+                  <Upload className="mr-2 size-4" />
+                )}
+                Upload video
+              </Button>
+
+              {videos.length > 0 && (
+                <select
+                  className="h-8 w-56 rounded-md border bg-background px-2 text-xs"
+                  value=""
+                  onChange={(e) => pickFromLibrary(e.target.value)}
+                  disabled={uploading}
+                  aria-label="Use a video from the asset library"
+                >
+                  <option value="">Or pick from Assets…</option>
+                  {videos.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.originalName ?? v.id}
+                    </option>
+                  ))}
+                </select>
               )}
-              Upload video
-            </Button>
+            </div>
           </>
         )}
       </CardContent>

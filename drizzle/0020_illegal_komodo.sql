@@ -1,0 +1,1 @@
+ALTER TABLE `audio_layers` DROP COLUMN `loop`;

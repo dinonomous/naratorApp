@@ -5,12 +5,10 @@ import {
   EyeOff,
   Frame,
   Loader2,
-  Maximize2,
   MousePointer2,
+  ScanFace,
   Trash2,
   Undo2,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -26,6 +24,9 @@ import {
 } from '@/components/ui/alert-dialog'
 import { cn } from '@/lib/utils'
 import { getTrpc } from '@/lib/trpc'
+import { FaceBoxOverlay, type Face } from '@/components/FaceBoxOverlay'
+import { FaceTagMenu } from './FaceTagMenu'
+import type { RouterOutputs } from '@/lib/trpcTypes'
 import {
   clientToNat,
   normalizeBox,
@@ -47,6 +48,11 @@ export type BboxPanel = {
   bboxX2: number | null
   bboxY2: number | null
 }
+
+/** A castId face box translated out of its panel's crop space into raw-image pixels. */
+export type RawFace = Face & { panelId: number; panelIndex: number }
+
+type CastMember = RouterOutputs['characters']['list'][number]
 
 type Mode = 'idle' | 'draw'
 
@@ -71,7 +77,7 @@ const MODES = [
     label: 'Select',
     shortcut: 'V',
     icon: MousePointer2,
-    hint: 'Click a box to select · drag to move · corners to resize · ↑↓←→ to nudge',
+    hint: 'Click a box to select · drag to move · corners to resize',
   },
   {
     id: 'draw' as const,
@@ -81,10 +87,6 @@ const MODES = [
     hint: 'Drag on the image to draw panel boxes · Esc when done',
   },
 ]
-
-const ZOOM_MIN = 1
-const ZOOM_MAX = 4
-const ZOOM_STEP = 0.5
 
 /** Live w×h readout pinned under a box while it is being drawn or resized. */
 function SizeTag({ box, className }: { box: Box; className?: string }) {
@@ -124,28 +126,43 @@ function DraftRect({ box, natSize, showSize = false }: { box: Box; natSize: NatS
  * percentage over the raw chapter image (not a `<canvas>`; a full-res webtoon
  * image would make a canvas allocate a huge GPU texture). All bbox math is in
  * natural (full-resolution) image pixels; percentages keep the overlay
- * pixel-aligned with the `<img>` regardless of its rendered CSS size — which is
- * also what lets the zoom control simply resize the wrapper.
+ * pixel-aligned with the `<img>` regardless of its rendered CSS size.
  *
- * Character tagging does NOT live here. It used to (drag a box on the raw
- * image, name it), but the castId pipeline stage now finds every face and its
- * bbox automatically — hand-drawing a duplicate box was redundant work. That
- * interaction now lives on the castId boxes themselves, in the panel gallery
- * (see FaceBoxOverlay + PanelCard), where the model's own detections are
- * click-to-correct instead of re-detected by hand.
+ * Character tagging is never hand-drawn here — the castId stage finds every
+ * face and its bbox, so the interaction is click-to-correct on the model's own
+ * detections. Pass `faces` (already translated into raw-image pixels) and this
+ * view hosts that flow too, which is what the editor page uses instead of a
+ * per-panel gallery. Omit them and the canvas is panels-only, as before.
  */
 export function RawImageBboxCanvas({
   imageUrl,
   chapterId,
   panels,
-  characterCount = 0,
+  faces = [],
+  characters = [],
+  activePanelId = null,
+  arrowNudge = true,
   onPanelsChanged,
+  onFaceAssigned,
+  onSelectPanel,
 }: {
   imageUrl: string
   chapterId: number
   panels: BboxPanel[]
-  characterCount?: number
+  /** castId face boxes in raw-image pixel space — see `RawFace`. */
+  faces?: RawFace[]
+  characters?: CastMember[]
+  /** Selection driven from outside (the editor's playhead). */
+  activePanelId?: number | null
+  /**
+   * Whether ↑↓←→ nudge the selected box. Off for hosts that own those keys —
+   * the editor steps the playhead with them, and both firing would silently
+   * dirty a bbox on every clip step.
+   */
+  arrowNudge?: boolean
   onPanelsChanged: () => void | Promise<void>
+  onFaceAssigned?: () => void | Promise<void>
+  onSelectPanel?: (panelId: number) => void
 }) {
   const imgRef = useRef<HTMLImageElement>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -165,13 +182,25 @@ export function RawImageBboxCanvas({
   const [mode, setMode] = useState<Mode>('idle')
   const [draft, setDraft] = useState<Box | null>(null)
 
-  const [zoom, setZoom] = useState(1)
   const [showBoxes, setShowBoxes] = useState(true)
+  const [showFaces, setShowFaces] = useState(true)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  // Which detected face the tag popup is open for, and where to anchor it.
+  const [activeFace, setActiveFace] = useState<RawFace | null>(null)
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null)
+  const [assigning, setAssigning] = useState(false)
+
+  // Follow an externally-driven selection (the editor moves it with the
+  // playhead). Internal selection calls back out, so the two converge rather
+  // than fighting: the callback sets the same id this effect then re-applies.
+  useEffect(() => {
+    if (activePanelId !== null) setSelected(activePanelId)
+  }, [activePanelId])
 
   // Merge server panels into local state, preserving any not-yet-saved edit.
   useEffect(() => {
@@ -198,9 +227,41 @@ export function RawImageBboxCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panels])
 
+  /**
+   * Prefer the downscaled preview: the raw strip is a ~100k-pixel-tall PNG the
+   * renderer has to decode whole before anything paints. Boxes stay in RAW
+   * coordinates — natSize comes from the query's true width/height, never from
+   * the displayed image — so nothing about the geometry changes.
+   */
+  const [preview, setPreview] = useState<{ url: string; width: number; height: number } | null>(null)
+  // Nothing is requested until this resolves: naming the raw image as a
+  // fallback `src` would start the very download the preview exists to avoid.
+  const [previewSettled, setPreviewSettled] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    getTrpc()
+      .chapters.preview.query(chapterId)
+      .then((p) => {
+        if (cancelled) return
+        if (p) {
+          setPreview(p)
+          setNatSize({ w: p.width, h: p.height })
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setPreviewSettled(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [chapterId])
+
   const handleImgLoad = () => {
     const img = imgRef.current
-    if (img) setNatSize({ w: img.naturalWidth, h: img.naturalHeight })
+    // Only the full-size fallback describes the raw space; the preview's own
+    // pixels are smaller, and its true size already came from the query.
+    if (img && !preview) setNatSize({ w: img.naturalWidth, h: img.naturalHeight })
     setImgLoaded(true)
   }
 
@@ -226,6 +287,7 @@ export function RawImageBboxCanvas({
     const box = bboxes[panelId]
     if (!box) return
     setSelected(panelId)
+    onSelectPanel?.(panelId)
     const rect = imgRef.current.getBoundingClientRect()
     const startNat = clientToNat(e.clientX, e.clientY, rect, natSize)
     dragRef.current = handle
@@ -382,6 +444,52 @@ export function RawImageBboxCanvas({
     }
   }
 
+  const closeFaceMenu = () => {
+    setActiveFace(null)
+    setMenuAnchor(null)
+  }
+
+  /** Shared by both FaceTagMenu branches — only name/description/mode differ. */
+  const assignFace = async (
+    name: string,
+    description: string | undefined,
+    assignMode: 'replace' | 'add',
+    message: string,
+  ) => {
+    if (!activeFace) return
+    setAssigning(true)
+    try {
+      await getTrpc().characters.assignDetectedFace.mutate({
+        faceId: activeFace.id,
+        name,
+        description,
+        mode: assignMode,
+      })
+      toast.success(message)
+      closeFaceMenu()
+      await onFaceAssigned?.()
+    } catch (err) {
+      toast.error('Failed to assign character', { description: String(err) })
+    } finally {
+      setAssigning(false)
+    }
+  }
+
+  const unassignFace = async () => {
+    if (!activeFace) return
+    setAssigning(true)
+    try {
+      await getTrpc().characters.unassignDetectedFace.mutate(activeFace.id)
+      toast.success('Unassigned')
+      closeFaceMenu()
+      await onFaceAssigned?.()
+    } catch (err) {
+      toast.error('Failed to unassign', { description: String(err) })
+    } finally {
+      setAssigning(false)
+    }
+  }
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -412,7 +520,7 @@ export function RawImageBboxCanvas({
         return
       }
 
-      if (selected !== null && mode === 'idle') {
+      if (arrowNudge && selected !== null && mode === 'idle') {
         const step = e.shiftKey ? 10 : 1
         if (e.key === 'ArrowLeft') { e.preventDefault(); nudgeSelected(-step, 0) }
         else if (e.key === 'ArrowRight') { e.preventDefault(); nudgeSelected(step, 0) }
@@ -423,7 +531,7 @@ export function RawImageBboxCanvas({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, selected, dirty, bboxes, natSize])
+  }, [mode, selected, dirty, bboxes, natSize, arrowNudge])
 
   const dirtyCount = dirty.size
   const selectedPanel = selected !== null ? panels.find((p) => p.id === selected) : undefined
@@ -432,10 +540,12 @@ export function RawImageBboxCanvas({
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border bg-card">
-      {/* ── Toolbar ─────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-2 border-b bg-muted/30 px-2 py-2">
-        <div className="flex items-center gap-2">
-          {/* Mode switcher */}
+      {/* ── Toolbar ─────────────────────────────────────────────────
+          One row: tools on the left, what's selected / unsaved on the right.
+          Wraps rather than overflows, since this pane is narrow. */}
+      <div className="flex flex-col gap-1.5 border-b bg-muted/30 px-2 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Mode switcher — icon-only; the hint line below names the mode. */}
           <div className="flex items-center gap-0.5 rounded-md border bg-background/60 p-0.5">
             {MODES.map((m) => {
               const Icon = m.icon
@@ -443,134 +553,115 @@ export function RawImageBboxCanvas({
               return (
                 <Button
                   key={m.id}
-                  size="sm"
+                  size="icon"
                   variant="ghost"
                   aria-pressed={active}
                   title={`${m.label} (${m.shortcut})`}
                   onClick={() => switchMode(m.id)}
                   className={cn(
-                    'h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground',
+                    'size-7 text-muted-foreground',
                     active && 'bg-primary/15 text-foreground shadow-xs hover:bg-primary/15',
                   )}
                 >
                   <Icon className="size-3.5" />
-                  {m.label}
                 </Button>
               )
             })}
           </div>
 
-          <div className="ml-auto flex items-center gap-1">
+          {faces.length > 0 && (
             <Button
               size="icon"
               variant="ghost"
-              className="size-7 text-muted-foreground"
-              title={showBoxes ? 'Hide boxes (see raw art)' : 'Show boxes'}
-              onClick={() => setShowBoxes((v) => !v)}
+              className={cn('size-7 text-muted-foreground', showFaces && 'bg-accent text-foreground')}
+              title={`${faces.filter((f) => f.name).length}/${faces.length} faces identified — click to toggle`}
+              onClick={() => setShowFaces((v) => !v)}
             >
-              {showBoxes ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+              <ScanFace className="size-3.5" />
             </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-7 text-muted-foreground"
-              title="Zoom out"
-              disabled={zoom <= ZOOM_MIN}
-              onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - ZOOM_STEP))}
-            >
-              <ZoomOut className="size-3.5" />
-            </Button>
-            <span className="w-9 text-center font-mono text-[11px] tabular-nums text-muted-foreground">
-              {Math.round(zoom * 100)}%
-            </span>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-7 text-muted-foreground"
-              title="Zoom in"
-              disabled={zoom >= ZOOM_MAX}
-              onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + ZOOM_STEP))}
-            >
-              <ZoomIn className="size-3.5" />
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-7 text-muted-foreground"
-              title="Fit to width"
-              disabled={zoom === 1}
-              onClick={() => setZoom(1)}
-            >
-              <Maximize2 className="size-3.5" />
-            </Button>
+          )}
+          <Button
+            size="icon"
+            variant="ghost"
+            className="size-7 text-muted-foreground"
+            title={showBoxes ? 'Hide boxes (see raw art)' : 'Show boxes'}
+            onClick={() => setShowBoxes((v) => !v)}
+          >
+            {showBoxes ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+          </Button>
+
+          {/* Status: what's selected, or what the chapter holds. */}
+          <div className="ml-auto flex items-center gap-1.5">
+            {selectedPanel ? (
+              <>
+                <Badge variant="secondary" className="font-mono">
+                  Panel {selectedPanel.panelIndex}
+                </Badge>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  title="Delete panel (Del)"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  {deleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Badge variant="outline" className="font-mono">
+                  {panels.length} {panels.length === 1 ? 'panel' : 'panels'}
+                </Badge>
+                {characters.length > 0 && (
+                  <Badge variant="outline" className="font-mono">
+                    {characters.length} {characters.length === 1 ? 'character' : 'characters'}
+                  </Badge>
+                )}
+              </>
+            )}
+
+            {dirtyCount > 0 && (
+              <>
+                <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-400">
+                  <span className="size-1.5 rounded-full bg-amber-400" />
+                  {dirtyCount} unsaved
+                </span>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 text-muted-foreground"
+                  title="Discard unsaved bbox edits"
+                  onClick={revertDirty}
+                  disabled={saving}
+                >
+                  <Undo2 className="size-3.5" />
+                </Button>
+                <Button size="sm" className="h-7 px-2.5 text-xs" onClick={saveAllDirty} disabled={saving}>
+                  {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                  {saving ? 'Saving…' : 'Save'}
+                </Button>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Status row: what's selected / what's unsaved / what to do next */}
-        <div className="flex min-h-7 items-center gap-2">
-          {selectedPanel ? (
-            <>
-              <Badge variant="secondary" className="font-mono">
-                Panel {selectedPanel.panelIndex}
-              </Badge>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 gap-1.5 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                title="Delete panel (Del)"
-                disabled={deleting}
-                onClick={() => setConfirmDelete(true)}
-              >
-                {deleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-                Delete
-              </Button>
-            </>
-          ) : (
-            <>
-              <Badge variant="outline" className="font-mono">
-                {panels.length} {panels.length === 1 ? 'panel' : 'panels'}
-              </Badge>
-              {characterCount > 0 && (
-                <Badge variant="outline" className="font-mono">
-                  {characterCount} {characterCount === 1 ? 'character' : 'characters'}
-                </Badge>
-              )}
-            </>
-          )}
-
-          {dirtyCount > 0 && (
-            <div className="ml-auto flex items-center gap-1">
-              <span className="mr-1 flex items-center gap-1.5 text-[11px] font-medium text-amber-400">
-                <span className="size-1.5 rounded-full bg-amber-400" />
-                {dirtyCount} unsaved
-              </span>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="size-7 text-muted-foreground"
-                title="Discard unsaved bbox edits"
-                onClick={revertDirty}
-                disabled={saving}
-              >
-                <Undo2 className="size-3.5" />
-              </Button>
-              <Button size="sm" className="h-7 px-2.5 text-xs" onClick={saveAllDirty} disabled={saving}>
-                {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                {saving ? 'Saving…' : 'Save'}
-              </Button>
-            </div>
-          )}
-        </div>
-
-        <p className="text-[11px] leading-tight text-muted-foreground">{activeMode.hint}</p>
+        <p className="text-[11px] leading-tight text-muted-foreground">
+          {[
+            `${activeMode.label}: ${activeMode.hint}`,
+            mode === 'idle' && arrowNudge ? '↑↓←→ to nudge' : null,
+            mode === 'idle' && faces.length > 0 ? 'click a face to name it' : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
       </div>
 
       {/* ── Image + overlay ─────────────────────────────────────── */}
       <div className="custom-scrollbar relative flex-1 overflow-auto bg-muted/10 p-2">
         <div
-          className="relative mx-auto select-none"
+          className="relative w-full select-none"
           style={{
-            width: `${zoom * 100}%`,
             touchAction: 'none',
             cursor: drawing ? 'crosshair' : 'default',
           }}
@@ -585,18 +676,17 @@ export function RawImageBboxCanvas({
             if (mode === 'idle') setSelected(null)
           }}
         >
-          {!imgLoaded && (
-            <div className="absolute inset-0 animate-pulse rounded-md bg-muted" aria-hidden />
-          )}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            ref={imgRef}
-            src={imageUrl}
-            alt="Full chapter"
-            className={cn('block h-auto w-full rounded-md transition-opacity', !imgLoaded && 'opacity-0')}
-            draggable={false}
-            onLoad={handleImgLoad}
-          />
+          {previewSettled && (
+            <img
+              ref={imgRef}
+              src={preview?.url ?? imageUrl}
+              alt="Full chapter"
+              className="block h-auto w-full rounded-md"
+              draggable={false}
+              onLoad={handleImgLoad}
+            />
+          )}
 
           {showBoxes &&
             panels.map((panel, i) => {
@@ -658,6 +748,22 @@ export function RawImageBboxCanvas({
               )
             })}
 
+          {/* Face boxes are siblings of the panel boxes, not children: they are
+              already in raw-image pixels, so the same percentage positioning
+              works with the full image as the denominator. Hidden while drawing
+              so they can't swallow a drag. */}
+          {showFaces && !drawing && (
+            <FaceBoxOverlay
+              faces={faces}
+              panelWidth={natSize.w}
+              panelHeight={natSize.h}
+              onSelect={(face, point) => {
+                setActiveFace(face as RawFace)
+                setMenuAnchor(point)
+              }}
+            />
+          )}
+
           {draft && <DraftRect box={draft} natSize={natSize} showSize />}
 
           {adding && (
@@ -684,6 +790,32 @@ export function RawImageBboxCanvas({
           )}
         </div>
       </div>
+
+      {activeFace && menuAnchor && (
+        <FaceTagMenu
+          anchor={menuAnchor}
+          imageUrl={imageUrl}
+          box={activeFace}
+          natSize={natSize}
+          characters={characters}
+          busy={assigning}
+          onPickExisting={(character) =>
+            assignFace(character.name, undefined, 'add', `Added a reference to “${character.name}”`)
+          }
+          onCreateNew={(name, description) =>
+            assignFace(name, description || undefined, 'replace', `Saved character “${name}”`)
+          }
+          onUnassign={unassignFace}
+          onClose={closeFaceMenu}
+          subtitle={
+            activeFace.name
+              ? `Panel ${activeFace.panelIndex} · model says ${activeFace.name} — confirm or correct`
+              : `Panel ${activeFace.panelIndex} · model guessed ${activeFace.best} but wasn't confident`
+          }
+          highlightName={activeFace.name ?? activeFace.best}
+          named={activeFace.name !== null}
+        />
+      )}
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>

@@ -5,7 +5,6 @@ import { createNarrationGraph, type NarrationGraphResult, type NarrativeChunk } 
 import { formatPriorPanelsBlock, type VisionPanelFacts } from './prompts/continuity'
 import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from './prompts/narration'
 import { getNarrationSampling, validateMode, validateNarrationPerson } from './prompts/personality'
-import { verifyAndEnrollBatchFaces } from '~/features/cast/castVerify'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
@@ -156,7 +155,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
 
   const llm = tagLlm // story-memory summarisation reuses the schema-capable one
 
-  const narrationGraph = createNarrationGraph({ narrate: narrateLlm, tag: tagLlm }, verifyAndEnrollBatchFaces, ctx.signal, {
+  const narrationGraph = createNarrationGraph({ narrate: narrateLlm, tag: tagLlm }, ctx.signal, {
     // Plain console.log only reaches whichever terminal spawned the process —
     // the real logger writes to userData/logs/main.log too, so narrate/tag
     // output is inspectable after the fact regardless of who started the app.

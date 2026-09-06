@@ -1,12 +1,15 @@
 import http from 'http'
 import fs from 'fs'
 import fsp from 'fs/promises'
+import path from 'path'
 import { randomBytes } from 'crypto'
 import type { AddressInfo } from 'net'
+import log from 'electron-log/main'
+import sharp from 'sharp'
 import { getAsset } from './index'
-import { absFromRel } from './paths'
+import { absFromRel, storageDirs } from './paths'
 import * as panelsRepo from '../db/repository/panels'
-import { panelCropBuffer } from '../media/panelImage'
+import { chapterPreviewFile, panelCropCachedFile } from '../media/panelImage'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
 import type { Panel } from '../db/schema'
 
@@ -58,9 +61,29 @@ export function panelUrl(panel: Panel): string {
   return `${base}/panel/${panel.id}?t=${token}&b=${box}`
 }
 
+/**
+ * Downscaled whole-chapter strip for the bbox canvas. Keyed by the raw image's
+ * asset id, which never changes for given bytes (a re-pull is a new asset).
+ */
+export function chapterPreviewUrl(chapterId: number, rawImageAssetId: string): string {
+  return `${base}/preview/${chapterId}?t=${token}&a=${rawImageAssetId}`
+}
+
 /** Panel narration audio, synthesized on demand. `version` busts the cache after a re-synth. */
 export function panelAudioUrl(panelId: number, version: number): string {
   return `${base}/audio/${panelId}?t=${token}&v=${version}`
+}
+
+/**
+ * A small square preview of an image asset.
+ *
+ * The asset manager lists a whole library at once, and the originals here are
+ * full-resolution webtoon strips — one is 91 MB. Pointing a 48px `<img>` at
+ * that is what made the list crawl: the browser downloads and decodes the whole
+ * thing to draw a thumbnail. This serves a cached downscale instead.
+ */
+export function assetThumbUrl(id: string): string {
+  return `${base}/thumb/${encodeURIComponent(id)}?t=${token}`
 }
 
 async function handleRequest(
@@ -75,9 +98,11 @@ async function handleRequest(
     return
   }
 
-  const [, route, key] = /^\/(media|panel|audio)\/([^/]+)$/.exec(url.pathname) ?? []
+  const [, route, key] = /^\/(media|panel|audio|thumb|preview)\/([^/]+)$/.exec(url.pathname) ?? []
   if (route === 'panel') return servePanelCrop(res, Number(key))
+  if (route === 'preview') return serveChapterPreview(req, res, Number(key))
   if (route === 'audio') return servePanelAudio(req, res, Number(key))
+  if (route === 'thumb') return serveAssetThumb(res, decodeURIComponent(key))
 
   const asset = route === 'media' ? getAsset(decodeURIComponent(key)) : undefined
   if (!asset) {
@@ -87,18 +112,87 @@ async function handleRequest(
   return streamFile(req, res, absFromRel(asset.relPath), asset.mime)
 }
 
-/** Live crop, straight from the raw image — nothing is written to disk for this. */
+/**
+ * The gallery's panel picture, from the on-disk crop cache.
+ *
+ * It used to be cut live per request; that re-decoded the whole chapter strip
+ * every time, which is what made a panel take seconds to appear while TTS had
+ * the CPU. `panelCropCachedFile` does it once per bbox.
+ */
 async function servePanelCrop(res: http.ServerResponse, panelId: number): Promise<void> {
   const panel = Number.isFinite(panelId) ? panelsRepo.getPanel(panelId) : undefined
-  const buf = panel ? await panelCropBuffer(panel).catch(() => null) : null
-  if (!buf) {
+  const cropPath = panel ? await panelCropCachedFile(panel).catch(() => null) : null
+  if (!cropPath) {
     res.writeHead(404).end('not found')
     return
   }
+  const buf = await fsp.readFile(cropPath)
   // Safe to cache forever: `panelUrl` puts the bbox in the query string, so a
   // different crop is a different URL.
   res.writeHead(200, {
-    'Content-Type': 'image/png',
+    'Content-Type': 'image/jpeg',
+    'Content-Length': buf.length,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+  })
+  res.end(buf)
+}
+
+/** Downscaled chapter strip for the bbox canvas — see chapterPreviewFile. */
+async function serveChapterPreview(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  chapterId: number,
+): Promise<void> {
+  // Logged, not swallowed: a failing preview degrades to the raw PNG in the
+  // canvas, which looks like a broken image rather than an error.
+  const previewPath = Number.isFinite(chapterId)
+    ? await chapterPreviewFile(chapterId).catch((err) => {
+        log.warn(`[preview] chapter ${chapterId} failed:`, err)
+        return null
+      })
+    : null
+  if (!previewPath) {
+    res.writeHead(404).end('not found')
+    return
+  }
+  return streamFile(req, res, previewPath, 'image/jpeg')
+}
+
+const THUMB_PX = 96
+
+/**
+ * Cached square thumbnail for an image asset, generated on first request.
+ *
+ * Cached under `storage/cache/` — derived, regenerable, and safe to lose — and
+ * keyed by asset id, which is enough: an asset's bytes never change (a
+ * replacement is a new id, see `replaceAsset`).
+ */
+async function serveAssetThumb(res: http.ServerResponse, assetId: string): Promise<void> {
+  const asset = getAsset(assetId)
+  if (!asset || asset.kind !== 'image') {
+    res.writeHead(404).end('not found')
+    return
+  }
+
+  const cachePath = path.join(storageDirs().cache, 'thumbs', `${assetId}.jpg`)
+  try {
+    if (!fs.existsSync(cachePath)) {
+      await fsp.mkdir(path.dirname(cachePath), { recursive: true })
+      const tmpPath = `${cachePath}.part`
+      await sharp(absFromRel(asset.relPath), { limitInputPixels: false })
+        .resize(THUMB_PX, THUMB_PX, { fit: 'cover', position: 'top' })
+        .jpeg({ quality: 72 })
+        .toFile(tmpPath)
+      await fsp.rename(tmpPath, cachePath)
+    }
+  } catch {
+    res.writeHead(404).end('not found')
+    return
+  }
+
+  const buf = await fsp.readFile(cachePath)
+  res.writeHead(200, {
+    'Content-Type': 'image/jpeg',
     'Content-Length': buf.length,
     'Cache-Control': 'public, max-age=31536000, immutable',
   })

@@ -29,6 +29,17 @@ const timestamps = {
 export const assets = sqliteTable('assets', {
   id: text('id').primaryKey(), // uuid; also the media:// key
   kind: text('kind', { enum: ['image', 'audio', 'video', 'file'] }).notNull(),
+  /**
+   * Where the file came from, and therefore who may delete it.
+   *
+   * `generated` is a pipeline output (a rendered video, a thumbnail, a scraped
+   * strip): it belongs to the row that points at it, and once nothing does,
+   * `sweepOrphanedAssets()` reclaims it. `import` is a file the USER chose from
+   * their disk — it is library material, so it survives having no references at
+   * all. Without this split there is no asset library: an imported music bed
+   * would be swept on the next startup for the crime of not being placed yet.
+   */
+  origin: text('origin', { enum: ['import', 'generated'] }).notNull().default('generated'),
   mime: text('mime').notNull(),
   size: integer('size').notNull(),
   relPath: text('rel_path').notNull(),
@@ -37,6 +48,7 @@ export const assets = sqliteTable('assets', {
   ...timestamps,
 })
 
+export type AssetOrigin = 'import' | 'generated'
 export type Asset = typeof assets.$inferSelect
 export type NewAsset = typeof assets.$inferInsert
 
@@ -46,10 +58,11 @@ export const series = sqliteTable('series', {
   slug: text('slug').primaryKey(),
   title: text('title').notNull().default(''),
   thumbnailAssetId: text('thumbnail_asset_id').references(() => assets.id),
-  // sha256 of the exact inputs the current thumbnail was generated from (see
-  // main/features/thumbnail/prompts.ts::contentFingerprint) — lets a regenerate
-  // request skip the Gemini + Pollinations calls entirely when nothing that
-  // would change the output has changed.
+  // DEAD. Was a sha256 of the thumbnail's inputs, so a regenerate could skip
+  // the model calls when nothing had changed — dropped when Generate became a
+  // "give me a new image" button rather than a "make sure one exists" one.
+  // Kept only because dropping a SQLite column costs a full table rebuild
+  // (see the FK note in main/shared/db/index.ts); nothing reads it.
   thumbnailFingerprint: text('thumbnail_fingerprint'),
   // Where this series came from, if it was created via the Browse flow (main/features/sources) —
   // null for manually-created or hand-migrated series. Lets `series.syncChapters` re-fetch
@@ -285,9 +298,10 @@ export const chapterRanges = sqliteTable(
     // appends an end-credits segment when this AND series.endCreditsAssetId
     // are both set, so a range with neither renders exactly as before.
     outroText: text('outro_text'),
-    // A "PT 2"-style badge stamped on a COPY of the series' thumbnail — not a
-    // fresh AI image, no LLM/Pollinations call. See
-    // main/features/thumbnail/overlay.ts::applyPartLabel.
+    // The text drawn INTO this range's thumbnail, in bold, by the image model
+    // ("Chapters 7-12"). It used to be a "PT 2" badge composited onto a copy of
+    // the series thumbnail; the range now generates its own image from its own
+    // chapters. See main/features/thumbnail/thumbnail.ts.
     partLabel: text('part_label'),
     thumbnailAssetId: text('thumbnail_asset_id').references(() => assets.id),
     status: text('status', { enum: ['pending', 'rendering', 'complete', 'failed'] })
@@ -315,7 +329,9 @@ export type NewChapterRange = typeof chapterRanges.$inferInsert
  *
  * `centroid` is the mean of this member's centred reference embeddings — the
  * scoring that measurably beat both a single reference and max-over-references
- * (see cv-character-id/PLAN.md "Phase 0 result"). It is a **cache, not a source
+ * (leave-one-out over 15 hand-verified faces: 14/15 cleared the gap bar against
+ * 13/15 for a single reference and 12/15 for max-over-references, which grows
+ * with the reference count and so favours whoever has most). It is a **cache, not a source
  * of truth**: the truth is the per-reference vectors in `cast_member_refs`.
  *
  * `centroidMean` is stored beside it and is not optional. Centring subtracts a
@@ -337,6 +353,21 @@ export const castMembers = sqliteTable(
       .notNull()
       .references(() => series.slug),
     name: text('name').notNull(),
+    /**
+     * Other names the story uses for this same person — JSON string array.
+     *
+     * Identity used to be keyed on `name` alone (the unique index below, plus
+     * `getCastMemberByName`), so the moment narration said "Michael" for a
+     * character enrolled as "Mickey", the lookup missed and a SECOND member was
+     * created for a face already in the gallery. That is where
+     * `Niccolo (Nico)`, `Valentine (Val)` and `Cassiel Angelini (Cassiel)` come
+     * from — the parentheses are a human working around it by hand.
+     *
+     * A name can no longer create an identity: the face vector decides who
+     * someone is (see faceVector.triageFace) and a new name for a known face is
+     * recorded here instead of forking a member.
+     */
+    aliases: text('aliases').notNull().default('[]'),
     description: text('description').notNull().default(''),
     firstSeenChapter: integer('first_seen_chapter').notNull().default(0),
     firstSeenPanel: integer('first_seen_panel').notNull().default(0),
@@ -421,6 +452,21 @@ export const panelFaces = sqliteTable(
     /** Best-vs-runner-up margin; the value the accept/abstain decision was made on. */
     gap: real('gap').notNull().default(0),
     detectConf: real('detect_conf').notNull().default(0),
+    /**
+     * Float32LE bytes: this crop's encoder output, cached so re-identifying a
+     * chapter against a grown gallery is vector math instead of a fresh
+     * detector + encoder pass (a ~2 minute stage against milliseconds). The
+     * detector boxes above are the other half of that cache. Both are a pure
+     * function of the panel crop, so `panels.updateBbox` drops the rows.
+     */
+    embedding: blob('embedding', { mode: 'buffer' }),
+    /**
+     * Which encoder this row's vintage belongs to — the same silent-failure
+     * guard as `cast_members.embeddingModel`. Set even when `embedding` is null
+     * (a face too small to be worth encoding): it marks the row as current, so
+     * the reuse check is one rule rather than two.
+     */
+    embeddingModel: text('embedding_model'),
     ...timestamps,
   },
   (t) => [index('panel_faces_panel_id_idx').on(t.panelId)],
@@ -521,7 +567,7 @@ export const jobs = sqliteTable(
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
     type: text('type', {
-      enum: ['chunk', 'castId', 'vision', 'narration', 'tts', 'video', 'thumbnail', 'panel_narration_refresh'],
+      enum: ['scrape', 'chunk', 'castId', 'vision', 'narration', 'castEnroll', 'tts', 'music', 'video', 'thumbnail', 'panel_narration_refresh'],
     }).notNull(),
     entityType: text('entity_type', { enum: ['chapter', 'series', 'panel'] }).notNull(),
     entityId: text('entity_id').notNull(),
@@ -547,3 +593,131 @@ export const jobs = sqliteTable(
 
 export type Job = typeof jobs.$inferSelect
 export type NewJob = typeof jobs.$inferInsert
+
+/**
+ * Sound laid over a chapter's timeline — SFX one-shots, an ambience or music
+ * bed, an extra voice take. Positioned in ABSOLUTE chapter seconds rather than
+ * pinned to a panel, so a sound is free to run across a cut; that is the whole
+ * point of a layer, and panel-relative placement could not express it.
+ *
+ * `track` is only the row it draws on in the editor — the mix sums every layer
+ * regardless. Trimming (an in/out point inside the source file) isn't modelled
+ * yet: a layer plays its asset from the top for the asset's whole length.
+ */
+export const audioLayers = sqliteTable(
+  'audio_layers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    chapterId: integer('chapter_id')
+      .notNull()
+      .references(() => chapters.id),
+    // The imported sound file. Registered in lifecycle.ts's orphan sweep —
+    // without that, every SFX would be reclaimed on the next startup.
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => assets.id),
+    /** Seconds from the chapter's start. */
+    startSeconds: real('start_seconds').notNull().default(0),
+    /** Linear multiplier, 1 = as recorded. */
+    gain: real('gain').notNull().default(1),
+    /** Editor row. Purely presentational. */
+    track: integer('track').notNull().default(0),
+    /** Probed once at import so the timeline can draw the clip without decoding it. */
+    durationSeconds: real('duration_seconds'),
+    /**
+     * How much to play, from `source_offset`. null = the whole file. A cue is
+     * almost never a file's length — a three-minute bed under forty seconds of
+     * tension stops when the tension does. audioMix.ts owns both backends.
+     */
+    clipSeconds: real('clip_seconds'),
+    /** In-point: music is cued past its lead-in (`music_analysis.lead_in_seconds`). */
+    sourceOffsetSeconds: real('source_offset_seconds').notNull().default(0),
+    /**
+     * Region to repeat when the cue outlasts the file; null = play once. A
+     * length rather than a flag because a loop seams on MUSIC: it ends at
+     * `duration - tail`, so playback never has to consult the analysis.
+     */
+    loopSeconds: real('loop_seconds'),
+    /** Fade in AND out, in seconds. 0 = hard in/out, which is right for an SFX hit. */
+    fadeSeconds: real('fade_seconds').notNull().default(0),
+    /**
+     * The mood the scorer placed this bed for; null when a person dropped it.
+     * That split is what makes re-scoring safe — it replaces every row with an
+     * emotion and never touches a hand-placed sound. It is also where the tag
+     * model will write, with every editor edit still applying to its rows.
+     */
+    musicEmotion: text('music_emotion'),
+    label: text('label'),
+    ...timestamps,
+  },
+  (t) => [index('audio_layers_chapter_id_idx').on(t.chapterId)],
+)
+
+export type AudioLayer = typeof audioLayers.$inferSelect
+export type NewAudioLayer = typeof audioLayers.$inferInsert
+
+/**
+ * The music library: which imported file scores which emotion.
+ *
+ * One row per (file, emotion), so a track can serve two moods and an emotion
+ * can have several tracks — the scorer rotates between them rather than
+ * repeating one bed all chapter. The emotion strings are narration's canonical
+ * set (`EMOTIONS` in features/narration/pacing.config.ts); this table stores
+ * text because shared/ may not import a feature.
+ *
+ * Tagging is the ONLY thing that makes a file music — an imported sound with no
+ * row here is an SFX the user places by hand, and is never auto-placed.
+ */
+export const musicTracks = sqliteTable(
+  'music_tracks',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => assets.id),
+    emotion: text('emotion').notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('music_tracks_asset_emotion_idx').on(t.assetId, t.emotion),
+    index('music_tracks_emotion_idx').on(t.emotion),
+  ],
+)
+
+export type MusicTrack = typeof musicTracks.$inferSelect
+export type NewMusicTrack = typeof musicTracks.$inferInsert
+
+/**
+ * What one ffmpeg pass measured about a music file. DERIVED, not a reference:
+ * deliberately absent from `assetUsage.ts` and the sweep (it says nothing about
+ * whether anything USES the asset), and dropped when the asset is deleted.
+ *
+ * Per asset, not per tag — one file tagged for two moods is measured once. No
+ * content hash: an asset's bytes never change, so assetId + analyzerVersion is
+ * enough to know a row is current.
+ */
+export const musicAnalysis = sqliteTable('music_analysis', {
+  assetId: text('asset_id')
+    .primaryKey()
+    .references(() => assets.id),
+  durationSeconds: real('duration_seconds'),
+  /** EBU R128 integrated loudness. THE number bed gain is computed from. */
+  loudnessLufs: real('loudness_lufs'),
+  /** How much the track moves between quiet and loud (LU). */
+  loudnessRange: real('loudness_range'),
+  truePeakDb: real('true_peak_db'),
+  rmsDb: real('rms_db'),
+  peakDb: real('peak_db'),
+  /** astats entropy — dense/noisy (near 1) vs sparse. */
+  entropy: real('entropy'),
+  /** Near-silence at the head (a cue starts here) and the tail (a loop seams here). */
+  leadInSeconds: real('lead_in_seconds').notNull().default(0),
+  tailSeconds: real('tail_seconds').notNull().default(0),
+  /** 0-1, derived — see features/music/music.config.ts. */
+  energy: real('energy'),
+  analyzerVersion: integer('analyzer_version').notNull().default(1),
+  ...timestamps,
+})
+
+export type MusicAnalysis = typeof musicAnalysis.$inferSelect
+export type NewMusicAnalysis = typeof musicAnalysis.$inferInsert

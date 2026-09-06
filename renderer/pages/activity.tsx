@@ -15,6 +15,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { PageBody, PageHeader, Section } from '@/components/layout/Page'
+import { Pager } from '@/components/ui/pager'
 import { ActiveRunsPanel } from '@/components/ActiveRunsPanel'
 import { useActiveRuns } from '@/hooks/useActiveRuns'
 import { getTrpc } from '@/lib/trpc'
@@ -75,15 +76,20 @@ function entityLabel(job: JobRow): React.ReactNode {
  * "where is this chapter"; this answers "what has run lately, and what
  * failed" — the question you have after leaving a long run unattended.
  */
+const PAGE_SIZE = 25
+
 export default function ActivityPage() {
   const [jobs, setJobs] = useState<JobRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [page, setPage] = useState(0)
   const { runs } = useActiveRuns()
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      setJobs(await getTrpc().jobs.listRecent.query({ limit: 200 }))
+      // The whole window comes back in one query (a few hundred small rows) and
+      // is paged here — the feed is read newest-first and rarely walked far.
+      setJobs(await getTrpc().jobs.listRecent.query({ limit: 500 }))
     } catch (err) {
       toast.error('Failed to load activity', { description: String(err) })
     } finally {
@@ -169,7 +175,7 @@ export default function ActivityPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {jobs.map((job) => (
+                  {jobs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((job) => (
                     <TableRow key={job.id}>
                       <TableCell className="text-xs text-muted-foreground">
                         {formatWhen(job)}
@@ -201,6 +207,8 @@ export default function ActivityPage() {
               </Table>
             </div>
           )}
+
+          <Pager page={page} pageSize={PAGE_SIZE} total={jobs.length} onPageChange={setPage} />
           </div>
         </div>
       </PageBody>

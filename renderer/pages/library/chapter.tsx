@@ -13,7 +13,7 @@ import { useChapter } from '@/hooks/useChapter'
 import { useChapters } from '@/hooks/useChapters'
 import { usePanels } from '@/hooks/usePanels'
 import { useCharacters } from '@/hooks/useCharacters'
-import { usePipelineRun, type Stage } from '@/hooks/usePipelineRun'
+import { usePipelineRun, type ChapterStage } from '@/hooks/usePipelineRun'
 import { useQueryParam } from '@/hooks/useQueryParam'
 import { getTrpc } from '@/lib/trpc'
 
@@ -35,8 +35,10 @@ export default function ChapterWorkspacePage() {
   const { panels, loading: panelsLoading, refetch: refetchPanels } = usePanels(chapter?.id)
   const { characters, refetch: refetchCharacters } = useCharacters(slug)
 
-  const [chunking, setChunking] = useState(false)
   const [videoStale, setVideoStale] = useState(false)
+  // Set when a face is re-tagged: castId/vision already ran with the old names,
+  // so what the narrator was told about this chapter is now out of date.
+  const [castStale, setCastStale] = useState(false)
   const [clearSummary, setClearSummary] = useState(true)
   const [clearRecentChunks, setClearRecentChunks] = useState(false)
 
@@ -47,30 +49,18 @@ export default function ChapterWorkspacePage() {
       setVideoStale(false)
     },
     onStageDone: (stage) => {
-      if (stage === 'video' || stage === 'tts' || stage === 'narration' || stage === 'vision' || stage === 'castId') {
-        refetchChapter()
-        refetchPanels()
-        if (stage === 'video') setVideoStale(false)
-      }
+      refetchChapter()
+      refetchPanels()
+      if (stage === 'video') setVideoStale(false)
+      if (stage === 'vision') setCastStale(false)
     },
   })
 
-  const runChunk = async () => {
-    if (!slug || chapterNumber === undefined) return
-    setChunking(true)
-    try {
-      const result = await getTrpc().chapters.runChunk.mutate({ seriesSlug: slug, chapterNumber })
-      await Promise.all([refetchChapter(), refetchPanels()])
-      toast.success(`Chunked into ${result.panelCount} panels`)
-    } catch (err) {
-      toast.error('Chunk stage failed', { description: String(err) })
-    } finally {
-      setChunking(false)
-    }
-  }
-
-  const runFromStage = async (stage: Stage) => {
-    await pipeline.start(stage)
+  // Chunk is a background run of its own (it is not in STAGE_ORDER — a re-chunk
+  // deletes every panel), so it can't go through pipeline.start().
+  const runFromStage = async (stage: ChapterStage) => {
+    if (stage === 'chunk') await pipeline.startChunk()
+    else await pipeline.start(stage)
   }
 
   const resetPipeline = async () => {
@@ -119,6 +109,7 @@ export default function ChapterWorkspacePage() {
   // Only chapters with a raw image are navigable — the workspace has nothing
   // to show for a merely-registered one.
   const openable = new Set(chapters.filter((c) => c.rawImageUrl).map((c) => c.chapterNumber))
+  const chunking = pipeline.stages.find((s) => s.stage === 'chunk')?.status === 'running'
   const audioReady = pipeline.stages.find((s) => s.stage === 'tts')?.status === 'done'
 
   return (
@@ -142,7 +133,7 @@ export default function ChapterWorkspacePage() {
               imageUrl={chapter.rawImageUrl}
               chapterId={chapter.id}
               panels={panels}
-              characterCount={characters.length}
+              characters={characters}
               onPanelsChanged={refetchPanels}
             />
           </aside>
@@ -151,6 +142,20 @@ export default function ChapterWorkspacePage() {
         <section className="flex min-w-0 flex-1 flex-col">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="section-label">Panels {panels.length > 0 && `(${panels.length})`}</h2>
+
+            {castStale && (
+              <div className="flex items-center gap-2 rounded-md border border-warning/25 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning">
+                Character tags changed — vision and narration still hold the old names.
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => runFromStage('castId')}
+                >
+                  Re-run from Cast ID
+                </Button>
+              </div>
+            )}
 
             {videoStale && audioReady && (
               <div className="flex items-center gap-2 rounded-md border border-warning/25 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning">
@@ -181,7 +186,7 @@ export default function ChapterWorkspacePage() {
                 }
                 action={
                   chapter?.rawImageUrl && (
-                    <Button onClick={runChunk} disabled={chunking}>
+                    <Button onClick={() => runFromStage('chunk')} disabled={chunking}>
                       {chunking ? (
                         <Loader2 className="mr-2 size-4 animate-spin" />
                       ) : (
@@ -207,6 +212,7 @@ export default function ChapterWorkspacePage() {
                       await refetchPanels()
                     }}
                     onFaceAssigned={async () => {
+                      setCastStale(true)
                       await Promise.all([refetchPanels(), refetchCharacters()])
                     }}
                   />

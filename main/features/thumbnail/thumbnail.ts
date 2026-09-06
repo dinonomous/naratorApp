@@ -1,264 +1,228 @@
 import fsp from 'fs/promises'
 import { config, thumbnailConfig } from '~/core/config'
-import * as artifactsRepo from '~/shared/db/repository/artifacts'
-import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as castRepo from '~/shared/db/repository/castMembers'
+import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
-import * as storyStateRepo from '~/shared/db/repository/storyState'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
-import { describeCharacterAppearance, pickReferencePanel, type ThumbnailPanelRef } from '~/features/cast/characterRef'
-import { LLMService } from '~/shared/llm/llmService'
-import {
-  COMPOSE_INSTRUCTIONS_V2,
-  VisualPromptOutputV2Schema,
-  buildContextFromRaw,
-  contentFingerprint,
-  finalizePrompt,
-  stableSeedFromSlug,
-  type OverlayCopy,
-  type ThumbnailContext,
-  type ThumbnailPanelFacts,
-  type VisualPromptOutputV2,
-} from './prompts'
-import { tmpFile } from '~/shared/storage'
-import { replaceAsset } from '~/shared/storage/lifecycle'
+import { encodePanelImage } from '~/shared/llm/imageEncoding'
+import { LLMService, type ContentPart, type ThinkingLevel } from '~/shared/llm/llmService'
+import log from '~/core/logger'
 import { panelCropFile } from '~/shared/media/panelImage'
-import { fetchThumbnailImageBytes } from './pollinationsClient'
-import { applyOverlay } from './overlay'
+import { generateImage } from './openrouterImage'
+import {
+  buildDigest,
+  buildImagePromptInstructions,
+  HookPickSchema,
+  parsePanelRef,
+  PICK_HOOK_INSTRUCTIONS,
+  type ThumbnailPanelFacts,
+} from './prompts'
+import type { Panel } from '~/shared/db/schema'
 
 /**
- * context → character ref →
- * LLM prompt → Pollinations image → overlay → storage. Not part of
- * `STAGE_ORDER`/`runChapterPipeline`:
- * this is a standalone, series-level, on-demand action, only needing
- * `series` + `character_references` (not gated on chunk/vision/narration/
- * tts/video having run for the *current* chapter, only that *some* chapter
- * has panels).
+ * One generator, two entry points: a chapter range passes its member chapter
+ * ids, the series-level card passes its latest chapter. Standalone and
+ * on-demand — deliberately NOT in `STAGE_ORDER`/`runChapterPipeline`.
+ *
+ *   digest -> pick the peak -> crop those panels -> write the prompt -> FLUX
+ *
+ * Strictly sequential with no branching, so it is a function and not a
+ * StateGraph (contrast narration/graph.ts, which earns one by pipelining two
+ * phases concurrently). If a "score the image and retry" loop is ever wanted,
+ * that is when this becomes a graph.
+ *
+ * Every step reads the CALLER'S chapters only. That is the whole point: the
+ * old version always built from the series' latest chapter, so every range of
+ * a series got the same picture with a different badge stamped on it.
  */
 
-function combinedPanelFacts(
-  chapterId: number,
-): { forPrompt: ThumbnailPanelFacts[]; forRef: ThumbnailPanelRef[] } {
-  const panels = panelsRepo.listPanelsByChapter(chapterId).sort((a, b) => a.panelIndex - b.panelIndex)
-  const forPrompt: ThumbnailPanelFacts[] = []
-  const forRef: ThumbnailPanelRef[] = []
-
-  for (const panel of panels) {
-    const vision = visionResultsRepo.getLatestVisionResult(panel.id)
-    const narration = narrationResultsRepo.getLatestNarrationResult(panel.id)
-    const scene = vision ? (vision.scene ?? '') : null
-
-    forPrompt.push({
-      panelIndex: panel.panelIndex,
-      scene,
-      environment: vision?.environment ?? '',
-      characterDialogue: vision?.characterDialogue ?? '',
-      emotion: narration?.emotion ?? 'neutral',
-    })
-    forRef.push({
-      panelId: panel.id,
-      scene,
-      characterDialogue: vision?.characterDialogue ?? '',
-      isMeaningful: vision?.isMeaningful ?? true,
-      extractionFailed: vision?.extractionFailed ?? false,
-    })
-  }
-
-  return { forPrompt, forRef }
-}
-
-function latestChapterNumberWithPanels(seriesSlug: string): number | null {
-  const chapters = chaptersRepo.listChaptersBySeries(seriesSlug).filter((c) => c.panelCount > 0)
-  if (chapters.length === 0) return null
-  return Math.max(...chapters.map((c) => c.chapterNumber))
-}
-
-interface ChapterContext {
-  chapter: number
-  forPrompt: ThumbnailPanelFacts[]
-  forRef: ThumbnailPanelRef[]
-}
-
-/** panels + chapter number for the most recent chapter with panels. */
-function loadChapterContext(seriesSlug: string): ChapterContext {
-  const chapterNumber = latestChapterNumberWithPanels(seriesSlug)
-  if (chapterNumber === null) {
-    throw new Error(
-      `No chapters with panels for series '${seriesSlug}'. Run the video pipeline at least once.`,
-    )
-  }
-  const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
-  if (!chapter) throw new Error(`Chapter ${chapterNumber} not found for series '${seriesSlug}'`)
-  const { forPrompt, forRef } = combinedPanelFacts(chapter.id)
-  return { chapter: chapterNumber, forPrompt, forRef }
-}
-
-function buildContext(seriesSlug: string): ThumbnailContext {
-  const chapterContext = loadChapterContext(seriesSlug)
-  const series = seriesRepo.getSeries(seriesSlug)
-  const characters = castRepo.listCastMembersBySeries(seriesSlug)
-  const rolling = storyStateRepo.getStoryState(seriesSlug).totalSummary
-  return buildContextFromRaw(
-    seriesSlug,
-    chapterContext.chapter,
-    chapterContext.forPrompt,
-    series,
-    characters,
-    rolling,
-    thumbnailConfig.topPanelFacts,
+/** Narration + vision for one chapter, joined on panelIndex. */
+function chapterPanelFacts(chapterId: number, chapterNumber: number): ThumbnailPanelFacts[] {
+  const vision = new Map(
+    visionResultsRepo.listLatestVisionResultsByChapter(chapterId).map((v) => [v.panelIndex, v]),
   )
+  const narration = new Map(
+    narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n]),
+  )
+
+  const indexes = [...new Set([...vision.keys(), ...narration.keys()])].sort((a, b) => a - b)
+  return indexes.map((panelIndex) => {
+    const v = vision.get(panelIndex)
+    const n = narration.get(panelIndex)
+    return {
+      chapterNumber,
+      panelIndex,
+      scene: v?.scene ?? null,
+      environment: v?.environment ?? '',
+      narration: n?.text ?? '',
+      emotion: n?.emotion ?? '',
+    }
+  })
 }
 
-async function composeVisualPrompt(ctx: ThumbnailContext, signal?: AbortSignal): Promise<VisualPromptOutputV2> {
-  const llm = new LLMService({ model: config.geminiNarrationModel, signal, label: 'thumbnail' })
-  const user = `${COMPOSE_INSTRUCTIONS_V2}\n\n--- CONTEXT ---\n\n${ctx.contextText}`
-  const result = await llm.generateParsed(user, VisualPromptOutputV2Schema)
-  // zod's `.default()` makes these optional on the *input* type `z.infer` reflects
-  // (defaults apply during parsing, output is still typed as possibly-undefined) —
-  // same known gap as vision.ts's PanelVisionOutSchema handling.
-  return {
-    style: result.style,
-    visual_prompt: result.visual_prompt,
-    negative_hints: result.negative_hints ?? '',
-    overlay_copy: result.overlay_copy ?? {},
-    style_reason: result.style_reason ?? '',
+/** Resolves the refs the hook pick returned back to real panel rows, in its order. */
+function resolveRefPanels(
+  refs: string[],
+  chapters: { id: number; chapterNumber: number }[],
+  limit: number,
+): Panel[] {
+  const panelsByChapter = new Map(chapters.map((c) => [c.chapterNumber, panelsRepo.listPanelsByChapter(c.id)]))
+  const out: Panel[] = []
+  const seen = new Set<number>()
+  // Single-chapter spans (every series-level generate) get bare indexes accepted.
+  const soleChapter = chapters.length === 1 ? chapters[0].chapterNumber : null
+
+  for (const ref of refs) {
+    const parsed = parsePanelRef(ref, soleChapter)
+    if (!parsed) continue
+    const panel = panelsByChapter.get(parsed.chapterNumber)?.find((p) => p.panelIndex === parsed.panelIndex)
+    if (!panel || seen.has(panel.id)) continue
+    seen.add(panel.id)
+    out.push(panel)
+    if (out.length >= limit) break
   }
+  return out
 }
 
-export interface GenerateThumbnailOptions {
-  force?: boolean
-  promptOverride?: string
-  model?: string
-  seed?: number
-  width?: number
-  height?: number
+export interface GenerateThumbnailInput {
+  seriesSlug: string
+  /** The chapters this thumbnail is FOR — a range's members, or one chapter. */
+  chapterIds: number[]
+  /** Baked into the image in bold by the image model. Empty = no text. */
+  titleText: string
   signal?: AbortSignal
 }
 
 export interface GenerateThumbnailResult {
-  skipped: boolean
-  assetId?: string
-  style: string
-  overlayCopy: OverlayCopy
-  message: string
+  bytes: Buffer
+  hook: string
+  prompt: string
+  refPanelIds: number[]
 }
 
-export async function generateThumbnail(
-  seriesSlug: string,
-  options: GenerateThumbnailOptions = {},
+export async function generateThumbnailImage(
+  input: GenerateThumbnailInput,
 ): Promise<GenerateThumbnailResult> {
-  const model = (options.model || thumbnailConfig.imageModel).trim()
-  const width = options.width ?? thumbnailConfig.width
-  const height = options.height ?? thumbnailConfig.height
-  const seed = options.seed ?? stableSeedFromSlug(seriesSlug)
+  const { seriesSlug, chapterIds, titleText, signal } = input
 
-  const ctx = buildContext(seriesSlug)
+  const chapters = chapterIds
+    .map((id) => chaptersRepo.getChapter(id))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c))
+    .sort((a, b) => a.chapterNumber - b.chapterNumber)
+  if (chapters.length === 0) throw new Error('No chapters to build a thumbnail from.')
 
-  // Character appearance via Gemini vision — skipped silently on any failure:
-  // a missing hint means a slightly less-grounded prompt, not a failed thumbnail.
-  let appearance = ''
-  if (!options.promptOverride) {
-    try {
-      const chapterContext = loadChapterContext(seriesSlug)
-      const characters = castRepo.listCastMembersBySeries(seriesSlug)
-      const refPanelId = pickReferencePanel(chapterContext.forRef, characters)
-      const refPanel = refPanelId ? panelsRepo.getPanel(refPanelId) : undefined
-      // One live crop, for the one panel actually sent to the vision model.
-      const refPath = refPanel ? await panelCropFile(refPanel) : null
-      if (refPath) {
-        try {
-          appearance = await describeCharacterAppearance(refPath, characters, options.signal)
-        } finally {
-          await fsp.rm(refPath, { force: true }).catch(() => {})
-        }
-        if (appearance) {
-          ctx.contextText += `\nCharacter look (reference panel): ${appearance}`
-        }
-      }
-    } catch (err) {
-      console.warn(`[thumbnail] Character ref step skipped: ${err}`)
-    }
+  // 1. Digest: this span's narration + visual facts, nothing outside it.
+  const panelFacts = chapters.flatMap((c) => chapterPanelFacts(c.id, c.chapterNumber))
+  if (panelFacts.length === 0) {
+    throw new Error(
+      `Chapters ${chapters.map((c) => c.chapterNumber).join(', ')} have no narration or vision results yet — ` +
+        'run the pipeline through narration first.',
+    )
   }
-
-  const fingerprint = contentFingerprint({
-    contextText: ctx.contextText,
-    styleSuffix: thumbnailConfig.styleSuffix,
-    model,
-    seed,
-    width,
-    height,
-    appearance,
+  const digest = buildDigest({
+    seriesSlug,
+    series: seriesRepo.getSeries(seriesSlug),
+    characters: castRepo.listCastMembersBySeries(seriesSlug),
+    panels: panelFacts,
+    panelsPerChapter: thumbnailConfig.digestPanels,
   })
 
-  const series = seriesRepo.getSeries(seriesSlug)
-  if (!options.force && series?.thumbnailFingerprint === fingerprint && series.thumbnailAssetId) {
-    return {
-      skipped: true,
-      assetId: series.thumbnailAssetId,
-      style: '(unchanged)',
-      overlayCopy: {},
-      message: 'Thumbnail up to date (context unchanged). Pass force to regenerate.',
-    }
-  }
-
-  let styleStr: string
-  let overlayCopy: OverlayCopy
-  let finalPromptInput: { visualPrompt: string; negativeHints?: string; style?: VisualPromptOutputV2['style'] } | string
-
-  if (options.promptOverride) {
-    finalPromptInput = options.promptOverride
-    styleStr = '(override)'
-    overlayCopy = {}
-  } else {
-    const composed = await composeVisualPrompt(ctx, options.signal)
-    finalPromptInput = {
-      visualPrompt: composed.visual_prompt,
-      negativeHints: composed.negative_hints,
-      style: composed.style,
-    }
-    styleStr = composed.style
-    overlayCopy = composed.overlay_copy || {}
-  }
-
-  const finalPrompt = finalizePrompt(
-    finalPromptInput,
-    thumbnailConfig.styleSuffix,
-    appearance,
-    thumbnailConfig.maxUrlChars,
+  // 2. Pick the peak of THIS span, and which panels show it. Its own model and
+  //    thinking budget: this is a ranking judgement over the whole range, and
+  //    it is the one call that decides whether the thumbnail is about the right
+  //    thing at all. See thumbnailConfig.hookModel.
+  const promptModel = thumbnailConfig.promptModel || config.geminiVisionModel
+  const picker = new LLMService({
+    model: thumbnailConfig.hookModel,
+    thinkingLevel: thumbnailConfig.hookThinkingLevel as ThinkingLevel,
+    signal,
+    label: 'thumbnail:hook',
+  })
+  const pick = await picker.generateParsed(
+    `${PICK_HOOK_INSTRUCTIONS}\n\n--- CHAPTERS ---\n\n${digest}`,
+    HookPickSchema,
+    { accept: (v) => Boolean(v.hook.trim()) },
   )
+  // zod's `.default()` applies during parsing but `z.infer` still types the
+  // field as possibly-undefined — same known gap the vision and thumbnail
+  // compose steps both work around. Normalise once, here.
+  const beats = pick.beats ?? []
 
-  let imageBytes = await fetchThumbnailImageBytes(finalPrompt, { model, width, height, seed })
+  // Via the logger, NOT console.log: electron-log only mirrors what goes
+  // through it into userData/logs/main.log, so a console.log here is invisible
+  // the moment the dev console is gone — which is exactly when someone asks
+  // why the thumbnail sold the wrong moment. The per-chapter survey is logged
+  // too: it is the record of what the model considered before it chose.
+  log.info(
+    `[thumbnail] hook pick (${thumbnailConfig.hookModel}, thinking=${thumbnailConfig.hookThinkingLevel}) ` +
+      `over ${chapters.length} chapter(s) [${chapters.map((c) => c.chapterNumber).join(',')}]`,
+  )
+  for (const [i, peak] of (pick.chapterPeaks ?? []).entries()) {
+    const where = chapters[i] ? `ch${chapters[i].chapterNumber}` : `#${i + 1}`
+    log.info(`[thumbnail]   considered ${where}: ${peak}`)
+  }
+  log.info(`[thumbnail] chose: ${pick.hook}`)
+  for (const [i, beat] of beats.entries()) log.info(`[thumbnail]   beat ${i + 1}: ${beat}`)
+  log.info(`[thumbnail] panels: ${pick.panelRefs.join(', ') || 'none'} | reason: ${pick.reason ?? ''}`)
 
-  if (Object.values(overlayCopy).some((v) => v)) {
-    try {
-      imageBytes = await applyOverlay(imageBytes, styleStr, overlayCopy)
-    } catch (err) {
-      console.warn(`[thumbnail] Overlay compositing skipped: ${err}`)
-    }
+  // 3. Reference panels — cut live from the chapter raw image, no stored asset.
+  let refPanels = resolveRefPanels(pick.panelRefs, chapters, thumbnailConfig.refPanels)
+  if (refPanels.length === 0) {
+    // The pick named nothing resolvable. A middle panel of the last chapter is
+    // a poor reference but still real art from this span, which beats letting
+    // the image model invent the character from the text alone.
+    const fallback = panelsRepo.listPanelsByChapter(chapters[chapters.length - 1].id)
+    if (fallback.length > 0) refPanels = [fallback[Math.floor(fallback.length / 2)]]
+    log.warn(`[thumbnail] hook named no usable panel; falling back to ${refPanels.length} panel(s)`)
   }
 
-  const tmpPath = tmpFile('.png')
-  await fsp.writeFile(tmpPath, imageBytes)
-
+  const cropPaths: string[] = []
   try {
-    const oldAssetId = series?.thumbnailAssetId
-    await replaceAsset(oldAssetId, tmpPath, (newAssetId) => {
-      artifactsRepo.deleteByEntityAndRole('series', seriesSlug, 'thumbnail')
-      artifactsRepo.recordThumbnail(seriesSlug, newAssetId)
-      seriesRepo.updateSeries(seriesSlug, { thumbnailFingerprint: fingerprint })
-    })
-  } finally {
-    await fsp.rm(tmpPath, { force: true })
-  }
+    for (const panel of refPanels) {
+      const path = await panelCropFile(panel)
+      if (path) cropPaths.push(path)
+    }
+    const encoded = await Promise.all(cropPaths.map((p) => encodePanelImage(p)))
+    const refDataUrls = encoded.filter((e): e is NonNullable<typeof e> => Boolean(e)).map((e) => e.dataUrl)
 
-  const updated = seriesRepo.getSeries(seriesSlug)
-  return {
-    skipped: false,
-    assetId: updated?.thumbnailAssetId ?? undefined,
-    style: styleStr,
-    overlayCopy,
-    message: 'Thumbnail generated.',
+    // 4. Write the image prompt FROM the art, not from a template.
+    const titleForImage = (titleText.trim() || pick.title_text || '').trim()
+    const writer = new LLMService({ model: promptModel, signal, label: 'thumbnail:prompt' })
+    const parts: ContentPart[] = [
+      { type: 'text', text: buildImagePromptInstructions(pick.hook, beats, titleForImage) },
+      ...refDataUrls.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+    ]
+    const prompt = (await writer.generateWithContent(parts)).trim().replace(/^```[a-z]*\n?|```$/g, '').trim()
+    if (!prompt) throw new Error('The prompt writer returned nothing.')
+    log.info(`[thumbnail] prompt (${prompt.length} chars): ${prompt.slice(0, 200)}...`)
+
+    // 5. Whether the crops ALSO go to the image model is the identity-vs-style
+    //    trade-off documented on `thumbnailConfig.sendReferences`. With them,
+    //    face and wardrobe track the source closely but the rendering drifts
+    //    toward the source's own line work; without them, the character sheet
+    //    in the prompt is all the identity there is. The style override in the
+    //    prompt applies in both cases.
+    const bytes = await generateImage(prompt, {
+      references: thumbnailConfig.sendReferences ? refDataUrls : undefined,
+      signal,
+    })
+
+    return {
+      bytes,
+      hook: pick.hook,
+      prompt,
+      refPanelIds: refPanels.map((p) => p.id),
+    }
+  } finally {
+    for (const p of cropPaths) await fsp.rm(p, { force: true }).catch(() => {})
   }
+}
+
+/** Newest chapter of a series that actually has panels — the series card's span. */
+export function latestChapterIdWithPanels(seriesSlug: string): number | null {
+  const withPanels = chaptersRepo.listChaptersBySeries(seriesSlug).filter((c) => c.panelCount > 0)
+  if (withPanels.length === 0) return null
+  return withPanels.reduce((a, b) => (b.chapterNumber > a.chapterNumber ? b : a)).id
 }

@@ -5,6 +5,7 @@ import {
   Activity,
   Clapperboard,
   Compass,
+  FolderOpen,
   Library,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,6 +26,7 @@ type NavItem = {
 const PRIMARY: NavItem[] = [
   { href: '/home', label: 'Library', icon: Library, match: ['/home', '/library'] },
   { href: '/browse', label: 'Browse', icon: Compass, match: ['/browse'] },
+  { href: '/assets', label: 'Assets', icon: FolderOpen, match: ['/assets'] },
   { href: '/activity', label: 'Activity', icon: Activity, match: ['/activity'] },
 ]
 

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Clapperboard } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -51,6 +51,12 @@ export function ChapterHeader({
       <span className="text-xs text-muted-foreground">{chapter?.panelCount ?? 0} panels</span>
 
       <div className="ml-auto flex items-center gap-1">
+        <Button variant="outline" size="sm" asChild>
+          <Link href={`/library/editor?slug=${encodeURIComponent(slug)}&chapter=${chapterNumber}`}>
+            <Clapperboard className="size-4" />
+            Editor
+          </Link>
+        </Button>
         <Button variant="ghost" size="icon" asChild={hasPrev} disabled={!hasPrev} aria-label="Previous chapter">
           {hasPrev ? (
             <Link href={chapterHref(chapterNumber - 1)}>

@@ -8,7 +8,12 @@ import { getLatestArtifact } from '~/shared/db/repository/artifacts'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import { getSource } from '~/features/sources/registry'
 import { deleteAsset } from '~/shared/storage'
-import { replaceAsset } from '~/shared/storage/lifecycle'
+import { deleteChapterCascade } from '~/features/library/chapterMaintenance'
+import * as castRepo from '~/shared/db/repository/castMembers'
+import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
+import * as artifactsRepo from '~/shared/db/repository/artifacts'
+import * as jobsRepo from '~/shared/db/repository/jobs'
+import { detachAsset, replaceAsset } from '~/shared/storage/lifecycle'
 import type { Series } from '~/shared/db/schema'
 
 const seriesFields = {
@@ -67,18 +72,39 @@ export const seriesRouter = router({
   // main/features/video/videoRender.ts::renderEndCredits. One file per series, reused
   // across every chapter range's outro.
   setEndCredits: publicProcedure
-    .input(z.object({ slug: z.string(), filePath: z.string() }))
+    .input(
+      z.object({
+        slug: z.string(),
+        // Either a file to import, or something already in the asset library.
+        filePath: z.string().optional(),
+        assetId: z.string().optional(),
+      }),
+    )
     .mutation(async ({ input }) => {
       const series = requireSeries(input.slug)
-      await replaceAsset(series.endCreditsAssetId, input.filePath, (newAssetId) => {
-        seriesRepo.updateSeries(input.slug, { endCreditsAssetId: newAssetId })
-      })
+      if (input.assetId) {
+        await detachAsset(series.endCreditsAssetId)
+        seriesRepo.updateSeries(input.slug, { endCreditsAssetId: input.assetId })
+      } else if (input.filePath) {
+        // A file the user chose is theirs, not pipeline output — 'import' keeps
+        // the orphan sweep off it once it's detached.
+        await replaceAsset(
+          series.endCreditsAssetId,
+          input.filePath,
+          (newAssetId) => {
+            seriesRepo.updateSeries(input.slug, { endCreditsAssetId: newAssetId })
+          },
+          'import',
+        )
+      } else {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Pass a filePath or an assetId' })
+      }
       return withUrl(requireSeries(input.slug))
     }),
 
   removeEndCredits: publicProcedure.input(z.string()).mutation(async ({ input: slug }) => {
     const series = requireSeries(slug)
-    if (series.endCreditsAssetId) await deleteAsset(series.endCreditsAssetId)
+    await detachAsset(series.endCreditsAssetId)
     return withUrl(seriesRepo.updateSeries(slug, { endCreditsAssetId: null })!)
   }),
 
@@ -88,20 +114,89 @@ export const seriesRouter = router({
   // and a manual upload has no such provenance, so a later Regenerate must
   // not treat it as already up to date.
   setThumbnail: publicProcedure
-    .input(z.object({ slug: z.string(), filePath: z.string() }))
+    .input(
+      z.object({ slug: z.string(), filePath: z.string().optional(), assetId: z.string().optional() }),
+    )
     .mutation(async ({ input }) => {
       const series = requireSeries(input.slug)
-      await replaceAsset(series.thumbnailAssetId, input.filePath, (newAssetId) => {
-        seriesRepo.updateSeries(input.slug, { thumbnailAssetId: newAssetId, thumbnailFingerprint: null })
-      })
+      const clearFingerprint = { thumbnailFingerprint: null }
+      if (input.assetId) {
+        await detachAsset(series.thumbnailAssetId)
+        seriesRepo.updateSeries(input.slug, { thumbnailAssetId: input.assetId, ...clearFingerprint })
+      } else if (input.filePath) {
+        await replaceAsset(
+          series.thumbnailAssetId,
+          input.filePath,
+          (newAssetId) => {
+            seriesRepo.updateSeries(input.slug, { thumbnailAssetId: newAssetId, ...clearFingerprint })
+          },
+          'import',
+        )
+      } else {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Pass a filePath or an assetId' })
+      }
       return withUrl(requireSeries(input.slug))
     }),
 
   removeThumbnail: publicProcedure.input(z.string()).mutation(async ({ input: slug }) => {
     const series = requireSeries(slug)
-    if (series.thumbnailAssetId) await deleteAsset(series.thumbnailAssetId)
+    await detachAsset(series.thumbnailAssetId)
     return withUrl(seriesRepo.updateSeries(slug, { thumbnailAssetId: null, thumbnailFingerprint: null })!)
   }),
+
+  /**
+   * Deletes a series and everything under it: every chapter (via the same
+   * cascade `chapters.remove` uses), the cast registry and its reference
+   * images, chapter ranges and their videos, story state, artifacts, jobs, and
+   * the series' own thumbnail and end-credits assets.
+   *
+   * Irreversible and large, so the caller must echo the slug back in
+   * `confirmSlug` — the UI asks the user to type it, the same shape as
+   * GitHub's repository delete. That check lives here and not only in the
+   * renderer, because this is reachable from any tRPC caller.
+   *
+   * Rows are deleted before the assets they reference throughout, so an asset
+   * is never removed while something still FKs into it.
+   */
+  remove: publicProcedure
+    .input(z.object({ slug: z.string(), confirmSlug: z.string() }))
+    .mutation(async ({ input }) => {
+      const series = requireSeries(input.slug)
+      if (input.confirmSlug !== input.slug) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Confirmation did not match the series slug.',
+        })
+      }
+
+      for (const chapter of chaptersRepo.listChaptersBySeries(input.slug)) {
+        await deleteChapterCascade(chapter.id)
+      }
+
+      for (const range of chapterRangesRepo.listChapterRangesBySeries(input.slug)) {
+        chapterRangesRepo.deleteChapterRange(range.id)
+        if (range.videoAssetId) await deleteAsset(range.videoAssetId)
+        if (range.thumbnailAssetId) await deleteAsset(range.thumbnailAssetId)
+      }
+
+      for (const member of castRepo.listCastMembersBySeries(input.slug)) {
+        const assetIds = castRepo.listRefs(member.id).map((r) => r.assetId)
+        castRepo.deleteRefsByCastMember(member.id)
+        castRepo.deleteCastMember(member.id)
+        for (const assetId of assetIds) await deleteAsset(assetId)
+      }
+
+      // deleteStoryState, NOT clearStoryState: the latter is an upsert that
+      // leaves a live row whose series_slug still FKs into the series below.
+      storyStateRepo.deleteStoryState(input.slug)
+      artifactsRepo.deleteByEntity('series', input.slug)
+      jobsRepo.deleteByEntity('series', input.slug)
+
+      seriesRepo.deleteSeries(input.slug)
+      if (series.thumbnailAssetId) await deleteAsset(series.thumbnailAssetId)
+      if (series.endCreditsAssetId) await deleteAsset(series.endCreditsAssetId)
+      return true
+    }),
 
   syncChapters: publicProcedure
     .input(z.string())

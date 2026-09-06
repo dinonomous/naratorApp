@@ -9,7 +9,7 @@
  * phases in flight at once must not tread on each other's state.
  */
 import assert from 'node:assert/strict'
-import { createNarrationGraph, type TagInput } from '../main/features/narration/graph'
+import { clampToDisjointRanges, createNarrationGraph, type TagInput } from '../main/features/narration/graph'
 import { joinSegments, splitIntoSegments } from '../main/features/narration/prompts/narration'
 
 function stubLlm(opts: {
@@ -30,11 +30,6 @@ function stubLlm(opts: {
       },
     },
   }
-}
-
-/** castVerify is disabled in the graph; a throwing stub proves it stays unwired. */
-const castVerifyMustNotRun = async () => {
-  throw new Error('castVerify is disabled and must never be invoked')
 }
 
 const panelFacts: TagInput['panelFacts'] = [
@@ -58,7 +53,7 @@ function makeGraph(opts: { narrate: (p: string) => string; tag: (p: string) => u
   const { llm, calls } = stubLlm(opts)
   return {
     calls,
-    graph: createNarrationGraph({ narrate: llm, tag: llm }, castVerifyMustNotRun, new AbortController().signal, {}),
+    graph: createNarrationGraph({ narrate: llm, tag: llm }, new AbortController().signal, {}),
   }
 }
 
@@ -79,7 +74,7 @@ async function main() {
         return twoChunks as T
       },
     })
-    const g = createNarrationGraph({ narrate: mk('A'), tag: mk('B') }, castVerifyMustNotRun, new AbortController().signal, {})
+    const g = createNarrationGraph({ narrate: mk('A'), tag: mk('B') }, new AbortController().signal, {})
     const text = await g.narrate({ prompt: 'p' })
     await g.tag({ narratedText: text, expectedIds, openHooks: [], panelFacts })
     assert.deepEqual(seen, ['narrate:A', 'tag:B'], 'each phase must use its own llm')
@@ -207,6 +202,51 @@ async function main() {
     assert.equal(joinSegments(segs, 3, 1), '')
     assert.equal(joinSegments(segs, 1, 999), prose, 'an over-long range clamps to what exists')
     assert.equal(joinSegments([], 1, 1), '')
+  }
+
+  // Overlapping tag ranges are what made the finished video speak the same
+  // sentences twice; the clamp is the only thing standing between the model's
+  // answer and TTS.
+  {
+    const overlapping = [
+      { panel_id: 2, from: 3, to: 6 },
+      { panel_id: 1, from: 1, to: 4 },
+      { panel_id: 3, from: 5, to: 9 },
+    ]
+    const fixed = clampToDisjointRanges(overlapping)
+    assert.deepEqual(
+      fixed,
+      [
+        { panel_id: 1, from: 1, to: 4 },
+        { panel_id: 2, from: 5, to: 6 },
+        { panel_id: 3, from: 7, to: 9 },
+      ],
+      'ranges must come back in panel order, disjoint, never re-using a segment',
+    )
+
+    // A panel fully swallowed by an earlier range, and an explicit 0/0 cut,
+    // both drop out rather than repeating or emitting empty text.
+    assert.deepEqual(
+      clampToDisjointRanges([
+        { panel_id: 1, from: 1, to: 5 },
+        { panel_id: 2, from: 2, to: 4 },
+        { panel_id: 3, from: 0, to: 0 },
+        { panel_id: 4, from: 6, to: 6 },
+      ]),
+      [
+        { panel_id: 1, from: 1, to: 5 },
+        { panel_id: 4, from: 6, to: 6 },
+      ],
+    )
+
+    // Every segment a clamped set covers is covered exactly once.
+    const segs = splitIntoSegments('One thing happens, then another, and a third, before the end.')
+    const texts = clampToDisjointRanges([
+      { panel_id: 1, from: 1, to: 2 },
+      { panel_id: 2, from: 2, to: 3 },
+      { panel_id: 3, from: 3, to: segs.length },
+    ]).map((c) => joinSegments(segs, c.from!, c.to!))
+    assert.equal(new Set(texts).size, texts.length, 'no two panels may end up with the same text')
   }
 
   console.log('graph.check.ts: all assertions passed')

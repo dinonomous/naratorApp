@@ -10,6 +10,8 @@ import * as jobsRepo from '~/shared/db/repository/jobs'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
+import * as scenesRepo from '~/shared/db/repository/scenes'
+import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import * as storyStateRepo from '~/shared/db/repository/storyState'
 import { deleteAsset } from '~/shared/storage'
 
@@ -67,4 +69,44 @@ export async function clearDownstreamOutputs(
   for (const stage of STAGE_ORDER) {
     jobsRepo.createJob({ type: stage, entityType: 'chapter', entityId: String(chapterId) })
   }
+}
+
+/**
+ * Deletes one chapter and everything that hangs off it.
+ *
+ * Extracted from `chapters.remove` so `series.remove` reuses the exact same
+ * cascade instead of a second copy that drifts — a missed table here leaks rows
+ * that FK into a deleted parent, and a missed asset leaks a file the startup
+ * orphan sweep then deletes on its own schedule.
+ *
+ * Order is load-bearing throughout: results before panels, the chapter row
+ * before the assets it references, so nothing is ever deleted while a live row
+ * still points at it. `rebuildFullRecap` is deliberately NOT called here — a
+ * caller removing the whole series does not want the recap rebuilt N times on
+ * its way to deleting it.
+ */
+export async function deleteChapterCascade(chapterId: number): Promise<void> {
+  const chapter = chaptersRepo.getChapter(chapterId)
+  if (!chapter) return
+
+  for (const panel of panelsRepo.listPanelsByChapter(chapterId)) {
+    await clearPanelResults(panel.id)
+    // jobs.entityType includes 'panel' (panel_narration_refresh). No FK holds
+    // these, so leaving them behind does not block the delete — it just leaves
+    // Activity showing jobs for panels that no longer exist.
+    jobsRepo.deleteByEntity('panel', String(panel.id))
+    panelsRepo.deletePanel(panel.id)
+  }
+  scenesRepo.deleteByChapter(chapterId)
+  chapterSummariesRepo.deleteByChapter(chapterId)
+  // Placed SFX/ambience go with the chapter. Their assets are freed here
+  // rather than left to the startup orphan sweep, same as the video below.
+  for (const layer of audioLayersRepo.deleteByChapter(chapterId)) {
+    await deleteAsset(layer.assetId)
+  }
+  artifactsRepo.deleteByEntity('chapter', String(chapterId))
+  jobsRepo.deleteByEntity('chapter', String(chapterId))
+  chaptersRepo.deleteChapter(chapterId)
+  if (chapter.videoAssetId) await deleteAsset(chapter.videoAssetId)
+  if (chapter.rawImageAssetId) await deleteAsset(chapter.rawImageAssetId)
 }

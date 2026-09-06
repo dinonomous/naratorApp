@@ -130,8 +130,11 @@ export function CharactersSection({
               <CharacterCard
                 key={c.id}
                 character={c}
+                others={characters.filter((o) => o.id !== c.id)}
+                seriesSlug={seriesSlug}
                 onUpdated={onChanged}
                 onDeleted={onChanged}
+                onChanged={onChanged}
               />
             ))}
           </div>

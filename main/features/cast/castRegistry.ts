@@ -39,7 +39,7 @@ const FACE_MARGIN = 0.12
  *   Replace keeps a bad guess self-correcting.
  * - `'add'` — keep existing references and append this one. For a human
  *   deliberately covering another angle or a later art style, where several
- *   references measurably tighten matching (cv-character-id PLAN.md, Phase 0).
+ *   references measurably tighten matching (see cast_members.centroid in schema.ts).
  *
  * So: automated writes replace, human writes add. Callers must opt in to `'add'`.
  */
@@ -52,6 +52,17 @@ export async function upsertCharacterFace(input: {
   firstSeenChapter?: number
   firstSeenPanel?: number
   mode?: 'replace' | 'add'
+  /**
+   * Attach to THIS identity, whatever `name` says.
+   *
+   * Set it whenever the face vector has already decided who this is. Without
+   * it identity is resolved from the name string, which is how a nickname
+   * ("Michael" for a member enrolled as "Mickey") forked a second member for a
+   * face already in the gallery — see `cast_members.aliases`. When the name
+   * differs from the identity's canonical one it is recorded as an alias
+   * rather than creating anything.
+   */
+  castMemberId?: number
   /** Provenance for the reference — art drifts across a long series. */
   chapterNumber?: number
   label?: string
@@ -68,10 +79,18 @@ export async function upsertCharacterFace(input: {
     .resize(FACE_REFERENCE_SIZE, FACE_REFERENCE_SIZE, { fit: 'cover' })
     .jpeg()
     .toFile(cropPath)
-  const asset = await importFile(cropPath)
+  const asset = await importFile(cropPath, 'generated')
 
-  let member = castRepo.getCastMemberByName(input.seriesSlug, input.name)
+  // Identity first, name second. An explicit id wins; otherwise the name is
+  // resolved through aliases too, so a known face called something new joins
+  // the existing member instead of forking a duplicate.
+  let member = input.castMemberId
+    ? castRepo.getCastMember(input.castMemberId)
+    : castRepo.findByNameOrAlias(input.seriesSlug, input.name)
   if (member) {
+    if (castRepo.addAlias(member.id, input.name)) {
+      console.log(`[Cast Registry] "${input.name}" recorded as an alias of "${member.name}"`)
+    }
     if (input.description !== undefined) {
       member = castRepo.updateCastMember(member.id, { description: input.description })!
     }

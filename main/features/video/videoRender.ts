@@ -2,54 +2,66 @@ import fsp from 'fs/promises'
 import path from 'path'
 import { videoEncodeSettings } from '~/core/config'
 import { tmpFile } from '~/shared/storage'
-import { probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
-import { FPS, OUT_H, OUT_W, kenBurnsExpr, type TrimBbox } from './kenBurnsGeometry'
+import { CONCURRENT_FFMPEG_FLAGS, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
+import type { RawImage } from '~/shared/media/rawImage'
+import { FPS, OUT_H, OUT_W } from './kenBurnsGeometry'
+import { sceneExpr, transitionFilter, type SceneSpec } from './scene'
 import { renderKenBurnsLayers } from './kenBurnsRender'
 
 /**
  * ffmpeg evaluates the filter-graph expressions itself at render time — treat
  * these strings as literal, not as arithmetic to re-derive. See
  * kenBurnsGeometry.ts's header.
+ *
+ * **These clips are encoded on the CPU on purpose. Hardware encoding does not
+ * help this workload and was measured, not assumed:**
+ *
+ *  - The encode is nearly free. One 5s 1080p24 clip takes 1.74s with the filter
+ *    graph alone (`-f null -`) and 1.71-1.80s with libx264 on the end. There is
+ *    no encode cost to offload.
+ *  - `h264_vaapi` measured 1.85s against libx264's 1.80s — slower, because the
+ *    software filter graph has to `hwupload` every frame, and larger output at
+ *    the same nominal quality.
+ *  - The real cost is `scale=eval=frame` (1.53s of the 1.74s): the Ken Burns
+ *    zoom re-scales the foreground on every frame from an expression in `t`.
+ *    No ffmpeg GPU scaler takes a per-frame expression — `scale_vaapi`,
+ *    `scale_cuda` and `scale_vulkan` take fixed sizes, and `libplacebo`'s `w`/
+ *    `h` expressions reject `t` and `n` outright (verified: "Error when
+ *    evaluating the expression"), because it evaluates them once at config time.
+ *
+ * So the win here was thread pinning, not hardware: see CONCURRENT_FFMPEG_FLAGS.
+ * Revisit only if the effect stops needing per-frame scaling.
  */
 
 export interface PanelClipSpec {
-  imagePath: string
+  /** The panel's own pixels. Decoded, not a file: the layer renderer's first act is to resample them. */
+  image: RawImage
+  /** What this clip looks like — see scene.ts. The editor's monitor draws from the same spec. */
+  scene: SceneSpec
   audioPath: string
   audioDurationSeconds: number
-  direction: 'left-right' | 'right-left'
   pause: number
-  zoomDirection: 'in' | 'out'
-  emotion: string // already Ken-Burns-normalized (see main/features/video/video.ts)
   audioFadeInS: number
   audioFadeOutS: number
-  trimBbox: TrimBbox | null
-  crossfadeDur: number
   outputPath: string
 }
 
 /** Renders one panel clip to `spec.outputPath` via a single ffmpeg invocation. */
 export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
-  const bgPath = tmpFile('.png')
-  const fgPath = tmpFile('.png')
+  // .tiff, not .png — see LAYER_FORMAT in kenBurnsRender.ts.
+  const bgPath = tmpFile('.tiff')
+  const fgPath = tmpFile('.tiff')
   try {
-    const geo = await renderKenBurnsLayers(
-      spec.imagePath,
-      spec.emotion,
-      spec.zoomDirection,
-      spec.trimBbox,
-      bgPath,
-      fgPath,
-    )
+    await renderKenBurnsLayers(spec.image, spec.scene, bgPath, fgPath)
 
-    const duration = Math.max(0.05, spec.pause + spec.audioDurationSeconds)
-    const expr = kenBurnsExpr(geo, spec.direction, duration)
+    const duration = spec.scene.duration
+    const expr = sceneExpr(spec.scene)
 
     let filterComplex =
       `[1:v]scale=w='${expr.w}':h='${expr.h}':eval=frame:flags=lanczos[fgscaled];` +
       `[0:v][fgscaled]overlay=x='${expr.x}':y='${expr.y}':eval=frame`
-    if (spec.crossfadeDur > 0) {
-      filterComplex += `,fade=t=in:st=0:d=${spec.crossfadeDur}`
-    }
+    const fade = transitionFilter(spec.scene)
+    if (fade) filterComplex += `,${fade}`
     filterComplex += '[outv]'
 
     const afParts: string[] = []
@@ -63,6 +75,7 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
     const { preset, crf } = videoEncodeSettings()
     const args = [
       '-y',
+      ...CONCURRENT_FFMPEG_FLAGS,
       '-loop',
       '1',
       '-t',
@@ -109,6 +122,50 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
     await fsp.rm(bgPath, { force: true })
     await fsp.rm(fgPath, { force: true })
   }
+}
+
+/**
+ * Sums the chapter's audio layers (SFX, ambience — see audioMix.ts) onto an
+ * already-rendered chapter video.
+ *
+ * The video stream is COPIED, never re-encoded: layers change nothing about the
+ * picture, and re-compressing 7 minutes of 1080p to add a two-second sound
+ * would be the most expensive no-op in the pipeline. Only the audio is decoded,
+ * mixed and re-encoded, which takes seconds — the same trick, and the same
+ * reasoning, as `alignAudioForConcat`.
+ */
+export async function mixAudioLayers(
+  chapterVideoPath: string,
+  layerPaths: string[],
+  filterGraph: string,
+  outputPath: string,
+): Promise<void> {
+  await runFfmpeg([
+    '-y',
+    '-hide_banner',
+    '-v',
+    'error',
+    '-i',
+    chapterVideoPath,
+    ...layerPaths.flatMap((p) => ['-i', p]),
+    '-filter_complex',
+    filterGraph,
+    '-map',
+    '0:v',
+    '-map',
+    '[aout]',
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    // amix runs to its longest input; the picture decides where the file ends.
+    '-shortest',
+    '-movflags',
+    '+faststart',
+    outputPath,
+  ])
 }
 
 /**

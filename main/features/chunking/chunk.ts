@@ -1,15 +1,8 @@
 import sharp from 'sharp'
 import { getYoloPool } from '~/ml/workerPool'
 import { chunkerConfig } from '~/core/config'
-import {
-  computeLetterbox,
-  decodeYoloOutput,
-  standardNms,
-  globalNms,
-  findGaps,
-  type Box,
-  type RawBox,
-} from '~/shared/media/panelGeometry'
+import { globalNms, findGaps, type Box, type RawBox, type ScoredBox } from '~/shared/media/panelGeometry'
+import { decodeImage } from '~/shared/media/rawImage'
 import { clearPanelResults } from '~/features/library/chapterMaintenance'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as scenesRepo from '~/shared/db/repository/scenes'
@@ -27,7 +20,12 @@ import { resolvePath } from '~/shared/storage'
 const ULTRALYTICS_DEFAULT_IOU = 0.7
 
 /** */
-async function slidingWindowDetect(imagePath: string, imgWidth: number, imgHeight: number): Promise<RawBox[]> {
+async function slidingWindowDetect(
+  imagePath: string,
+  imgWidth: number,
+  imgHeight: number,
+  options: { signal?: AbortSignal; onProgress?: (current: number, total: number, message?: string) => void } = {},
+): Promise<RawBox[]> {
   const pool = getYoloPool()
   const windowH = chunkerConfig.yoloWindowHeight
   const stride = chunkerConfig.yoloStride
@@ -36,18 +34,22 @@ async function slidingWindowDetect(imagePath: string, imgWidth: number, imgHeigh
 
   let y = 0
   while (y < imgHeight) {
+    if (options.signal?.aborted) throw new Error('cancelled')
     const yEnd = Math.min(y + windowH, imgHeight)
     const winH = yEnd - y
     if (winH < 64) break
 
-    const windowBuffer = await sharp(imagePath)
-      .extract({ left: 0, top: y, width: imgWidth, height: winH })
-      .toBuffer()
+    // Pixels scanned, not panels found — the panel count doesn't exist until
+    // the sweep is over, and this loop IS the minutes the stage takes.
+    options.onProgress?.(y, imgHeight, `scanning ${Math.round((y / imgHeight) * 100)}%`)
 
-    const output = await pool.run({ imageBuffer: windowBuffer, imgsz: chunkerConfig.yoloImgsz })
-    const letterbox = computeLetterbox(imgWidth, winH, chunkerConfig.yoloImgsz)
-    const decoded = decodeYoloOutput(output, letterbox, chunkerConfig.yoloConf)
-    const survivors = standardNms(decoded, ULTRALYTICS_DEFAULT_IOU)
+    const image = await decodeImage(imagePath, { left: 0, top: y, width: imgWidth, height: winH })
+    const survivors: ScoredBox[] = await pool.run({
+      image,
+      imgsz: chunkerConfig.yoloImgsz,
+      confThresh: chunkerConfig.yoloConf,
+      iouThresh: ULTRALYTICS_DEFAULT_IOU,
+    })
 
     for (const box of survivors) {
       const y1Global = box.y1 + y
@@ -156,12 +158,15 @@ async function fillUncoveredRegions(
 }
 
 /** Sliding window → global NMS → gap fallback → reading order. */
-export async function detectPanels(imagePath: string): Promise<{ panels: Box[]; width: number; height: number }> {
+export async function detectPanels(
+  imagePath: string,
+  options: { signal?: AbortSignal; onProgress?: (current: number, total: number, message?: string) => void } = {},
+): Promise<{ panels: Box[]; width: number; height: number }> {
   const meta = await sharp(imagePath).metadata()
   const width = meta.width ?? 0
   const height = meta.height ?? 0
 
-  const rawBoxes = await slidingWindowDetect(imagePath, width, height)
+  const rawBoxes = await slidingWindowDetect(imagePath, width, height, options)
   let panels = globalNms(rawBoxes, chunkerConfig.yoloIosThresh, chunkerConfig.yoloIouThresh)
   panels = await fillUncoveredRegions(imagePath, width, height, panels)
 
@@ -189,6 +194,10 @@ async function clearExistingPanels(chapterId: number): Promise<void> {
 export async function runChunkStage(
   seriesSlug: string,
   chapterNumber: number,
+  options: {
+    signal?: AbortSignal
+    onProgress?: (current: number, total: number, message?: string) => void
+  } = {},
 ): Promise<{ panelCount: number }> {
   const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
   if (!chapter) throw new Error(`No such chapter: ${seriesSlug} #${chapterNumber}`)
@@ -207,7 +216,7 @@ export async function runChunkStage(
       await clearExistingPanels(chapter.id)
     }
 
-    const { panels, width: imgWidth, height: imgHeight } = await detectPanels(rawImagePath)
+    const { panels, width: imgWidth, height: imgHeight } = await detectPanels(rawImagePath, options)
     const scene = scenesRepo.getOrCreateDefaultScene(chapter.id)
 
     const newPanels = []

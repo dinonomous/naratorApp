@@ -1,0 +1,1 @@
+ALTER TABLE `assets` ADD `origin` text DEFAULT 'generated' NOT NULL;

@@ -16,6 +16,9 @@ interface VisionFacts extends VisionPanelFacts {
   panelDbId: number
 }
 
+/** Above this share of unusable panels the chapter is not worth narrating. */
+const MAX_FAILED_PANEL_SHARE = 0.25
+
 function placeholderFacts(panelDbId: number, panelIndex: number, reason: string): VisionFacts {
   return {
     panelDbId,
@@ -129,6 +132,7 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
 
   const batchSize = config.panelVisionBatchSize
   let prevSnapshots: string[] = []
+  let failedPanels = 0
 
   for (let i = 0; i < panels.length; i += batchSize) {
     if (ctx.signal.aborted) throw new Error('cancelled')
@@ -158,7 +162,10 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
       prevSnapshots.join('\n'),
       batchInfo[0].panelId === 1,
     )
-    for (const pf of facts) writeVisionResult(pf)
+    for (const pf of facts) {
+      writeVisionResult(pf)
+      if (pf.extractionFailed) failedPanels++
+    }
 
     // Rolling context for the next batch: one snapshot per panel, one batch deep.
     prevSnapshots = [...prevSnapshots, ...facts.map(formatPanelSnapshot)].slice(-batchSize)
@@ -167,5 +174,22 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     ctx.onProgress?.(processedCount, panels.length, `${processedCount}/${panels.length} panels`)
   }
 
-  console.log(`[Vision Stage] Completed vision stage for ${ctx.seriesSlug} #${ctx.chapterNumber}`)
+  // A failed panel is not a gap, it is a LIE the narrator is handed: its facts
+  // read "[Analysis Failed]", and narrate fills the silence by inventing or by
+  // re-telling the panel before it. That is invisible at the end of the run —
+  // the stage says done, the chapter is simply bad — so past a threshold this
+  // fails loudly instead. Swapping VISION_MODEL for one that can't hold the
+  // image+schema request is exactly the case this catches.
+  const failedShare = failedPanels / panels.length
+  console.log(
+    `[Vision Stage] Completed vision stage for ${ctx.seriesSlug} #${ctx.chapterNumber} ` +
+      `(${failedPanels}/${panels.length} panels failed extraction, model ${config.geminiVisionModel})`,
+  )
+  if (failedShare > MAX_FAILED_PANEL_SHARE) {
+    throw new Error(
+      `Vision failed on ${failedPanels} of ${panels.length} panels (${Math.round(failedShare * 100)}%) ` +
+        `using "${config.geminiVisionModel}". Narrating from that would produce invented text — ` +
+        'check the model can take images with a JSON schema, then re-run this stage.',
+    )
+  }
 }

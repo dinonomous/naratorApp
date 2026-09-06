@@ -25,3 +25,11 @@ export function updateSeries(
     .returning()
     .get()
 }
+
+/**
+ * Row delete only. Every child row and asset must already be gone — see
+ * `series.remove`, which is the only intended caller.
+ */
+export function deleteSeries(slug: string): void {
+  getDb().delete(series).where(eq(series.slug, slug)).run()
+}

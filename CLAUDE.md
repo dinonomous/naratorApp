@@ -30,7 +30,7 @@ pnpm db:generate  # generate a Drizzle SQL migration from main/shared/db/schema.
 ## Layout
 
 `main/` is organized **feature-first**, not layer-first. A "feature" here is a pipeline stage
-(vision, narration, tts, video, thumbnail) plus everything that stage owns: its prompts, its
+(vision, narration, tts, music, video, thumbnail) plus everything that stage owns: its prompts, its
 byte-level helpers, its tRPC router. The old layer-first tree (`llm/`, `media/`, `pipeline/stages/`)
 meant one feature was scattered across five folders — narration alone lived in eleven files under
 five parents. Everything for a stage now sits in one directory.
@@ -73,6 +73,46 @@ main/
     cast/             # castEnroll.ts, castRegistry.ts, characterRef.ts, prompts.ts, router.ts
     tts/              # tts.ts, ttsSynth.ts, ttsText.ts
     video/            # video.ts, videoRender.ts, kenBurns{Geometry,Render}.ts, outro.ts, prompts/
+                      # scene.ts   — THE shared look of a clip (movement/background/transition).
+                      #   Two backends consume it and nothing else: sharp+ffmpeg here, and the
+                      #   editor's canvas monitor (renderer/components/editor/previewCompositor).
+                      #   Pure + import-free-ish so the renderer can value-import it; new
+                      #   background/transition kinds are added here first. checks/scene.check.ts
+                      #   proves the two backends agree frame for frame.
+                      # clipPlan.ts — which panels become clips, in what order, for how long.
+                      # audioMix.ts — the chapter's SFX/ambience layers, placed in ABSOLUTE
+                      #   chapter seconds so a sound may cross a cut. Same two-backend shape as
+                      #   scene.ts: `mixFilterGraph` for ffmpeg (one post-concat pass, video
+                      #   stream-copied), `layersAt` for the editor's <audio> scheduling.
+                      # chapterPlan.ts — the chapter's clip plan read from the DB, no synthesis.
+                      #   What a tRPC handler (and the music stage) may call; video.ts's
+                      #   collectValidPanels is the render's version and re-synthesizes missing
+                      #   audio on the way.
+                      # router.ts   — audioLayers CRUD (the editor writes here).
+    music/            # the `music` pipeline STAGE: background music chosen from emotion tags
+                      # music.config.ts — every tuning number (cue length, fades, target bed
+                      #   loudness, the energy formula). Same role PACING has for narration:
+                      #   calibration arrived at by listening, kept in one reviewed file.
+                      # measure.ts  — pure: parses ffmpeg's report, and turns it into the two
+                      #   numbers that matter — `energy` (0-1, compared against narration's own
+                      #   intensity) and `bedGain` (from measured LUFS, so a -8 LUFS master and a
+                      #   -26 LUFS ambient piece land at the same audible level).
+                      # analysis.ts — ONE ffmpeg pass per file (silencedetect + astats +
+                      #   loudnorm's json), cached in `music_analysis` forever: an asset's bytes
+                      #   never change, so only a MUSIC_ANALYZER_VERSION bump re-measures.
+                      # musicPlan.ts — which track plays under which stretch. Consecutive panels
+                      #   sharing an emotion are ONE cue; a cue below `minCueSeconds` is absorbed
+                      #   into its longer neighbour, so a chapter that flickers between moods
+                      #   doesn't restart the bed nine times a minute. Then: start past the
+                      #   file's lead-in, loop when the cue outlasts it, gain from its loudness.
+                      #   `ChooseTracks` is the seam a model chooser drops into later — it sees
+                      #   every run at once, and nothing downstream of it changes.
+                      # musicStage.ts — scoreChapter(): the ONE path both the stage and the
+                      #   editor's Score button take. Replaces its own beds (`music_emotion` set)
+                      #   and never touches a hand-placed sound. The stage sits AFTER tts in
+                      #   STAGE_ORDER because a cue is placed in absolute chapter seconds, and
+                      #   those only exist once the panels have been voiced.
+                      # router.ts   — music.* : the library (tag/untag), score, clear.
     thumbnail/        # thumbnail.ts, prompts.ts, styles.ts, overlay.ts, pollinationsClient.ts, router.ts
     library/          # chapterMaintenance.ts + routers/{series,chapters,chapterRanges,panels,files}.ts
     sources/          # scraper adapters (webtoons, mangadex) + puppeteer/shared helpers + router.ts
@@ -90,6 +130,8 @@ main/
     system.ts         # system/demo router (no domain of its own)
 renderer/             # Next.js UI
   pages/              # _app, _document (dark by default), home, library, activity, settings
+                      # assets.tsx — the asset manager: every stored file, its size, and what
+                      #   still points at it (usage from repository/assetUsage.ts).
   components/ui/      # shadcn/ui components
   lib/utils.ts        # cn() helper
   lib/trpc.ts         # getTrpc() — lazy typed tRPC client (see IPC gotcha)
@@ -169,7 +211,31 @@ loads media by **URL, never over IPC** (no serializing big files).
   electron-store so it can be relocated later. Assets are sharded by id.
 - **Import:** renderer passes a *path* (from a dialog or `window.native.getPathForFile(file)`)
   to `getTrpc().files.import.mutate(path)`; main copies it in atomically and records an
-  `assets` row. Router: `files.pick | files.import | files.list | files.remove`.
+  `assets` row. Router: `files.pick | files.import | files.library | files.remove | files.reveal`.
+- **`assets.origin` decides who may delete a file.** `generated` is pipeline output owned by
+  whatever row references it — the startup sweep reclaims it once nothing does. `import` is a
+  file the USER chose, and survives having no references at all. That split is what makes the
+  Assets page a library rather than a list of leftovers: an imported music bed sitting unplaced
+  is not garbage. `importFile()` defaults to `import` because that is the safe direction (a
+  wrong `import` merely lingers; a wrong `generated` is deleted); `replaceAsset()` defaults to
+  `generated` since its callers are renders. Detaching media from a series goes through
+  `detachAsset()`, which deletes the bytes only when the app made them.
+- **A file becomes music by being tagged.** `music_tracks` maps an imported audio asset to a
+  narration emotion (many-to-many: one track can serve two moods, one mood can have several
+  tracks, which the scorer rotates through). An untagged sound is an SFX the user places by
+  hand. Tagging is the only input the scorer takes, and `audio_layers.music_emotion` is what
+  marks a row as its output — that split is what makes re-scoring replace beds while leaving
+  hand-placed sounds untouched. The emotion set is narration's `EMOTIONS`, not a second list.
+- **`music_analysis` is a MEASUREMENT, not a reference.** One row per asset, written by
+  `features/music/analysis.ts`. It is deliberately absent from `assetUsage.ts` and the sweep —
+  an untagged track would otherwise read as "in use" forever — but it holds an FK, so
+  `deleteAsset()` clears it first or deleting a measured track fails. Measured once at tagging
+  time (verified: a bed lands at -30.09 LUFS against a -30 target, from a track mastered at
+  -17.15), which is why one hardcoded gain could never work.
+- **Who points at an asset is derived, never stored.** `repository/assetUsage.ts` rebuilds it
+  from the owning columns — deliberately the SAME set `sweepOrphanedAssets()` reads, so "the
+  manager says unused" and "the sweep says garbage" cannot disagree. Adding a new asset FK means
+  adding it to BOTH (checks/db.check.ts pins this).
 - **Serve:** `main/shared/storage/server.ts` runs a `127.0.0.1` http server with a
   per-launch token; `asset.url` (e.g. `http://127.0.0.1:<port>/media/<id>?t=…`) goes
   straight into `<img>/<audio>/<video>`. Supports HTTP range for seeking.
@@ -206,7 +272,12 @@ loads media by **URL, never over IPC** (no serializing big files).
 - **`@babel/runtime-corejs3` is pinned to v7 on purpose.** Nextron's main bundle requires the
   v7 subpath layout; v8 restructured its exports and breaks the build. Do not bump to v8.
 - **Stale `renderer/.next` cache** can make `next dev` serve an old page and hide your changes.
-  If the running UI doesn't match the code, `rm -rf renderer/.next` and restart.
+  If the running UI doesn't match the code, `rm -rf renderer/.next` and restart. **Running
+  `next build renderer` by hand is a reliable way to cause this**: `renderer/next.config.js`
+  picks `distDir` from `NODE_ENV`, and the build writes production artefacts into `.next`
+  anyway (setting `NODE_ENV=production` yourself does not stop it) — after which `next dev`
+  serves 404s for pages it can no longer find. Typecheck with `pnpm typecheck`; if you must
+  build, stop dev first and `rm -rf renderer/.next` afterwards.
 - **`pnpm build` does NOT typecheck main.** Nextron compiles the main process with esbuild
   (types stripped, not checked). Run `pnpm typecheck` to catch main-process type errors.
 - **`@langchain/*` packages share one `@langchain/core` and pin it tightly.** `@langchain/openai`

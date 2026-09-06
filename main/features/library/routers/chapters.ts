@@ -8,12 +8,13 @@ import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as jobsRepo from '~/shared/db/repository/jobs'
-import { clearPanelResults, clearDownstreamOutputs } from '../chapterMaintenance'
+import { clearPanelResults, clearDownstreamOutputs, deleteChapterCascade } from '../chapterMaintenance'
 import { rebuildFullRecap } from '~/features/video/video'
 import { scrapeChapter } from '~/features/sources'
-import { runChunkStage } from '~/features/chunking/chunk'
+import { startChunkRun } from '~/pipeline/jobRunner'
 import { deleteAsset, importFile } from '~/shared/storage'
-import { mediaUrlOrNull } from '~/shared/storage/server'
+import { chapterPreviewUrl, mediaUrlOrNull } from '~/shared/storage/server'
+import { chapterRawSize } from '~/shared/media/panelImage'
 import type { Chapter } from '~/shared/db/schema'
 
 /** Attaches resolved media URLs + the latest generated chapter summary — same pattern as files.ts's `withUrl`. */
@@ -69,11 +70,32 @@ export const chaptersRouter = router({
       return { ...result, chapter: withUrl(requireChapter(result.chapterId)) }
     }),
 
-  // Runs the chunk stage (YOLO panel detection) for a chapter that already
-  // has a raw image. Not part of `STAGE_ORDER`/`pipeline.run`.
+  // Runs the chunk stage (YOLO panel detection) for a chapter that already has
+  // a raw image. Backgrounded like every other stage — it is minutes of sliding-
+  // window inference, and awaiting it here meant one tRPC call held open with no
+  // progress and no cancel. Still not part of `STAGE_ORDER`/`pipeline.run`: a
+  // re-chunk deletes every panel, so it is never resumed into automatically.
   runChunk: publicProcedure
     .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
-    .mutation(({ input }) => runChunkStage(input.seriesSlug, input.chapterNumber)),
+    .mutation(({ input }) => ({ runId: startChunkRun(input.seriesSlug, input.chapterNumber) })),
+
+  /**
+   * What the bbox canvas loads instead of the raw strip: a downscaled JPEG plus
+   * the raw image's TRUE size. Panel bboxes stay in raw coordinates — the
+   * canvas maps them against `width`/`height`, not against the preview's own
+   * pixels — so a box dragged over the preview is still written back in the
+   * space every other consumer reads.
+   *
+   * Its own query rather than a field on `chapters.get`: the size comes from
+   * reading the image header, and the chapter list has no use for it.
+   */
+  preview: publicProcedure.input(z.number()).query(async ({ input: chapterId }) => {
+    const chapter = requireChapter(chapterId)
+    if (!chapter.rawImageAssetId) return null
+    const size = await chapterRawSize(chapterId)
+    if (!size) return null
+    return { url: chapterPreviewUrl(chapterId, chapter.rawImageAssetId), ...size }
+  }),
 
   list: publicProcedure
     .input(z.string())
@@ -124,19 +146,7 @@ export const chaptersRouter = router({
    */
   remove: publicProcedure.input(z.number()).mutation(async ({ input: chapterId }) => {
     const chapter = requireChapter(chapterId)
-    for (const panel of panelsRepo.listPanelsByChapter(chapterId)) {
-      await clearPanelResults(panel.id)
-      panelsRepo.deletePanel(panel.id)
-    }
-    scenesRepo.deleteByChapter(chapterId)
-    chapterSummariesRepo.deleteByChapter(chapterId)
-    artifactsRepo.deleteByEntity('chapter', String(chapterId))
-    jobsRepo.deleteByEntity('chapter', String(chapterId))
-    // Delete the chapter row itself before its own referenced assets — same
-    // "clear the reference before deleting what it points to" rule as above.
-    chaptersRepo.deleteChapter(chapterId)
-    if (chapter.videoAssetId) await deleteAsset(chapter.videoAssetId)
-    if (chapter.rawImageAssetId) await deleteAsset(chapter.rawImageAssetId)
+    await deleteChapterCascade(chapterId)
     for (const emptied of chapterRangesRepo.removeChapterFromRanges(chapter.seriesSlug, chapterId)) {
       chapterRangesRepo.deleteChapterRange(emptied.id)
       if (emptied.videoAssetId) await deleteAsset(emptied.videoAssetId)

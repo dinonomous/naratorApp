@@ -8,6 +8,8 @@ import { charactersRouter } from '~/features/cast/router'
 import { panelsRouter } from '~/features/library/routers/panels'
 import { narrationRouter } from '~/features/narration/router'
 import { thumbnailRouter } from '~/features/thumbnail/router'
+import { videoRouter } from '~/features/video/router'
+import { musicRouter } from '~/features/music/router'
 import { pipelineRouter } from '~/pipeline/routers/pipeline'
 import { scrapersRouter } from '~/features/sources/router'
 import { jobsRouter } from '~/pipeline/routers/jobs'
@@ -26,6 +28,8 @@ export const appRouter = router({
   panels: panelsRouter,
   narration: narrationRouter,
   thumbnail: thumbnailRouter,
+  video: videoRouter,
+  music: musicRouter,
   pipeline: pipelineRouter,
   scrapers: scrapersRouter,
   jobs: jobsRouter,

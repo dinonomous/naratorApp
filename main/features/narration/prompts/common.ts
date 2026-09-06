@@ -137,6 +137,16 @@ remark about a question the viewer never heard. A wry line only works if the mom
   story does, as something learned.
 - Never write "unknown", "someone" or "a man" as a person. A figure who never returns doesn't need a
   name at all — narrate the action without naming its subject.
+- Name a person ONCE per scene, then pronoun or role tag. While the setting holds and the same
+  people are on screen, the viewer has not forgotten who is who — a full name on every panel of one
+  batch is the single most common tell of machine narration. Re-name only when the scene cuts, a new
+  person enters, or a pronoun would land on the wrong person, and then prefer the short form
+  ("Angelini", "the father") over the full title.
+- Several people of the same gender in one scene does NOT license naming them all every line. That
+  is the normal case, not the exception. A pronoun resolves against the sentence before it: once a
+  line has established whose turn it is, "he" is unambiguous until someone else acts. Reach for the
+  name at the point the subject actually CHANGES, and give the others a role tag ("the boy", "the
+  head maid", "the cousin"). Four names in one sentence is the failure this rule exists for.
 
 ━━ REGISTER — MATCH THE SOURCE, NEVER LAUNDER IT ━━
 Narrate in the register the story is written in. When a character is crude, blunt or profane, carry
@@ -281,10 +291,16 @@ Five questions. Answer them against what you actually wrote, not against what yo
 4. Read any three consecutive lines aloud. If each one restarts from its own subject with nothing
    carrying over, join them with what actually connects them — so, by then, which is when, before,
    until. Plenty of your lines should not stand alone.
-5. Every recurring person: did you call them the SAME thing in every line of this batch, and the same
-   thing the previous narration called them? If one line uses a name and another falls back to
-   clothing or a role, that is one person becoming two. Pick the strongest identifier and apply it
-   everywhere, including panels whose own facts never repeated it.
+5. Count how many times each person's NAME appears in your batch. Past twice for anyone, you are
+   writing a police report. Keep the first mention, then he/she/they or a role tag ("the boy", "the
+   father", "the head maid") for every later one — you name someone again only where a pronoun
+   would genuinely point at the wrong person. Two men in one beat is not automatically that: whose
+   line it is usually resolves from the sentence before, and the panel is on screen showing them.
+   The panel facts repeat the full name on every line because that is their job, not yours; a
+   sentence like "Adam asks if Mikey is certain Gabriel was in the library when Julia sounded the
+   alarm" is four names in one breath and unlistenable.
+   Consistency is the OTHER half of this: whatever you first called someone, that is the name — do
+   not switch to their clothing, their title, or a second name for the same person mid-batch.
 Fix whatever the answers expose.
 
 Last of all: does any sentence you wrote appear in these instructions? Those are shapes, not
@@ -305,9 +321,10 @@ const ACTIVE_PERSON_BLOCKS: Record<string, string> = {
   third: `━━ ACTIVE PERSON (this series) ━━
 Third person throughout the chapter, never first or second. Name each character once per scene,
 then she/he/they or a role tag on every later mention in that scene. Only reach for the full name
-again when a pronoun would genuinely be ambiguous (two same-gender characters active in the same
-beat) — and even then drop the title ("Angelini," not "Mr. Angelini" twice) or use a short role tag
-("the father," "her employer"). Repeating the full name by habit is the failure mode here.`,
+again at the point the subject CHANGES and a pronoun would land on the wrong person — a crowded
+scene of same-gender characters is not itself that case, since each pronoun resolves against the
+line before it. Even then, drop the title ("Angelini," not "Mr. Angelini" twice) or use a short
+role tag ("the father," "her employer"). Repeating the full name by habit is the failure mode here.`,
   first: `━━ ACTIVE PERSON (this series) ━━
 First person throughout the entire chapter. The narrator IS the POV character. Never switch to
 third or second, and never switch mid-chapter — this is locked for the whole series.`,

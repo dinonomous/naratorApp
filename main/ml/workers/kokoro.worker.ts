@@ -1,5 +1,6 @@
 import { workerData } from 'piscina'
-import { InferenceSession, Tensor } from 'onnxruntime-node'
+import { Tensor, type InferenceSession } from 'onnxruntime-node'
+import { createSession, type SessionTuning } from '../session'
 import { phonemize as rawPhonemize } from 'phonemizer'
 import { readNpz, type NpyArray } from '../npz'
 import vocab from '../kokoroVocab.json'
@@ -23,7 +24,11 @@ import vocab from '../kokoroVocab.json'
  *    manga narration should essentially never hit it.
  */
 
-const { modelPath, voicesPath } = workerData as { modelPath: string; voicesPath: string }
+const { modelPath, voicesPath, tuning } = workerData as {
+  modelPath: string
+  voicesPath: string
+  tuning: SessionTuning
+}
 
 const MAX_PHONEME_LENGTH = 510
 const SAMPLE_RATE = 24000
@@ -36,9 +41,7 @@ const CHUNK_GAP_SAMPLES = Math.round(0.2 * SAMPLE_RATE) // 200ms between long-te
 
 let sessionPromise: Promise<InferenceSession> | undefined
 function getSession(): Promise<InferenceSession> {
-  if (!sessionPromise) {
-    sessionPromise = InferenceSession.create(modelPath, { executionProviders: ['cpu'] })
-  }
+  if (!sessionPromise) sessionPromise = createSession(modelPath, 'kokoro', tuning)
   return sessionPromise
 }
 

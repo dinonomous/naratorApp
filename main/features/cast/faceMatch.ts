@@ -1,33 +1,28 @@
-import sharp from 'sharp'
-import { getFaceDetectorPool } from '~/ml/workerPool'
-import { computeLetterbox, decodeYoloOutput, expandBox, standardNms } from '~/shared/media/panelGeometry'
-import { panelCropBuffer } from '~/shared/media/panelImage'
+import { castConfig } from '~/core/config'
+import { getFaceDetectorPool, runCastInference } from '~/ml/workerPool'
+import { expandBox, type Box, type ScoredBox } from '~/shared/media/panelGeometry'
+import { cropRaw, type RawImage } from '~/shared/media/rawImage'
+import { panelCropRaw } from '~/shared/media/panelImage'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
-import { EMBEDDING_MODEL, embedFaceImage } from './faceEmbedding'
+import { EMBEDDING_MODEL, embedFaces } from './faceEmbedding'
 import { fromBlob, matchAgainstGallery, type GalleryEntry, type Match } from './faceVector'
-import type { Box } from '~/shared/media/panelGeometry'
-import type { Panel } from '~/shared/db/schema'
 
 /**
  * Reads the vectors faceEmbedding.ts writes: finds faces in a panel and names
  * them against the enrolled cast.
  *
  * Everything here was measured on 42 hand-verified faces across 18 chapters
- * before it was written — see cv-character-id/PLAN.md. The two findings that
- * shape this file: matching happens on *centred* vectors (raw cosine barely
- * separates identities), and acceptance is decided by the gap to the runner-up,
- * not by absolute similarity.
+ * before it was written. The two findings that shape this file: matching
+ * happens on *centred* vectors (raw cosine barely separates identities), and
+ * acceptance is decided by the gap to the runner-up, not by absolute similarity.
+ *
+ * Detection and encoding are the expensive half and produce `DetectedFace`;
+ * naming one is pure vector math against a gallery. They are separate so a
+ * re-identification against a grown gallery can reuse cached embeddings and
+ * skip the models entirely — see castIdentify.ts.
  */
-
-/** yolov8x6_animeface is a P6 model trained at 1280; 640 halves its small-face recall. */
-const FACE_IMGSZ = 1280
-const FACE_CONF = 0.5
-const FACE_IOU = 0.5
-
-/** Detectors hug the face; hair carries identity. Measured better than 0.12. */
-const FACE_MARGIN = 0.28
 
 /**
  * Minimum best-vs-runner-up margin to put a name on a face.
@@ -44,7 +39,15 @@ const FACE_MARGIN = 0.28
  */
 export const MIN_GAP = 0.15
 
-export type FaceMatch = Match & {
+/** A face found in a panel, with the vector to name it by — null when it was too small to be worth encoding. */
+export interface DetectedFace {
+  /** Margin-expanded, in the panel crop's own pixel space. */
+  box: Box
+  detectConf: number
+  embedding: Float32Array | null
+}
+
+export type FaceMatch = Partial<Match> & {
   box: Box
   detectConf: number
 }
@@ -81,18 +84,62 @@ export function loadGallery(seriesSlug: string): Gallery | null {
 }
 
 /** Face boxes in the panel image's own pixel space. */
-export async function detectFaces(panelImage: Buffer): Promise<{ box: Box; conf: number }[]> {
-  const meta = await sharp(panelImage).metadata()
-  const letterbox = computeLetterbox(meta.width ?? 0, meta.height ?? 0, FACE_IMGSZ)
-  const output = await getFaceDetectorPool().run({ imageBuffer: panelImage, imgsz: FACE_IMGSZ })
-  const boxes = standardNms(decodeYoloOutput(output, letterbox, FACE_CONF), FACE_IOU)
-  return boxes.map((b) => ({ box: { x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 }, conf: b.conf }))
+async function detectFaces(panelImage: RawImage): Promise<ScoredBox[]> {
+  return runCastInference<ScoredBox[]>(getFaceDetectorPool(), {
+    image: panelImage,
+    imgsz: castConfig.faceImgsz,
+    confThresh: castConfig.faceConf,
+    iouThresh: castConfig.faceIou,
+  })
 }
 
 /**
- * Identify every face in one panel. Empty array when the panel has no faces;
- * throws when the gallery isn't usable, so a caller can't mistake "nothing
- * matched" for "nothing to match against".
+ * The model half: every face in one panel, expanded and encoded. Faces under
+ * `minFacePx` keep their box but get no vector — they stay visible as detected
+ * boxes and can never be named, which is the right answer for a crowd face
+ * that would otherwise reach the encoder as a 20px smudge upscaled to 224.
+ */
+export async function detectAndEmbedFaces(panelImage: RawImage): Promise<DetectedFace[]> {
+  const boxes = await detectFaces(panelImage)
+  const faces: DetectedFace[] = []
+  const toEncode: { index: number; crop: RawImage }[] = []
+
+  for (const face of boxes) {
+    const box = expandBox(face, castConfig.faceMargin, panelImage.width, panelImage.height)
+    const crop = cropRaw(panelImage, {
+      left: box.x1,
+      top: box.y1,
+      width: box.x2 - box.x1,
+      height: box.y2 - box.y1,
+    })
+    if (!crop) continue
+
+    faces.push({ box, detectConf: face.conf, embedding: null })
+    if (Math.min(crop.width, crop.height) >= castConfig.minFacePx) {
+      toEncode.push({ index: faces.length - 1, crop })
+    }
+  }
+
+  // One batched pass for the whole panel: the encoder's batch dimension is
+  // dynamic and 8 crops together cost a quarter of 8 crops one at a time.
+  const vectors = await embedFaces(toEncode.map((t) => t.crop))
+  toEncode.forEach((t, i) => {
+    faces[t.index].embedding = vectors[i]
+  })
+  return faces
+}
+
+/** Names an already-encoded face. An unencoded one stays a box with no verdict. */
+export function nameFace(face: DetectedFace, gallery: Gallery): FaceMatch {
+  const base = { box: face.box, detectConf: face.detectConf }
+  if (!face.embedding) return base
+  return { ...base, ...matchAgainstGallery(face.embedding, gallery.entries, gallery.mean, MIN_GAP) }
+}
+
+/**
+ * Identify every face in one panel — the renderer's single-panel path. Empty
+ * array when the panel has no faces; throws when the gallery isn't usable, so a
+ * caller can't mistake "nothing matched" for "nothing to match against".
  */
 export async function identifyPanel(panelId: number): Promise<FaceMatch[]> {
   const panel = panelsRepo.getPanel(panelId)
@@ -107,37 +154,8 @@ export async function identifyPanel(panelId: number): Promise<FaceMatch[]> {
       `No usable face gallery for "${seriesSlug}" — needs 2+ members with centroids from ${EMBEDDING_MODEL}. Run characters.refreshEmbeddings.`,
     )
   }
-  return identifyPanelRow(panel, gallery)
-}
 
-/**
- * Same work as `identifyPanel`, with the gallery supplied by the caller — the
- * castId stage loads it once per chapter instead of re-reading and re-decoding
- * every member's centroid for each of ~60 panels.
- */
-export async function identifyPanelRow(panel: Panel, gallery: Gallery): Promise<FaceMatch[]> {
-  const panelImage = await panelCropBuffer(panel)
-  if (!panelImage) return []
-
-  const meta = await sharp(panelImage).metadata()
-  const width = meta.width ?? 0
-  const height = meta.height ?? 0
-
-  const results: FaceMatch[] = []
-  for (const face of await detectFaces(panelImage)) {
-    const e = expandBox(face.box, FACE_MARGIN, width, height)
-    const left = Math.round(e.x1)
-    const top = Math.round(e.y1)
-    const w = Math.round(e.x2) - left
-    const h = Math.round(e.y2) - top
-    if (w <= 0 || h <= 0) continue
-
-    const crop = await sharp(panelImage).extract({ left, top, width: w, height: h }).png().toBuffer()
-    results.push({
-      box: e,
-      detectConf: face.conf,
-      ...matchAgainstGallery(await embedFaceImage(crop), gallery.entries, gallery.mean, MIN_GAP),
-    })
-  }
-  return results
+  const image = await panelCropRaw(panel)
+  if (!image) return []
+  return (await detectAndEmbedFaces(image)).map((face) => nameFace(face, gallery))
 }

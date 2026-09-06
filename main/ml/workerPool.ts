@@ -1,23 +1,29 @@
 import path from 'path'
 import Piscina from 'piscina'
 import { modelPath } from './onnx'
-import { config } from '~/core/config'
+import { runSerialized } from './inferenceQueue'
+import { config, castConfig } from '~/core/config'
 
 let yoloPool: Piscina | undefined
 let faceDetectorPool: Piscina | undefined
+let faceEmbedPool: Piscina | undefined
 let kokoroPool: Piscina | undefined
+
+function workerFile(name: string): string {
+  return path.join(__dirname, 'ml', 'workers', name)
+}
 
 /**
  * Sliding-window panel detection is one sequential loop over windows for a
- * single chapter — not a
- * parallel hot path, so one worker thread is enough. It still runs off the
- * main thread so a big chapter's inference loop never blocks tRPC/IPC.
+ * single chapter — not a parallel hot path, so one worker thread is enough. It
+ * still runs off the main thread so a big chapter's inference loop never blocks
+ * tRPC/IPC.
  */
 export function getYoloPool(): Piscina {
   if (!yoloPool) {
     yoloPool = new Piscina({
-      filename: path.join(__dirname, 'ml', 'workers', 'yolo.worker.js'),
-      workerData: { modelPath: modelPath('best.onnx') },
+      filename: workerFile('yolo.worker.js'),
+      workerData: { modelPath: modelPath('best.onnx'), label: 'panel-detector' },
       maxThreads: 1,
     })
   }
@@ -34,29 +40,57 @@ export function getYoloPool(): Piscina {
  * Separate pool rather than a shared one because the two models differ in size
  * (390MB vs 80MB) and input resolution (1280 vs 512); one session per pool keeps
  * each loaded only when its stage actually runs.
+ *
+ * Still one thread, deliberately. A second would mean a second 390MB session
+ * and, on the GPU providers, two clients contending for one device; the
+ * concurrency that pays here is the caller queueing the next panel's crop while
+ * this one runs (see castIdentify.ts), not more sessions.
  */
 export function getFaceDetectorPool(): Piscina {
   if (!faceDetectorPool) {
     faceDetectorPool = new Piscina({
-      filename: path.join(__dirname, 'ml', 'workers', 'yolo.worker.js'),
-      workerData: { modelPath: modelPath('anime-face-detector.onnx') },
+      filename: workerFile('yolo.worker.js'),
+      workerData: {
+        modelPath: modelPath('anime-face-detector.onnx'),
+        label: 'face-detector',
+        tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
+      },
       maxThreads: 1,
     })
   }
   return faceDetectorPool
 }
 
+/** CLIP vision tower for cast face embeddings. One session; calls are batched rather than fanned out. */
+export function getFaceEmbedPool(): Piscina {
+  if (!faceEmbedPool) {
+    faceEmbedPool = new Piscina({
+      filename: workerFile('clip.worker.js'),
+      workerData: {
+        modelPath: modelPath('vision_model.onnx'),
+        tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
+      },
+      maxThreads: 1,
+    })
+  }
+  return faceEmbedPool
+}
+
 /**
  * Synthesizes several panels concurrently. Each worker loads its own Kokoro
- * session (threads can't share JS objects), so keep this pool small.
+ * session (threads can't share JS objects), but ORT memory-maps the weights, so
+ * the pool costs far less than its size suggests — 8 sessions measured at
+ * 1.51GB RSS against 1.48GB for 4. That is what makes a wide pool of
+ * single-threaded sessions the right shape here rather than a narrow one.
  */
 export function getKokoroPool(): Piscina {
   if (!kokoroPool) {
     kokoroPool = new Piscina({
-      filename: path.join(__dirname, 'ml', 'workers', 'kokoro.worker.js'),
+      filename: workerFile('kokoro.worker.js'),
       workerData: {
         modelPath: modelPath('kokoro-v1.0.onnx'),
         voicesPath: modelPath('voices-v1.0.bin'),
+        tuning: { providers: config.ttsExecutionProviders, intraOpNumThreads: 1 },
       },
       maxThreads: config.ttsParallelWorkers,
     })
@@ -64,11 +98,16 @@ export function getKokoroPool(): Piscina {
   return kokoroPool
 }
 
-/**
+/** Cast inference is serialized process-wide — see main/ml/inferenceQueue.ts for why. */
+export function runCastInference<T>(pool: Piscina, task: unknown): Promise<T> {
+  return runSerialized<T>(pool, task, castConfig.gpuBreathMs)
+}
+
 /** Call on app quit so no worker thread (and its loaded ONNX session) outlives the app. */
 export async function shutdownWorkerPools(): Promise<void> {
-  await Promise.all([yoloPool?.destroy(), faceDetectorPool?.destroy(), kokoroPool?.destroy()])
+  await Promise.all([yoloPool?.destroy(), faceDetectorPool?.destroy(), faceEmbedPool?.destroy(), kokoroPool?.destroy()])
   yoloPool = undefined
   faceDetectorPool = undefined
+  faceEmbedPool = undefined
   kokoroPool = undefined
 }

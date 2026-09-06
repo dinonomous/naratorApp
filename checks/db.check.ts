@@ -25,6 +25,18 @@ import * as stateRepo from '../main/shared/db/repository/storyState'
 import * as visionRepo from '../main/shared/db/repository/visionResults'
 import * as narrationRepo from '../main/shared/db/repository/narrationResults'
 import * as audioRepo from '../main/shared/db/repository/audioResults'
+import * as seriesRepo from '../main/shared/db/repository/series'
+import * as chaptersRepo from '../main/shared/db/repository/chapters'
+import * as panelsRepo from '../main/shared/db/repository/panels'
+import * as scenesRepo from '../main/shared/db/repository/scenes'
+import * as facesRepo from '../main/shared/db/repository/panelFaces'
+import * as rangesRepo from '../main/shared/db/repository/chapterRanges'
+import * as artifactsRepo from '../main/shared/db/repository/artifacts'
+import * as jobsRepo from '../main/shared/db/repository/jobs'
+import * as audioLayersRepo from '../main/shared/db/repository/audioLayers'
+import * as musicRepo from '../main/shared/db/repository/musicTracks'
+import * as musicAnalysisRepo from '../main/shared/db/repository/musicAnalysis'
+import { listAssetUsage } from '../main/shared/db/repository/assetUsage'
 
 /**
  * Walks up from the compiled location to find `drizzle/`. Resolved rather than
@@ -99,6 +111,121 @@ assert.deepEqual(named(castRepo.listCastMembersOnPanels('s', [20])), ['Unseen'])
 assert.deepEqual(named(castRepo.listCastMembersOnPanels('other', [10])), ['Rose'], 'series-scoped')
 assert.deepEqual(castRepo.listCastMembersOnPanels('s', []), [], 'no panels -> no query, no rows')
 assert.deepEqual(castRepo.listCastMembersOnPanels('s', [13]), [], 'panel with no faces')
+
+// ── identity resolution by name OR alias ───────────────────────────────────
+// The duplicate-character bug: a model returning a nickname ("Michael" for a
+// member enrolled as "Mickey") missed `getCastMemberByName` and the caller then
+// created a SECOND member for a face already in the gallery. Only a name string
+// was ever consulted, never the face. `Niccolo (Nico)` / `Valentine (Val)` in
+// the live registry are that bug, worked around by hand.
+assert.equal(castRepo.getCastMemberByName('s', 'Michael'), undefined, 'precondition: no such canonical name')
+assert.ok(castRepo.addAlias(1, 'Michael'), 'first alias is recorded')
+assert.equal(castRepo.addAlias(1, 'Michael'), false, 'duplicate alias is a no-op')
+assert.equal(castRepo.addAlias(1, 'rose'), false, 'canonical name is not re-added as an alias')
+assert.equal(castRepo.addAlias(1, '   '), false, 'blank alias rejected')
+
+assert.equal(castRepo.findByNameOrAlias('s', 'Michael')?.id, 1, 'alias resolves to the identity')
+assert.equal(castRepo.findByNameOrAlias('s', 'MICHAEL')?.id, 1, 'alias match is case-insensitive')
+assert.equal(castRepo.findByNameOrAlias('s', 'Rose')?.id, 1, 'canonical name still resolves')
+assert.equal(castRepo.findByNameOrAlias('s', 'Nobody'), undefined, 'unknown name resolves to nothing')
+// Series scoping must survive the alias path, or one series' nickname could
+// silently claim another series' character.
+assert.equal(castRepo.findByNameOrAlias('other', 'Michael'), undefined, 'aliases are series-scoped')
+assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(1)!), ['Michael'])
+
+// A malformed column must degrade to "no aliases", never throw: identity
+// lookup runs on every enrolment and one bad row cannot break the registry.
+sqlite.exec(`UPDATE cast_members SET aliases='not json' WHERE id=2`)
+assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), [], 'malformed aliases parse as empty')
+assert.equal(castRepo.findByNameOrAlias('s', 'Kaito')?.id, 2, 'canonical lookup survives a bad alias blob')
+sqlite.exec(`UPDATE cast_members SET aliases='{"a":1}' WHERE id=2`)
+assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), [], 'non-array JSON parses as empty')
+sqlite.exec(`UPDATE cast_members SET aliases='["ok",5,null]' WHERE id=2`)
+assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-string entries dropped')
+
+// ── series delete cascade ──────────────────────────────────────────────────
+// Deleting a series has to empty sixteen tables in an order no FK is violated
+// in, and this database has `foreign_keys = ON` (line above), so a missed table
+// fails here exactly as it did in the app: "FOREIGN KEY constraint failed".
+//
+// The bug this was written for: `series.remove` called `clearStoryState`, which
+// goes through `putStoryState` — an UPSERT. It reset the row instead of
+// removing it, so story_state.series_slug still pointed at the series.
+{
+  const seriesSlug = 'cascade-test'
+  sqlite.exec(`
+    INSERT INTO assets (id,kind,mime,size,rel_path) VALUES
+      ('a-thumb','image','image/png',1,'a'),('a-raw','image','image/png',1,'b'),
+      ('a-vid','video','video/mp4',1,'c'),('a-face','image','image/jpeg',1,'d'),
+      ('a-range','video','video/mp4',1,'e');
+    INSERT INTO series (slug,title,thumbnail_asset_id) VALUES ('${seriesSlug}','X','a-thumb');
+    INSERT INTO chapters (id,series_slug,chapter_number,raw_image_asset_id,video_asset_id)
+      VALUES (900,'${seriesSlug}',1,'a-raw','a-vid');
+    INSERT INTO scenes (id,chapter_id,scene_index) VALUES (900,900,0);
+    INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (900,900,900,0);
+    INSERT INTO vision_results (id,panel_id,scene) VALUES (900,900,'s');
+    INSERT INTO narration_results (id,panel_id,text) VALUES (900,900,'n');
+    INSERT INTO audio_results (id,panel_id,narration_result_id,duration_seconds)
+      VALUES (900,900,900,1.0);
+    INSERT INTO panel_faces (id,panel_id,x1,y1,x2,y2,name) VALUES (900,900,0,0,1,1,'Ghost');
+    INSERT INTO chapter_summaries (id,chapter_id,type,text) VALUES (900,900,'detailed','t');
+    INSERT INTO cast_members (id,series_slug,name) VALUES (900,'${seriesSlug}','Ghost');
+    INSERT INTO cast_member_refs (id,cast_member_id,asset_id,label,chapter_number)
+      VALUES (900,900,'a-face','face',1);
+    INSERT INTO chapter_ranges (id,series_slug,label,chapter_ids_json,video_asset_id)
+      VALUES (900,'${seriesSlug}','R','[900]','a-range');
+    INSERT INTO story_state (series_slug,state_json,version) VALUES ('${seriesSlug}','{}',1);
+    INSERT INTO jobs (id,type,entity_type,entity_id,status) VALUES
+      (900,'vision','chapter','900','done'),
+      (901,'panel_narration_refresh','panel','900','done'),
+      (902,'thumbnail','series','${seriesSlug}','done');
+    INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
+      VALUES (900,'series','${seriesSlug}','thumbnail','a-thumb');
+  `)
+
+  // The same order series.remove uses, minus the fs-only asset deletion.
+  for (const panel of panelsRepo.listPanelsByChapter(900)) {
+    visionRepo.deleteByPanel(panel.id)
+    facesRepo.deleteByPanel(panel.id)
+    audioRepo.deleteByPanel(panel.id)
+    narrationRepo.deleteByPanel(panel.id)
+    jobsRepo.deleteByEntity('panel', String(panel.id))
+    panelsRepo.deletePanel(panel.id)
+  }
+  scenesRepo.deleteByChapter(900)
+  summaryRepo.deleteByChapter(900)
+  artifactsRepo.deleteByEntity('chapter', '900')
+  jobsRepo.deleteByEntity('chapter', '900')
+  chaptersRepo.deleteChapter(900)
+  rangesRepo.deleteChapterRange(900)
+  castRepo.deleteRefsByCastMember(900)
+  castRepo.deleteCastMember(900)
+  stateRepo.deleteStoryState(seriesSlug)
+  artifactsRepo.deleteByEntity('series', seriesSlug)
+  jobsRepo.deleteByEntity('series', seriesSlug)
+
+  // The row this whole block exists for. Throws on a missed table.
+  assert.doesNotThrow(
+    () => seriesRepo.deleteSeries(seriesSlug),
+    'deleting the series must not violate a foreign key',
+  )
+
+  const left = (t: string) =>
+    (sqlite.prepare(`SELECT count(*) n FROM ${t} WHERE rowid >= 900`).get() as { n: number }).n
+  for (const t of [
+    'chapters', 'scenes', 'panels', 'vision_results', 'narration_results',
+    'audio_results', 'panel_faces', 'chapter_summaries', 'cast_members',
+    'cast_member_refs', 'chapter_ranges', 'jobs', 'artifacts',
+  ])
+    assert.equal(left(t), 0, `${t} still has rows after the series was deleted`)
+
+  assert.equal(
+    (sqlite.prepare(`SELECT count(*) n FROM story_state WHERE series_slug = ?`).get(seriesSlug) as { n: number }).n,
+    0,
+    'story_state row survived — clearStoryState resets, deleteStoryState removes',
+  )
+  assert.equal(seriesRepo.getSeries(seriesSlug), undefined)
+}
 
 // ── chapter summaries ──────────────────────────────────────────────────────
 sqlite.exec(`
@@ -202,6 +329,151 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
     0,
     'a skipped panel must lose its previous line, not silently keep it',
   )
+}
+
+// ── Asset usage, and the invariant the asset manager depends on ───────────
+//
+// `listAssetUsage()` must see exactly the references `sweepOrphanedAssets()`
+// sees. If the manager thinks a file is unused while the sweep protects it, the
+// user deletes it and leaves a dangling FK; if it thinks a file is used while
+// the sweep reclaims it, the file vanishes under them.
+{
+  sqlite.exec(`
+    INSERT INTO assets (id,kind,mime,size,rel_path,origin) VALUES
+      ('u-thumb','image','image/png',1,'ut','generated'),
+      ('u-raw','image','image/png',1,'ur','generated'),
+      ('u-vid','video','video/mp4',1,'uv','generated'),
+      ('u-face','image','image/jpeg',1,'uf','generated'),
+      ('u-outro','video','video/mp4',1,'uo','import'),
+      ('u-music','audio','audio/wav',1,'um','import'),
+      ('u-recap','video','video/mp4',1,'up','generated'),
+      ('u-loose','video','video/mp4',1,'ul','generated');
+    INSERT INTO series (slug,title,thumbnail_asset_id,end_credits_asset_id)
+      VALUES ('usage','U','u-thumb','u-outro');
+    INSERT INTO chapters (id,series_slug,chapter_number,raw_image_asset_id,video_asset_id)
+      VALUES (950,'usage',7,'u-raw','u-vid');
+    INSERT INTO cast_members (id,series_slug,name) VALUES (950,'usage','Rin');
+    INSERT INTO cast_member_refs (id,cast_member_id,asset_id,label,chapter_number)
+      VALUES (950,950,'u-face','face',7);
+    INSERT INTO audio_layers (id,chapter_id,asset_id,start_seconds,gain,track)
+      VALUES (950,950,'u-music',3.5,1,0);
+    INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
+      VALUES (950,'series','usage','full_recap','u-recap');
+  `)
+
+  const usage = listAssetUsage()
+  const labels = (id: string) => (usage.get(id) ?? []).map((u) => u.label)
+
+  assert.deepEqual(labels('u-vid'), ['Chapter 7 video'])
+  assert.deepEqual(labels('u-raw'), ['Chapter 7 raw image'])
+  assert.deepEqual(labels('u-thumb'), ['Series thumbnail'])
+  assert.deepEqual(labels('u-outro'), ['End credits'])
+  assert.deepEqual(labels('u-face'), ['Rin reference'])
+  assert.deepEqual(labels('u-music'), ['Sound on chapter 7'])
+  assert.deepEqual(labels('u-recap'), ['Full recap'], 'a recap lives only in artifacts')
+  assert.deepEqual(labels('u-loose'), [], 'nothing points at this one')
+
+  // Chapter/series context has to come through, or the manager cannot link
+  // a file back to where it is used.
+  const [musicUse] = usage.get('u-music')!
+  assert.equal(musicUse.chapterNumber, 7)
+  assert.equal(musicUse.seriesSlug, 'usage')
+
+  // An artifact row that MIRRORS a column already counted must not double up.
+  sqlite.exec(`INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
+               VALUES (951,'chapter','950','chapter_video','u-vid')`)
+  assert.deepEqual(
+    listAssetUsage().get('u-vid')!.map((u) => u.label),
+    ['Chapter 7 video'],
+    'a chapter video is both a column and an artifact — it must be listed once',
+  )
+
+  // ...but an asset held ONLY by an artifact still counts as used, because the
+  // sweep counts it. This is the case that would otherwise read as "unused".
+  sqlite.exec(`INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
+               VALUES (952,'series','usage','thumbnail','u-loose')`)
+  assert.equal(
+    listAssetUsage().get('u-loose')?.length,
+    1,
+    'an artifact-only reference must still register, or the manager offers to delete it',
+  )
+}
+
+// ── The music library and re-scoring ──────────────────────────────────────
+//
+// Scoring replaces the chapter's beds. The rows it must NOT touch are the
+// sounds a person placed — losing those to a re-score is unrecoverable work.
+{
+  sqlite.exec(`
+    INSERT INTO assets (id,kind,mime,size,rel_path,origin) VALUES
+      ('m-dark','audio','audio/mp3',1,'md','import'),
+      ('m-warm','audio','audio/mp3',1,'mw','import');
+    INSERT INTO audio_layers (id,chapter_id,asset_id,start_seconds,gain,track)
+      VALUES (960,950,'u-music',12,1,0);
+    INSERT INTO audio_layers (id,chapter_id,asset_id,start_seconds,gain,track,music_emotion,clip_seconds,fade_seconds)
+      VALUES (961,950,'m-dark',0,0.18,1,'tension',40,1.5);
+  `)
+
+  assert.deepEqual(
+    audioLayersRepo.listManualByChapter(950).map((l) => l.id),
+    [950, 960],
+    'a hand-placed sound is one with no emotion on it',
+  )
+
+  const removed = audioLayersRepo.deleteMusicByChapter(950)
+  assert.deepEqual(removed.map((l) => l.id), [961], 'only generated beds are replaced')
+  assert.equal(removed[0].clipSeconds, 40)
+  assert.equal(removed[0].fadeSeconds, 1.5)
+  assert.deepEqual(
+    audioLayersRepo.listByChapter(950).map((l) => l.id),
+    [950, 960],
+    're-scoring must leave hand-placed sounds exactly where they were',
+  )
+
+  // Tagging the same mood twice is one entry, or the scorer's rotation would
+  // hand that track out twice as often for no reason the user asked for.
+  musicRepo.upsertMusicTrack({ assetId: 'm-dark', emotion: 'tension' })
+  musicRepo.upsertMusicTrack({ assetId: 'm-dark', emotion: 'tension' })
+  musicRepo.upsertMusicTrack({ assetId: 'm-dark', emotion: 'sadness' })
+  assert.equal(musicRepo.listMusicTracksByAsset('m-dark').length, 2, 'one file, two moods')
+  assert.equal(musicRepo.countByAsset('m-dark'), 2)
+
+  // A tagged track is a REFERENCE even with no bed placed anywhere. Miss this
+  // and the manager offers to delete music the library still lists (the same
+  // set sweepOrphanedAssets reads — see the invariant above).
+  assert.deepEqual(
+    (listAssetUsage().get('m-dark') ?? []).map((u) => u.label).sort(),
+    ['Music — sadness', 'Music — tension'],
+  )
+
+  musicRepo.deleteMusicTrack('m-dark', 'sadness')
+  assert.equal(musicRepo.countByAsset('m-dark'), 1, 'untagging drops one mood, not the file')
+
+  // An analysis is a MEASUREMENT of a file, not a claim on it. If it counted as
+  // a use, an untagged track would read as "in use" forever and could never be
+  // deleted from the manager; if the FK were left dangling on delete, removing
+  // a measured track would fail outright. So: invisible to usage, and cleared
+  // by `deleteAsset` (storage/index.ts) before the asset row goes.
+  musicAnalysisRepo.upsertMusicAnalysis({
+    assetId: 'm-warm',
+    durationSeconds: 180,
+    loudnessLufs: -12.5,
+    energy: 0.7,
+    leadInSeconds: 1.5,
+    tailSeconds: 2,
+  })
+  assert.equal(musicAnalysisRepo.getMusicAnalysis('m-warm')?.loudnessLufs, -12.5)
+  assert.deepEqual(listAssetUsage().get('m-warm'), undefined, 'a measurement is not a reference')
+
+  // Re-measuring replaces rather than accumulating.
+  musicAnalysisRepo.upsertMusicAnalysis({ assetId: 'm-warm', loudnessLufs: -20, analyzerVersion: 2 })
+  assert.equal(musicAnalysisRepo.getMusicAnalysis('m-warm')?.loudnessLufs, -20)
+  assert.equal(musicAnalysisRepo.getMusicAnalysis('m-warm')?.analyzerVersion, 2)
+  assert.equal(musicAnalysisRepo.listMusicAnalysis(['m-warm', 'm-dark']).size, 1, 'one statement, only the rows that exist')
+
+  musicAnalysisRepo.deleteMusicAnalysis('m-warm')
+  assert.equal(musicAnalysisRepo.getMusicAnalysis('m-warm'), undefined)
+  sqlite.exec(`DELETE FROM assets WHERE id = 'm-warm'`)
 }
 
 console.log('db.check.ts: all assertions passed')

@@ -1,0 +1,1 @@
+ALTER TABLE `audio_layers` ADD `loop_seconds` real;

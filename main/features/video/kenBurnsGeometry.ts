@@ -1,38 +1,18 @@
 /**
- * Pure Ken Burns pan/zoom geometry — no I/O, no Electron import, so
- * `VIDEO_OUT_W`/`VIDEO_OUT_H`/`VIDEO_FPS` are hardcoded rather than read from
- * config (same reason as main/shared/media/panelGeometry.ts).
+ * Ken Burns LAYOUT — where the panel and its blurred backdrop sit in the
+ * output frame, and how far they are allowed to move. Pure: no I/O, no Electron
+ * import, so `VIDEO_OUT_W`/`VIDEO_OUT_H`/`VIDEO_FPS` are hardcoded rather than
+ * read from config (same reason as main/shared/media/panelGeometry.ts).
  *
- * The strings this produces (`easeProgressExpr`, `kenBurnsExpr`) are evaluated
- * by ffmpeg's own per-frame expression evaluator at render time. Treat them as
- * literal output, not as arithmetic to re-derive.
+ * This answers "how big and where", once, for a still frame. Turning that into
+ * something that MOVES — and into the two renderers' instructions — is scene.ts,
+ * which is the only module that should call `computeKenBurnsGeometry`.
  */
 
 export const OUT_W = 1920
 export const OUT_H = 1080
 export const FPS = 24
 const LAYOUT_SCALE = OUT_H / 720.0
-
-export interface TrimBbox {
-  x1: number
-  y1: number
-  x2: number
-  y2: number
-}
-
-/** Fractional (0..1) bbox -> integer crop region, clamped to stay inside the image. */
-export function cropFromTrimBbox(
-  imgW: number,
-  imgH: number,
-  trimBbox: TrimBbox | null,
-): { left: number; top: number; width: number; height: number } | null {
-  if (!trimBbox) return null
-  const fx1 = Math.max(0, Math.min(imgW - 1, Math.trunc(trimBbox.x1 * imgW)))
-  const fy1 = Math.max(0, Math.min(imgH - 1, Math.trunc(trimBbox.y1 * imgH)))
-  const fx2 = Math.max(fx1 + 1, Math.min(imgW, Math.trunc(trimBbox.x2 * imgW)))
-  const fy2 = Math.max(fy1 + 1, Math.min(imgH, Math.trunc(trimBbox.y2 * imgH)))
-  return { left: fx1, top: fy1, width: fx2 - fx1, height: fy2 - fy1 }
-}
 
 const ZOOM_RANGES: Record<string, [number, number]> = {
   tension: [1.0, 1.04],
@@ -67,7 +47,6 @@ export interface KenBurnsGeometry {
   useVerticalPan: boolean
 }
 
-/** everything except the actual pixel work. */
 export function computeKenBurnsGeometry(
   imgW: number,
   imgH: number,
@@ -142,67 +121,5 @@ export function computeKenBurnsGeometry(
     zoomStart,
     zoomEnd,
     useVerticalPan,
-  }
-}
-
-/** ffmpeg expression for `ease_in_out(t/duration)`, t = ffmpeg's per-frame time in seconds. */
-export function easeProgressExpr(duration: number): string {
-  if (duration <= 0) return '0'
-  const pt = `(t/${duration})`
-  return `((${pt})*(${pt})*(3-2*(${pt})))`
-}
-
-export interface KenBurnsExpr {
-  w: string
-  h: string
-  x: string
-  y: string
-}
-
-/** Translates the pan/zoom math into ffmpeg filter expressions (scale w/h, overlay x/y). */
-export function kenBurnsExpr(
-  geo: KenBurnsGeometry,
-  direction: 'left-right' | 'right-left',
-  duration: number,
-): KenBurnsExpr {
-  const { fgW, fgH, baseX, baseY, panRange, zoomStart, zoomEnd, useVerticalPan } = geo
-  const progress = easeProgressExpr(duration)
-
-  const zoom = `(${zoomStart}+(${zoomEnd - zoomStart})*${progress})`
-  const zoomedW = `(${fgW}*${zoom})`
-  const zoomedH = `(${fgH}*${zoom})`
-
-  const offsetX =
-    direction === 'right-left'
-      ? `((${panRange}/2)-(${panRange}*${progress}))`
-      : `(-(${panRange}/2)+(${panRange}*${progress}))`
-  const currentX = `(${baseX}+${offsetX})`
-
-  const currentY = useVerticalPan ? `(${OUT_H - fgH}*${progress})` : `${baseY}`
-
-  const zoomOffsetX = `((${zoomedW}-${fgW})/2)`
-  const zoomOffsetY = `((${zoomedH}-${fgH})/2)`
-
-  return {
-    w: zoomedW,
-    h: zoomedH,
-    x: `(${currentX}-${zoomOffsetX})`,
-    y: `(${currentY}-${zoomOffsetY})`,
-  }
-}
-
-/** Crossfade duration for a transition into `emotion`. */
-export function getTransition(emotion: string): number {
-  switch (emotion) {
-    case 'hype':
-      return 0.05
-    case 'tension':
-      return 0.12
-    case 'sadness':
-      return 0.22
-    case 'warmth':
-      return 0.25
-    default:
-      return 0.12
   }
 }

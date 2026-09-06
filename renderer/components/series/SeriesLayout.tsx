@@ -20,6 +20,7 @@ const TABS = [
   { key: 'characters', path: '/library/series/characters', label: 'Characters' },
   { key: 'narration', path: '/library/series/narration', label: 'Narration' },
   { key: 'renders', path: '/library/series/renders', label: 'Renders' },
+  { key: 'settings', path: '/library/series/settings', label: 'Settings' },
 ] as const
 
 /**

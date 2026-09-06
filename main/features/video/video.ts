@@ -5,12 +5,15 @@ import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
+import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import { resolvePath, tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
-import { getTransition, type TrimBbox } from './kenBurnsGeometry'
-import { panelCropFile } from '~/shared/media/panelImage'
+import { planClips, type PlannedClip } from './clipPlan'
+import { buildScene } from './scene'
+import { panelCropRaw } from '~/shared/media/panelImage'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
-import { ffmpegConcat, rebuildFullRecapVideo, renderPanelClip } from './videoRender'
+import { ffmpegConcat, mixAudioLayers, rebuildFullRecapVideo, renderPanelClip } from './videoRender'
+import { mixFilterGraph, type AudioLayerClip } from './audioMix'
 import type { StageRunContext } from '~/pipeline/types'
 import type { Panel } from '~/shared/db/schema'
 
@@ -18,24 +21,6 @@ import type { Panel } from '~/shared/db/schema'
  * Every input is read straight from its own repository
  * (panels/narration_results/audio_results), like every other stage.
  */
-
-/** The Ken Burns zoom table has no entry for `humor`; everything else maps 1:1. */
-function emotionForKenBurns(emotion: string): string {
-  return emotion === 'humor' ? 'neutral' : emotion
-}
-
-function parseTrimBbox(json: string | null): TrimBbox | null {
-  if (!json) return null
-  try {
-    const arr = JSON.parse(json)
-    if (Array.isArray(arr) && arr.length === 4) {
-      return { x1: arr[0], y1: arr[1], x2: arr[2], y2: arr[3] }
-    }
-  } catch {
-    // malformed — treat as absent rather than failing the render
-  }
-  return null
-}
 
 /** Runs `worker` over `items` with at most `limit` concurrent in flight. */
 async function runWithConcurrencyLimit<T>(
@@ -56,10 +41,7 @@ async function runWithConcurrencyLimit<T>(
 interface ValidPanel {
   panel: Panel
   audioPath: string
-  audioDurationSeconds: number
-  pause: number
-  emotion: string
-  trimBbox: TrimBbox | null
+  clip: PlannedClip
 }
 
 /**
@@ -72,6 +54,10 @@ interface ValidPanel {
 async function collectValidPanels(chapterId: number, signal?: AbortSignal): Promise<ValidPanel[]> {
   const panels = panelsRepo.listPanelsByChapter(chapterId).sort((a, b) => a.panelIndex - b.panelIndex)
 
+  // Two passes: gather what each panel actually has, then let clipPlan decide
+  // which of them become clips and in what order — the same plan the editor's
+  // program monitor draws from, so the preview can't disagree with the render.
+  //
   // Recovery stays sequential on purpose. Pre-queueing every panel with
   // `Promise.all` was measured to be no faster — ONNX Runtime already
   // saturates the CPU on a single synthesis, so the 4 Kokoro workers just
@@ -79,7 +65,7 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
   // before being queued, so Stop couldn't interrupt the backlog (measured: 14
   // more panels synthesized after clicking Stop). One at a time, `signal` is
   // checked before each.
-  const valid: ValidPanel[] = []
+  const ready = new Map<number, { panel: Panel; audioPath: string; narration: string; emotion: string; duration: number | null; pause: number | null }>()
   for (const panel of panels) {
     const narrationResult = narrationResultsRepo.getLatestNarrationResult(panel.id)
     if (!narrationResult) {
@@ -88,17 +74,12 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
     }
     // Empty narration means the narration stage already judged this panel a
     // hold-frame/duplicate/no-new-beat (see CHANNEL_DNA_CORE's PANEL SKIP
-    // rule) — cutting it here instead of holding on a silent clip is what
-    // "skip filler in the video too" means: if it didn't earn a line, it
-    // doesn't earn its own few seconds of screen time either. Checked before
-    // `ensurePanelAudio` so a panel that's getting cut doesn't pay for a
-    // wasted re-synthesis first.
-    if (!narrationResult.text.trim()) {
-      continue
-    }
-    // Replaces the old "no image found" skip: with no stored crop, an
-    // unusable panel is one with no bbox to cut. Caught here rather than in
-    // the render worker, where it would fail (and retry) the whole stitch.
+    // rule) — planClips drops it. Checked before `ensurePanelAudio` so a panel
+    // that's getting cut doesn't pay for a wasted re-synthesis first.
+    if (!narrationResult.text.trim()) continue
+    // With no stored crop, an unusable panel is one with no bbox to cut.
+    // Caught here rather than in the render worker, where it would fail (and
+    // retry) the whole stitch.
     if (panel.bboxX1 === null || panel.bboxY1 === null || panel.bboxX2 === null || panel.bboxY2 === null) {
       console.warn(`[video] Skipping panel ${panel.panelIndex}: no bbox`)
       continue
@@ -115,20 +96,82 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
       continue
     }
 
-    valid.push({
+    ready.set(panel.id, {
       panel,
       audioPath,
-      audioDurationSeconds: audio.durationSeconds ?? 0,
+      narration: narrationResult.text,
+      emotion: narrationResult.emotion,
+      duration: audio.durationSeconds ?? 0,
       pause: audio.appliedPause ?? 0,
-      emotion: emotionForKenBurns(narrationResult.emotion),
-      trimBbox: parseTrimBbox(panel.trimBbox),
     })
   }
+
+  const { clips } = planClips(
+    [...ready.values()].map((r) => ({
+      panelId: r.panel.id,
+      panelIndex: r.panel.panelIndex,
+      narration: r.narration,
+      emotion: r.emotion,
+      audioDurationSeconds: r.duration,
+      appliedPause: r.pause,
+      hasBbox: true,
+    })),
+  )
+
+  const valid: ValidPanel[] = clips.map((clip) => {
+    const r = ready.get(clip.panelId)!
+    return { panel: r.panel, audioPath: r.audioPath, clip }
+  })
 
   return valid
 }
 
+/**
+ * Mixes the chapter's audio layers into `videoPath`, in place.
+ *
+ * Runs once over the whole chapter rather than per clip, because a layer is
+ * positioned in absolute chapter time and may sound across a cut — which the
+ * per-clip renders, each its own ffmpeg invocation, cannot express. A layer
+ * whose asset has gone missing is skipped rather than failing the render.
+ */
+async function applyAudioLayers(chapterId: number, videoPath: string): Promise<void> {
+  const rows = audioLayersRepo.listByChapter(chapterId)
+  const resolved = rows
+    .map((row) => ({ row, path: resolvePath(row.assetId) }))
+    .filter((r): r is { row: (typeof rows)[number]; path: string } => {
+      if (!r.path) console.warn(`[video] Skipping audio layer ${r.row.id}: asset ${r.row.assetId} is missing`)
+      return !!r.path
+    })
+  if (resolved.length === 0) return
+
+  const layers: AudioLayerClip[] = resolved.map(({ row }) => ({
+    id: row.id,
+    start: row.startSeconds,
+    duration: row.durationSeconds,
+    length: row.clipSeconds,
+    offset: row.sourceOffsetSeconds,
+    loopSeconds: row.loopSeconds,
+    fade: row.fadeSeconds,
+    gain: row.gain,
+    track: row.track,
+    label: row.label,
+  }))
+  const graph = mixFilterGraph(layers)
+  if (!graph) return
+
+  const mixed = tmpFile('.mp4')
+  try {
+    await mixAudioLayers(videoPath, resolved.map((r) => r.path), graph, mixed)
+    await fsp.rename(mixed, videoPath)
+    console.info(`[video] mixed ${layers.length} audio layer(s) into the chapter`)
+  } catch (err) {
+    await fsp.rm(mixed, { force: true }).catch(() => {})
+    throw err
+  }
+}
+
 async function renderChapterVideo(
+  chapterId: number,
   valid: ValidPanel[],
   outputPath: string,
   onProgress?: (current: number, total: number) => void,
@@ -140,39 +183,30 @@ async function renderChapterVideo(
       const clipPath = tmpFile('.mp4')
       clipPaths[i] = clipPath
 
-      const direction: 'left-right' | 'right-left' = i % 2 === 0 ? 'left-right' : 'right-left'
-      const zoomDirection: 'in' | 'out' = vp.emotion === 'sadness' ? 'out' : 'in'
       const audioFadeInS = i === 0 ? 0.06 : 0
       const audioFadeOutS = i === valid.length - 1 ? 0.08 : 0
-      const crossfadeDur = i === 0 ? 0 : getTransition(vp.emotion)
 
-      const imagePath = await panelCropFile(vp.panel)
-      if (!imagePath) throw new Error(`Panel ${vp.panel.panelIndex}: could not crop from the raw image`)
-
-      try {
-        await renderPanelClip({
-          imagePath,
-          audioPath: vp.audioPath,
-          audioDurationSeconds: vp.audioDurationSeconds,
-          direction,
-          pause: vp.pause,
-          zoomDirection,
-          emotion: vp.emotion,
-          audioFadeInS,
-          audioFadeOutS,
-          trimBbox: vp.trimBbox,
-          crossfadeDur,
-          outputPath: clipPath,
-        })
-      } finally {
-        await fsp.rm(imagePath, { force: true }).catch(() => {})
-      }
+      const image = await panelCropRaw(vp.panel)
+      if (!image) throw new Error(`Panel ${vp.panel.panelIndex}: could not crop from the raw image`)
+      await renderPanelClip({
+        image,
+        // The same module the editor's program monitor previews from.
+        scene: buildScene(image.width, image.height, vp.clip),
+        audioPath: vp.audioPath,
+        // The clip's own timing, minus the pause renderPanelClip adds back.
+        audioDurationSeconds: vp.clip.duration - vp.clip.pause,
+        pause: vp.clip.pause,
+        audioFadeInS,
+        audioFadeOutS,
+        outputPath: clipPath,
+      })
 
       completed++
       onProgress?.(completed, valid.length)
     })
 
     await ffmpegConcat(clipPaths, outputPath)
+    await applyAudioLayers(chapterId, outputPath)
   } finally {
     for (const p of clipPaths) {
       if (p) await fsp.rm(p, { force: true }).catch(() => {})
@@ -187,12 +221,13 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
 
   ctx.onProgress?.(0, valid.length, `0/${valid.length} clips`)
 
+  let lastError: unknown
   let succeeded = false
   for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
     if (ctx.signal.aborted) throw new Error('cancelled')
     const tmpChapterVideo = tmpFile('.mp4')
     try {
-      await renderChapterVideo(valid, tmpChapterVideo, (current, total) => {
+      await renderChapterVideo(ctx.chapterId, valid, tmpChapterVideo, (current, total) => {
         ctx.onProgress?.(current, total, `${current}/${total} clips`)
       })
 
@@ -205,6 +240,7 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
       break
     } catch (err) {
       if (err instanceof Error && err.message === 'cancelled') throw err
+      lastError = err
       if (attempt === config.pipelineMaxRetries) {
         console.warn(`[video] Failed to stitch video after ${attempt} attempts:`, err)
       } else {
@@ -215,7 +251,13 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
     }
   }
 
-  if (!succeeded) return
+  // Rethrow rather than return. Returning normally here made the pipeline mark
+  // the stage `done` after every attempt had failed — the run reported success,
+  // the UI showed a green stage, and the chapter simply had no video. A stage
+  // that produced nothing has failed, and the job row should say so.
+  if (!succeeded) {
+    throw new Error(`Video stitch failed after ${config.pipelineMaxRetries} attempts: ${String(lastError)}`)
+  }
   await rebuildFullRecap(ctx.seriesSlug)
 }
 

@@ -34,6 +34,51 @@ export function listCastMembersBySeries(seriesSlug: string): CastMember[] {
   return getDb().select().from(castMembers).where(eq(castMembers.seriesSlug, seriesSlug)).all()
 }
 
+/** Parsed `aliases`, tolerant of a malformed blob — a bad column must not break identity lookup. */
+export function aliasesOf(member: CastMember): string[] {
+  try {
+    const parsed: unknown = JSON.parse(member.aliases || '[]')
+    return Array.isArray(parsed) ? parsed.filter((a): a is string => typeof a === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Resolve a name to an identity, checking aliases as well as the canonical
+ * name, case-insensitively.
+ *
+ * Use this instead of `getCastMemberByName` wherever a name arrives from a
+ * model. `getCastMemberByName` matches the canonical name exactly, so
+ * "Michael" for a member enrolled as "Mickey" returns undefined and the caller
+ * creates a duplicate identity for a face already in the gallery.
+ */
+export function findByNameOrAlias(seriesSlug: string, name: string): CastMember | undefined {
+  const needle = name.trim().toLowerCase()
+  if (!needle) return undefined
+  return listCastMembersBySeries(seriesSlug).find(
+    (m) =>
+      m.name.trim().toLowerCase() === needle ||
+      aliasesOf(m).some((a) => a.trim().toLowerCase() === needle),
+  )
+}
+
+/**
+ * Records another name for an existing identity. No-op when it already matches
+ * the canonical name or a known alias. Returns true when something was added.
+ */
+export function addAlias(memberId: number, name: string): boolean {
+  const clean = name.trim()
+  if (!clean) return false
+  const member = getCastMember(memberId)
+  if (!member) return false
+  const known = [member.name, ...aliasesOf(member)].map((a) => a.trim().toLowerCase())
+  if (known.includes(clean.toLowerCase())) return false
+  const next = [...aliasesOf(member), clean]
+  getDb().update(castMembers).set({ aliases: JSON.stringify(next) }).where(eq(castMembers.id, memberId)).run()
+  return true
+}
+
 /**
  * Cast members castId actually detected on the given panels — the join between
  * `panel_faces.name` and `cast_members.name`, done in SQL.

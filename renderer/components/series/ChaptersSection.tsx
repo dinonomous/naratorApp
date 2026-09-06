@@ -24,10 +24,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
+import { Pager } from '@/components/ui/pager'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Chapter = RouterOutputs['chapters']['list'][number]
+
+const PAGE_SIZE = 25
 
 export function statusVariant(status: string): 'success' | 'secondary' | 'warning' {
   if (status === 'complete') return 'success'
@@ -52,6 +55,7 @@ export function ChaptersSection({
   onChanged: () => void | Promise<void>
 }) {
   const [pullingId, setPullingId] = useState<number | null>(null)
+  const [page, setPage] = useState(0)
 
   const pullImage = async (c: Chapter) => {
     if (!c.sourceUrl) {
@@ -101,6 +105,7 @@ export function ChaptersSection({
   }
 
   return (
+    <>
     <div className="overflow-hidden rounded-lg border">
       <Table>
         <TableHeader>
@@ -114,7 +119,7 @@ export function ChaptersSection({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {chapters.map((c) => (
+          {chapters.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((c) => (
             <TableRow key={c.id}>
               <TableCell className="font-medium">#{c.chapterNumber}</TableCell>
 
@@ -205,5 +210,7 @@ export function ChaptersSection({
         </TableBody>
       </Table>
     </div>
+    <Pager page={page} pageSize={PAGE_SIZE} total={chapters.length} onPageChange={setPage} />
+    </>
   )
 }

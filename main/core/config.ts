@@ -51,7 +51,7 @@ export const config = {
   // host and the call fails as a routing error rather than a clear one. Set
   // this only for a model whose catalogue entry lists reasoning support.
   narrateThinkingLevel: str('NARRATE_THINKING_LEVEL').toLowerCase(),
-  geminiVisionModel: str('VISION_MODEL', 'gemini-3.5-flash-lite'),
+  geminiVisionModel: str('VISION_MODEL', 'z-ai/glm-5.3-flash'),
 
   // OpenRouter (any model id with a "/")
   openrouterApiKey: str('OPENROUTER_API_KEY'),
@@ -92,9 +92,6 @@ export const config = {
   openaiFallbackEnabled: bool('OPENAI_FALLBACK_ENABLED', false),
   openaiFallbackModel: str('OPENAI_FALLBACK_MODEL', 'gpt-4o-mini'),
 
-  // Pollinations (thumbnail background image)
-  pollinationsApiKey: str('POLLINATIONS_API_KEY'),
-
   // Panel vision (Gemini)
   panelVisionBatchSize: num('PANEL_VISION_BATCH_SIZE', 6),
   // Panel WIDTH sent to vision (not a square box — see encodePanelImage). Width
@@ -108,9 +105,30 @@ export const config = {
   ttsVoiceDefaultTension: num('TTS_VOICE_DEFAULT_TENSION', 0.5),
   // blend weight = clamp(voiceTension, 0, 1) ** ttsVoiceBlendPower (1 = linear)
   ttsVoiceBlendPower: num('TTS_VOICE_BLEND_POWER', 1.0),
-  // Panels synthesized concurrently per chapter — sized against the piscina worker
-  // pool, which scales its ONNX thread count against this value.
-  ttsParallelWorkers: num('TTS_PARALLEL_WORKERS', Math.min(4, Math.max(1, Math.floor((os.cpus().length || 4) / 2)))),
+  // Panels synthesized concurrently per chapter — one Kokoro session each, and
+  // each session is pinned to ONE ONNX thread (see workerPool/SessionTuning).
+  // That pairing is the point: sessions left at ORT's default thread count each
+  // size their pool to the whole machine and then fight. Measured over 24
+  // synths — 4 sessions at default threads 17.2s, 8 at one thread each 10.4s,
+  // 16 at one thread each 11.0s. So it saturates around 8, and the weights are
+  // memory-mapped, so the extra sessions are nearly free in RAM.
+  // One core is deliberately left over. At cores-wide the pool takes the whole
+  // machine, and everything that shares this process starves with it — the
+  // panel crops the gallery asks for, the ffmpeg passes, the IPC that feeds the
+  // UI. That is the "the app goes unresponsive during TTS" case, and it costs
+  // very little to avoid: the measurements above show throughput flattening
+  // around 8 workers anyway, so the last core buys latency nowhere else.
+  ttsParallelWorkers: num('TTS_PARALLEL_WORKERS', Math.min(8, Math.max(1, (os.cpus().length || 4) - 1))),
+  // Kokoro is deliberately NOT on the default GPU cascade — it measured 24-40%
+  // SLOWER on WebGPU than on CPU (40/70/120 tokens), because its graph is 2,337
+  // mostly-small sequential nodes and is bound by per-node dispatch, not
+  // throughput. Left as a knob because that reasoning is hardware-specific: a
+  // machine with a real CUDA device is worth re-measuring, and
+  // TTS_EXECUTION_PROVIDERS=cuda,cpu is how you try it.
+  ttsExecutionProviders: str('TTS_EXECUTION_PROVIDERS', 'cpu')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
 
   // Story memory
   recentWindow: 20,
@@ -145,6 +163,57 @@ export const config = {
   // re-send mostly re-buys the same answer, and each one costs a full image
   // batch. Two attempts, then the fallback that has never failed.
   structuredValidationAttempts: num('STRUCTURED_VALIDATION_ATTEMPTS', 2),
+} as const
+
+/**
+ * Cast identification (`castId`). `ONNX_EXECUTION_PROVIDERS` still overrides
+ * everything here — main/ml/session.ts reads that straight off `process.env`,
+ * because the worker threads that open the sessions cannot import this module
+ * (it imports electron). The per-stage values below reach the workers the same
+ * way Kokoro's do: resolved on the main thread in ml/workerPool.ts and handed
+ * over in `workerData`.
+ */
+export const castConfig = {
+  /** yolov8x6_animeface is a P6 model trained at 1280; 640 halves its small-face recall. */
+  faceImgsz: num('CAST_FACE_IMGSZ', 1280),
+  faceConf: num('CAST_FACE_CONF', 0.5),
+  faceIou: num('CAST_FACE_IOU', 0.5),
+  /** Detectors hug the face; hair carries identity. Measured better than 0.12. */
+  faceMargin: num('CAST_FACE_MARGIN', 0.28),
+  // Shorter side, in panel pixels, below which a detection is recorded but not
+  // identified. The encoder sees every crop upscaled to 224, so a 20px face
+  // arrives as mush that can still win a runner-up gap by chance — an
+  // unnamed background face is the honest answer and the cheaper one.
+  minFacePx: num('CAST_MIN_FACE_PX', 32),
+  // Panels whose crop + encode may be in flight while a detector pass runs.
+  // `session.run()` holds its worker thread outright, so this is what overlaps
+  // the CPU-side work with it; more than a couple just queues on the one
+  // detector session and holds extra decoded panels in memory.
+  panelConcurrency: num('CAST_PANEL_CONCURRENCY', 2),
+  // Empty = the default cascade in ml/session.ts (cuda → webgpu → cpu). The GPU
+  // is worth ~1.7x here (1.33s vs 2.27s per panel measured) and stays the
+  // default: a session that misbehaves at RUN time now drops itself to cpu
+  // (ManagedSession) instead of taking the app down, so the optimistic default
+  // is no longer a gamble. CAST_EXECUTION_PROVIDERS=cpu skips the attempt
+  // entirely on a machine already known to be bad at it.
+  executionProviders: str('CAST_EXECUTION_PROVIDERS', '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  // ORT otherwise sizes its intra-op pool to every core and pins the machine at
+  // 100% for the length of the stage. Two cores left over is what keeps the UI
+  // (and the rest of the desktop) scheduled. Applies to the CPU path only.
+  onnxThreads: num('CAST_ONNX_THREADS', Math.max(1, (os.cpus().length || 4) - 2)),
+  // Idle gap left after each cast inference (ml/inferenceQueue.ts). On a laptop the GPU
+  // running the 1280² face pass is also the one drawing the desktop, and
+  // back-to-back Dawn compute submissions starve the compositor — the machine
+  // stops responding for the whole stage, not for one inference. This hands the
+  // GPU back between panels: a few frames get drawn, the desktop stays usable,
+  // and the stage pays ~10% wall time. Raise it if the UI still stutters, set 0
+  // to run flat out.
+  // ponytail: fixed pause, not a scheduler. A real fix would be GPU priority /
+  // preemption, which onnxruntime-node exposes no knob for.
+  gpuBreathMs: num('CAST_GPU_BREATH_MS', 150),
 } as const
 
 /** YOLO panel-detection tuning. */
@@ -195,9 +264,14 @@ export const scraperConfig = {
  * reason panelGeometry.ts takes its thresholds as parameters.
  */
 export const videoConfig = {
-  // Panel clips rendered concurrently per chapter (each spawns its own ffmpeg
-  // process) — one per CPU core.
-  parallelRenders: num('VIDEO_PARALLEL_WORKERS', Math.max(1, os.cpus().length || 4)),
+  // Panel clips rendered concurrently per chapter, each its own ffmpeg process.
+  //
+  // Capped at 8 rather than one per core: measured over 16 clips, throughput is
+  // flat from 8 concurrent upward (8: 15.39s, 12: 15.30s, 16: 15.31s) once each
+  // ffmpeg is held to one filter thread, so the extra processes buy nothing and
+  // each one holds decoded 1080p frames. The thread pinning is the half that
+  // actually matters — see CONCURRENT_FFMPEG_FLAGS.
+  parallelRenders: num('VIDEO_PARALLEL_WORKERS', Math.min(8, Math.max(1, os.cpus().length || 4))),
 } as const
 
 /** `_encode_settings()` — VIDEO_QUALITY=preview trades quality for render speed. */
@@ -208,15 +282,60 @@ export function videoEncodeSettings(): { preset: string; crf: number } {
 
 /** Pollinations thumbnail generation. */
 export const thumbnailConfig = {
-  pollinationsBase: 'https://gen.pollinations.ai',
-  imageModel: 'flux',
+  // OpenRouter's IMAGE endpoint (POST /api/v1/images), not chat completions —
+  // see features/thumbnail/openrouterImage.ts.
+  //
+  // Chosen by bake-off, 2026-08-29: one identical three-beat prompt across five
+  // models, scored on whether the frame staged all three beats, stayed
+  // full-bleed, and rendered the quoted title.
+  //   seedream-5-0-pro   $0.045  all beats, cinematic depth, clean text  <- default
+  //   openai/gpt-image-2 $0.034  all beats, clean text, slightly flatter <- cheapest good one
+  //   qwen-image-3-pro   $0.040  all beats, clean text, flat background
+  //   gemini-3.1-flash-image $0.067  flat vector-ish art, 2x the price
+  //   flux.2-max         $0.100  good art but rendered NO text at all
+  // FLUX is the one to avoid here specifically because it drops the title.
+  //
+  // Second round, same day, with a reference image attached and the prompt's
+  // identity-only style override: seedream held the face, the puff sleeves, the
+  // corset and the pendant while rendering fully painted rather than in the
+  // source's flat cel style — the override works. gpt-image-2 matched identity
+  // just as well but drifted into cleavage emphasis on an identical prompt,
+  // which is why it is not the default despite being cheaper.
+  imageModel: str('THUMBNAIL_IMAGE_MODEL', 'bytedance-seed/seedream-5-0-pro'),
+  // Writes the image prompt from the panel crops. Empty = VISION_MODEL. This
+  // one MUST be multimodal — it is handed the images.
+  promptModel: str('THUMBNAIL_PROMPT_MODEL'),
+  // Picks which moment the thumbnail sells. Deliberately a SEPARATE knob from
+  // promptModel, and deliberately not the vision model: the digest is pure
+  // text, so this step never needed to be multimodal, and pointing it at
+  // VISION_MODEL only meant it inherited whatever cheap tier vision runs on.
+  //
+  // Observed 2026-08-29 on 'Chapters 13-18': running on gemini-3.5-flash-lite
+  // it skipped "a bullet catches her mid-air, blood arcing across the room"
+  // (ch16, mid-range, and confirmed present in the digest) in favour of a
+  // hacking beat from ch18 — the end of the context. It is a 180-beat ranking
+  // problem over ~18k tokens and the cheapest tier answers it in 2s and 200
+  // output tokens. Give it a model that can actually weigh them.
+  hookModel: str('THUMBNAIL_HOOK_MODEL', 'gemini-3.5-flash'),
+  hookThinkingLevel: str('THUMBNAIL_HOOK_THINKING', 'medium').toLowerCase(),
   width: 1280,
   height: 720,
-  // Pollinations' backing FLUX workflow errors past ~1000 chars in the prompt
-  // (empirically ~1012 OK, ~1020 fails) — stay well under that line.
-  maxUrlChars: 850,
-  topPanelFacts: 12,
-  styleSuffix:
-    'Cinematic webtoon recap thumbnail, dramatic lighting, high contrast, ' +
-    'rich color, no readable text, no watermark, no logo, no UI.',
+  // Panel crops sent to the PROMPT WRITER, which reads them for what the
+  // characters look like.
+  refPanels: num('THUMBNAIL_REF_PANELS', 3),
+  // Whether those same crops also go to the IMAGE model as `input_references`.
+  // This is a real trade-off with no free side:
+  //   ON  — the face and wardrobe come out much closer to the source, because
+  //         the model is conditioned on the art rather than on a description
+  //         of it. It also pulls the rendering toward the source's own line
+  //         work, which is the part that makes a thumbnail a derivative of the
+  //         webtoon rather than its own artwork.
+  //   OFF — identity is carried only by the character sheet in the prompt, so
+  //         it drifts, but the output is unambiguously its own illustration.
+  // The prompt carries an explicit style-override either way (see prompts.ts),
+  // which mitigates but does not eliminate the pull.
+  sendReferences: bool('THUMBNAIL_SEND_REFERENCES', true),
+  // Panels per chapter summarised into the hook-picking digest. A range can be
+  // 6+ chapters of 60 panels, which is far more than the pick needs.
+  digestPanels: num('THUMBNAIL_DIGEST_PANELS', 30),
 } as const

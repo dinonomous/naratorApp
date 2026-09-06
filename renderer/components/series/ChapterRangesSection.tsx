@@ -39,7 +39,6 @@ type ChapterRangesSectionProps = {
   loading: boolean
   seriesSlug: string
   hasEndCredits: boolean
-  seriesThumbnailUrl: string | null
   onChanged: () => void | Promise<void>
 }
 
@@ -56,7 +55,6 @@ export function ChapterRangesSection({
   loading,
   seriesSlug,
   hasEndCredits,
-  seriesThumbnailUrl,
   onChanged,
 }: ChapterRangesSectionProps) {
   const [selected, setSelected] = useState<Set<number>>(new Set())
@@ -73,11 +71,11 @@ export function ChapterRangesSection({
   const outroValue = (r: ChapterRange) => outroDrafts[r.id] ?? r.outroText ?? ''
   const outroDirty = (r: ChapterRange) => outroValue(r) !== (r.outroText ?? '')
 
-  // Mirrors the server's suggestPartLabel exactly: `ranges` is already ordered
-  // ascending by id (see chapterRangesRepo.listChapterRangesBySeries), same as
-  // the server's own ordering, so "this range's 1-indexed position" agrees.
+  // The range's own label ("Chapters 7-12") is the default now that this text
+  // is drawn INTO the image rather than stamped on as a "PT 2" corner badge —
+  // matches the server's fallback chain in chapterRanges.generateThumbnail.
   const thumbLabelValue = (r: ChapterRange) =>
-    thumbLabelDrafts[r.id] ?? r.partLabel ?? `PT ${ranges.findIndex((x) => x.id === r.id) + 1}`
+    thumbLabelDrafts[r.id] ?? r.label ?? r.partLabel ?? ''
 
   const generateThumbnail = async (r: ChapterRange) => {
     setGeneratingThumbId(r.id)
@@ -88,7 +86,7 @@ export function ChapterRangesSection({
       })
       setThumbLabelDrafts((prev) => ({ ...prev, [r.id]: updated.partLabel ?? '' }))
       await onChanged()
-      toast.success('Range thumbnail generated')
+      toast.success('Thumbnail generated for this range')
     } catch (err) {
       toast.error('Failed to generate thumbnail', { description: String(err) })
     } finally {
@@ -314,15 +312,16 @@ export function ChapterRangesSection({
                   </AlertDialog>
                 </div>
 
-                {seriesThumbnailUrl ? (
-                  <div className="flex items-center gap-3 rounded-md border p-3">
+                <div className="space-y-2 rounded-md border p-3">
+                  <div className="flex items-center gap-3">
                     <Label className="shrink-0 text-xs uppercase tracking-wide text-muted-foreground">
-                      Thumbnail badge
+                      Thumbnail text
                     </Label>
                     <Input
                       value={thumbLabelValue(r)}
                       onChange={(e) => setThumbLabelDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))}
-                      className="max-w-[120px]"
+                      placeholder="CHAPTERS 7-12"
+                      className="max-w-55"
                     />
                     <Button
                       variant="outline"
@@ -335,7 +334,11 @@ export function ChapterRangesSection({
                       ) : (
                         <ImagePlus className="mr-1 h-3 w-3" />
                       )}
-                      {r.thumbnailUrl ? 'Regenerate' : 'Generate'}
+                      {generatingThumbId === r.id
+                        ? 'Generating…'
+                        : r.thumbnailUrl
+                          ? 'Regenerate'
+                          : 'Generate'}
                     </Button>
                     {r.thumbnailUrl && (
                       <div className="ml-auto flex items-center gap-2">
@@ -347,11 +350,11 @@ export function ChapterRangesSection({
                       </div>
                     )}
                   </div>
-                ) : (
                   <p className="text-xs text-muted-foreground">
-                    Generate a series thumbnail (Series tools) to add a part badge here.
+                    A new image for these chapters alone — their narration picks the hook, their panels
+                    are the art reference, and this text is drawn into the image in bold. Takes ~30s.
                   </p>
-                )}
+                </div>
 
                 {hasEndCredits ? (
                   <div className="space-y-2 rounded-md border p-3">

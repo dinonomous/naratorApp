@@ -1,23 +1,30 @@
 import { getChapterByNumber } from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
-import { STAGE_ORDER, type Stage, type StageHandler, type StageRunContext } from './types'
+import { STAGE_ORDER, type ChapterStage, type Stage, type StageHandler, type StageRunContext } from './types'
+import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
 import { visionStage } from '~/features/vision/vision'
 import { castIdStage } from '~/features/cast/castIdentify'
+// DISABLED with the stage below — see STAGE_ORDER in ./types.
+// import { castEnrollStage } from '~/features/cast/castVerify'
 import { narrationStage } from '~/features/narration/narration'
 import { ttsStage } from '~/features/tts/tts'
+// DISABLED with the stage below — see STAGE_ORDER in ./types.
+// import { musicStage } from '~/features/music/musicStage'
 import { videoStage } from '~/features/video/video'
 
 const handlers: Record<Stage, StageHandler> = {
   castId: castIdStage,
+  // castEnroll: castEnrollStage,
   vision: visionStage,
   narration: narrationStage,
   tts: ttsStage,
+  // music: musicStage,
   video: videoStage,
 }
 
 export type StageEventPhase = 'start' | 'progress' | 'done' | 'failed'
 export type StageEventCallback = (
-  stage: Stage,
+  stage: ChapterStage,
   phase: StageEventPhase,
   error?: string,
   progress?: { current: number; total: number; message?: string },
@@ -53,8 +60,18 @@ export async function runChapterPipeline(
     if (signal.aborted) return { status: 'cancelled', ranStages }
 
     const job = jobsRepo.createJob({ type: stage, entityType: 'chapter', entityId: String(chapter.id) })
-    jobsRepo.markRunning(job.id)
     options.onStageEvent?.(stage, 'start')
+
+    // vision/narration read what the previous chapter wrote, so they take a
+    // per-series turn; everything else runs as soon as its chapter reaches it.
+    const queueKey = CONTINUITY_STAGES.has(stage) ? `${seriesSlug}:${stage}` : null
+    if (queueKey && isQueueBusy(queueKey)) {
+      options.onStageEvent?.(stage, 'progress', undefined, {
+        current: 0,
+        total: 0,
+        message: `queued — another chapter is in ${stage}`,
+      })
+    }
 
     const ctx: StageRunContext = {
       chapterId: chapter.id,
@@ -66,8 +83,14 @@ export async function runChapterPipeline(
       },
     }
 
-    try {
+    const runStage = async () => {
+      if (signal.aborted) throw new Error('cancelled')
+      jobsRepo.markRunning(job.id)
       await handlers[stage](ctx)
+    }
+
+    try {
+      await (queueKey ? runInOrder(queueKey, runStage) : runStage())
     } catch (err) {
       if (signal.aborted) {
         jobsRepo.markCancelled(job.id)

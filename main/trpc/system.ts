@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { app, shell } from 'electron'
 import log from 'electron-log/main'
 import { router, publicProcedure } from './trpc'
-import { config, videoConfig, chunkerConfig } from '~/core/config'
+import { config, videoConfig, chunkerConfig, thumbnailConfig } from '~/core/config'
 import { getStorageRoot, storageDirs } from '~/shared/storage/paths'
 import { listAssets } from '~/shared/storage'
 
@@ -57,7 +57,8 @@ export const systemRouter = router({
         googleApiKeySet: Boolean(config.googleApiKey),
         openaiFallbackEnabled: config.openaiFallbackEnabled,
         openaiApiKeySet: Boolean(config.openaiApiKey),
-        pollinationsApiKeySet: Boolean(config.pollinationsApiKey),
+        openrouterApiKeySet: Boolean(config.openrouterApiKey),
+        thumbnailImageModel: thumbnailConfig.imageModel,
       },
       pipeline: {
         visionBatchSize: config.panelVisionBatchSize,

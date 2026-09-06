@@ -8,17 +8,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Stat } from '@/components/ui/stat'
 import { PageBody, PageHeader, Section } from '@/components/layout/Page'
 import { getTrpc } from '@/lib/trpc'
+import { formatBytes } from '@/lib/utils'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type SystemInfo = RouterOutputs['system']['info']
 type OpenTarget = 'userData' | 'storageRoot' | 'logFile' | 'database'
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
-  return `${(bytes / 1024 ** i).toFixed(i === 0 ? 0 : 1)} ${units[i]}`
-}
 
 /** Label + value row, with the value monospaced and selectable for copying out. */
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
@@ -148,9 +143,10 @@ export default function SettingsPage() {
                     value={info.llm.openaiFallbackEnabled ? 'enabled' : 'disabled'}
                   />
                   <Row
-                    label="POLLINATIONS_API_KEY"
-                    value={<KeyBadge set={info.llm.pollinationsApiKeySet} />}
+                    label="OPENROUTER_API_KEY"
+                    value={<KeyBadge set={info.llm.openrouterApiKeySet} />}
                   />
+                  <Row label="Thumbnail image model" value={info.llm.thumbnailImageModel} />
                 </CardContent>
               </Card>
             </Section>
