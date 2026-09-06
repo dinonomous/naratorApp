@@ -71,24 +71,47 @@ const TRUTH_PATH = path.join(HERE, 'vision-eval.truth.json')
 const PANEL_MAX_PX = 768
 const BATCH_SIZE = 6
 const MAX_ASPECT = 4
+/** Per-request ceiling — see the abort in runModel for why this exists. */
+const REQUEST_TIMEOUT_MS = Number(process.env.EVAL_TIMEOUT_MS ?? 180000)
 
 /**
- * The candidates. Qwen2.5-VL-7B is NOT on OpenRouter (only the 72B), so its
- * successor qwen3-vl-8b stands in for the small-Qwen slot.
+ * The candidates: the incumbent, plus every model that is BIGGER or NEWER and
+ * still strictly cheaper than it on BOTH token axes.
+ *
+ * Round 1 was not a fair fight — a $1.50/$9.00 model against a field of small
+ * cheap ones. 160 vision models on OpenRouter undercut gemini-3.5-flash on both
+ * axes, so "cheaper" was never the constraint; picking small ones was a mistake
+ * in the slate, not a property of the market.
+ *
+ * The most useful thing in here: gemini-3.6/3.7/3.8-flash are all NEWER than
+ * 3.5-flash and cost half of it ($0.75/$3.75). If one of them holds the
+ * incumbent's accuracy, the answer is a version bump, not a vendor change.
+ *
+ * Batch-endpoint variants are deliberately excluded even though several are
+ * cheaper still: the vision stage runs inline in a pipeline the user is
+ * watching, and batch latency is measured in minutes to hours.
  */
 const CANDIDATES = [
-  'google/gemini-3.5-flash', // the incumbent — the bar to beat
-  'google/gemini-3.5-flash-lite', // what .env ran before, for the delta
-  'qwen/qwen2.5-vl-72b-instruct',
-  'qwen/qwen3-vl-235b-a22b-instruct',
-  'qwen/qwen3-vl-32b-instruct',
-  'qwen/qwen3-vl-8b-instruct',
-  'deepseek/deepseek-v4-flash-vision-exp',
-  'minimax/minimax-m3',
-  'z-ai/glm-5.3-flash',
-  'stepfun/step-3.7-flash',
-  'mistralai/mistral-medium-3.1',
+  'google/gemini-3.5-flash', // the incumbent — control
+  'google/gemini-3.8-flash', // newest Flash, half the price (promo — see notes)
+  // Frontier-class from other vendors, all strictly cheaper than the incumbent.
+  'anthropic/claude-haiku-4.5',
+  'openai/gpt-5.4-mini',
+  'openai/gpt-5-mini',
+  'openai/gpt-5.6-luna-pro',
+  'openai/o4-mini',
+  'moonshotai/kimi-k2.6',
+  'moonshotai/kimi-k2.5',
+  'thinkingmachines/inkling',
+  // Large open-weight and vision-specialist.
+  'z-ai/glm-5v-turbo',
+  'qwen/qwen3-vl-235b-a22b-thinking',
   'baidu/ernie-4.5-vl-424b-a47b',
+  // Cheap and new — worth a look even though the round-1 small models failed.
+  'meta/muse-spark-1.3-contributor',
+  'xiaomi/mimo-v2.5',
+  'google/gemini-3-flash-preview',
+  'google/gemini-2.5-flash-lite',
 ]
 
 // ── args ───────────────────────────────────────────────────────────────────
@@ -303,8 +326,14 @@ async function runModel(model, batch, structured = true, attempt = 0) {
   ]
   const started = Date.now()
   let res
+  // A hung request must not cost the run. o4-mini sat on a 2-panel batch for
+  // 18 minutes with the connection open and no bytes; without this the whole
+  // eval waits on it forever. A model that cannot answer in REQUEST_TIMEOUT_MS
+  // is not a candidate for an inline pipeline stage anyway.
+  const abort = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   try {
     res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      signal: abort,
       method: 'POST',
       headers: {
         Authorization: `Bearer ${KEY}`,
@@ -323,7 +352,12 @@ async function runModel(model, batch, structured = true, attempt = 0) {
       }),
     })
   } catch (err) {
-    return { model, error: `network: ${err.message}`, ms: Date.now() - started }
+    const timedOut = err.name === 'TimeoutError' || err.name === 'AbortError'
+    return {
+      model,
+      error: timedOut ? `timeout after ${REQUEST_TIMEOUT_MS / 1000}s` : `network: ${err.message}`,
+      ms: Date.now() - started,
+    }
   }
   const ms = Date.now() - started
   // A rate limit is a fact about the provider's free capacity right now, not
@@ -388,6 +422,14 @@ async function runModel(model, batch, structured = true, attempt = 0) {
 
 // ── scoring ────────────────────────────────────────────────────────────────
 
+/** `panel_id` as a number, whether the model sent 3, "3" or "Panel 3". */
+function panelIdOf(p) {
+  const v = p?.panel_id
+  if (typeof v === 'number') return v
+  const m = /(\d+)/.exec(String(v ?? ''))
+  return m ? Number(m[1]) : NaN
+}
+
 /** "Rhea: get up" / "Rhea (thinking): ..." -> speaker key. */
 function speakersOf(dialogue) {
   const out = []
@@ -444,6 +486,38 @@ const batches = []
 for (let i = 0; i < encoded.length; i += BATCH_SIZE) batches.push(encoded.slice(i, i + BATCH_SIZE))
 
 const results = []
+
+// Re-score the saved responses instead of re-calling the models. Every raw
+// panel is already in eval-out/vision-eval.json, so a scoring bug costs a
+// second of CPU to fix rather than another paid run.
+if (has('rescore')) {
+  const prev = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'vision-eval.json'), 'utf8'))
+  for (const r of prev.results) {
+    r.scored = { expected: 0, hit: 0, spurious: 0, panels: 0 }
+    r.sfxLeaks = 0
+    r.thinking = { want: 0, got: 0 }
+    const byId = new Map((r.raw ?? []).map((p) => [panelIdOf(p), p]))
+    for (const info of encoded) {
+      const out = byId.get(info.panelId)
+      const t = truth[String(info.panelId)]
+      if (!t) continue
+      const sc = scorePanel(t, out)
+      r.scored.expected += sc.expected
+      r.scored.hit += sc.hit
+      r.scored.spurious += sc.spurious
+      r.scored.panels++
+      r.sfxLeaks += sfxLeak(t, out)
+      const th = thinkingScore(t, out)
+      if (th) {
+        r.thinking.want += th.want
+        r.thinking.got += th.got
+      }
+    }
+  }
+  results.push(...prev.results)
+  MODELS.length = 0
+}
+
 for (const model of MODELS) {
   process.stdout.write(`\n${model}\n`)
   const perModel = {
@@ -487,7 +561,12 @@ for (const model of MODELS) {
     perModel.panelsReturned += r.panels.length
     perModel.raw.push(...r.panels)
 
-    const byId = new Map(r.panels.map((p) => [p.panel_id, p]))
+    // Coerce the key: gpt-5-mini/o4-mini/luna-pro answer panel_id as the STRING
+    // "Panel 3" where the schema asks for the number 3. Production's zod would
+    // reject that outright, but scoring them 0% for it measures the wrapper and
+    // not the reading — the dialogue underneath was correct. schemaMisses still
+    // records that they broke the contract.
+    const byId = new Map(r.panels.map((p) => [panelIdOf(p), p]))
     for (const info of batch) {
       const out = byId.get(info.panelId)
       perModel.dialogueRecall.panels++
@@ -514,6 +593,14 @@ for (const model of MODELS) {
     ? perModel.promptTokens * price.prompt + perModel.completionTokens * price.completion
     : null
   results.push(perModel)
+
+  // Persist after EVERY model. Round 2 lost eight models' worth of paid-for
+  // results to one hung request because scoring only reached disk at the end.
+  fs.mkdirSync(OUT_DIR, { recursive: true })
+  fs.writeFileSync(
+    path.join(OUT_DIR, 'vision-eval.json'),
+    JSON.stringify({ series: SERIES, chapter: CHAPTER, panels: chosen.map((p) => p.panelIndex), results }, null, 2),
+  )
 }
 
 // ── report ─────────────────────────────────────────────────────────────────

@@ -1,0 +1,120 @@
+# Vision model eval — round 2: a fair field
+# Run 2026-09-06 via: node scripts/vision-eval.mjs --limit 8
+#
+# Round 1 was not a fair test: a $1.50/$9.00 model against a field of small
+# cheap ones. 160 vision models on OpenRouter undercut gemini-3.5-flash on BOTH
+# token axes, so "cheaper" was never the constraint. This round is 17 models,
+# every one strictly cheaper than the incumbent, including frontier-class ones.
+#
+# VERDICT: switch to google/gemini-3.8-flash.
+#
+#   gemini-3.5-flash  100%  $0.510/chapter   (incumbent, released 2026-05-19)
+#   gemini-3.8-flash   94%  $0.178/chapter   (released 2026-09-02)
+#
+# The 6-point gap is ONE bubble merge, not a misattribution. On panel 5 3.8
+# returned "INFORMATION GATHERING. ABOUT THE FIRE?" as a single line instead of
+# two; both bubbles are the same speaker and both were attributed correctly, so
+# the scorer counted 1 of 2. On every other panel the two models are
+# substantively identical, including both trap panels:
+#   panel 3   two speakers, bubbles tailing in opposite directions
+#   panel 14  the green tag reads "Louis Lavigne", the tail points at Mikey
+# Both also mark interior bubbles (thinking), invent zero speakers and leak
+# zero sound effects. 65% cheaper for a formatting difference.
+#
+# TWO CAVEATS THAT MATTER MORE THAN THE TABLE:
+#  1. The $0.75/$3.75 price is a 50%-OFF PROMOTION. If it lapses the saving
+#     roughly halves. Do not build a budget on it.
+#  2. This eval ran through OpenRouter. Production does NOT: .env sets
+#     VISION_MODEL=gemini-3.5-flash with no slash, and isOpenRouterModel()
+#     routes slash-less ids to Gemini DIRECT. Same model, different endpoint —
+#     Google's own pricing and behaviour were not measured here.
+#
+# A SCORING BUG THIS ROUND EXPOSED (fixed, results above are post-fix):
+# gpt-5-mini, o4-mini and gpt-5.6-luna-pro answer panel_id as the string
+# "Panel 1" where the schema asks for the number 1. The scorer's lookup missed
+# every panel and reported 0% for all three. They actually score 63/63/56%.
+# Production's zod WOULD reject those replies — schemaMisses records it — but
+# scoring them zero measured the wrapper, not the reading. The harness now
+# coerces panel_id, and `--rescore` recomputes from saved responses so a
+# scoring bug never costs another paid run.
+#
+# HARNESS GAPS THIS ROUND ALSO EXPOSED (both fixed):
+#  - No per-request timeout. o4-mini held a 2-panel batch open for 18 minutes
+#    with zero bytes and stalled the whole run. Now 180s and move on.
+#  - Results were only written at the end, so killing that hang discarded eight
+#    models already paid for. Now written after every model.
+#
+# NOT SCORED: baidu/ernie-4.5-vl-424b (HTTP 400 from the provider on both
+# batches, twice across two rounds) and meta/muse-spark-1.3-contributor
+# (HTTP 403 — the model is access-gated).
+#
+# SAMPLE SIZE: 8 panels, 16 attributions, one chapter, one art style. Enough to
+# separate 100% from 0-25%; NOT enough to call 94% vs 100% a real difference.
+# That is a judgement about which single miss it was, not a statistical result.
+
+================================================================================================================
+vision model eval — the-mafia-nanny-legacy #28, 8 dialogue panels, batches of 6, 768px
+ground truth: 11 labelled panels
+================================================================================================================
+model                                     spk acc  spur  sfx  think   dlg  ret  s/batch  $/chapter  notes
+----------------------------------------------------------------------------------------------------------------
+google/gemini-3.5-flash                      100%  0.00    0    2/2  100%    8      4.6    $0.5099  
+google/gemini-3.8-flash                       94%  0.00    0    2/2  100%    8      5.3    $0.1782  
+google/gemini-3-flash-preview                 63%  0.75    0    2/2  100%    8      3.6    $0.0864  
+moonshotai/kimi-k2.6                          38%  0.88    0    0/2   75%    6      4.3    $0.5683  
+moonshotai/kimi-k2.5                          31%  0.63    0    1/2  100%    8      6.4    $0.2251  
+openai/gpt-5.4-mini                           19%  0.50    2    0/2   25%    8      5.3    $0.1345  1 error(s): response needed loose parsing — producti
+google/gemini-2.5-flash-lite                  19%  1.88    2    0/2  100%    8      3.8    $0.0096  
+z-ai/glm-5v-turbo                             13%  0.13    0    0/2   38%    3      7.2    $0.2774  
+anthropic/claude-haiku-4.5                     6%  2.13    2    0/2  100%    8      4.0    $0.1763  
+openai/gpt-5-mini                              0%  0.00    0    0/2    0%    8      4.5    $0.1378  2 error(s): response needed loose parsing — producti
+openai/gpt-5.6-luna-pro                        0%  0.00    0    0/2    0%    8      3.6    $0.1984  2 error(s): response needed loose parsing — producti
+openai/o4-mini                                 0%  0.00    0    0/2    0%    8      2.5    $0.3925  2 error(s): response needed loose parsing — producti
+thinkingmachines/inkling                       0%  0.00    0      —    0%    2      6.5    $0.6090  2 error(s): unparseable response (0 chars)
+qwen/qwen3-vl-235b-a22b-thinking               0%  0.00    0    0/2    0%    8      2.2    $0.2400  
+xiaomi/mimo-v2.5                               0%  0.00    0    0/2    0%    8      3.5    $0.0219  
+baidu/ernie-4.5-vl-424b-a47b                    —     —    0      —     —    0      2.0    $0.0000  2 error(s): http 400: {"error":{"message":"Provider 
+meta/muse-spark-1.3-contributor                 —     —    0      —     —    0      1.1    $0.0000  2 error(s): http 403: {"error":{"message":"This mode
+----------------------------------------------------------------------------------------------------------------
+spk acc  = share of ground-truth speaker attributions the model got right (the headline number)
+spurious = extra speakers per labelled panel that the page does not support (invented attributions)
+sfx      = drawn-in sound effects ("SPLASH", "HEH") wrongly reported as spoken dialogue — lower is better
+think    = interior/spiky bubbles correctly marked (thinking)
+dlg      = share of panels the model reported ANY dialogue for (all of these panels have some)
+ret      = panels returned across all batches; below the panel count means dropped panels
+$/chapter= list price x measured tokens, scaled from 8 panels to this chapter's 63
+
+full responses: /home/dineshwar/Documents/GitHub/naratorApp/eval-out/vision-eval.json
+================================================================================================================
+vision model eval — the-mafia-nanny-legacy #28, 8 dialogue panels, batches of 6, 768px
+ground truth: 11 labelled panels
+================================================================================================================
+model                                     spk acc  spur  sfx  think   dlg  ret  s/batch  $/chapter  notes
+----------------------------------------------------------------------------------------------------------------
+google/gemini-3.5-flash                      100%  0.00    0    2/2  100%    8      4.6    $0.5099  
+google/gemini-3.8-flash                       94%  0.00    0    2/2  100%    8      5.3    $0.1782  
+openai/gpt-5-mini                             63%  0.75    0    2/2    0%    8      4.5    $0.1378  2 error(s): response needed loose parsing — producti
+openai/o4-mini                                63%  0.75    0    2/2    0%    8      2.5    $0.3925  2 error(s): response needed loose parsing — producti
+google/gemini-3-flash-preview                 63%  0.75    0    2/2  100%    8      3.6    $0.0864  
+openai/gpt-5.6-luna-pro                       56%  0.50    0    2/2    0%    8      3.6    $0.1984  2 error(s): response needed loose parsing — producti
+moonshotai/kimi-k2.6                          38%  0.88    0    0/2   75%    6      4.3    $0.5683  
+moonshotai/kimi-k2.5                          31%  0.63    0    1/2  100%    8      6.4    $0.2251  
+thinkingmachines/inkling                      25%  0.00    0    0/2    0%    2      6.5    $0.6090  2 error(s): unparseable response (0 chars)
+openai/gpt-5.4-mini                           19%  2.13    2    0/2   25%    8      5.3    $0.1345  1 error(s): response needed loose parsing — producti
+google/gemini-2.5-flash-lite                  19%  1.88    2    0/2  100%    8      3.8    $0.0096  
+z-ai/glm-5v-turbo                             13%  0.13    0    0/2   38%    3      7.2    $0.2774  
+anthropic/claude-haiku-4.5                     6%  2.13    2    0/2  100%    8      4.0    $0.1763  
+qwen/qwen3-vl-235b-a22b-thinking               0%  0.00    0    0/2    0%    8      2.2    $0.2400  
+baidu/ernie-4.5-vl-424b-a47b                   0%  0.00    0    0/2     —    0      2.0    $0.0000  2 error(s): http 400: {"error":{"message":"Provider 
+meta/muse-spark-1.3-contributor                0%  0.00    0    0/2     —    0      1.1    $0.0000  2 error(s): http 403: {"error":{"message":"This mode
+xiaomi/mimo-v2.5                               0%  0.00    0    0/2    0%    8      3.5    $0.0219  
+----------------------------------------------------------------------------------------------------------------
+spk acc  = share of ground-truth speaker attributions the model got right (the headline number)
+spurious = extra speakers per labelled panel that the page does not support (invented attributions)
+sfx      = drawn-in sound effects ("SPLASH", "HEH") wrongly reported as spoken dialogue — lower is better
+think    = interior/spiky bubbles correctly marked (thinking)
+dlg      = share of panels the model reported ANY dialogue for (all of these panels have some)
+ret      = panels returned across all batches; below the panel count means dropped panels
+$/chapter= list price x measured tokens, scaled from 8 panels to this chapter's 63
+
+full responses: /home/dineshwar/Documents/GitHub/naratorApp/eval-out/vision-eval.json
