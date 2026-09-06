@@ -2,7 +2,7 @@ import sharp from 'sharp'
 import { nameFaceFromNarration, verifySameCharacter } from './castEnroll'
 import { upsertCharacterFace } from './castRegistry'
 import { embedFaces } from './faceEmbedding'
-import { centreVector, cosineSim, fromBlob, meanVector, pickReferenceFaces, REFS_PER_IDENTITY } from './faceVector'
+import { centreVector, coherentRefs, cosineSim, fromBlob, meanVector, pickReferenceFaces, REFS_PER_IDENTITY } from './faceVector'
 import { loadGallery, MIN_GAP } from './faceMatch'
 import { matchAgainstGallery, triageFace, type FaceTriage } from './faceVector'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
@@ -177,12 +177,21 @@ async function writeName(
   mode: 'add' | 'replace',
   castMemberId?: number,
   refLimit = REFS_PER_IDENTITY,
+  /** The space the cluster's similarities were measured in — see coherentRefs. */
+  clusterMean?: Float32Array,
 ): Promise<void> {
   // An identity we were already attached to stays named even when refLimit is 0
   // (it has its full set already) or every crop fails to resolve.
   const attachedToExisting = castMemberId !== undefined
   let written = 0
-  for (const candidate of pickReferenceFaces(cluster.members, (c) => c.face, refLimit)) {
+  // Coherence FIRST, then the one-per-panel pick. Clustering admits a face at
+  // 0.5 similarity, which is loose enough to have pulled a different character
+  // into one cluster on the first real cold-start run; anything that loose must
+  // not reach the gallery.
+  const trusted = clusterMean
+    ? coherentRefs(cluster.members, (c) => c.embedding, cluster.representative.embedding, clusterMean)
+    : cluster.members
+  for (const candidate of pickReferenceFaces(trusted, (c) => c.face, refLimit)) {
     const target = rawImageTargetFor(candidate.face)
     if (!target) continue
     const member = await upsertCharacterFace({
@@ -384,6 +393,7 @@ export async function castEnrollStage(ctx: StageRunContext): Promise<void> {
       existing ? 'add' : 'replace',
       existing?.id,
       refLimit,
+      clusterMean,
     )
     if (existing) result.attached.push(name)
     else result.created.push(name)

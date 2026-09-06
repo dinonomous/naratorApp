@@ -18,7 +18,9 @@ import {
   matchAgainstGallery,
   triageFace,
   l2Normalize,
+  coherentRefs,
   pickReferenceFaces,
+  REF_MIN_SIM,
   REFS_PER_IDENTITY,
   type GalleryEntry,
 } from '../main/features/cast/faceVector'
@@ -154,6 +156,48 @@ console.log('castScoring.check.ts OK')
   // A topped-up member asks for 0 more; it must not silently write one.
   assert.deepEqual(pickReferenceFaces(spread, box, 0), [], 'limit 0 selects nothing')
   assert.ok(REFS_PER_IDENTITY >= 3, 'the sweep needs 3+ refs per member to be reliable')
+}
+
+// ── reference coherence ────────────────────────────────────────────────────
+// The failure this guards, observed for real on morgana-and-oz #1: clustering
+// admits a face at 0.5 similarity, which pulled a DIFFERENT witch into Martha's
+// cluster and stored her as 2 of Martha's 4 references. Cluster membership is a
+// per-chapter naming decision; a reference defines the centroid forever.
+{
+  const v = (...xs: number[]) => new Float32Array(xs)
+  const zero = v(0, 0, 0)
+  const rep = v(1, 0, 0)
+  const items = [
+    { id: 'rep', e: v(1, 0, 0) },          // 1.000 — the representative itself
+    { id: 'close', e: v(0.9, 0.44, 0) },   // ~0.90 — same person, other angle
+    { id: 'mid', e: v(0.7, 0.71, 0) },     // ~0.70 — still admitted
+    { id: 'martha-blonde', e: v(0.54, 0.84, 0) }, // ~0.54 — the observed failure
+    { id: 'unrelated', e: v(0, 1, 0) },    // 0.00
+    { id: 'novector', e: null },
+  ]
+  const kept = coherentRefs(items, (i) => i.e, rep, zero).map((i) => i.id)
+
+  assert.ok(kept.includes('rep'), 'the representative is always coherent with itself')
+  assert.ok(kept.includes('close'), 'a genuinely similar face is kept')
+  assert.ok(
+    !kept.includes('martha-blonde'),
+    'a 0.54 face is REJECTED — that is the measured over-merge that poisoned Martha',
+  )
+  assert.ok(!kept.includes('unrelated'), 'an unrelated face is rejected')
+  assert.ok(!kept.includes('novector'), 'a face with no vector cannot be judged, so it is dropped')
+
+  // The whole point of the constant: stricter than cluster membership (0.5).
+  assert.ok(REF_MIN_SIM > 0.5, 'reference admission must be stricter than clustering')
+  assert.ok(REF_MIN_SIM < 0.649, 'and must still admit the measured correct refs (Mordecai 0.649)')
+
+  // Composed the way castVerify composes them: coherence first, then one/panel.
+  const picked = pickReferenceFaces(
+    coherentRefs(items, (i) => i.e, rep, zero),
+    (_i, ) => ({ panelId: Math.random(), x1: 0, y1: 0, x2: 10, y2: 10 }),
+    REFS_PER_IDENTITY,
+  )
+  assert.ok(picked.length <= REFS_PER_IDENTITY, 'still capped after filtering')
+  assert.ok(picked.length > 0, 'filtering must not empty a legitimate cluster')
 }
 
 console.log('castScoring.check.ts: all assertions passed')

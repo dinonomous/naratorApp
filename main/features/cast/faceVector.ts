@@ -211,6 +211,48 @@ export interface RefFaceBox {
  * Bigger box first within that, because every crop is upscaled to 512 square:
  * a 30px face is mush at reference size however good the pose is.
  */
+/**
+ * How close a face must sit to its cluster's representative before it may
+ * become a STORED REFERENCE.
+ *
+ * Deliberately stricter than CLUSTER_SIM_THRESHOLD (0.5, which governs "name
+ * these together"). The two questions are not the same: being confident enough
+ * to give two faces one name for one chapter is cheap and reversible, while a
+ * reference defines the member's centroid for every future chapter, so a wrong
+ * one compounds.
+ *
+ * Measured on morgana-and-oz #1, the first real cold-start enrolment:
+ *   Oz         0.783  same person  (correct)
+ *   Mordecai   0.649  same person  (correct)
+ *   Martha     0.539  DIFFERENT PERSON — a background witch holding a baby,
+ *                     pulled into the cluster of the witch shouting in the
+ *                     foreground, and stored as 2 of her 4 references.
+ * 0.62 sits above the observed failure and below both observed successes.
+ * Three labelled points is thin; it is still measurement rather than the guess
+ * 0.5 was. Re-derive it the way MIN_GAP was derived once more chapters exist.
+ */
+export const REF_MIN_SIM = 0.62
+
+/**
+ * Drops cluster members too far from the representative to be trusted as
+ * references. A face with no vector cannot be judged, so it is dropped too —
+ * the representative itself always survives (it is its own comparison).
+ */
+export function coherentRefs<T>(
+  items: T[],
+  vector: (item: T) => Float32Array | null | undefined,
+  representative: Float32Array,
+  mean: Float32Array,
+  minSim: number = REF_MIN_SIM,
+): T[] {
+  const rep = centreVector(representative, mean)
+  return items.filter((item) => {
+    const v = vector(item)
+    if (!v) return false
+    return cosineSim(rep, centreVector(v, mean)) >= minSim
+  })
+}
+
 export function pickReferenceFaces<T>(
   items: T[],
   box: (item: T) => RefFaceBox,
