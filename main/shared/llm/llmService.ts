@@ -160,13 +160,38 @@ function messageContentToText(content: unknown): string {
  * one stage to OpenRouter is just setting that stage's model env var.
  */
 export function isOpenRouterModel(model: string): boolean {
-  return model.includes('/')
+  return !isSarvamModel(model) && model.includes('/')
+}
+
+/**
+ * Sarvam ids are `sarvam-105b` / `sarvam-105b-conversations` — no slash, so
+ * without this they would fall through to Gemini and fail on an unknown model.
+ *
+ * Sarvam's chat API is OpenAI-compatible (`POST {base}/chat/completions`,
+ * `Authorization: Bearer`), so it reuses the ChatOpenAI client already here
+ * rather than adding a dependency: `langchain-sarvam` is Python-only and there
+ * is no JS equivalent. Both `tools` and `response_format: json_schema` are
+ * supported, so structured output takes the same jsonSchema path as OpenRouter.
+ *
+ * It is TEXT-ONLY. Do not point VISION_MODEL or THUMBNAIL_PROMPT_MODEL here.
+ */
+export function isSarvamModel(model: string): boolean {
+  return model.startsWith('sarvam-')
 }
 
 export class LLMService {
   private llm: BaseChatModel
   private signal?: AbortSignal
   private openRouter: boolean
+  private sarvam: boolean
+  /**
+   * True for the two OpenAI-shaped providers, which both take a JSON schema in
+   * `response_format` and can both be wrong about it. Gemini enforces natively
+   * and must keep throwing its own errors, so it is excluded.
+   */
+  private get openAiCompatible(): boolean {
+    return this.openRouter || this.sarvam
+  }
   /**
    * Set once a provider proves it cannot enforce a response schema, after
    * which every call on this instance takes the text-JSON path.
@@ -189,7 +214,43 @@ export class LLMService {
   constructor(options: LLMServiceOptions) {
     this.signal = options.signal
     this.model = options.model
+    this.sarvam = isSarvamModel(options.model)
     this.openRouter = isOpenRouterModel(options.model)
+
+    if (this.sarvam) {
+      if (!config.sarvamApiKey) {
+        throw new Error(
+          `Sarvam model "${options.model}" requested but SARVAM_API_KEY is not set ` +
+            '(add it to the .env at the project root).',
+        )
+      }
+      this.llm = new ChatOpenAI({
+        model: options.model,
+        apiKey: config.sarvamApiKey,
+        temperature: options.temperature ?? 0,
+        topP: options.topP,
+        maxRetries: 0, // this class does its own retry loop
+        timeout: config.sarvamTimeoutMs, // see config: an unbounded call stalled a run for 82 minutes
+        configuration: { baseURL: config.sarvamBaseUrl },
+        // Unlike every other provider here, `maxTokens` is set explicitly:
+        // Sarvam's default of 2048 is shared with an always-on reasoning
+        // preamble that can consume all of it. See config.sarvamMaxTokens.
+        maxTokens: config.sarvamMaxTokens,
+        modelKwargs: {
+          // Sarvam takes `reasoning_effort` top-level, unlike OpenRouter's
+          // nested `reasoning.effort`. ALWAYS sent, never conditional on
+          // `thinkingLevel`: sarvam-105b reasons whether or not you ask, and
+          // omitting this returns `content: null` on a trivial prompt (see
+          // config.sarvamReasoningEffort). thinkingLevel still overrides it
+          // for a stage that wants to pay for more.
+          reasoning_effort: options.thinkingLevel ?? config.sarvamReasoningEffort,
+        },
+        // None of OpenRouter's `provider` routing applies — Sarvam serves its
+        // own model, so there is no host pool to pin, prefer, or deny.
+        callbacks: [new TokenUsageCallbackHandler(options.label ?? options.model, options.model)],
+      })
+      return
+    }
 
     if (this.openRouter) {
       if (!config.openrouterApiKey) {
@@ -397,7 +458,7 @@ export class LLMService {
       // error must keep surfacing as itself. Two shapes of it: an explicit
       // refusal of the mechanism, and a model that accepts the mechanism and
       // then ignores it (see isSchemaIgnored).
-      if (!this.openRouter) throw err
+      if (!this.openAiCompatible) throw err
       const ignored = isSchemaIgnored(err)
       if (!ignored && !isSchemaUnsupported(err)) throw err
       console.warn(
@@ -421,7 +482,7 @@ export class LLMService {
     // parser with a `{ parsed: () => null }` fallback — its.d.ts claims
     // `parsed` is never null here, but the runtime fallback path proves
     // otherwise, so this is deliberately not trusting that type).
-    const structuredLlm = this.openRouter
+    const structuredLlm = this.openAiCompatible
       ? this.llm.withStructuredOutput(schema, { method: 'jsonSchema', includeRaw: true })
       : this.llm.withStructuredOutput(schema, { includeRaw: true })
 

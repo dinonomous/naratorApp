@@ -50,8 +50,11 @@ export const systemRouter = router({
         castResolveModel: config.castResolveModel || config.geminiNarrationModel,
         visionModel: config.geminiVisionModel,
         thinkingLevel: config.geminiNarrationThinkingLevel,
+        narrationLanguage: config.narrationLanguage,
+        ttsProvider: config.ttsProvider,
         googleApiKeySet: Boolean(config.googleApiKey),
         openrouterApiKeySet: Boolean(config.openrouterApiKey),
+        sarvamApiKeySet: Boolean(config.sarvamApiKey),
         thumbnailImageModel: thumbnailConfig.imageModel,
       },
       pipeline: {

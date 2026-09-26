@@ -248,6 +248,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
         narrationPerson,
         isChapterOpen,
         priorPanelsBlock,
+        language: config.narrationLanguage,
       })
 
       const narratedText = await narrationGraph.narrate({ prompt })

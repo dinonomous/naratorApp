@@ -75,7 +75,24 @@ main/
                       # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
                       # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot)
     cast/             # castEnroll.ts, castRegistry.ts, characterRef.ts, prompts.ts, router.ts
-    tts/              # tts.ts, ttsSynth.ts, ttsText.ts
+    tts/              # tts.ts, ttsSynth.ts, ttsText.ts, sarvamTts.ts
+                      # TWO backends behind one `synthesizeWaveform`, picked by TTS_PROVIDER:
+                      #   kokoro — local ONNX via the piscina pool, free, voice BLENDING.
+                      #   sarvam — Bulbul v3 over one REST POST, paid per character, NO blending
+                      #     (so voice_tension does nothing there; only pace carries over).
+                      # Both return {samples, sampleRate} at 24kHz, which is why nothing
+                      # downstream of ttsSynth knows the swap happened. The remote path is why
+                      # ttsStage now caps its own concurrency and the retry loop backs off — the
+                      # pool used to do the first, and a local model made the second pointless.
+                      # NARRATION_LANGUAGE (en|hi) is ONE knob driving two things: the narrate
+                      # prompt's LANGUAGE_BLOCK and Bulbul's language_code — a Hindi voice
+                      # reading English text is the failure it exists to prevent. Only `narrate`
+                      # switches; tag returns segment RANGES, never words, so Hindi prose reaches
+                      # TTS exactly as the narrator wrote it. Devanagari's danda (।) had to be
+                      # added to BOTH sentence splitters (prompts/narration.ts splitIntoSegments,
+                      # ttsText.ts splitForTts): it is the Hindi sentence end, and without it a
+                      # whole batch is ONE segment, so tag gives every panel's narration to a
+                      # single panel and the rest fall silent. hi needs TTS_PROVIDER=sarvam.
     video/            # video.ts, videoRender.ts, kenBurns{Geometry,Render}.ts, outro.ts, prompts/
                       # scene.ts   — THE shared look of a clip (movement/background/transition).
                       #   Two backends consume it and nothing else: sharp+ffmpeg here, and the
@@ -302,8 +319,21 @@ loads media by **URL, never over IPC** (no serializing big files).
   `pnpm typecheck` both pass while the app cannot boot. Bump `core` to satisfy the strictest peer,
   and re-check that `structured_output.cjs` still has the `{ parsed: () => null }` fallback that
   `generateStructured` depends on.
-- **Provider is chosen by model id, not a setting.** `isOpenRouterModel()` treats any id
-  containing `/` as OpenRouter (`sao10k/l3-8b-stheno-v3.2`); Gemini ids never have one. So
+- **Provider is chosen by model id, not a setting.** `isSarvamModel()` claims anything starting
+  `sarvam-`; otherwise `isOpenRouterModel()` treats any id containing `/` as OpenRouter
+  (`sao10k/l3-8b-stheno-v3.2`); Gemini ids match neither. Sarvam's chat API is OpenAI-compatible,
+  so it reuses `ChatOpenAI` with `baseURL=https://api.sarvam.ai/v1` — there is no JS LangChain
+  package for it (`langchain-sarvam` is Python-only) and adding one would buy nothing. It takes
+  `reasoning_effort` top-level, not OpenRouter's nested `reasoning.effort`, and none of the
+  `provider` routing applies (it serves its own model — no host pool to pin or deny).
+  **sarvam-105b is TEXT-ONLY, and "Sarvam Vision" is a document-OCR job API, not a VLM** — there
+  is no Sarvam option for `VISION_MODEL`/`THUMBNAIL_PROMPT_MODEL` — the chat endpoint rejects
+  an array `content` outright (`Input should be a valid string`), and Document AI's `digitise`/
+  `extract` take no prompt at all, only a field schema. **Its reasoning is always on and cannot
+  be disabled**, so `reasoning_effort` and `maxTokens` are sent on every Sarvam request rather
+  than being optional: unset, a two-field schema call burns the whole 2048-token default on
+  reasoning and returns `content: null`, which surfaces here as a schema-ignored failure.
+  Budget for latency too — ~17s for a trivial structured call at `low`. So
   `NARRATION_MODEL=<vendor>/<model>` moves one stage to another provider and leaves the rest
   alone. Two things do NOT carry across: `withStructuredOutput` needs tool-calling or
   `json_schema`, which most creative finetunes lack — those take the schema-in-prompt path in

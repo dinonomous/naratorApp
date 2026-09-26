@@ -125,7 +125,7 @@ export default function SettingsPage() {
 
             <Section
               title="Models"
-              description="Set through environment variables in .env; a change needs an app restart. A model id with '/' runs on OpenRouter, anything else on Gemini."
+              description="Set through environment variables in .env; a change needs an app restart. A model id with '/' runs on OpenRouter, 'sarvam-…' on Sarvam, anything else on Gemini."
             >
               <Card>
                 <CardContent className="divide-y pt-6">
@@ -134,11 +134,14 @@ export default function SettingsPage() {
                   <Row label="Cast resolve model" value={info.llm.castResolveModel} />
                   <Row label="Vision model" value={info.llm.visionModel} />
                   <Row label="Thinking level" value={info.llm.thinkingLevel} />
+                  <Row label="Narration language" value={info.llm.narrationLanguage} />
+                  <Row label="TTS provider" value={info.llm.ttsProvider} />
                   <Row label="GOOGLE_API_KEY" value={<KeyBadge set={info.llm.googleApiKeySet} />} />
                   <Row
                     label="OPENROUTER_API_KEY"
                     value={<KeyBadge set={info.llm.openrouterApiKeySet} />}
                   />
+                  <Row label="SARVAM_API_KEY" value={<KeyBadge set={info.llm.sarvamApiKeySet} />} />
                   <Row label="Thumbnail image model" value={info.llm.thumbnailImageModel} />
                 </CardContent>
               </Card>

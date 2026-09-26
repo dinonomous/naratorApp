@@ -31,7 +31,27 @@ function bool(name: string, fallback: boolean): boolean {
   return ['1', 'true', 'yes'].includes(raw)
 }
 
+/**
+ * The language the finished video is NARRATED in: 'en' or 'hi'.
+ *
+ * One selector with two consumers — the narrate prompt and Bulbul's
+ * `language_code` — because those two disagreeing is the entire failure mode:
+ * an en-IN voice mangling Devanagari, or a Hindi voice spelling out English.
+ *
+ * Only `narrate` switches language. Vision facts, story memory and the tag pass
+ * all stay English; tag returns segment ranges and never writes words, so the
+ * Hindi prose reaches TTS exactly as the narrator wrote it.
+ *
+ * Requires TTS_PROVIDER=sarvam for anything but 'en' — Kokoro's voices are
+ * English-only, and it would read Devanagari as noise.
+ *
+ * Hoisted out of the object below because `sarvamTtsLanguage` derives from it,
+ * and an object literal cannot reference its own fields.
+ */
+const narrationLanguage = str('NARRATION_LANGUAGE', 'en').toLowerCase()
+
 export const config = {
+  narrationLanguage,
   // LLM (Gemini) — set GOOGLE_API_KEY or GEMINI_API_KEY
   googleApiKey: str('GOOGLE_API_KEY') || str('GEMINI_API_KEY'),
   // Env-overridable so a single stage can be pointed at another provider for
@@ -62,6 +82,55 @@ export const config = {
   // groups are already decided by vector — so it does NOT need a multimodal
   // model, and cheap text-only finetunes are in play here.
   castResolveModel: str('CAST_RESOLVE_MODEL'),
+  // Sarvam (any model id starting with "sarvam-", e.g. sarvam-105b).
+  //
+  // Its chat API is OpenAI-compatible, so it rides the ChatOpenAI client that
+  // is already here with a different baseURL — there is no JS LangChain
+  // package for it (`langchain-sarvam` is Python-only), and none is needed.
+  // TEXT ONLY: sarvam-105b takes no images, and "Sarvam Vision" is a
+  // document-OCR job API, not a VLM — so VISION_MODEL must stay elsewhere.
+  sarvamApiKey: str('SARVAM_API_KEY'),
+  sarvamBaseUrl: str('SARVAM_BASE_URL', 'https://api.sarvam.ai/v1'),
+  // Per-request deadline. Set explicitly because leaving it to the default is
+  // not a bounded wait: on the ch35 run three Sarvam requests hung, two at
+  // ~301s and one for 4,935,599ms — 82 minutes — which stalled the whole
+  // chapter behind a connection that was never coming back. A hung request has
+  // to become a failed one so `callWithRetry` can retry it.
+  //
+  // 300s rather than something tighter: a legitimate batch measured 277s of
+  // genuine generation, so a shorter deadline would kill real work.
+  sarvamTimeoutMs: num('SARVAM_TIMEOUT_MS', 300_000),
+  // sarvam-105b has ALWAYS-ON reasoning and no way to disable it, so this is
+  // not the optional knob `thinkingLevel` is everywhere else — it is required.
+  //
+  // Measured against the live API, 2026-09-26: with no `reasoning_effort`, the
+  // prompt "Name one colour and one animal" under a two-field JSON schema spent
+  // the entire default 2048-token output budget on reasoning and returned
+  // `content: null`, `finish_reason: "length"`. At 'low' the same call answered
+  // correctly in 972 tokens. Unset, EVERY structured call in this app comes
+  // back empty — which llmService reads as isSchemaIgnored and burns its
+  // retries and a repair call on before failing the batch.
+  sarvamReasoningEffort: str('SARVAM_REASONING_EFFORT', 'low').toLowerCase(),
+  // Output cap. Set as high as the API physically allows, because the
+  // always-on reasoning preamble is billed against the SAME budget as the
+  // answer and there is no way to turn it off.
+  //
+  // It CANNOT be set to the model's 128000: that number is the whole context
+  // window, shared with the prompt. The API rejects `prompt + max_tokens >
+  // 128000` outright ("128008 exceeds the model context window"), so any value
+  // here is really a bet on the largest prompt the app will ever send.
+  // 96000 leaves 32000 tokens of input headroom — 2.6x the largest prompt
+  // observed here (~12k narrate, ~18k thumbnail digest).
+  //
+  // Sized this way because every smaller value failed, measured 2026-09-26:
+  //   2048  (Sarvam's default) — trivial prompt returns null content
+  //   8192  — real narrate batches returned `out=8192` exactly, EMPTY
+  //   32768 — 4 of 7 calls still died on the ceiling mid-chapter
+  // A batch that hits the cap does not come back short, it comes back EMPTY,
+  // and those panels get no narration at all. Unused tokens are not billed, so
+  // the headroom costs nothing and the failure it prevents is silent.
+  sarvamMaxTokens: num('SARVAM_MAX_TOKENS', 96000),
+
   // OpenRouter (any model id with a "/")
   openrouterApiKey: str('OPENROUTER_API_KEY'),
   openrouterBaseUrl: str('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
@@ -97,6 +166,27 @@ export const config = {
   // is what makes speech-bubble text and tails legible; at the old 512-square
   // fit, tall panels reached the model as little as 110px wide.
   panelMaxPx: num('PANEL_MAX_PX', 768),
+
+  // Which TTS backend synthesizes a panel: 'kokoro' (local ONNX, free) or
+  // 'sarvam' (Bulbul v3 over REST, paid per character).
+  //
+  // Defaults to kokoro, and ONLY an explicit TTS_PROVIDER=sarvam moves it.
+  // This used to infer 'sarvam' from the mere presence of SARVAM_API_KEY,
+  // which was wrong twice over: holding a key is not the same as wanting to
+  // spend it, and it made a paid remote backend switch itself on during
+  // unrelated work. A billing change should need someone to ask for it.
+  ttsProvider: str('TTS_PROVIDER', 'kokoro').toLowerCase(),
+  sarvamTtsModel: str('SARVAM_TTS_MODEL', 'bulbul:v3'),
+  // Bulbul speaker names are case-sensitive and lowercase. `varun` is the deep
+  // dramatic male voice, the nearest match to the am_adam/am_michael pair this
+  // replaces. Bulbul has no voice BLENDING, so `voice_tension` — which picks a
+  // Kokoro mix — has no effect on this path; only pace carries over.
+  sarvamTtsSpeaker: str('SARVAM_TTS_SPEAKER', 'varun'),
+  // Bulbul's language code. Derived from narrationLanguage below so ONE knob
+  // moves both halves — a Hindi voice reading English narration, or the
+  // reverse, is the failure this avoids. Override only to pair a language code
+  // with narration the model wrote in something else.
+  sarvamTtsLanguage: str('SARVAM_TTS_LANGUAGE') || `${narrationLanguage}-IN`,
 
   // TTS (Kokoro ONNX) — voice_tension=0 -> ttsVoiceBase, 1 -> ttsVoiceTension, blended
   ttsVoiceBase: str('TTS_VOICE_BASE', 'am_adam'),

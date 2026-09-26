@@ -31,3 +31,39 @@ export function encodeWavPCM16(samples: Float32Array, sampleRate: number): Buffe
 
   return buffer
 }
+
+/**
+ * The mirror of the above: PCM16 WAV bytes -> float samples. Needed since TTS
+ * gained a remote backend — Kokoro hands back a raw float waveform, Sarvam's
+ * Bulbul hands back an encoded WAV, and everything downstream wants samples.
+ *
+ * Walks the RIFF chunk list rather than assuming the 44-byte header written
+ * above: this parses someone else's encoder's output, which may carry a
+ * LIST/fact chunk ahead of `data`.
+ */
+export function decodeWavPCM16(buf: Buffer): { samples: Float32Array; sampleRate: number } {
+  if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
+    throw new Error('not a RIFF/WAVE payload')
+  }
+
+  let sampleRate = 0
+  for (let offset = 12; offset + 8 <= buf.length; ) {
+    const id = buf.toString('ascii', offset, offset + 4)
+    const size = buf.readUInt32LE(offset + 4)
+    const body = offset + 8
+
+    if (id === 'fmt ' && body + 8 <= buf.length) sampleRate = buf.readUInt32LE(body + 4)
+    if (id === 'data') {
+      if (!sampleRate) throw new Error('WAV data chunk came before its fmt chunk')
+      // Trust the buffer's real length over the declared chunk size, so a
+      // truncated transfer yields short audio instead of reading past the end.
+      const end = Math.min(body + size, buf.length)
+      const count = Math.max(0, (end - body) >> 1)
+      const samples = new Float32Array(count)
+      for (let i = 0; i < count; i++) samples[i] = buf.readInt16LE(body + i * 2) / 32768
+      return { samples, sampleRate }
+    }
+    offset = body + size + (size & 1) // RIFF chunks are word-aligned
+  }
+  throw new Error('WAV had no data chunk')
+}

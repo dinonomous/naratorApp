@@ -11,8 +11,14 @@ yarn-error.log*
 # next.js & nextron
 .next
 /renderer/.next
-next-env.d.ts
 *.tsbuildinfo
+# The ROOT next-env.d.ts is a leftover from running `next build` at the repo
+# root (see the stale-.next gotcha in CLAUDE.md) — nothing includes it.
+# renderer/next-env.d.ts is deliberately NOT ignored: renderer/tsconfig.json
+# lists it in `include`, so without it in the repo `pnpm typecheck` in CI runs
+# without Next's ambient types. Next's own convention is to commit it.
+/next-env.d.ts
+!renderer/next-env.d.ts
 
 # local sqlite databases (the real db lives in the OS userData dir)
 *.db

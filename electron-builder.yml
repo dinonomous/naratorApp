@@ -1,6 +1,5 @@
-appId: com.example.nextron
-productName: My Nextron App
-copyright: Copyright © 2018 Yoshihide Shiono
+appId: com.narator.app
+productName: Narator
 directories:
   output: dist
   buildResources: resources
@@ -20,3 +19,14 @@ extraResources:
   - from: resources/models
     to: models
 publish: null
+
+# No Apple Developer account, so nothing is signed or notarized. Left explicit
+# rather than implicit: electron-builder will otherwise pick up any signing
+# identity that happens to be in the CI keychain and produce a half-signed app
+# that fails more confusingly than an unsigned one.
+mac:
+  identity: null
+# Single-click installer. `oneClick: false` would add a directory chooser, which
+# is the kind of thing this build deliberately does not have.
+win:
+  target: nsis

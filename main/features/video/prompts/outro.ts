@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LANGUAGE_BLOCK } from '~/features/narration/prompts/narration'
 
 /**
  * End-credits narration — a short spoken pivot from "the recap just ended"
@@ -31,6 +32,12 @@ export interface OutroPromptInput {
   closingLine: string
   /** True if this series has at least one other range already rendered/published. */
   hasPreviousRanges: boolean
+  /**
+   * 'en' (default) or 'hi' — config.narrationLanguage. The outro is SPOKEN by
+   * the same voice as the narration, so leaving it English while the chapter is
+   * Hindi ends the video on a sentence the voice has to mispronounce.
+   */
+  language?: string
 }
 
 export function buildOutroPrompt(input: OutroPromptInput): string {
@@ -75,5 +82,6 @@ HARD RULES:
   draft reaches for one of these, the real line is the specific, urgent thing underneath it — say
   that instead.
 
+${LANGUAGE_BLOCK[input.language ?? 'en'] ? `\n${LANGUAGE_BLOCK[input.language ?? 'en']}\nThe banned stock phrases above are English examples — the rule is the register, not the words.\n` : ''}
 Return only the finished line(s) as "text" in the JSON output.`
 }

@@ -1,0 +1,80 @@
+name: Build desktop app
+
+# Unsigned macOS + Windows builds, downloadable from the run's Artifacts.
+# Manual trigger, or on a v* tag. Not wired to Releases — `publish: null` in
+# electron-builder.yml keeps it that way.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    strategy:
+      # Both platforms always run to completion — a Windows failure should not
+      # throw away a good macOS artifact.
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest      # arm64 (Apple Silicon runner)
+            artifact: mac
+          - os: windows-latest
+            artifact: windows
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+
+    steps:
+      # lfs:true is NOT optional. The ONNX models in resources/models are Git
+      # LFS objects; without it the checkout gets 133-byte pointer files,
+      # electron-builder happily packages those as the models, and the app
+      # installs fine and then fails at the first inference with a parse error.
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # postinstall runs `electron-rebuild -f -o better-sqlite3,sharp`, which
+      # compiles them against Electron's ABI on THIS runner — which is exactly
+      # why mac and windows each build on their own OS and nothing is
+      # cross-compiled here.
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm typecheck
+
+      - run: pnpm check
+
+      - run: pnpm lint
+
+      - name: Build
+        run: pnpm build
+        env:
+          # No Apple Developer certificate — skip signing instead of failing.
+          # The cost is on the user, not the build: see the Gatekeeper note in
+          # docs/BUILD.md before handing the .dmg to anyone.
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          # electron-builder queries the GitHub API for the Electron download;
+          # unauthenticated it gets rate-limited on busy runners.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # dist/ also holds unpacked build trees (mac/, win-unpacked/) that are far
+      # larger than the installer and not useful to download — hence the
+      # explicit extensions rather than uploading the whole directory.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: narator-${{ matrix.artifact }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            dist/*.blockmap
+          if-no-files-found: error
+          retention-days: 14

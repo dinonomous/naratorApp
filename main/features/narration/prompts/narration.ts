@@ -48,7 +48,17 @@ export const TagBatchSchema = z.object({
  * Segments are contiguous slices, so joining any range reproduces the original
  * exactly — trailing whitespace included.
  */
-const SEGMENT_BOUNDARY = /(?<=[.!?,])\s+|\s+(?=(?:and|but|so|then|before|until|which|when|because)\b)/gi
+/**
+ * `।` (danda) and `॥` are the Devanagari sentence terminators — Hindi prose
+ * ends most sentences with one and may never use a full stop at all. Without
+ * them a whole Hindi batch is ONE segment, `tag` can only hand that single
+ * range to one panel, and every other panel in the batch silently gets no
+ * narration. The English joining words below are left as-is: a Hindi batch
+ * already yields roughly one segment per sentence from the danda, which is the
+ * granularity tag needs, and `\b` is ASCII-only so it cannot match after a
+ * Devanagari word anyway.
+ */
+const SEGMENT_BOUNDARY = /(?<=[.!?,।॥])\s+|\s+(?=(?:and|but|so|then|before|until|which|when|because)\b)/gi
 
 export function splitIntoSegments(text: string): string[] {
   const t = text.trim()
@@ -185,6 +195,30 @@ export interface BuildNarrationPromptOptions {
    * load, and this module has to stay importable by checks/ under plain node.
    */
   wordsPerPanel?: number
+  /** 'en' (default) or 'hi'. See LANGUAGE_BLOCK. Passed in, for the same reason. */
+  language?: string
+}
+
+/**
+ * Appended to the narrate prompt when the output language is not English.
+ *
+ * Only `narrate` is switched. `tag` keeps working in English because it never
+ * writes text — it returns segment RANGES over narrate's prose, and the words
+ * are joined from the source (see joinSegments). Translating the analysis pass
+ * too would buy nothing and give a second place for the language to drift.
+ *
+ * The script instruction is not decoration: Bulbul is handed this text
+ * verbatim, and it voices Devanagari. Romanised Hindi ("vah darwaaza kholta
+ * hai") is read as English-looking letters and comes out mangled.
+ */
+export const LANGUAGE_BLOCK: Record<string, string> = {
+  hi: `━━ LANGUAGE ━━
+Write the narration in HINDI, in Devanagari script. Not English, not romanised Hindi.
+End sentences with the danda (।), as normal Hindi prose does.
+Keep character names, place names and sound effects as they appear in the panel facts —
+transliterate them into Devanagari rather than translating them into Hindi words.
+Everything else — the panel facts, the story context above — stays in English; only
+what you WRITE is Hindi.`,
 }
 
 export function buildNarrationPrompt(
@@ -202,6 +236,7 @@ export function buildNarrationPrompt(
     isChapterOpen = false,
     priorPanelsBlock = '',
     wordsPerPanel = 13,
+    language = 'en',
   } = options
 
   const systemBlock = getNarrationSystem(personalityMode, narrationPerson)
@@ -234,8 +269,14 @@ export function buildNarrationPrompt(
     wordBudget: Math.max(1, Math.round(panelFacts.length * wordsPerPanel)),
   })
 
+  // Late on purpose — a language instruction near the top gets buried under the
+  // English facts block and the model drifts back to English mid-batch. Placed
+  // just before FINAL_CHECK rather than after it, so FINAL_CHECK keeps the last
+  // word (see its header for why that matters).
+  const languageBlock = LANGUAGE_BLOCK[language] ? `\n\n${LANGUAGE_BLOCK[language]}` : ''
+
   // FINAL_CHECK goes last, after the facts — see its header for why.
-  return `${systemBlock}\n\n${PROSE_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}\n\n${FINAL_CHECK}`
+  return `${systemBlock}\n\n${PROSE_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}${languageBlock}\n\n${FINAL_CHECK}`
 }
 
 /**

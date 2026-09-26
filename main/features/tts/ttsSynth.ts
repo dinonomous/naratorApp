@@ -7,6 +7,7 @@ import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { applyChunkPacing } from '~/features/narration/pacing'
 import { expandTitlesForSpeech, transformProsody } from './ttsText'
 import { getKokoroPool } from '~/ml/workerPool'
+import { sarvamSynthesize } from './sarvamTts'
 import { cleanNarrationText } from '~/features/narration/prompts/common'
 import { tmpFile } from '~/shared/storage'
 import { storageDirs } from '~/shared/storage/paths'
@@ -58,6 +59,12 @@ export async function synthesizeWaveform(
     return { samples: new Float32Array(1), sampleRate: 24000 }
   }
   checkCancelled(signal)
+
+  // Bulbul has no voice blending, so `tension` is Kokoro-only and is dropped
+  // here rather than faked — only pace survives the swap. Pacing still shapes
+  // speed and the inter-panel pause on both paths.
+  if (config.ttsProvider === 'sarvam') return sarvamSynthesize(transformed, speed, signal)
+
   const result = (await getKokoroPool().run({
     text: transformed,
     baseVoice: config.ttsVoiceBase,
@@ -67,6 +74,13 @@ export async function synthesizeWaveform(
     speed,
   })) as KokoroSynthOutput
   return { samples: Float32Array.from(result.samples), sampleRate: result.sampleRate }
+}
+
+/** What `audio_results.voice` records — which backend and voice made this wav. */
+function voiceLabel(): string {
+  return config.ttsProvider === 'sarvam'
+    ? `${config.sarvamTtsModel}/${config.sarvamTtsSpeaker}`
+    : `${config.ttsVoiceBase}+${config.ttsVoiceTension}`
 }
 
 /** Scratch path of a panel's synthesized wav — derived from the id, so no column stores it. */
@@ -149,7 +163,7 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
   audioResultsRepo.insertAudioResult({
     panelId: input.panelId,
     narrationResultId: input.narrationResultId,
-    voice: `${config.ttsVoiceBase}+${config.ttsVoiceTension}`,
+    voice: voiceLabel(),
     speed: input.voiceSpeed,
     appliedPause: pause,
     durationSeconds: samples.length / sampleRate,
@@ -178,10 +192,14 @@ export async function synthesizeAdHocAudio(
 }
 
 /**
- * no backoff sleep between attempts
- * (local ONNX inference isn't rate-limited, unlike the LLM calls elsewhere in
- * this pipeline); returns rather than throws once retries are exhausted, so
- * one bad panel doesn't abort the whole stage.
+ * Returns rather than throws once retries are exhausted, so one bad panel
+ * doesn't abort the whole stage.
+ *
+ * Backs off between attempts. This loop used to retry instantly, on the
+ * reasoning that local ONNX inference is never rate-limited — true of Kokoro,
+ * false the moment TTS_PROVIDER=sarvam makes this a metered HTTP call, where
+ * three instant retries just spend the same 429 three times. Costs a local
+ * failure a couple of seconds it was never going to need anyway.
  */
 export async function synthesizePanelAudioWithRetry(input: TtsChunkInput, signal?: AbortSignal): Promise<void> {
   for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
@@ -195,6 +213,7 @@ export async function synthesizePanelAudioWithRetry(input: TtsChunkInput, signal
         console.warn(`[tts] Failed TTS for panel ${input.panelId} after ${attempt} attempts:`, err)
         return
       }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
     }
   }
 }
