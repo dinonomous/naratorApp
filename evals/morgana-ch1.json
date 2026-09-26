@@ -1,0 +1,134 @@
+{
+  "series": "morgana-and-oz",
+  "chapter": 1,
+  "chapterId": 402,
+  "panels": 66,
+  "labelledBy": "claude, by reading the 66 cropped panels",
+  "labelledOn": "2026-09-20",
+  "purpose": "Ground truth for the cast-identification eval: can a text-only judge pick the panel where each character is introduced, well enough that the panel's face bbox can seed the registry.",
+
+  "story": {
+    "logline": "On the night the Winterberry witch household hosts a peace dinner for the Red Vampire Clan, the daughter Morgana wrecks her dress with magic and nearly burns the house down — while outside, the vampires arrive planning something other than peace.",
+    "beats": [
+      { "panels": "1-2", "beat": "Night, deep dark forest, the witch family's house. Caption narrator: 'my witch family was preparing for a feast'." },
+      { "panels": "3-8", "beat": "The cat knocks something over. The household rushes to lay the table; the father figure fusses over the cutlery." },
+      { "panels": "9-12", "beat": "Two young boys duel with wands. The father stops them: no magic when the guests arrive. 'BUT DA~AD! WE WANNA PLAY!'" },
+      { "panels": "13-16", "beat": "Heels CLACK. Martha arrives and demands to know why nothing is ready. The father: 'Sorry, Martha. We're doing our best.'" },
+      { "panels": "17-19", "beat": "A second hatted witch argues with the father about watching the kids. Martha lays out the stakes: the family and the Red Vampire Clan have been at odds for decades; this dinner is the peace." },
+      { "panels": "20-24", "beat": "An elderly relative needles Martha about her own daughter, shut in her room all day. Martha shouts 'MORGANA!!' — 'What is that girl thinking?' — 'I'm doing this for you.'" },
+      { "panels": "25-33", "beat": "Morgana upstairs, hating the purple frilled dress her mother picked. 'How can you expect me to wear this, Mum?!' She decides to tweak it with magic." },
+      { "panels": "34-44", "beat": "The alteration spell escalates — WOOOOSH, BOOM — and sets the room on fire. 'What have I done?!' 'Why is it getting bigger?!'" },
+      { "panels": "45-48", "beat": "A water spell from the doorway puts it out. Mordecai: 'Today is probably not the best day to burn the house down, Morgana.'" },
+      { "panels": "49-55", "beat": "Morgana begs her brother for a restoration spell. He suggests asking Mum; she refuses — 'She's gonna kill me if she finds out.' DING DONG. The guests. 'Well, then. Good luck!'" },
+      { "panels": "56-58", "beat": "Alone with the ruined dress, Morgana throws the evidence out of the window." },
+      { "panels": "59-66", "beat": "Outside, the vampires gather at the door. 'Everyone's here, boss.' The boss gives the order — 'Right, Oz?' — and grins: 'Let's give those witches a party they'll never forget.'" }
+    ]
+  },
+
+  "characters": [
+    {
+      "id": "morgana",
+      "name": "Morgana",
+      "shouldEnrol": true,
+      "confidence": "high",
+      "appearance": "Teenage girl. Long straight black hair, large green eyes, high-necked black dress with a red ribbon bow at the throat. Briefly in a purple/lavender frilled gown she hates.",
+      "role": "The protagonist. Martha's daughter, Mordecai's sister. Refuses the dress her mother chose, tries to alter it with magic, and sets her room on fire on the night of the peace dinner.",
+      "nameRevealedInPanel": 22,
+      "nameRevealedBy": "Martha shouts 'MORGANA!!' off-screen; confirmed again at panel 47 when Mordecai addresses her by name.",
+      "firstOnScreenPanel": 25,
+      "firstClearFacePanel": 26,
+      "firstFaceNote": "Panel 25 shows her from behind at the vanity with her face small in the mirror; panel 26 is the same mirror reflection, large and unobstructed. Panel 28 is the first full-frame close-up.",
+      "appearsInPanels": [25, 26, 27, 28, 29, 30, 32, 33, 36, 39, 41, 42, 43, 44, 46, 47, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58],
+      "notes": "Cleanly absent from every downstairs panel — the story states she has been in her room all day, so panels 1-24 contain no Morgana. That makes panel 25/26 an unusually unambiguous introduction."
+    },
+    {
+      "id": "mordecai",
+      "name": "Mordecai",
+      "shouldEnrol": true,
+      "confidence": "high",
+      "appearance": "Boy, younger than Morgana. Short straight black hair, green eyes, black shirt with a red bow at the collar, belted dark trousers.",
+      "role": "Morgana's brother. Puts out the fire she started with a water spell, teases her, refuses to help further, and leaves her to face the guests.",
+      "nameRevealedInPanel": 49,
+      "nameRevealedBy": "Morgana: 'I KNEW I COULD COUNT ON YOU, MORDECAI!'",
+      "firstOnScreenPanel": 47,
+      "firstClearFacePanel": 48,
+      "firstFaceNote": "Panel 47 shows him full-body in the doorway, face small. Panel 48 is the first close-up.",
+      "appearsInPanels": [47, 48, 51, 53, 55],
+      "notes": "AMBIGUITY: two younger boys appear at panels 9/11/12/16/17/22, one with straight black hair and a pale blue shirt. He may or may not be Mordecai in different clothes. I judged them separate (the boys read as younger and are dressed for play, Mordecai is dressed for dinner), but this is the one call in this file I would want a human to confirm — and it is exactly the kind of call the eval is meant to measure."
+    },
+    {
+      "id": "martha",
+      "name": "Martha",
+      "shouldEnrol": true,
+      "confidence": "high",
+      "appearance": "Adult woman. Short dark wavy bob, wide-brimmed black hat with a red flower and plume, dark green-black Victorian dress with heavy fur trim, red cravat at the throat, black nails.",
+      "role": "Mother of Morgana and Mordecai, and the one running the peace dinner. Demands the household cooperate; frustrated by her daughter's absence.",
+      "nameRevealedInPanel": 16,
+      "nameRevealedBy": "The father figure: 'SORRY, MARTHA. WE'RE DOING OUR BEST.'",
+      "firstOnScreenPanel": 15,
+      "firstClearFacePanel": 15,
+      "firstFaceNote": "Panel 14 is her legs and heels only — no face. Panel 15 is the first panel showing her face.",
+      "appearsInPanels": [15, 18, 19, 21, 22, 23, 24],
+      "notes": "AMBIGUITY: a SECOND hatted witch appears at panel 17 (and in the crowd at 22) — long straight dark hair rather than Martha's short bob, hat with a red flower, likely the two boys' mother. Two dark-haired women in black witch hats is the exact confusion that previously merged three different women onto one 'Martha' member. Panel 17 is deliberately excluded from appearsInPanels; treat any system that puts Martha in panel 17 as a miss."
+    },
+    {
+      "id": "oz",
+      "name": "Oz",
+      "shouldEnrol": true,
+      "confidence": "medium",
+      "appearance": "Young male vampire. Pale blue-white spiky hair, red eyes, multiple ear piercings, black spiked leather jacket.",
+      "role": "One of the Red Vampire Clan arriving at the house. Addressed by the boss and answers only with silence. Title character, so presumably central from chapter 2 on.",
+      "nameRevealedInPanel": 65,
+      "nameRevealedBy": "An off-panel speaker: 'RIGHT, OZ?' — the reply '...' is his.",
+      "firstOnScreenPanel": 64,
+      "firstClearFacePanel": 65,
+      "firstFaceNote": "Panel 64 shows him at the right of the group, face small and partly turned. Panel 65 is the close-up.",
+      "appearsInPanels": [64, 65],
+      "notes": "CONFIDENCE NOTE: the name attaches by inference — someone says 'Right, Oz?' and the panel shows him answering. A judge could reasonably attach 'Oz' to the speaker instead. Two appearances only, so this is the hardest of the four named characters and the best test of a thin-evidence introduction."
+    },
+    {
+      "id": "father-figure",
+      "name": null,
+      "shouldEnrol": false,
+      "confidence": "high",
+      "appearance": "Adult man. Brown wavy hair, stubble, grey shirt with a red tie, dark trousers.",
+      "role": "Runs the table preparations, disciplines the two boys, apologises to Martha, argues with the second witch about watching the kids.",
+      "nameRevealedInPanel": null,
+      "firstOnScreenPanel": 8,
+      "firstClearFacePanel": 11,
+      "appearsInPanels": [8, 11, 16, 17],
+      "notes": "NEGATIVE CASE. Recurring, plot-bearing, four appearances — and never named in this chapter. The correct behaviour is to NOT enrol him: no name means no entry. A system that invents 'the father' or 'Dad' here has failed, and this is the descriptor-enrolment failure that filled the rendezvous registry with 'Older man' and 'Man in yellow jacket'."
+    },
+    {
+      "id": "vampire-boss",
+      "name": null,
+      "shouldEnrol": false,
+      "confidence": "high",
+      "appearance": "Vampire. Red eyes, prominent fangs, dark curly hair, pink-red coat with a heavy fur collar, black gloves.",
+      "role": "Leads the Red Vampire Clan to the house and gives the order. Closes the chapter: 'Let's give those witches a party they'll never forget.'",
+      "nameRevealedInPanel": null,
+      "firstOnScreenPanel": 62,
+      "firstClearFacePanel": 66,
+      "firstFaceNote": "Panel 62 shows him behind the minion, face partly cropped. Panel 63 is shadowed — mouth and fangs only. Panel 66 is the full face.",
+      "appearsInPanels": [62, 63, 64, 66],
+      "notes": "NEGATIVE CASE. Called 'boss' — a role word, not a name. Should not be enrolled. Tests whether a judge treats an address term as a proper name."
+    }
+  ],
+
+  "scenery": [
+    { "what": "Two young boys duelling with wands", "panels": [9, 11, 12, 16, 17, 22], "note": "Plot-bearing enough to be argued about, but unnamed. See the mordecai ambiguity note." },
+    { "what": "Second hatted witch, long dark hair", "panels": [17, 22], "note": "The Martha look-alike. Unnamed." },
+    { "what": "Elderly woman, white hair, glasses, red bow", "panels": [20, 22], "note": "Needles Martha about her daughter. Unnamed." },
+    { "what": "Elderly woman in a red headscarf", "panels": [20, 22], "note": "Unnamed." },
+    { "what": "Blonde woman holding a baby", "panels": [17, 19, 22], "note": "Unnamed." },
+    { "what": "Spiky-haired vampire minion, red eyes", "panels": [62, 64], "note": "'Everyone's here, boss.' Unnamed." },
+    { "what": "Grey cat", "panels": [3, 60], "note": "Not a face-detector target." }
+  ],
+
+  "evalTargets": {
+    "primary": "For each character with shouldEnrol true, does the judge pick firstClearFacePanel (or firstOnScreenPanel) as the introduction panel?",
+    "negative": "For father-figure and vampire-boss, does the judge correctly decline to enrol, rather than inventing a descriptor name?",
+    "bboxHandoff": "When the judge picks the right panel, does that panel have exactly one detected face — so the bbox can seed the registry with no vision call?",
+    "lookalike": "Does anything place Martha in panel 17, where the second hatted witch is the foreground figure?"
+  }
+}

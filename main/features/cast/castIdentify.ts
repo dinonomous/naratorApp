@@ -1,9 +1,11 @@
 import { castConfig } from '~/core/config'
 import { openChapter, type ChapterImage } from '~/shared/media/panelImage'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
+import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import { EMBEDDING_MODEL, refreshSeriesEmbeddings } from './faceEmbedding'
+import { groupFaces } from './faceGroups'
 import { detectAndEmbedFaces, loadGallery, nameFace, type DetectedFace, type FaceMatch } from './faceMatch'
-import { fromBlob, toBlob } from './faceVector'
+import { fromBlob, meanVector, toBlob } from './faceVector'
 import type { NewPanelFace, Panel, PanelFace } from '~/shared/db/schema'
 import type { StageRunContext } from '~/pipeline/types'
 
@@ -16,15 +18,11 @@ import type { StageRunContext } from '~/pipeline/types'
  * and going first is what lets vision and narration consume its output rather
  * than guess at the same question independently.
  *
- * That ordering has one real consequence. The cast is enrolled *during*
- * narration: enrolment reads the faces THIS stage detected and asks who they
- * are. So the gallery is always behind — on a series' first chapters it is
- * empty and there is nothing to match against.
- *
- * When that happens this stage still DETECTS AND EMBEDS, and simply leaves the
- * names null. That is the whole bootstrap: unnamed faces are exactly what
- * enrolment consumes. It used to return early instead, which deadlocked a new
- * series — no detection meant no enrolment meant no gallery meant no detection.
+ * The gallery is always behind — on a series' first chapters it is empty and
+ * there is nothing to match against. When that happens this stage still
+ * DETECTS AND EMBEDS and leaves the names null, then GROUPS the unnamed faces
+ * for someone to resolve (see groupChapterFaces). It used to return early
+ * instead, which deadlocked a new series: no detection, no gallery, forever.
  *
  * A chapter identified early is worth re-running once the cast has filled out,
  * which is what `characters.identifyChapter` is for — and the second run is
@@ -46,18 +44,14 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
   }
 
   // No gallery is NOT a reason to skip: DETECTION does not need one, only
-  // naming does. Returning early here was a cold-start deadlock — enrolment
-  // (narration's tail) names faces this stage detected, the gallery only grows
-  // through enrolment, and the gallery gated detection. A brand-new series
-  // therefore detected nothing, enrolled nobody, and stayed empty forever;
-  // the only escape was tagging the first two characters by hand in the UI.
+  // naming does. Returning early here was a cold-start deadlock — the gallery
+  // only grows from faces this stage finds, and the gallery gated detection.
   // Verified on morgana-and-oz #1: six stages ran, 0 panel_faces, 0 cast.
-  // So detect and embed regardless, and write the faces unnamed.
   const gallery = loadGallery(ctx.seriesSlug)
   if (!gallery) {
     console.log(
       `[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: no gallery yet (needs 2+ embedded members) — ` +
-        `detecting faces without naming them, so enrolment has something to work from.`,
+        `detecting faces without naming them, then grouping them for resolution.`,
     )
   }
 
@@ -74,15 +68,24 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
   const identify = async (panel: Panel): Promise<void> => {
     if (ctx.signal.aborted) return
     try {
-      const previous = reusableFaces(cached.get(panel.id))
+      const cachedRows = cached.get(panel.id)
+      const previous = reusableFaces(cachedRows)
       if (previous) reused++
       const detected = previous ?? (await detectPanelFaces(chapter, panel))
       // Without a gallery every face is a box with no verdict — the same shape
       // nameFace returns for a face it cannot encode, so `toRow` writes
-      // name = NULL and castEnroll picks it up.
-      const matches = detected.map((face) =>
-        gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf },
-      )
+      // name = NULL and grouping picks it up.
+      //
+      // A cached row that already carries a name is a decision castId must not
+      // re-litigate — a human's group naming (or a confident earlier match) —
+      // so it survives a re-run unchanged instead of being overwritten by a
+      // fresh (and possibly abstaining) gallery match. `previous` guarantees
+      // `cachedRows[i]` is the same face as `detected[i]`, in order.
+      const matches = detected.map((face, i) => {
+        const confirmed = previous ? cachedRows![i] : undefined
+        if (confirmed?.name) return { box: face.box, detectConf: face.detectConf, name: confirmed.name, best: confirmed.best, gap: confirmed.gap }
+        return gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf }
+      })
 
       panelFacesRepo.replaceForPanel(panel.id, matches.map((match, i) => toRow(match, detected[i])))
       faces += matches.length
@@ -101,11 +104,60 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
     chapter.close()
   }
 
+  groupChapterFaces(ctx.seriesSlug, ctx.chapterId, ctx.chapterNumber, panels.map((p) => p.id))
+
   console.log(
     `[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: ${faces} faces, ${named} named, ` +
       `${faces - named} left unknown across ${panels.length} panels (${reused} panels reused cached vectors)` +
-      (gallery ? '' : ' — no gallery, so all of them are for enrolment to name'),
+      (gallery ? '' : ' — no gallery, so all of them are grouped for resolution'),
   )
+}
+
+/**
+ * Clusters this chapter's still-unnamed faces into identity groups.
+ *
+ * Runs here because grouping is pure CLIP and needs no text, so the groups
+ * exist the moment castId finishes — before vision and narration. That is what
+ * lets a human resolve them without waiting for the expensive stages.
+ *
+ * Never throws: castId does not fail the pipeline, and grouping must not change
+ * that. Exported so `characters.groups.regroup` re-runs it on cached vectors.
+ */
+export function groupChapterFaces(
+  seriesSlug: string,
+  chapterId: number,
+  chapterNumber: number,
+  panelIds: number[],
+): void {
+  try {
+    // Re-read: the `cached` map above is from BEFORE replaceForPanel ran.
+    const unnamed: PanelFace[] = []
+    for (const rows of panelFacesRepo.listByPanelIds(panelIds).values()) {
+      for (const face of rows) if (face.name === null && face.embedding) unnamed.push(face)
+    }
+    if (unnamed.length === 0) {
+      faceGroupsRepo.replaceForChapter(chapterId, [], {
+        simThreshold: castConfig.groupSim,
+        embeddingModel: EMBEDDING_MODEL,
+      })
+      return
+    }
+
+    const vectorOf = (face: PanelFace) => fromBlob(face.embedding as Buffer)
+    const mean = loadGallery(seriesSlug)?.mean ?? meanVector(unnamed.map(vectorOf))
+    const groups = groupFaces(unnamed, vectorOf, mean, castConfig.groupSim)
+    faceGroupsRepo.replaceForChapter(
+      chapterId,
+      groups.map((g) => g.members.map((f) => f.id)),
+      { simThreshold: castConfig.groupSim, embeddingModel: EMBEDDING_MODEL },
+    )
+    console.log(
+      `[Cast ID] ${seriesSlug} #${chapterNumber}: ${unnamed.length} unnamed faces -> ${groups.length} groups ` +
+        `(${groups.filter((g) => g.members.length > 1).length} with more than one face)`,
+    )
+  } catch (err) {
+    console.warn(`[Cast ID] Face grouping failed (faces are still identified): ${(err as Error).message}`)
+  }
 }
 
 async function detectPanelFaces(chapter: ChapterImage, panel: Panel): Promise<DetectedFace[]> {

@@ -36,6 +36,7 @@ import * as jobsRepo from '../main/shared/db/repository/jobs'
 import * as audioLayersRepo from '../main/shared/db/repository/audioLayers'
 import * as musicRepo from '../main/shared/db/repository/musicTracks'
 import * as musicAnalysisRepo from '../main/shared/db/repository/musicAnalysis'
+import * as faceGroupsRepo from '../main/shared/db/repository/faceGroups'
 import { listAssetUsage } from '../main/shared/db/repository/assetUsage'
 
 /**
@@ -474,6 +475,75 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   musicAnalysisRepo.deleteMusicAnalysis('m-warm')
   assert.equal(musicAnalysisRepo.getMusicAnalysis('m-warm'), undefined)
   sqlite.exec(`DELETE FROM assets WHERE id = 'm-warm'`)
+}
+
+// ── face groups ────────────────────────────────────────────────────────────
+// Two FKs meet here: panel_faces.group_id into face_groups, and
+// face_groups.cast_member_id into cast_members. Both need a clear-first order
+// that compiles perfectly if you get it wrong and fails only at runtime.
+{
+  const faceIds = (groupId: number) => faceGroupsRepo.listFaces(groupId).map((f) => f.id).sort()
+  const meta = { simThreshold: 0.5, embeddingModel: 'clip-test' }
+
+  faceGroupsRepo.replaceForChapter(1, [[1, 2], [3]], meta)
+  let groups = faceGroupsRepo.listByChapter(1)
+  assert.equal(groups.length, 2)
+  assert.deepEqual(groups.map((g) => g.faces.map((f) => f.id).sort()), [[1, 2], [3]], 'faces stamped with their group')
+  assert.equal(groups[0].group.simThreshold, 0.5, 'provenance stored')
+
+  // Replacing is atomic: the old groups are gone AND their faces released, so a
+  // face can never point at a deleted group.
+  const oldIds = groups.map((g) => g.group.id)
+  faceGroupsRepo.replaceForChapter(1, [[1, 3]], meta)
+  groups = faceGroupsRepo.listByChapter(1)
+  assert.equal(groups.length, 1, 'old groups replaced, not appended')
+  assert.deepEqual(faceIds(groups[0].group.id), [1, 3])
+  for (const id of oldIds) assert.equal(faceGroupsRepo.getGroup(id), undefined)
+  assert.equal(facesRepo.getById(2)!.groupId, null, 'a face dropped from every group is released')
+
+  // Chapter-scoped: another chapter's grouping is untouched.
+  faceGroupsRepo.replaceForChapter(2, [[5]], meta)
+  assert.equal(faceGroupsRepo.listByChapter(1).length, 1)
+  assert.equal(faceGroupsRepo.listByChapter(2).length, 1)
+
+  // The stale hint counts only UNNAMED strays: face 4 qualifies, the released
+  // face 2 does not — it carries a name, so it needs no group.
+  assert.equal(faceGroupsRepo.countUngroupedFaces(1), 1, 'unnamed faces with no group')
+  assert.equal(faceGroupsRepo.countUngroupedFaces(999), 0, 'unknown chapter -> zero')
+
+  // Deleting a member a group points at must SUCCEED — the FK is cleared first.
+  const groupId = faceGroupsRepo.listByChapter(1)[0].group.id
+  faceGroupsRepo.resolveAsNamed(groupId, 2, 'human')
+  assert.equal(faceGroupsRepo.getGroup(groupId)!.castMemberId, 2)
+  castRepo.deleteCastMember(2)
+  assert.equal(castRepo.getCastMember(2), undefined)
+  assert.equal(faceGroupsRepo.getGroup(groupId)!.castMemberId, null, 'group detached, not deleted')
+  assert.equal(faceGroupsRepo.getGroup(groupId)!.status, 'unresolved', 'and back in the queue')
+
+  faceGroupsRepo.markIgnored(groupId, 'human')
+  assert.equal(faceGroupsRepo.getGroup(groupId)!.status, 'ignored')
+
+  // Reopen is the undo for a model pass that ignored most of a chapter.
+  faceGroupsRepo.reopen(groupId)
+  assert.equal(faceGroupsRepo.getGroup(groupId)!.status, 'unresolved')
+  assert.equal(faceGroupsRepo.getGroup(groupId)!.resolvedBy, null)
+  // It must NOT undo a name: references and panel_faces.name are already
+  // written, and a status flip alone would leave them orphaned.
+  faceGroupsRepo.resolveAsNamed(groupId, 1, 'model')
+  faceGroupsRepo.reopen(groupId)
+  assert.equal(faceGroupsRepo.getGroup(groupId)!.status, 'named', 'a named group is not reopenable')
+  faceGroupsRepo.markIgnored(groupId, 'human')
+
+  // renameAcrossSeries is what `characters.remove` uses to release a deleted
+  // member's faces. Without it they keep the name, and grouping — which only
+  // considers `name IS NULL` — can never pick them up again.
+  assert.equal(facesRepo.renameAcrossSeries('s', 'Kaito', null), 1, 'faces released by name')
+  assert.equal(facesRepo.getById(3)!.name, null)
+  assert.equal(facesRepo.renameAcrossSeries('s', 'nobody', null), 0, 'unknown name changes nothing')
+
+  faceGroupsRepo.deleteForChapter(1)
+  faceGroupsRepo.deleteForChapter(2)
+  assert.deepEqual(faceGroupsRepo.listByChapter(1), [], 'chapter delete clears its groups')
 }
 
 console.log('db.check.ts: all assertions passed')

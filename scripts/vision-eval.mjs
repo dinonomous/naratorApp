@@ -26,7 +26,15 @@
 //   node scripts/vision-eval.mjs --models a,b      # run a subset
 //   node scripts/vision-eval.mjs --series <slug> --chapter 28
 //
-// Needs OPENROUTER_API_KEY in .env.
+// Needs OPENROUTER_API_KEY in .env — unless every requested model is local
+// (see below), in which case no key is needed at all.
+//
+// A model id starting with `local/` is routed to a local OpenAI-compatible
+// server (LM Studio, Ollama, ...) instead of OpenRouter: no auth, no pricing,
+// same request/scoring path otherwise. Point LMSTUDIO_URL at it if it isn't
+// LM Studio's default, and pass the model name exactly as the server expects
+// it (LM Studio: the identifier shown in its "Local Server" tab), e.g.:
+//   node scripts/vision-eval.mjs --models local/qwen3-vl-8b
 
 import fs from 'fs'
 import path from 'path'
@@ -142,7 +150,10 @@ function loadEnv() {
 }
 loadEnv()
 const KEY = process.env.OPENROUTER_API_KEY
-if (!KEY) {
+const LMSTUDIO_URL = process.env.LMSTUDIO_URL ?? 'http://127.0.0.1:1234/v1/chat/completions'
+const isLocal = (model) => model.startsWith('local/')
+
+if (!KEY && MODELS.some((m) => !isLocal(m))) {
   console.error('OPENROUTER_API_KEY missing from .env')
   process.exit(1)
 }
@@ -331,18 +342,17 @@ async function runModel(model, batch, structured = true, attempt = 0) {
   // eval waits on it forever. A model that cannot answer in REQUEST_TIMEOUT_MS
   // is not a candidate for an inline pipeline stage anyway.
   const abort = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  const local = isLocal(model)
   try {
-    res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    res = await fetch(local ? LMSTUDIO_URL : 'https://openrouter.ai/api/v1/chat/completions', {
       signal: abort,
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${KEY}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://github.com/naratorApp',
-        'X-Title': 'naratorApp vision eval',
+        ...(local ? {} : { Authorization: `Bearer ${KEY}`, 'HTTP-Referer': 'https://github.com/naratorApp', 'X-Title': 'naratorApp vision eval' }),
       },
       body: JSON.stringify({
-        model,
+        model: local ? model.slice('local/'.length) : model,
         messages: [{ role: 'user', content: toContent(parts) }],
         response_format: structured
           ? { type: 'json_schema', json_schema: { name: 'panels', strict: true, schema: JSON_SCHEMA } }
@@ -589,9 +599,11 @@ for (const model of MODELS) {
   }
 
   const price = pricing.get(model)
-  perModel.listCost = price
-    ? perModel.promptTokens * price.prompt + perModel.completionTokens * price.completion
-    : null
+  perModel.listCost = isLocal(model)
+    ? 0
+    : price
+      ? perModel.promptTokens * price.prompt + perModel.completionTokens * price.completion
+      : null
   results.push(perModel)
 
   // Persist after EVERY model. Round 2 lost eight models' worth of paid-for

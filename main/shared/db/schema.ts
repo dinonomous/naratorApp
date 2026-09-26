@@ -162,7 +162,12 @@ export const panels = sqliteTable(
     bboxY1: integer('bbox_y1'),
     bboxX2: integer('bbox_x2'),
     bboxY2: integer('bbox_y2'),
-    trimBbox: text('trim_bbox'), // JSON-encoded [x1, y1, x2, y2]
+    // The video-framing rect, hand-drawn or model-predicted, in the PANEL
+    // CROP's own pixel space (same space as panel_faces) — not the raw image.
+    // A panel's bbox deliberately includes speech bubbles for vision to read;
+    // this is the tighter/differently-shaped rect the video stage frames
+    // instead. JSON-encoded [x1, y1, x2, y2]; null means "use the full panel".
+    trimBbox: text('trim_bbox'),
     width: integer('width'),
     height: integer('height'),
     ...timestamps,
@@ -424,6 +429,43 @@ export type CastMemberRef = typeof castMemberRefs.$inferSelect
 export type NewCastMemberRef = typeof castMemberRefs.$inferInsert
 
 /**
+ * A chapter's unnamed faces clustered into "one person", written by `castId`.
+ *
+ * Replaces asking a model who ONE crop is — the crop is a face box plus margin,
+ * so any name written in the panel is outside it. A group turns that into "who
+ * are these 14 panels", which is answerable and text-only.
+ *
+ * Per chapter: a cross-chapter group would compound a bad merge into every
+ * later chapter; per-chapter a bad group costs one deferral.
+ *
+ * `simThreshold`/`embeddingModel` are provenance — without them a threshold
+ * change makes old groups uninterpretable, same as `panel_faces.gap`.
+ */
+export const faceGroups = sqliteTable(
+  'face_groups',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    chapterId: integer('chapter_id')
+      .notNull()
+      .references(() => chapters.id),
+    /** 'unresolved' until a human or the model decides; 'ignored' = scenery. */
+    status: text('status', { enum: ['unresolved', 'named', 'ignored'] })
+      .notNull()
+      .default('unresolved'),
+    /** Set when status = 'named'. Cleared by `deleteCastMember` before its delete. */
+    castMemberId: integer('cast_member_id').references(() => castMembers.id),
+    resolvedBy: text('resolved_by', { enum: ['human', 'model'] }),
+    simThreshold: real('sim_threshold').notNull(),
+    embeddingModel: text('embedding_model').notNull(),
+    ...timestamps,
+  },
+  (t) => [index('face_groups_chapter_id_idx').on(t.chapterId)],
+)
+
+export type FaceGroup = typeof faceGroups.$inferSelect
+export type NewFaceGroup = typeof faceGroups.$inferInsert
+
+/**
  * Output of the `castId` stage: one row per face the detector found in a panel.
  *
  * Coordinates are in the **panel crop's** own pixel space, not the chapter raw
@@ -467,6 +509,11 @@ export const panelFaces = sqliteTable(
      * the reuse check is one rule rather than two.
      */
     embeddingModel: text('embedding_model'),
+    /**
+     * The identity group this face was clustered into, or null — a named face
+     * needs no group, and one too small to embed cannot be clustered.
+     */
+    groupId: integer('group_id').references(() => faceGroups.id),
     ...timestamps,
   },
   (t) => [index('panel_faces_panel_id_idx').on(t.panelId)],

@@ -1,0 +1,37 @@
+{
+ "series": "the-mafia-nanny-legacy",
+ "chapter": 26,
+ "chapterId": 107,
+ "labels": [
+  {
+   "panelIndex": 24,
+   "box": [
+    39,
+    1344,
+    210,
+    1564
+   ],
+   "label": "mikey"
+  },
+  {
+   "panelIndex": 41,
+   "box": [
+    441,
+    222,
+    559,
+    340
+   ],
+   "label": "mikey"
+  },
+  {
+   "panelIndex": 41,
+   "box": [
+    522,
+    237,
+    623,
+    346
+   ],
+   "label": "mikey"
+  }
+ ]
+}

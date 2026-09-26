@@ -283,12 +283,13 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
 
   const finalChunks = finalizeChunks(masterChunks)
 
-  // DISABLED alongside castVerify — the other character call in this stage, and
-  // the single most expensive one in the run: 270s and 10,644 output tokens on
-  // one chapter, spent re-describing cast the registry already has, after every
-  // panel is already narrated. Nothing downstream in this stage reads it.
-  // const narratedLines = finalChunks.map((c) => c.narration.trim()).filter(Boolean)
-  // await refreshCastDescriptions(llm, ctx.seriesSlug, narratedLines)
+  // A description-refresh pass used to run here and was disabled, then deleted
+  // (2026-09-20) along with the rest of the dead enrolment chain. It was the
+  // single most expensive call in the run — 270s and 10,644 output tokens on one
+  // chapter — spent re-describing cast the registry already has, after every
+  // panel was already narrated, and nothing downstream read it. If it comes
+  // back it should be gated on "did this chapter reveal anything new", not run
+  // unconditionally over the whole registry. See docs/jev.md.
 
   console.log(`[Narration Stage] Finalizing chapter story memory...`)
   await storyMemory.finalizeChapter(

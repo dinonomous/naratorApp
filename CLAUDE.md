@@ -336,3 +336,39 @@ loads media by **URL, never over IPC** (no serializing big files).
   what stops the tree collapsing back into a mutually-referencing blob.
 - ffmpeg → `child_process.spawn` (not worker_threads). CPU-bound JS → piscina pool (planned).
   Heavy Python-only ML models → likely a Python sidecar, decided per-component.
+
+## Claude Code setup (`.claude/`, `.mcp.json`)
+
+All committed, so the whole tree comes with the repo.
+
+**Skills** — `.claude/skills/<name>/SKILL.md`, invocable as `/<name>` or picked up automatically:
+
+| Skill | For |
+| ----- | --- |
+| `add-pipeline-stage` | New `features/<name>/` folder, its router, its `STAGE_ORDER` entry. Encodes the feature-first rules and the `~/`-vs-relative import direction. |
+| `add-check-script`   | Writing a `checks/*.check.ts`. There is no test framework here on purpose — this is the convention and its constraints (no `~/`, no electron, no live DB). |
+
+**Hooks** — `.claude/settings.json`:
+
+- `PreToolUse` on Write/Edit **blocks** edits to `app/`, `dist/`, `renderer/.next/`, and
+  `drizzle/` migrations. Turns the "don't hand-edit generated files" rule into an enforced one.
+- `PostToolUse` on Write/Edit runs `pnpm typecheck` in the background after any `.ts`/`.tsx`
+  edit under `main/` or `renderer/`, and interrupts only on failure. This exists because
+  `pnpm build` does **not** typecheck main (esbuild strips types) — nothing else catches a
+  main-process type error before runtime. ~9s, async, so it never blocks an edit.
+
+**MCP** — `.mcp.json` registers [context7](https://context7.com) (live library docs). The
+Gotchas section above is largely a list of version-pinning traps (tRPC v10, `@langchain/core`
+peer ranges, `@babel/runtime-corejs3` v7, electron-unhandled v4); context7 is for checking an
+API against the version actually installed rather than from memory.
+
+**Plugin skills worth reaching for here** (already installed, no setup needed):
+
+- `ponytail:ponytail` — the default working mode; `ponytail:ponytail-review` on a diff and
+  `ponytail:ponytail-audit` on the tree when hunting for things to delete.
+- `engineering-skills:senior-computer-vision` — the `ml/` ONNX path: YOLO panel/face detection,
+  CLIP embeddings, thresholds, inference cost.
+- `engineering-skills:senior-prompt-engineer` — `features/*/prompts/` and `evals/`; eval-driven
+  prompt iteration rather than eyeballing one chapter.
+- `engineering-skills:senior-frontend` — `renderer/` (Next 14 Pages Router, React 18, Tailwind v4).
+- `engineering-advanced-skills:sql-database-assistant` — Drizzle schema and query work.

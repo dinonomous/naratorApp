@@ -80,7 +80,7 @@ async function main() {
     assert.deepEqual(seen, ['narrate:A', 'tag:B'], 'each phase must use its own llm')
   }
 
-  // 1. The two phases run as two calls, in that order, and castVerify never fires.
+  // 1. The two phases run as two calls, in that order, and nothing else fires.
   {
     const { graph, calls } = makeGraph({ narrate: () => DRAFT, tag: () => twoChunks })
     const narratedText = await graph.narrate({ prompt: '## Panel facts\noriginal batch prompt' })

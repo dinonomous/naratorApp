@@ -53,6 +53,11 @@ export const config = {
   narrateThinkingLevel: str('NARRATE_THINKING_LEVEL').toLowerCase(),
   geminiVisionModel: str('VISION_MODEL', 'z-ai/glm-5.3-flash'),
 
+  // Cast resolution: names a chapter's face groups from its prose. Empty =
+  // NARRATION_MODEL. Unlike every other cast call this one is TEXT-ONLY — the
+  // groups are already decided by vector — so it does NOT need a multimodal
+  // model, and cheap text-only finetunes are in play here.
+  castResolveModel: str('CAST_RESOLVE_MODEL'),
   // OpenRouter (any model id with a "/")
   openrouterApiKey: str('OPENROUTER_API_KEY'),
   openrouterBaseUrl: str('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
@@ -146,14 +151,6 @@ export const config = {
   // per panel produced 8.4 minutes, so ~13 lands near 5. Raise it for a slower,
   // fuller telling; lower it for a tighter cut.
   narrationWordsPerPanel: num('NARRATION_WORDS_PER_PANEL', 13),
-  // Ceiling on auto-enrolled cast per chapter. The registry is permanent and a
-  // wrong entry corrupts identification for every later chapter, so a runaway
-  // batch is capped here as well as in the prompt.
-  castEnrollMaxPerChapter: num('CAST_ENROLL_MAX_PER_CHAPTER', 6),
-  // Candidate panels the narrator may nominate per character. It picks from
-  // written facts and cannot see the art, so one id is a coin flip; the
-  // enrollment call compares these side by side and may reject all of them.
-  castEnrollCandidatePanels: num('CAST_ENROLL_CANDIDATE_PANELS', 5),
   pipelineMaxRetries: 3, // general pipeline stage retries (LLM calls, TTS, video stitch)
   // How many times a structured call may come back schema-invalid before giving
   // up on native enforcement and switching to schema-in-prompt. Deliberately
@@ -180,6 +177,19 @@ export const castConfig = {
   faceIou: num('CAST_FACE_IOU', 0.5),
   /** Detectors hug the face; hair carries identity. Measured better than 0.12. */
   faceMargin: num('CAST_FACE_MARGIN', 0.28),
+  // Average-linkage cut for "these faces are one person" within a chapter.
+  //
+  // MEASURED, replacing the greedy pass's unmeasured 0.5. Sweep over
+  // morgana-and-oz #1 (evals/grouping-eval.ts, 73 faces / 28 labelled),
+  // purity x completeness:
+  //   0.35  0.923 x 0.867    0.40  0.933 x 0.747
+  //   0.45  1.000 x 0.719    0.50  1.000 x 0.669    0.60  1.000 x 0.606
+  // 0.35 wins on product but merges two identities. 0.45 is the loosest cut
+  // with NO impure group, and it beats 0.50 on completeness at the same
+  // purity — so it is not a trade, just a better number. Precision first is
+  // the bias everywhere in this feature (see triageFace): a wrong merge
+  // poisons a centroid permanently, a split group costs one extra click.
+  groupSim: num('CAST_GROUP_SIM', 0.45),
   // Shorter side, in panel pixels, below which a detection is recorded but not
   // identified. The encoder sees every crop upscaled to 224, so a 20px face
   // arrives as mush that can still win a runner-up gap by chance — an

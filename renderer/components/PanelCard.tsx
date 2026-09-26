@@ -148,7 +148,8 @@ export function PanelCard({
   }
 
   return (
-    <div className="mb-3 break-inside-avoid overflow-hidden rounded-lg border bg-card">
+    // The id is the scroll target for a face group's panel links.
+    <div id={`panel-${panel.id}`} className="mb-3 break-inside-avoid overflow-hidden rounded-lg border bg-card">
       <div className="relative">
         {panel.imageUrl && (
           // width/height are what make loading="lazy" actually lazy: without them

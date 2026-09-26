@@ -30,9 +30,21 @@ export const EMBEDDING_MODEL = 'clip-vit-base-patch32/vision'
  * should hand over the whole set rather than looping.
  */
 export async function embedFaces(sources: EmbedSource[]): Promise<Float32Array[]> {
+  return (await embedFacesRaw(sources)).map(l2Normalize)
+}
+
+/**
+ * The same vectors BEFORE normalizing, so the magnitude survives.
+ *
+ * MagFace showed the norm of a face embedding tracks how recognizable the face
+ * is — but only because its training loss makes it so, and CLIP was not trained
+ * that way. So this exists to TEST that hypothesis on our own data, not because
+ * it is known to hold. Everything in the app matches on direction alone and
+ * should keep calling `embedFaces`.
+ */
+export async function embedFacesRaw(sources: EmbedSource[]): Promise<Float32Array[]> {
   if (sources.length === 0) return []
-  const raw = await runCastInference<Float32Array[]>(getFaceEmbedPool(), sources)
-  return raw.map(l2Normalize)
+  return runCastInference<Float32Array[]>(getFaceEmbedPool(), sources)
 }
 
 /**

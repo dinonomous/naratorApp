@@ -89,7 +89,7 @@ export function renameAcrossSeries(seriesSlug: string, from: string, to: string 
   return result.changes
 }
 
-/** Faces in a series that no cast member claims — the castEnroll backlog. */
+/** Faces in a series that no cast member claims — the resolution backlog. */
 export function countUnnamedFaces(seriesSlug: string): number {
   const row = getDb()
     .select({ n: sql<number>`count(*)` })

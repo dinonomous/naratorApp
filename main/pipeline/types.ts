@@ -2,15 +2,11 @@
  * Chunking is deliberately absent: it is a one-off pre-stage run before this
  * loop, not part of it. See main/features/chunking/chunk.ts.
  */
-// castEnroll sits AFTER narration: it names faces using the prose that was
-// just written, so it cannot run before it exists.
-// DISABLED: castEnroll (auto cast enrolment) and music are switched off while
-// chapters are being released. Both features are intact — put the stage names
-// back in this list and re-enable their handlers in run.ts to turn them on.
-// (music belongs after tts: a cue is placed in absolute chapter seconds, which
-// only exist once the panels have been voiced.)
-// `castEnroll` is deliberately NOT here — it runs as the tail of `narration`,
-// see narrationThenEnroll in ./run.ts for why. `music` is still disabled.
+// `castEnroll` is gone entirely, not disabled: the registry now grows through
+// the face groups castId writes, resolved in the chapter workspace.
+// `music` is still disabled — it belongs after tts, since a cue is placed in
+// absolute chapter seconds that only exist once the panels have been voiced.
+// Put the name back in this list and re-enable its handler in run.ts.
 export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video'] as const
 
 export type Stage = (typeof STAGE_ORDER)[number]

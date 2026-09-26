@@ -11,6 +11,9 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p renderer/tsconfig.json",
     "check": "tsc -p checks/tsconfig.json && for f in node_modules/.cache/checks/checks/*.check.js; do node \"$f\" || exit 1; done",
     "db:generate": "drizzle-kit generate",
+    "eval:grouping": "tsc -p evals/tsconfig.json && node node_modules/.cache/evals/evals/grouping-eval.js",
+    "eval:identify": "tsc -p evals/tsconfig.json && node node_modules/.cache/evals/evals/identify-eval.js",
+    "eval:labels": "tsc -p evals/tsconfig.json && node node_modules/.cache/evals/evals/export-labels.js",
     "postinstall": "electron-rebuild -f -o better-sqlite3,sharp"
   },
   "dependencies": {

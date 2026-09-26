@@ -28,10 +28,10 @@ import {
  * fact, so a rewrite pass armed with the same facts would talk it back into
  * the error.
  *
- * Cast enrolment used to be node 3 here and is now its own chapter-level stage
- * (features/cast/castVerify.ts::castEnrollStage). It ran per batch and re-ran
- * castId for the whole chapter on any change, which restarted ctx.onProgress
- * mid-run; after narration, once, it cannot.
+ * Cast enrolment used to be node 3 here and is gone entirely. It ran per batch
+ * and re-ran castId for the whole chapter on any change, which restarted
+ * ctx.onProgress mid-run. The registry now grows from the face groups castId
+ * writes — see features/cast/faceGroups.ts.
  *
  * The two phases take SEPARATE llms. narrate returns plain prose, so it is free
  * to run on a model chosen for how it writes; tag has to hold a JSON schema.
@@ -124,7 +124,7 @@ const NarrationGraphState = Annotation.Root({
   prompt: Annotation<string>,
   /** Panel ids (panelIndex, matches vision's panel_id) expected in this batch. */
   expectedIds: Annotation<number[]>,
-  /** Panel DB ids (panels.id) for the same batch — what panelFacesRepo/castVerify need. */
+  /** Panel DB ids (panels.id) for the same batch — what panelFacesRepo needs. */
   panelDbIds: Annotation<number[]>,
   knownNames: Annotation<string[]>,
   openHooks: Annotation<string[]>,
@@ -150,7 +150,7 @@ async function narrateNode(
   // llm.generate() already retries transport failures internally
   // (LLMService.callWithRetry) — no second retry loop here. A failure that
   // survives that still shouldn't lose the chapter, so it degrades to an
-  // empty batch (same as tag/castVerify below) instead of throwing.
+  // empty batch (same as tag below) instead of throwing.
   try {
     logger.log('[Narration Stage] LLM generation...')
     const text = await llm.generate(state.prompt)
@@ -253,7 +253,7 @@ export interface TagInput {
 }
 
 /**
- * Built once per narration stage run (llm/castVerify/signal are stage-scoped),
+ * Built once per narration stage run (llm/signal are stage-scoped),
  * invoked once per batch with that batch's prompt + panel facts.
  */
 export function createNarrationGraph(

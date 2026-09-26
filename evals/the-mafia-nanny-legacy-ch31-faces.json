@@ -1,0 +1,87 @@
+{
+ "series": "the-mafia-nanny-legacy",
+ "chapter": 31,
+ "chapterId": 112,
+ "labels": [
+  {
+   "panelIndex": 5,
+   "box": [
+    343,
+    1176,
+    422,
+    1272
+   ],
+   "label": "davina"
+  },
+  {
+   "panelIndex": 11,
+   "box": [
+    589,
+    94,
+    794,
+    408
+   ],
+   "label": null
+  },
+  {
+   "panelIndex": 16,
+   "box": [
+    269,
+    672,
+    408,
+    799
+   ],
+   "label": "davina"
+  },
+  {
+   "panelIndex": 20,
+   "box": [
+    586,
+    631,
+    701,
+    807
+   ],
+   "label": "davina"
+  },
+  {
+   "panelIndex": 33,
+   "box": [
+    221,
+    587,
+    415,
+    823
+   ],
+   "label": "davina"
+  },
+  {
+   "panelIndex": 34,
+   "box": [
+    125,
+    424,
+    298,
+    649
+   ],
+   "label": "davina"
+  },
+  {
+   "panelIndex": 55,
+   "box": [
+    566,
+    0,
+    646,
+    74
+   ],
+   "label": "davina"
+  },
+  {
+   "panelIndex": 56,
+   "box": [
+    347,
+    341,
+    643,
+    538
+   ],
+   "label": null
+  }
+ ]
+}

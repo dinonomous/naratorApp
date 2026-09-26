@@ -6,48 +6,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { normalizeBox, boxSize, type Box, type NatSize } from './bboxGeometry'
+import { CropPreview } from './CropPreview'
+import type { Box, NatSize } from './bboxGeometry'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type CastMember = RouterOutputs['characters']['list'][number]
 
 const MENU_W = 288 // px — must match the w-72 below; used for viewport clamping.
 const MENU_MAX_H = 420
-
-/**
- * Square thumbnail of a bbox region, cropped purely with background-position.
- * Private to this file — its only consumer used to be the old raw-image
- * "draw a character box" flow; now it's just the header preview here.
- */
-function CropPreview({
-  imageUrl,
-  box,
-  natSize,
-  size = 72,
-}: {
-  imageUrl: string
-  box: Box
-  natSize: NatSize
-  size?: number
-}) {
-  const n = normalizeBox(box)
-  const { w, h } = boxSize(n)
-  if (!w || !h || !natSize.w) return null
-  const scale = size / Math.max(w, h)
-  return (
-    <div className="shrink-0 overflow-hidden rounded-md border bg-muted" style={{ width: size, height: size }}>
-      <div
-        className="h-full w-full"
-        style={{
-          backgroundImage: `url(${imageUrl})`,
-          backgroundRepeat: 'no-repeat',
-          backgroundSize: `${natSize.w * scale}px ${natSize.h * scale}px`,
-          backgroundPosition: `${(size - w * scale) / 2 - n.x1 * scale}px ${(size - h * scale) / 2 - n.y1 * scale}px`,
-        }}
-      />
-    </div>
-  )
-}
 
 /**
  * Floating picker shown at the pointer when a face box is clicked: "who is

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
-import { Images, Loader2, Scissors } from 'lucide-react'
+import { Crop, Images, Loader2, PanelLeftClose, PanelLeftOpen, Scissors } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -9,6 +9,8 @@ import { PanelCard } from '@/components/PanelCard'
 import { ChapterHeader } from '@/components/chapter/ChapterHeader'
 import { PipelineSidebar } from '@/components/chapter/PipelineSidebar'
 import { RawImageBboxCanvas } from '@/components/chapter/RawImageBboxCanvas'
+import { FaceGroupsSection } from '@/components/chapter/FaceGroupsSection'
+import { FramingEditor } from '@/components/chapter/FramingEditor'
 import { useChapter } from '@/hooks/useChapter'
 import { useChapters } from '@/hooks/useChapters'
 import { usePanels } from '@/hooks/usePanels'
@@ -18,9 +20,14 @@ import { useQueryParam } from '@/hooks/useQueryParam'
 import { getTrpc } from '@/lib/trpc'
 
 /**
- * Three-pane chapter workspace: the raw image with editable panel boxes, the
- * panel gallery with its narration, and the pipeline controls. Each pane
- * scrolls independently — the page itself never does.
+ * Four-pane chapter workspace: the raw image with editable panel boxes, the
+ * unresolved face groups, the panel gallery with its narration, and the
+ * pipeline controls. Each pane scrolls independently — the page never does.
+ *
+ * The canvas hides itself once chunking has produced panels. It exists to
+ * CORRECT panel boxes, which is a job with an end; leaving it open afterwards
+ * spends a quarter of the width on a picture nobody is editing. The header
+ * toggle brings it back.
  */
 export default function ChapterWorkspacePage() {
   const slug = useQueryParam('slug')
@@ -41,6 +48,9 @@ export default function ChapterWorkspacePage() {
   const [castStale, setCastStale] = useState(false)
   const [clearSummary, setClearSummary] = useState(true)
   const [clearRecentChunks, setClearRecentChunks] = useState(false)
+  /** null = follow the default (open until panels exist); a boolean pins it. */
+  const [canvasPinned, setCanvasPinned] = useState<boolean | null>(null)
+  const [framingOpen, setFramingOpen] = useState(false)
 
   const pipeline = usePipelineRun(slug ?? '', chapterNumber ?? 0, {
     onComplete: () => {
@@ -111,6 +121,7 @@ export default function ChapterWorkspacePage() {
   const openable = new Set(chapters.filter((c) => c.rawImageUrl).map((c) => c.chapterNumber))
   const chunking = pipeline.stages.find((s) => s.stage === 'chunk')?.status === 'running'
   const audioReady = pipeline.stages.find((s) => s.stage === 'tts')?.status === 'done'
+  const showCanvas = canvasPinned ?? panels.length === 0
 
   return (
     <>
@@ -127,8 +138,8 @@ export default function ChapterWorkspacePage() {
       />
 
       <div className="flex min-h-0 flex-1 gap-4 overflow-hidden p-4">
-        {chapter?.rawImageUrl && (
-          <aside className="w-[clamp(20rem,28%,32rem)] shrink-0">
+        {chapter?.rawImageUrl && showCanvas && (
+          <aside className="w-[clamp(20rem,26%,32rem)] shrink-0">
             <RawImageBboxCanvas
               imageUrl={chapter.rawImageUrl}
               chapterId={chapter.id}
@@ -139,9 +150,47 @@ export default function ChapterWorkspacePage() {
           </aside>
         )}
 
+        <FaceGroupsSection
+          chapterId={chapter?.id}
+          characters={characters}
+          onResolved={async () => {
+            setCastStale(true)
+            await Promise.all([refetchPanels(), refetchCharacters()])
+          }}
+          onPanelClick={(panelId) =>
+            document.getElementById(`panel-${panelId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }
+        />
+
         <section className="flex min-w-0 flex-1 flex-col">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="section-label">Panels {panels.length > 0 && `(${panels.length})`}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="section-label">Panels {panels.length > 0 && `(${panels.length})`}</h2>
+              {chapter?.rawImageUrl && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => setCanvasPinned(!showCanvas)}
+                  title="The raw page with editable panel boxes"
+                >
+                  {showCanvas ? <PanelLeftClose className="mr-1 size-3" /> : <PanelLeftOpen className="mr-1 size-3" />}
+                  {showCanvas ? 'Hide' : 'Edit'} boxes
+                </Button>
+              )}
+              {panels.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => setFramingOpen(true)}
+                  title="Draw the video-framing rect inside each panel"
+                >
+                  <Crop className="mr-1 size-3" />
+                  Frame for video
+                </Button>
+              )}
+            </div>
 
             {castStale && (
               <div className="flex items-center gap-2 rounded-md border border-warning/25 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning">
@@ -235,6 +284,10 @@ export default function ChapterWorkspacePage() {
           onResetPipeline={resetPipeline}
         />
       </div>
+
+      {framingOpen && (
+        <FramingEditor panels={panels} onClose={() => setFramingOpen(false)} onSaved={refetchPanels} />
+      )}
     </>
   )
 }

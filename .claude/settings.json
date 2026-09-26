@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "enabledMcpjsonServers": ["context7"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"${f#$PWD/}\" in app/*|dist/*|renderer/.next/*|drizzle/0*|drizzle/meta/*) echo \"$f is generated — do not hand-edit (see CLAUDE.md Gotchas). For drizzle/, edit main/shared/db/schema.ts and run pnpm db:generate.\" >&2; exit 2;; esac",
+            "statusMessage": "Checking for generated paths"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"$f\" in *.ts|*.tsx) case \"${f#$PWD/}\" in main/*|renderer/*) pnpm typecheck 2>&1 || exit 2;; esac;; esac",
+            "asyncRewake": true,
+            "timeout": 180,
+            "rewakeSummary": "pnpm typecheck failed",
+            "rewakeMessage": "pnpm typecheck failed after your edit. `pnpm build` does NOT typecheck main (esbuild strips types), so this is the only thing that catches main-process type errors. Fix before continuing:"
+          }
+        ]
+      }
+    ]
+  }
+}

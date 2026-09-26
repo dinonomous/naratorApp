@@ -18,6 +18,24 @@ const bboxSchema = z.object({
   y2: z.number(),
 })
 
+/** Matches the renderer's own MIN_BOX_SIZE (bboxGeometry.ts) — a rect smaller than this isn't a deliberate framing choice. */
+const MIN_TRIM_SIZE = 20
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v))
+}
+
+/** `panels.trimBbox` is JSON `[x1,y1,x2,y2]` in the panel crop's own pixel space. */
+function parseTrimBbox(json: string | null): { x1: number; y1: number; x2: number; y2: number } | null {
+  if (!json) return null
+  try {
+    const [x1, y1, x2, y2] = JSON.parse(json) as number[]
+    return { x1, y1, x2, y2 }
+  } catch {
+    return null
+  }
+}
+
 /**
  * Read model the panel gallery / narration editor need — one row per panel
  * in a chapter, in reading order, joining each panel's latest vision +
@@ -38,10 +56,19 @@ export const panelsRouter = router({
       const narration = narrationResultsRepo.getLatestNarrationResult(panel.id)
       const audio = narration ? audioResultsRepo.getLatestAudioResult(panel.id) : undefined
 
+      const trimBbox = parseTrimBbox(panel.trimBbox)
+
       return {
         id: panel.id,
         panelIndex: panel.panelIndex,
         imageUrl: panelUrl(panel),
+        // What the video render actually frames (see panelCropRaw's `framed`
+        // option) — falls back to the full panel when no rect is drawn, same
+        // as the render does. The editor's program monitor uses this pair so
+        // it never disagrees with the export.
+        framedImageUrl: panelUrl(panel, { framed: true }),
+        framedWidth: trimBbox ? trimBbox.x2 - trimBbox.x1 : (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0),
+        framedHeight: trimBbox ? trimBbox.y2 - trimBbox.y1 : (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0),
         bboxX1: panel.bboxX1,
         bboxY1: panel.bboxY1,
         bboxX2: panel.bboxX2,
@@ -65,6 +92,9 @@ export const panelsRouter = router({
         // that size here rather than the parent image's.
         panelWidth: (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0),
         panelHeight: (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0),
+        // The video-framing rect, in the same panel-crop pixel space as
+        // panelWidth/panelHeight above — null means "frame the full panel".
+        trimBbox,
         faces: (facesByPanel.get(panel.id) ?? []).map((f) => ({
           id: f.id, x1: f.x1, y1: f.y1, x2: f.x2, y2: f.y2,
           name: f.name, best: f.best, gap: f.gap, detectConf: f.detectConf,
@@ -133,13 +163,70 @@ export const panelsRouter = router({
       const panel = panelsRepo.getPanel(input.panelId)
       if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${input.panelId}` })
 
+      const oldX1 = panel.bboxX1 ?? 0
+      const oldY1 = panel.bboxY1 ?? 0
+      const newX1 = Math.round(input.bbox.x1)
+      const newY1 = Math.round(input.bbox.y1)
+      const newX2 = Math.round(input.bbox.x2)
+      const newY2 = Math.round(input.bbox.y2)
+
       const updated = panelsRepo.updatePanelBbox(input.panelId, {
-        bboxX1: Math.round(input.bbox.x1),
-        bboxY1: Math.round(input.bbox.y1),
-        bboxX2: Math.round(input.bbox.x2),
-        bboxY2: Math.round(input.bbox.y2),
+        bboxX1: newX1,
+        bboxY1: newY1,
+        bboxX2: newX2,
+        bboxY2: newY2,
       })!
       panelFacesRepo.deleteByPanel(input.panelId)
+
+      // trimBbox is stored relative to the crop's own top-left corner, which
+      // just moved in raw-image space — shift it back by the same delta so it
+      // keeps pointing at the same pixels, then clamp to the (possibly
+      // resized) crop. Drop it if nothing recognizable survives: unlike
+      // panel_faces (which any bbox edit invalidates outright), a hand-drawn
+      // framing rect is worth trying to keep.
+      const oldTrim = parseTrimBbox(panel.trimBbox)
+      if (oldTrim) {
+        const dx = newX1 - oldX1
+        const dy = newY1 - oldY1
+        const cropW = newX2 - newX1
+        const cropH = newY2 - newY1
+        const x1 = clamp(oldTrim.x1 - dx, 0, cropW)
+        const y1 = clamp(oldTrim.y1 - dy, 0, cropH)
+        const x2 = clamp(oldTrim.x2 - dx, 0, cropW)
+        const y2 = clamp(oldTrim.y2 - dy, 0, cropH)
+        const survived = x2 - x1 >= MIN_TRIM_SIZE && y2 - y1 >= MIN_TRIM_SIZE
+        panelsRepo.updatePanelTrimBbox(input.panelId, survived ? JSON.stringify([x1, y1, x2, y2]) : null)
+      }
+
       return { ...updated, imageUrl: panelUrl(updated) }
+    }),
+
+  // The video-framing rect inside a panel — hand-drawn here, later
+  // model-predicted. Coordinates are in the panel CROP's own pixel space
+  // (0,0 at the panel's own top-left), same as panel_faces, clamped to the
+  // crop. `box: null` clears it, falling back to the full panel for video.
+  setTrimBbox: publicProcedure
+    .input(z.object({ panelId: z.number(), box: bboxSchema.nullable() }))
+    .mutation(({ input }) => {
+      const panel = panelsRepo.getPanel(input.panelId)
+      if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${input.panelId}` })
+
+      if (input.box === null) {
+        panelsRepo.updatePanelTrimBbox(input.panelId, null)
+        return { trimBbox: null }
+      }
+
+      const cropW = (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0)
+      const cropH = (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0)
+      const x1 = clamp(Math.round(input.box.x1), 0, cropW)
+      const y1 = clamp(Math.round(input.box.y1), 0, cropH)
+      const x2 = clamp(Math.round(input.box.x2), 0, cropW)
+      const y2 = clamp(Math.round(input.box.y2), 0, cropH)
+      if (x2 - x1 < MIN_TRIM_SIZE || y2 - y1 < MIN_TRIM_SIZE) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Framing rect is too small' })
+      }
+
+      panelsRepo.updatePanelTrimBbox(input.panelId, JSON.stringify([x1, y1, x2, y2]))
+      return { trimBbox: { x1, y1, x2, y2 } }
     }),
 })

@@ -3,6 +3,7 @@ import { STAGE_ORDER } from '~/pipeline/types'
 import { panelAudioPath } from '~/features/tts/ttsSynth'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
+import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as artifactsRepo from '~/shared/db/repository/artifacts'
@@ -49,6 +50,9 @@ export async function clearDownstreamOutputs(
   const chapter = chaptersRepo.getChapter(chapterId)
   if (!chapter) throw new Error(`No such chapter: ${chapterId}`)
 
+  // Before the panel loop: clearPanelResults drops panel_faces, and a group
+  // whose faces are gone is junk that also blocks deleting the chapter.
+  faceGroupsRepo.deleteForChapter(chapterId)
   for (const panel of panelsRepo.listPanelsByChapter(chapterId)) {
     await clearPanelResults(panel.id)
   }
@@ -89,6 +93,7 @@ export async function deleteChapterCascade(chapterId: number): Promise<void> {
   const chapter = chaptersRepo.getChapter(chapterId)
   if (!chapter) return
 
+  faceGroupsRepo.deleteForChapter(chapterId)
   for (const panel of panelsRepo.listPanelsByChapter(chapterId)) {
     await clearPanelResults(panel.id)
     // jobs.entityType includes 'panel' (panel_narration_refresh). No FK holds

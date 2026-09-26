@@ -186,7 +186,7 @@ async function renderChapterVideo(
       const audioFadeInS = i === 0 ? 0.06 : 0
       const audioFadeOutS = i === valid.length - 1 ? 0.08 : 0
 
-      const image = await panelCropRaw(vp.panel)
+      const image = await panelCropRaw(vp.panel, { framed: true })
       if (!image) throw new Error(`Panel ${vp.panel.panelIndex}: could not crop from the raw image`)
       await renderPanelClip({
         image,

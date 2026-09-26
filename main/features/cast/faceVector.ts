@@ -212,65 +212,106 @@ export interface RefFaceBox {
  * a 30px face is mush at reference size however good the pose is.
  */
 /**
- * How close a face must sit to its cluster's representative before it may
- * become a STORED REFERENCE.
+ * Which faces may become STORED REFERENCES: the ones that look more like this
+ * identity than like anyone else in the gallery.
  *
- * Deliberately stricter than CLUSTER_SIM_THRESHOLD (0.5, which governs "name
- * these together"). The two questions are not the same: being confident enough
- * to give two faces one name for one chapter is cheap and reversible, while a
- * reference defines the member's centroid for every future chapter, so a wrong
- * one compounds.
+ * Replaces a fixed cosine floor (REF_MIN_SIM = 0.62), which was measured on
+ * three points from tight greedy clusters and did not survive contact with
+ * average-linkage groups. Measured on the hand-labelled chapter: within one
+ * identity, centred similarity to its own medoid runs 1.00 down to -0.08 with a
+ * median of 0.35, so 0.62 admitted ONE of Morgana's 17 faces — the medoid
+ * comparing to itself. `REFS_PER_IDENTITY` was unreachable, and the gallery's
+ * diversity came only from the accident of her being split across four groups.
  *
- * Measured on morgana-and-oz #1, the first real cold-start enrolment:
- *   Oz         0.783  same person  (correct)
- *   Mordecai   0.649  same person  (correct)
- *   Martha     0.539  DIFFERENT PERSON — a background witch holding a baby,
- *                     pulled into the cluster of the witch shouting in the
- *                     foreground, and stored as 2 of her 4 references.
- * 0.62 sits above the observed failure and below both observed successes.
- * Three labelled points is thin; it is still measurement rather than the guess
- * 0.5 was. Re-derive it the way MIN_GAP was derived once more chapters exist.
+ * No absolute threshold can work in a space where the same person spans that
+ * range. This is the discriminative test `matchAgainstGallery` already makes
+ * for naming, and it calibrates itself: 16/17 for Morgana and 6/6 for Martha,
+ * while still rejecting the one face of hers that leans toward a rival.
+ *
+ * With no rivals (a one-member gallery) nothing can be excluded, so everything
+ * with a vector is admitted.
  */
-export const REF_MIN_SIM = 0.62
-
-/**
- * Drops cluster members too far from the representative to be trusted as
- * references. A face with no vector cannot be judged, so it is dropped too —
- * the representative itself always survives (it is its own comparison).
- */
-export function coherentRefs<T>(
+export function admissibleRefs<T>(
   items: T[],
   vector: (item: T) => Float32Array | null | undefined,
-  representative: Float32Array,
+  /** This identity's centroid — CENTRED, as `centroidOf` returns. */
+  ownCentroid: Float32Array,
+  /** The other members' centroids, centred against the same `mean`. */
+  rivalCentroids: Float32Array[],
   mean: Float32Array,
-  minSim: number = REF_MIN_SIM,
 ): T[] {
-  const rep = centreVector(representative, mean)
   return items.filter((item) => {
     const v = vector(item)
     if (!v) return false
-    return cosineSim(rep, centreVector(v, mean)) >= minSim
+    // Same comparison matchAgainstGallery makes: centre the query, cosine
+    // against centroids that are already in that space.
+    const q = centreVector(v, mean)
+    const mine = cosineSim(q, ownCentroid)
+    return rivalCentroids.every((rival) => mine > cosineSim(q, rival))
   })
 }
 
+/**
+ * Chooses which admitted faces actually become references.
+ *
+ * TWO rules, and they pull in the same direction.
+ *
+ * ONE FACE PER PANEL, because consecutive panels of one shot yield near
+ * identical crops — four copies of a pose is one reference weighted four times,
+ * which drags the centroid onto that single angle.
+ *
+ * Then FARTHEST-POINT from the medoid outward: having taken the most typical
+ * face, take the one least like what is already held, and repeat. The centroid
+ * is an estimator of the identity's mean, so the sample wants SPREAD; picking
+ * by similarity concentrates it on the mode and leaves the profile shots
+ * unrepresented. This is the long-standing DEND-over-MDIST result from
+ * biometric template selection, and it is confirmed here — using every face
+ * (`all`) scored the worst runner-up margin of any strategy measured, so more
+ * is not better, only more DIFFERENT is.
+ *
+ * Size is a floor, not a ranking: it is resolution, not quality. A 30px face
+ * upscaled to 224 is mush whatever its angle, but between two legible faces the
+ * bigger one is not the better reference.
+ */
 export function pickReferenceFaces<T>(
   items: T[],
   box: (item: T) => RefFaceBox,
+  vector: (item: T) => Float32Array,
+  mean: Float32Array,
   limit: number = REFS_PER_IDENTITY,
 ): T[] {
-  if (limit <= 0) return []
-  const area = (t: T) => {
-    const b = box(t)
-    return Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1)
+  if (limit <= 0 || items.length === 0) return []
+
+  const centred = new Map<T, Float32Array>(items.map((i) => [i, centreVector(vector(i), mean)]))
+  const totalSim = (item: T) =>
+    items.reduce((sum, other) => sum + cosineSim(centred.get(item)!, centred.get(other)!), 0)
+
+  let best = items[0]
+  let bestScore = -Infinity
+  for (const item of items) {
+    const score = totalSim(item)
+    if (score > bestScore) {
+      bestScore = score
+      best = item
+    }
   }
-  const seenPanels = new Set<number>()
-  const picked: T[] = []
-  for (const item of [...items].sort((a, b) => area(b) - area(a))) {
-    const panelId = box(item).panelId
-    if (seenPanels.has(panelId)) continue
-    seenPanels.add(panelId)
-    picked.push(item)
-    if (picked.length >= limit) break
+
+  const picked = [best]
+  const usedPanels = new Set([box(best).panelId])
+  while (picked.length < limit) {
+    let next: T | null = null
+    let nearest = Infinity
+    for (const item of items) {
+      if (usedPanels.has(box(item).panelId)) continue
+      const sim = Math.max(...picked.map((p) => cosineSim(centred.get(item)!, centred.get(p)!)))
+      if (sim < nearest) {
+        nearest = sim
+        next = item
+      }
+    }
+    if (!next) break
+    picked.push(next)
+    usedPanels.add(box(next).panelId)
   }
   return picked
 }

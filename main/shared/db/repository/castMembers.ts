@@ -3,6 +3,7 @@ import { getDb } from '../connection'
 import {
   castMemberRefs,
   castMembers,
+  faceGroups,
   panelFaces,
   type CastMember,
   type CastMemberRef,
@@ -106,8 +107,20 @@ export function updateCastMember(
 }
 
 /** Deletes only the member row — caller cleans up its refs/assets. */
+/**
+ * `face_groups.cast_member_id` is cleared first — it is an FK, so a member a
+ * group still points at cannot be deleted. Done here rather than in the two
+ * callers (`characters.remove`, `characters.removeAll`) so neither can forget.
+ */
 export function deleteCastMember(id: number): void {
-  getDb().delete(castMembers).where(eq(castMembers.id, id)).run()
+  const db = getDb()
+  db.transaction((tx) => {
+    tx.update(faceGroups)
+      .set({ status: 'unresolved', castMemberId: null, resolvedBy: null })
+      .where(eq(faceGroups.castMemberId, id))
+      .run()
+    tx.delete(castMembers).where(eq(castMembers.id, id)).run()
+  })
 }
 
 // --- references ---------------------------------------------------------------

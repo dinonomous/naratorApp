@@ -32,6 +32,11 @@ export function updatePanelBbox(
   return getDb().update(panels).set(bbox).where(eq(panels.id, id)).returning().get()
 }
 
+/** `trimBbox` is JSON `[x1,y1,x2,y2]` in the panel crop's own pixel space; `null` clears it. */
+export function updatePanelTrimBbox(id: number, trimBbox: string | null): Panel | undefined {
+  return getDb().update(panels).set({ trimBbox }).where(eq(panels.id, id)).returning().get()
+}
+
 /**
  * Deletes only the panel row. The caller is responsible for any dependent
  * vision/narration/audio result rows — this stays a bare row delete so it

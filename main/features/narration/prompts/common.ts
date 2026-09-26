@@ -147,6 +147,19 @@ remark about a question the viewer never heard. A wry line only works if the mom
   line has established whose turn it is, "he" is unambiguous until someone else acts. Reach for the
   name at the point the subject actually CHANGES, and give the others a role tag ("the boy", "the
   head maid", "the cousin"). Four names in one sentence is the failure this rule exists for.
+- A rapid exchange between two people of the SAME gender is where this rule is hardest to hold and
+  most often abandoned: with only "she" to work with across many short back-to-back lines, naming
+  both of them on every turn feels safer. It is not — it is the single most common source of a
+  narration reading like a transcript. Alternate name and ROLE TAG instead, drawn from what the
+  cast card already says about them (a job, a relationship, an age) — never re-run their given name
+  as the disambiguator.
+    Wrong:  Davina hesitates. Valentine presses closer. Davina insists it isn't a secret. Valentine
+            leans in, demanding an answer. Davina yields, giving her cover name.
+    Right:  Davina hesitates. The spymaster presses closer. She insists it isn't a secret, though
+            Valentine isn't buying it. Pressed again, the nanny yields, giving her cover name.
+  The name still lands often enough to track — every second or third turn — but the OTHER turns
+  carry through a pronoun (when the sentence before makes the subject plain) or a role tag (when it
+  doesn't), never a repeat of the same name back to back.
 
 ━━ REGISTER — MATCH THE SOURCE, NEVER LAUNDER IT ━━
 Narrate in the register the story is written in. When a character is crude, blunt or profane, carry

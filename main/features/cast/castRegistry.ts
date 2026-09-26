@@ -1,13 +1,9 @@
-import fsp from 'fs/promises'
 import sharp from 'sharp'
-import { enrollCharacterFromPanels, formatCharacterDescription } from './castEnroll'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
-import { normalizedBoxToPanelBox, type Box } from '~/shared/media/panelGeometry'
-import { panelCropFile } from '~/shared/media/panelImage'
-import { importFile, deleteAsset, resolvePath, tmpFile } from '~/shared/storage'
+import { importFile, deleteAsset, tmpFile } from '~/shared/storage'
+import type { Box } from '~/shared/media/panelGeometry'
 import * as castRepo from '~/shared/db/repository/castMembers'
-import * as chaptersRepo from '~/shared/db/repository/chapters'
-import type { CastMember, Panel } from '~/shared/db/schema'
+import type { CastMember } from '~/shared/db/schema'
 
 /**
  * Cast registry writes. Vision stays read-only on the cast (it sees 8 panels
@@ -91,7 +87,12 @@ export async function upsertCharacterFace(input: {
     if (castRepo.addAlias(member.id, input.name)) {
       console.log(`[Cast Registry] "${input.name}" recorded as an alias of "${member.name}"`)
     }
-    if (input.description !== undefined) {
+    // FILL, never overwrite. Every group of an identity arrives with its own
+    // freshly-guessed description, so a character seen in four groups would be
+    // rewritten four times in one pass — churn with no new information, and
+    // each rewrite is a chance to lose a fact the first one got right.
+    // Replacing a description is a deliberate act: characters.update does it.
+    if (input.description !== undefined && input.description.trim() && !member.description.trim()) {
       member = castRepo.updateCastMember(member.id, { description: input.description })!
     }
     if ((input.mode ?? 'replace') === 'replace') {
@@ -133,80 +134,4 @@ export async function upsertCharacterFace(input: {
     console.warn(`[Cast Registry] Face embeddings not updated: ${(err as Error).message}`)
   }
   return member
-}
-
-/** Panel row -> the pure geometry helper's `Box`; null when the panel has no stored bbox. */
-function panelBox(panel: Panel): Box | null {
-  const { bboxX1, bboxY1, bboxX2, bboxY2 } = panel
-  if (bboxX1 === null || bboxY1 === null || bboxX2 === null || bboxY2 === null) return null
-  return { x1: bboxX1, y1: bboxY1, x2: bboxX2, y2: bboxY2 }
-}
-
-/**
- * Full enrollment for one character the narrator flagged: crop the panel it
- * named, ask the vision model for a head box and a design description, and
- * write the registry entry. Returns null whenever any step declines — a
- * missing entry is cheap, a wrong face attached to a name is not.
- */
-export async function registerCharacterFromPanels(input: {
-  seriesSlug: string
-  chapterId: number
-  chapterNumber: number
-  candidates: Panel[]
-  name: string
-  note: string
-  signal?: AbortSignal
-}): Promise<CastMember | null> {
-  const rawAssetId = chaptersRepo.getChapter(input.chapterId)?.rawImageAssetId
-  const rawImagePath = rawAssetId ? resolvePath(rawAssetId) : null
-  if (!rawImagePath) return null
-
-  // Crop every candidate up front so the model can compare them in one call.
-  const cropped: { path: string; panel: Panel }[] = []
-  for (const panel of input.candidates) {
-    const path = await panelCropFile(panel)
-    if (path) cropped.push({ path, panel })
-  }
-  if (cropped.length === 0) return null
-
-  try {
-    const result = await enrollCharacterFromPanels(
-      cropped.map((c) => c.path),
-      input.name,
-      input.note,
-      input.signal,
-    )
-    const panelNumbers = cropped.map((c) => c.panel.panelIndex).join(', ')
-    if (!result?.enroll.found) {
-      console.log(`[Cast Registry] No clear face for "${input.name}" in panels ${panelNumbers} — not registering`)
-      return null
-    }
-
-    const { enroll, chosenPath } = result
-    const chosen = cropped.find((c) => c.path === chosenPath)!.panel
-    const box = panelBox(chosen)
-    const bbox = box
-      ? normalizedBoxToPanelBox(box, enroll.box_2d ?? [], { margin: FACE_MARGIN, minPx: MIN_FACE_PX })
-      : null
-    if (!bbox) {
-      console.warn(`[Cast Registry] Unusable face box for "${input.name}": ${JSON.stringify(enroll.box_2d)}`)
-      return null
-    }
-
-    const character = await upsertCharacterFace({
-      seriesSlug: input.seriesSlug,
-      rawImagePath,
-      bbox,
-      name: input.name,
-      description: formatCharacterDescription(enroll.appearance ?? '', enroll.role ?? ''),
-      firstSeenChapter: input.chapterNumber,
-      firstSeenPanel: chosen.panelIndex,
-    })
-    console.log(
-      `[Cast Registry] Registered "${input.name}" from panel #${chosen.panelIndex} (candidates: ${panelNumbers})`,
-    )
-    return character
-  } finally {
-    for (const c of cropped) await fsp.rm(c.path, { force: true }).catch(() => {})
-  }
 }

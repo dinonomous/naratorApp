@@ -56,9 +56,12 @@ export function mediaUrlOrNull(id: string | null | undefined): string | null {
  * no stored file behind this URL. The bbox rides along as a cache key so the
  * response can be cached hard yet a bbox edit still shows up immediately.
  */
-export function panelUrl(panel: Panel): string {
+export function panelUrl(panel: Panel, opts: { framed?: boolean } = {}): string {
   const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}`
-  return `${base}/panel/${panel.id}?t=${token}&b=${box}`
+  // `panel.trimBbox` rides along too so a changed framing rect busts the
+  // cache — same reason the bbox itself is in the URL rather than just the id.
+  const framed = opts.framed ? `&f=1&r=${encodeURIComponent(panel.trimBbox ?? '')}` : ''
+  return `${base}/panel/${panel.id}?t=${token}&b=${box}${framed}`
 }
 
 /**
@@ -99,7 +102,7 @@ async function handleRequest(
   }
 
   const [, route, key] = /^\/(media|panel|audio|thumb|preview)\/([^/]+)$/.exec(url.pathname) ?? []
-  if (route === 'panel') return servePanelCrop(res, Number(key))
+  if (route === 'panel') return servePanelCrop(res, Number(key), url.searchParams.get('f') === '1')
   if (route === 'preview') return serveChapterPreview(req, res, Number(key))
   if (route === 'audio') return servePanelAudio(req, res, Number(key))
   if (route === 'thumb') return serveAssetThumb(res, decodeURIComponent(key))
@@ -119,9 +122,9 @@ async function handleRequest(
  * every time, which is what made a panel take seconds to appear while TTS had
  * the CPU. `panelCropCachedFile` does it once per bbox.
  */
-async function servePanelCrop(res: http.ServerResponse, panelId: number): Promise<void> {
+async function servePanelCrop(res: http.ServerResponse, panelId: number, framed: boolean): Promise<void> {
   const panel = Number.isFinite(panelId) ? panelsRepo.getPanel(panelId) : undefined
-  const cropPath = panel ? await panelCropCachedFile(panel).catch(() => null) : null
+  const cropPath = panel ? await panelCropCachedFile(panel, { framed }).catch(() => null) : null
   if (!cropPath) {
     res.writeHead(404).end('not found')
     return

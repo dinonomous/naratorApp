@@ -10,7 +10,6 @@ const STAGE_LABELS: Record<ChapterStage, string> = {
   castId: 'Cast ID',
   vision: 'Vision',
   narration: 'Narration',
-  // castEnroll: 'Cast Enroll',
   // music: 'Music',
   tts: 'TTS',
   video: 'Video',

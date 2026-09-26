@@ -94,10 +94,13 @@ export default function EditorPage() {
       return {
         ...c,
         audioUrl: panel.audioUrl,
-        imageUrl: panel.imageUrl,
+        // The render crops the video-framing rect, not the full panel (see
+        // video.ts's `panelCropRaw(vp.panel, { framed: true })`) — the monitor
+        // has to draw the same pixels or it lies about what gets exported.
+        imageUrl: panel.framedImageUrl,
         narration: panel.narration,
-        panelWidth: panel.panelWidth,
-        panelHeight: panel.panelHeight,
+        panelWidth: panel.framedWidth,
+        panelHeight: panel.framedHeight,
       }
     })
     return { clips: monitorClips, excluded: plan.excluded, total: plan.totalDuration }

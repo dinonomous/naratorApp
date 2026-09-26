@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getTrpc } from '@/lib/trpc'
 
-// Mirrors main's STAGE_ORDER — castEnroll and music are disabled there.
+// Mirrors main's STAGE_ORDER — music is disabled there; castEnroll is gone.
 export type Stage = 'castId' | 'vision' | 'narration' | 'tts' | 'video'
 /** Mirrors main's CHAPTER_STAGES: what the timeline shows, chunk included. */
 export type ChapterStage = 'chunk' | Stage

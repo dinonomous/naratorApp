@@ -18,14 +18,37 @@ import type { Panel } from '../db/schema'
  * instead of one plus a PNG per panel.
  */
 
-/** Panel bbox clamped to the raw image — stored boxes come from YOLO/gap detection (and manual edits) and can overshoot an edge. */
-function cropWindow(panel: Panel, imgWidth: number, imgHeight: number) {
+/** `panels.trimBbox` is JSON `[x1,y1,x2,y2]` in the panel crop's own pixel space. */
+function parseTrimBbox(json: string | null): [number, number, number, number] | null {
+  if (!json) return null
+  try {
+    const box = JSON.parse(json)
+    return Array.isArray(box) && box.length === 4 ? (box as [number, number, number, number]) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Panel bbox clamped to the raw image — stored boxes come from YOLO/gap
+ * detection (and manual edits) and can overshoot an edge.
+ *
+ * `framed: true` insets the window further by the panel's `trimBbox` (the
+ * hand-drawn/predicted video-framing rect) when one is set. With no trim set,
+ * `[tx1,ty1,tx2,ty2]` defaults to the full crop, which reduces to exactly
+ * today's window — so every existing (unframed) caller is unaffected.
+ */
+function cropWindow(panel: Panel, imgWidth: number, imgHeight: number, framed = false) {
   const { bboxX1, bboxY1, bboxX2, bboxY2 } = panel
   if (bboxX1 === null || bboxY1 === null || bboxX2 === null || bboxY2 === null) return null
-  const left = Math.max(0, bboxX1)
-  const top = Math.max(0, bboxY1)
-  const width = Math.min(imgWidth, bboxX2) - left
-  const height = Math.min(imgHeight, bboxY2) - top
+
+  const trim = framed ? parseTrimBbox(panel.trimBbox) : null
+  const [tx1, ty1, tx2, ty2] = trim ?? [0, 0, bboxX2 - bboxX1, bboxY2 - bboxY1]
+
+  const left = Math.max(0, bboxX1 + tx1)
+  const top = Math.max(0, bboxY1 + ty1)
+  const width = Math.min(imgWidth, bboxX1 + tx2) - left
+  const height = Math.min(imgHeight, bboxY1 + ty2) - top
   return width > 0 && height > 0 ? { left, top, width, height } : null
 }
 
@@ -46,13 +69,22 @@ export async function panelCropBuffer(panel: Panel): Promise<Buffer | null> {
   return sharp(path).extract(window).png().toBuffer()
 }
 
-/** One panel as decoded pixels, cropped during the decode. What the cast models want; no codec round-trip. */
-export async function panelCropRaw(panel: Panel): Promise<RawImage | null> {
+/**
+ * One panel as decoded pixels, cropped during the decode. What the cast models
+ * want; no codec round-trip.
+ *
+ * `framed: true` is the video stage's crop — the panel's trimBbox instead of
+ * its full bbox — so bubbles/dead space don't end up on screen. Every other
+ * caller (cast, and the default here) keeps the full panel: narration and
+ * face matching need the bubbles, and `panel_faces` coordinates are relative
+ * to the full crop.
+ */
+export async function panelCropRaw(panel: Panel, opts: { framed?: boolean } = {}): Promise<RawImage | null> {
   const path = rawImagePath(panel.chapterId)
   if (!path) return null
 
   const meta = await sharp(path).metadata()
-  const window = cropWindow(panel, meta.width ?? 0, meta.height ?? 0)
+  const window = cropWindow(panel, meta.width ?? 0, meta.height ?? 0, opts.framed)
   return window ? decodeImage(path, window) : null
 }
 
@@ -155,12 +187,18 @@ async function withCropSlot<T>(fn: () => Promise<T>): Promise<T> {
  * live crop is far too expensive to repeat per page view: it re-decodes a
  * ~100k-pixel-tall PNG every request, and the browser asks for dozens at once.
  *
- * Keyed by panel id AND bbox, so a corrected box is a different file and no
- * invalidation step is needed (the stale one is simply never asked for again;
- * the cache dir is regenerable and swept by nothing, same as `thumbs/`).
+ * Keyed by panel id AND bbox (AND trimBbox, when `framed` is requested), so a
+ * corrected box is a different file and no invalidation step is needed (the
+ * stale one is simply never asked for again; the cache dir is regenerable and
+ * swept by nothing, same as `thumbs/`).
+ *
+ * `framed: true` is the editor's program monitor asking for the same crop the
+ * video render uses — see `panelCropRaw`. With no trimBbox set it resolves to
+ * the same window (and thus the same cache file) as the unframed call.
  */
-export async function panelCropCachedFile(panel: Panel): Promise<string | null> {
-  const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}`
+export async function panelCropCachedFile(panel: Panel, opts: { framed?: boolean } = {}): Promise<string | null> {
+  const trim = opts.framed ? parseTrimBbox(panel.trimBbox) : null
+  const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}${trim ? `_f${trim.join('-')}` : ''}`
   const cachePath = path.join(storageDirs().cache, 'panels', `${panel.id}_${box}.jpg`)
   if (fs.existsSync(cachePath)) return cachePath
 
@@ -171,7 +209,7 @@ export async function panelCropCachedFile(panel: Panel): Promise<string | null> 
     const imagePath = rawImagePath(panel.chapterId)
     if (!imagePath) return null
     const meta = await sharp(imagePath, { limitInputPixels: false }).metadata()
-    const window = cropWindow(panel, meta.width ?? 0, meta.height ?? 0)
+    const window = cropWindow(panel, meta.width ?? 0, meta.height ?? 0, opts.framed)
     if (!window) return null
 
     await fsp.mkdir(path.dirname(cachePath), { recursive: true })
