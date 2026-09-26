@@ -7,7 +7,8 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
-import { LLMService, type ContentPart, type ThinkingLevel } from '~/shared/llm/llmService'
+import { LLMService, type ContentPart } from '~/shared/llm/llmService'
+import { getApiKey, getModelChoice } from '~/shared/settings'
 import log from '~/core/logger'
 import { panelCropFile } from '~/shared/media/panelImage'
 import { generateImage } from './openrouterImage'
@@ -113,6 +114,15 @@ export async function generateThumbnailImage(
     .sort((a, b) => a.chapterNumber - b.chapterNumber)
   if (chapters.length === 0) throw new Error('No chapters to build a thumbnail from.')
 
+  // Every model this takes, resolved before the first paid call: an unset
+  // image model found after the hook and prompt calls would waste both.
+  // The hook is text reasoning (general); the prompt writer is handed panel
+  // crops, so it needs the vision model.
+  const picker = new LLMService({ slot: 'general', signal, label: 'thumbnail:hook' })
+  const writer = new LLMService({ slot: 'vision', signal, label: 'thumbnail:prompt' })
+  getModelChoice('thumbnailImage')
+  getApiKey('openrouter')
+
   // 1. Digest: this span's narration + visual facts, nothing outside it.
   const panelFacts = chapters.flatMap((c) => chapterPanelFacts(c.id, c.chapterNumber))
   if (panelFacts.length === 0) {
@@ -132,14 +142,7 @@ export async function generateThumbnailImage(
   // 2. Pick the peak of THIS span, and which panels show it. Its own model and
   //    thinking budget: this is a ranking judgement over the whole range, and
   //    it is the one call that decides whether the thumbnail is about the right
-  //    thing at all. See thumbnailConfig.hookModel.
-  const promptModel = thumbnailConfig.promptModel || config.geminiVisionModel
-  const picker = new LLMService({
-    model: thumbnailConfig.hookModel,
-    thinkingLevel: thumbnailConfig.hookThinkingLevel as ThinkingLevel,
-    signal,
-    label: 'thumbnail:hook',
-  })
+  //    thing at all — the thumbnailHook slot.
   const pick = await picker.generateParsed(
     `${PICK_HOOK_INSTRUCTIONS}\n\n--- CHAPTERS ---\n\n${digest}`,
     HookPickSchema,
@@ -156,7 +159,7 @@ export async function generateThumbnailImage(
   // why the thumbnail sold the wrong moment. The per-chapter survey is logged
   // too: it is the record of what the model considered before it chose.
   log.info(
-    `[thumbnail] hook pick (${thumbnailConfig.hookModel}, thinking=${thumbnailConfig.hookThinkingLevel}) ` +
+    `[thumbnail] hook pick (${picker.model}) ` +
       `over ${chapters.length} chapter(s) [${chapters.map((c) => c.chapterNumber).join(',')}]`,
   )
   for (const [i, peak] of (pick.chapterPeaks ?? []).entries()) {
@@ -189,7 +192,6 @@ export async function generateThumbnailImage(
 
     // 4. Write the image prompt FROM the art, not from a template.
     const titleForImage = (titleText.trim() || pick.title_text || '').trim()
-    const writer = new LLMService({ model: promptModel, signal, label: 'thumbnail:prompt' })
     const parts: ContentPart[] = [
       { type: 'text', text: buildImagePromptInstructions(pick.hook, beats, titleForImage) },
       ...refDataUrls.map((url) => ({ type: 'image_url' as const, image_url: { url } })),

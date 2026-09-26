@@ -1,11 +1,6 @@
 import { config } from '~/core/config'
-import { LLMService, type ThinkingLevel } from '~/shared/llm/llmService'
+import { LLMService } from '~/shared/llm/llmService'
 import { buildOutroPrompt, OutroSchema } from './prompts/outro'
-
-const VALID_THINKING_LEVELS = new Set(['low', 'medium', 'high'])
-function resolveThinkingLevel(raw: string): ThinkingLevel | undefined {
-  return VALID_THINKING_LEVELS.has(raw) ? (raw as ThinkingLevel) : undefined
-}
 
 export interface GenerateOutroInput {
   closingLine: string
@@ -14,7 +9,7 @@ export interface GenerateOutroInput {
 }
 
 /**
- * One Gemini call producing the short end-credits pivot line — see
+ * One call (the narration slot's model) producing the short end-credits pivot line — see
  * prompts/outro.ts for the shape. Sampling is fixed, not derived from the
  * series' narratorMode/getNarrationSampling: the outro voice is deliberately
  * ONE register regardless of narrator personality (see prompts/outro.ts's
@@ -24,11 +19,10 @@ export interface GenerateOutroInput {
  */
 export async function generateOutroText(input: GenerateOutroInput): Promise<string> {
   const llm = new LLMService({
-    model: config.geminiNarrationModel,
+    slot: 'general',
     temperature: 0.9,
     topP: 0.95,
     topK: 60,
-    thinkingLevel: resolveThinkingLevel(config.geminiNarrationThinkingLevel),
     signal: input.signal,
     label: 'outro',
   })

@@ -288,13 +288,13 @@ loads media by **URL, never over IPC** (no serializing big files).
   `pnpm typecheck` both pass while the app cannot boot. Bump `core` to satisfy the strictest peer,
   and re-check that `structured_output.cjs` still has the `{ parsed: () => null }` fallback that
   `generateStructured` depends on.
-- **Provider is chosen by model id, not a setting.** `isOpenRouterModel()` treats any id
-  containing `/` as OpenRouter (`sao10k/l3-8b-stheno-v3.2`); Gemini ids never have one. So
-  `NARRATION_MODEL=<vendor>/<model>` moves one stage to another provider and leaves the rest
-  alone. Two things do NOT carry across: `withStructuredOutput` needs tool-calling or
-  `json_schema`, which most creative finetunes lack — those take the schema-in-prompt path in
-  `generateStructured` — and `thinkingConfig`/`convertSystemMessageToHumanContent` are
-  Gemini-only. Vision must stay on a multimodal model.
+- **Provider, model and API key are Settings rows in the DB, not env vars.** Each stage runs a
+  *slot* (`main/shared/settings/slots.ts`); `new LLMService({ slot })` resolves provider, model,
+  thinking level and key from the `app_settings` table. No `.env` fallback: an unset slot or key
+  fails the stage with a message naming the Settings row. Two things do NOT carry across
+  providers: `withStructuredOutput` needs tool-calling or `json_schema`, which most creative
+  finetunes lack — those take the schema-in-prompt path in `generateStructured` — and
+  `thinkingConfig`/`convertSystemMessageToHumanContent` are Gemini-only. See CLAUDE.md.
 - **tRPC is pinned to v10** (`@trpc/*@10`) because electron-trpc 0.7.1 targets v10. Don't bump
   to v11 without replacing/verifying electron-trpc.
 - **The tRPC client must be created lazily** (`getTrpc()`), never at renderer module top-level:

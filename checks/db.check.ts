@@ -38,6 +38,7 @@ import * as musicRepo from '../main/shared/db/repository/musicTracks'
 import * as musicAnalysisRepo from '../main/shared/db/repository/musicAnalysis'
 import * as faceGroupsRepo from '../main/shared/db/repository/faceGroups'
 import { listAssetUsage } from '../main/shared/db/repository/assetUsage'
+import * as appSettingsRepo from '../main/shared/db/repository/appSettings'
 
 /**
  * Walks up from the compiled location to find `drizzle/`. Resolved rather than
@@ -552,6 +553,18 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   faceGroupsRepo.deleteForChapter(1)
   faceGroupsRepo.deleteForChapter(2)
   assert.deepEqual(faceGroupsRepo.listByChapter(1), [], 'chapter delete clears its groups')
+}
+
+// app_settings: an upsert per key; delete touches only its own key.
+{
+  assert.equal(appSettingsRepo.getSetting('model.vision'), undefined)
+  appSettingsRepo.setSetting('model.vision', '{"model":"a"}')
+  appSettingsRepo.setSetting('model.vision', '{"model":"b"}')
+  appSettingsRepo.setSetting('apiKey.gemini', '{"value":"x"}')
+  assert.equal(appSettingsRepo.getSetting('model.vision'), '{"model":"b"}', 'a second set overwrites')
+  appSettingsRepo.deleteSetting('model.vision')
+  assert.equal(appSettingsRepo.getSetting('model.vision'), undefined)
+  assert.equal(appSettingsRepo.getSetting('apiKey.gemini'), '{"value":"x"}', 'delete is per key')
 }
 
 console.log('db.check.ts: all assertions passed')

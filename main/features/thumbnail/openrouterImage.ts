@@ -1,6 +1,7 @@
 import sharp from 'sharp'
 import log from '~/core/logger'
 import { config, thumbnailConfig } from '~/core/config'
+import { getApiKey, getModelChoice } from '~/shared/settings'
 
 /**
  * OpenRouter image generation. This is a DIFFERENT endpoint from every other
@@ -46,11 +47,9 @@ interface ImagesResponse {
  * supported buckets — and the video/upload side downstream assumes 16:9.
  */
 export async function generateImage(prompt: string, opts: GenerateImageOptions = {}): Promise<Buffer> {
-  if (!config.openrouterApiKey) {
-    throw new Error('OPENROUTER_API_KEY is not set. Add it to the .env at the project root.')
-  }
-
-  const model = (opts.model || thumbnailConfig.imageModel).trim()
+  // Both throw naming the Settings row to fix when unset.
+  const apiKey = getApiKey('openrouter')
+  const model = (opts.model || getModelChoice('thumbnailImage').model).trim()
   const width = opts.width ?? thumbnailConfig.width
   const height = opts.height ?? thumbnailConfig.height
   // Random by default: the button must produce a NEW image every press, and a
@@ -91,7 +90,7 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
         response = await fetch(`${config.openrouterBaseUrl.replace(/\/$/, '')}/images`, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${config.openrouterApiKey}`,
+            Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),

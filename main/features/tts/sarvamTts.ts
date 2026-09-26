@@ -1,5 +1,6 @@
 import { config } from '~/core/config'
 import { decodeWavPCM16 } from '~/shared/media/wav'
+import { getApiKey } from '~/shared/settings'
 import { splitForTts } from './ttsText'
 
 /**
@@ -25,11 +26,11 @@ const MAX_CHARS = 2500
 /** Matches Kokoro's output rate, so no resampling exists anywhere in the app. */
 const SAMPLE_RATE = 24000
 
-async function requestSpeech(text: string, pace: number, signal?: AbortSignal): Promise<Buffer> {
+async function requestSpeech(apiKey: string, text: string, pace: number, signal?: AbortSignal): Promise<Buffer> {
   const response = await fetch(ENDPOINT, {
     method: 'POST',
     headers: {
-      'api-subscription-key': config.sarvamApiKey,
+      'api-subscription-key': apiKey,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -65,9 +66,8 @@ export async function sarvamSynthesize(
   speed: number,
   signal?: AbortSignal,
 ): Promise<{ samples: Float32Array; sampleRate: number }> {
-  if (!config.sarvamApiKey) {
-    throw new Error('TTS_PROVIDER=sarvam but SARVAM_API_KEY is not set (add it to the .env at the project root).')
-  }
+  // Same key as Sarvam's chat models — Settings → Providers. Throws naming it when unset.
+  const apiKey = getApiKey('sarvam')
 
   const chunks = splitForTts(text, MAX_CHARS)
   if (chunks.length === 0) return { samples: new Float32Array(1), sampleRate: SAMPLE_RATE }
@@ -75,7 +75,7 @@ export async function sarvamSynthesize(
   const decoded: { samples: Float32Array; sampleRate: number }[] = []
   for (const chunk of chunks) {
     if (signal?.aborted) throw new Error('cancelled')
-    decoded.push(decodeWavPCM16(await requestSpeech(chunk, speed, signal)))
+    decoded.push(decodeWavPCM16(await requestSpeech(apiKey, chunk, speed, signal)))
   }
   if (decoded.length === 1) return decoded[0]
 

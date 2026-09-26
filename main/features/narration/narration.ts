@@ -1,6 +1,6 @@
 import { config } from '~/core/config'
 import log from '~/core/logger'
-import { LLMService, type ThinkingLevel } from '~/shared/llm/llmService'
+import { LLMService } from '~/shared/llm/llmService'
 import { createNarrationGraph, type NarrationGraphResult, type NarrativeChunk } from './graph'
 import { formatPriorPanelsBlock, type VisionPanelFacts } from './prompts/continuity'
 import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from './prompts/narration'
@@ -82,12 +82,6 @@ function finalizeChunks(chunks: NarrativeChunk[]): NarrativeChunk[] {
   return ordered
 }
 
-const VALID_THINKING_LEVELS = new Set(['low', 'medium', 'high'])
-
-function resolveThinkingLevel(raw: string): ThinkingLevel | undefined {
-  return VALID_THINKING_LEVELS.has(raw) ? (raw as ThinkingLevel) : undefined
-}
-
 export async function narrationStage(ctx: StageRunContext): Promise<void> {
   console.log(`[Narration Stage] Starting narration for ${ctx.seriesSlug} #${ctx.chapterNumber}`)
   const panels = panelsRepo.listPanelsByChapter(ctx.chapterId)
@@ -127,31 +121,20 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   const narrationPerson = validateNarrationPerson(series?.narrationPerson, personalityMode)
   const sampling = getNarrationSampling(personalityMode)
 
-  const thinkingLevel = resolveThinkingLevel(config.geminiNarrationThinkingLevel)
-
   // narrate carries the mode's sampling — that looseness is the voice.
   const narrateLlm = new LLMService({
-    model: config.narrateModel || config.geminiNarrationModel,
+    slot: 'narrate',
     temperature: sampling.temperature,
     topP: sampling.topP,
     topK: sampling.topK,
-    thinkingLevel: resolveThinkingLevel(config.narrateThinkingLevel),
     signal: ctx.signal,
-    label: 'narrate',
   })
 
   // tag is mechanical: it picks segment ranges against a schema. Creative
   // sampling there buys nothing and costs attribution accuracy, so it runs
-  // greedy (LLMService defaults temperature to 0) on the schema-capable model.
-  const tagLlm =
-    config.narrateModel && config.narrateModel !== config.geminiNarrationModel
-      ? new LLMService({
-          model: config.geminiNarrationModel,
-          thinkingLevel,
-          signal: ctx.signal,
-          label: 'tag',
-        })
-      : narrateLlm
+  // greedy (LLMService defaults temperature to 0) on the schema-capable model —
+  // its own instance even when both slots name the same model.
+  const tagLlm = new LLMService({ slot: 'general', signal: ctx.signal, label: 'tag' })
 
   const llm = tagLlm // story-memory summarisation reuses the schema-capable one
 

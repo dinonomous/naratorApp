@@ -1,0 +1,67 @@
+import { z } from 'zod'
+import { TRPCError } from '@trpc/server'
+import { router, publicProcedure } from '~/trpc/trpc'
+import {
+  clearApiKey,
+  isProviderAllowed,
+  MODEL_SLOTS,
+  PROVIDER_LABELS,
+  PROVIDERS,
+  SLOT_IDS,
+  THINKING_LEVELS,
+  setApiKey,
+  setModelChoice,
+  settingsForUi,
+  type ModelSlot,
+} from '~/shared/settings'
+import { forgetCatalog, listModels } from './modelCatalog'
+
+const provider = z.enum(PROVIDERS)
+const slot = z.enum(SLOT_IDS as [ModelSlot, ...ModelSlot[]])
+
+/**
+ * Settings → Providers and Settings → Models. Keys go IN here and never come
+ * back out: `get` reports status and the last four characters only.
+ */
+export const settingsRouter = router({
+  get: publicProcedure.query(() => settingsForUi()),
+
+  setApiKey: publicProcedure
+    .input(z.object({ provider, key: z.string().trim().min(1) }))
+    .mutation(({ input }) => {
+      setApiKey(input.provider, input.key)
+      forgetCatalog(input.provider)
+      return settingsForUi().keys[input.provider]
+    }),
+
+  clearApiKey: publicProcedure.input(z.object({ provider })).mutation(({ input }) => {
+    clearApiKey(input.provider)
+    forgetCatalog(input.provider)
+    return settingsForUi().keys[input.provider]
+  }),
+
+  setModel: publicProcedure
+    .input(
+      z.object({
+        slot,
+        provider,
+        model: z.string().trim().min(1),
+        thinking: z.enum(THINKING_LEVELS),
+      }),
+    )
+    .mutation(({ input: { slot, ...choice } }) => {
+      if (!isProviderAllowed(slot, choice.provider)) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `${MODEL_SLOTS[slot].label} can't run on ${PROVIDER_LABELS[choice.provider]}.`,
+        })
+      }
+      setModelChoice(slot, choice)
+      return choice
+    }),
+
+  /** The provider's model list — see modelCatalog.ts for caching and key use. */
+  models: publicProcedure
+    .input(z.object({ provider, refresh: z.boolean().optional() }))
+    .query(({ input }) => listModels(input.provider, input.refresh)),
+})

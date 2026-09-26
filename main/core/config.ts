@@ -52,44 +52,13 @@ const narrationLanguage = str('NARRATION_LANGUAGE', 'en').toLowerCase()
 
 export const config = {
   narrationLanguage,
-  // LLM (Gemini) — set GOOGLE_API_KEY or GEMINI_API_KEY
-  googleApiKey: str('GOOGLE_API_KEY') || str('GEMINI_API_KEY'),
-  // Env-overridable so a single stage can be pointed at another provider for
-  // A/B runs without touching code. A model id containing "/" routes to
-  // OpenRouter (see isOpenRouterModel); anything else goes to Gemini — so
-  // NARRATION_MODEL=sao10k/l3-8b-stheno-v3.2 swaps narration alone and leaves
-  // vision on Gemini, which is what a like-for-like comparison needs.
-  // Since NARRATE_MODEL split the prose pass off, this is effectively the
-  // TAG model: the schema-enforced attribution pass, plus story-memory
-  // summarisation. It must support structured output; narrate need not.
-  geminiNarrationModel: str('NARRATION_MODEL', 'gemini-3.5-flash'),
-  // The narrate node alone. It returns plain prose — no schema, no tool calls —
-  // so it is the one stage free to run on a model picked purely for how it
-  // writes, while `tag` stays on something that can hold a JSON schema.
-  // Empty = use NARRATION_MODEL for both.
-  narrateModel: str('NARRATE_MODEL'),
-  // Reasoning effort for narrate, DEFAULT OFF — narrate is the stage most
-  // likely to run a creative model, and most of those (cydonia, unslopnemo,
-  // euryale) do not implement `reasoning`. Because the OpenRouter client also
-  // sends `provider.require_parameters`, asking for it there filters out every
-  // host and the call fails as a routing error rather than a clear one. Set
-  // this only for a model whose catalogue entry lists reasoning support.
-  narrateThinkingLevel: str('NARRATE_THINKING_LEVEL').toLowerCase(),
-  geminiVisionModel: str('VISION_MODEL', 'z-ai/glm-5.3-flash'),
-
-  // Cast resolution: names a chapter's face groups from its prose. Empty =
-  // NARRATION_MODEL. Unlike every other cast call this one is TEXT-ONLY — the
-  // groups are already decided by vector — so it does NOT need a multimodal
-  // model, and cheap text-only finetunes are in play here.
-  castResolveModel: str('CAST_RESOLVE_MODEL'),
-  // Sarvam (any model id starting with "sarvam-", e.g. sarvam-105b).
+  // Sarvam chat (the provider picked per stage in Settings → Models).
   //
   // Its chat API is OpenAI-compatible, so it rides the ChatOpenAI client that
   // is already here with a different baseURL — there is no JS LangChain
   // package for it (`langchain-sarvam` is Python-only), and none is needed.
   // TEXT ONLY: sarvam-105b takes no images, and "Sarvam Vision" is a
-  // document-OCR job API, not a VLM — so VISION_MODEL must stay elsewhere.
-  sarvamApiKey: str('SARVAM_API_KEY'),
+  // document-OCR job API, not a VLM — which is why the image slots omit it.
   sarvamBaseUrl: str('SARVAM_BASE_URL', 'https://api.sarvam.ai/v1'),
   // Per-request deadline. Set explicitly because leaving it to the default is
   // not a bounded wait: on the ch35 run three Sarvam requests hung, two at
@@ -131,8 +100,7 @@ export const config = {
   // the headroom costs nothing and the failure it prevents is silent.
   sarvamMaxTokens: num('SARVAM_MAX_TOKENS', 96000),
 
-  // OpenRouter (any model id with a "/")
-  openrouterApiKey: str('OPENROUTER_API_KEY'),
+  // OpenRouter
   openrouterBaseUrl: str('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
   // Hosts to keep out of routing regardless of what the catalogue advertises.
   //
@@ -158,7 +126,6 @@ export const config = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  geminiNarrationThinkingLevel: str('GEMINI_NARRATION_THINKING_LEVEL', 'low').toLowerCase(),
 
   // Panel vision (Gemini)
   panelVisionBatchSize: num('PANEL_VISION_BATCH_SIZE', 6),
@@ -374,44 +341,11 @@ export function videoEncodeSettings(): { preset: string; crf: number } {
   return preview ? { preset: 'ultrafast', crf: 26 } : { preset: 'veryfast', crf: 22 }
 }
 
-/** Pollinations thumbnail generation. */
+/**
+ * Thumbnail generation. Which models run it — hook picker, prompt writer, image
+ * generator — are Settings → Models slots (shared/settings/slots.ts).
+ */
 export const thumbnailConfig = {
-  // OpenRouter's IMAGE endpoint (POST /api/v1/images), not chat completions —
-  // see features/thumbnail/openrouterImage.ts.
-  //
-  // Chosen by bake-off, 2026-08-29: one identical three-beat prompt across five
-  // models, scored on whether the frame staged all three beats, stayed
-  // full-bleed, and rendered the quoted title.
-  //   seedream-5-0-pro   $0.045  all beats, cinematic depth, clean text  <- default
-  //   openai/gpt-image-2 $0.034  all beats, clean text, slightly flatter <- cheapest good one
-  //   qwen-image-3-pro   $0.040  all beats, clean text, flat background
-  //   gemini-3.1-flash-image $0.067  flat vector-ish art, 2x the price
-  //   flux.2-max         $0.100  good art but rendered NO text at all
-  // FLUX is the one to avoid here specifically because it drops the title.
-  //
-  // Second round, same day, with a reference image attached and the prompt's
-  // identity-only style override: seedream held the face, the puff sleeves, the
-  // corset and the pendant while rendering fully painted rather than in the
-  // source's flat cel style — the override works. gpt-image-2 matched identity
-  // just as well but drifted into cleavage emphasis on an identical prompt,
-  // which is why it is not the default despite being cheaper.
-  imageModel: str('THUMBNAIL_IMAGE_MODEL', 'bytedance-seed/seedream-5-0-pro'),
-  // Writes the image prompt from the panel crops. Empty = VISION_MODEL. This
-  // one MUST be multimodal — it is handed the images.
-  promptModel: str('THUMBNAIL_PROMPT_MODEL'),
-  // Picks which moment the thumbnail sells. Deliberately a SEPARATE knob from
-  // promptModel, and deliberately not the vision model: the digest is pure
-  // text, so this step never needed to be multimodal, and pointing it at
-  // VISION_MODEL only meant it inherited whatever cheap tier vision runs on.
-  //
-  // Observed 2026-08-29 on 'Chapters 13-18': running on gemini-3.5-flash-lite
-  // it skipped "a bullet catches her mid-air, blood arcing across the room"
-  // (ch16, mid-range, and confirmed present in the digest) in favour of a
-  // hacking beat from ch18 — the end of the context. It is a 180-beat ranking
-  // problem over ~18k tokens and the cheapest tier answers it in 2s and 200
-  // output tokens. Give it a model that can actually weigh them.
-  hookModel: str('THUMBNAIL_HOOK_MODEL', 'gemini-3.5-flash'),
-  hookThinkingLevel: str('THUMBNAIL_HOOK_THINKING', 'medium').toLowerCase(),
   width: 1280,
   height: 720,
   // Panel crops sent to the PROMPT WRITER, which reads them for what the

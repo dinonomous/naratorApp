@@ -768,3 +768,22 @@ export const musicAnalysis = sqliteTable('music_analysis', {
 
 export type MusicAnalysis = typeof musicAnalysis.$inferSelect
 export type NewMusicAnalysis = typeof musicAnalysis.$inferInsert
+
+// --- App settings ------------------------------------------------------------
+
+/**
+ * User-edited settings, one JSON value per key: `model.<slot>` and
+ * `apiKey.<provider>` (see shared/settings). Key/value rather than columns
+ * because the set of slots grows with the pipeline, and a new slot should not
+ * need a migration. API keys are stored encrypted by safeStorage where the OS
+ * offers it — the value records which.
+ */
+export const appSettings = sqliteTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`(current_timestamp)`),
+})
+
+export type AppSetting = typeof appSettings.$inferSelect

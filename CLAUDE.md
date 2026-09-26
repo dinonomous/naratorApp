@@ -60,9 +60,18 @@ main/
       lifecycle.ts    # initStorage (startup: dirs, tmp wipe, orphan sweep) + replaceAsset/detachAsset
     llm/
       llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
-                      # model id picks the provider — "/" = OpenRouter, else Gemini
+                      # `new LLMService({ slot })` — provider, model, thinking and key all
+                      # come from that slot's Settings row (shared/settings)
       imageEncoding.ts# image -> downscaled base64 data URL for vision calls
       usageTracker.ts # token-usage callback handler
+    settings/         # keys + per-stage model choice, stored in `app_settings` (DB, not .env)
+      slots.ts        # THE slot table: vision, general, narrate, thumbnailImage — split by
+                      # what a model must DO; several stages share `general`. Plus
+                      # what each needs (image in/out, schema), which providers may serve it.
+                      # Import-free: the renderer value-imports it, checks/ run it.
+      secrets.ts      # safeStorage wrap — the only electron import in here
+      index.ts        # getModelChoice(slot) / getApiKey(provider) — both throw a message
+                      # naming the Settings row to fix; settingsForUi() never returns a key
     media/
       ffmpeg.ts       # spawn wrapper
       wav.ts          # PCM16 WAV encoding
@@ -134,7 +143,9 @@ main/
                       #   STAGE_ORDER because a cue is placed in absolute chapter seconds, and
                       #   those only exist once the panels have been voiced.
                       # router.ts   — music.* : the library (tag/untag), score, clear.
-    thumbnail/        # thumbnail.ts, prompts.ts, styles.ts, overlay.ts, pollinationsClient.ts, router.ts
+    thumbnail/        # thumbnail.ts, prompts.ts, openrouterImage.ts, router.ts
+    settings/         # router.ts (settings.*) + modelCatalog.ts: each provider's model list,
+                      # one cached fetch per session; catalogParse.ts is the pure half
     library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
     sources/          # scraper adapters (webtoons, mangadex) + puppeteer/shared helpers + router.ts
   pipeline/           # orchestration ONLY — knows every feature, no feature knows it
@@ -319,26 +330,34 @@ loads media by **URL, never over IPC** (no serializing big files).
   `pnpm typecheck` both pass while the app cannot boot. Bump `core` to satisfy the strictest peer,
   and re-check that `structured_output.cjs` still has the `{ parsed: () => null }` fallback that
   `generateStructured` depends on.
-- **Provider is chosen by model id, not a setting.** `isSarvamModel()` claims anything starting
-  `sarvam-`; otherwise `isOpenRouterModel()` treats any id containing `/` as OpenRouter
-  (`sao10k/l3-8b-stheno-v3.2`); Gemini ids match neither. Sarvam's chat API is OpenAI-compatible,
+- **Provider, model and API key are Settings rows in the DB, not env vars.** Each stage runs a
+  *slot* (`shared/settings/slots.ts`); `new LLMService({ slot })` resolves provider + model +
+  thinking + key from `app_settings` when constructed, so a change applies from the next stage
+  with no restart. There is deliberately NO `.env` fallback: an unset slot or key throws a
+  `SettingsError` naming the Settings row, and the stage fails before its first call. Construct
+  every model a flow needs BEFORE its first paid call (thumbnail.ts does) so a missing one
+  doesn't waste the calls before it. Keys are `safeStorage`-encrypted; on Linux with no
+  keyring the backend is `basic_text` (a hardcoded password), which counts as NOT encrypted and
+  is shown as such. Model lists: OpenRouter's `GET /models` **omits image models** —
+  `?output_modalities=all` returns them (628 vs 458, verified); Sarvam's `/v1/models` is
+  public; Gemini's needs the key, so listing it is the key check.
+  Sarvam's chat API is OpenAI-compatible,
   so it reuses `ChatOpenAI` with `baseURL=https://api.sarvam.ai/v1` — there is no JS LangChain
   package for it (`langchain-sarvam` is Python-only) and adding one would buy nothing. It takes
   `reasoning_effort` top-level, not OpenRouter's nested `reasoning.effort`, and none of the
   `provider` routing applies (it serves its own model — no host pool to pin or deny).
-  **sarvam-105b is TEXT-ONLY, and "Sarvam Vision" is a document-OCR job API, not a VLM** — there
-  is no Sarvam option for `VISION_MODEL`/`THUMBNAIL_PROMPT_MODEL` — the chat endpoint rejects
+  **sarvam-105b is TEXT-ONLY, and "Sarvam Vision" is a document-OCR job API, not a VLM** — so
+  the vision and thumbnail-prompt slots don't offer Sarvam — the chat endpoint rejects
   an array `content` outright (`Input should be a valid string`), and Document AI's `digitise`/
   `extract` take no prompt at all, only a field schema. **Its reasoning is always on and cannot
   be disabled**, so `reasoning_effort` and `maxTokens` are sent on every Sarvam request rather
-  than being optional: unset, a two-field schema call burns the whole 2048-token default on
-  reasoning and returns `content: null`, which surfaces here as a schema-ignored failure.
-  Budget for latency too — ~17s for a trivial structured call at `low`. So
-  `NARRATION_MODEL=<vendor>/<model>` moves one stage to another provider and leaves the rest
-  alone. Two things do NOT carry across: `withStructuredOutput` needs tool-calling or
-  `json_schema`, which most creative finetunes lack — those take the schema-in-prompt path in
-  `generateStructured` — and `thinkingConfig`/`convertSystemMessageToHumanContent` are
-  Gemini-only. Vision must stay on a multimodal model.
+  than being optional (a slot's thinking 'off' sends `SARVAM_REASONING_EFFORT`): unset, a
+  two-field schema call burns the whole 2048-token default on reasoning and returns
+  `content: null`, which surfaces here as a schema-ignored failure. Budget for latency too —
+  ~17s for a trivial structured call at `low`. Two things do NOT carry across providers:
+  `withStructuredOutput` needs tool-calling or `json_schema`, which most creative finetunes
+  lack — those take the schema-in-prompt path in `generateStructured` — and
+  `thinkingConfig`/`convertSystemMessageToHumanContent` are Gemini-only.
 - **tRPC is pinned to v10** (`@trpc/*@10`) because electron-trpc 0.7.1 targets v10. Don't bump
   to v11 without replacing/verifying electron-trpc.
 - **The tRPC client must be created lazily** (`getTrpc()`), never at renderer module top-level:

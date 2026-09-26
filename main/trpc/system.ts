@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { app, shell } from 'electron'
 import log from 'electron-log/main'
 import { router, publicProcedure } from './trpc'
-import { config, videoConfig, chunkerConfig, thumbnailConfig } from '~/core/config'
+import { config, videoConfig, chunkerConfig } from '~/core/config'
 import { getStorageRoot, storageDirs } from '~/shared/storage/paths'
 import { listAssets } from '~/shared/storage'
 
@@ -13,8 +13,8 @@ export const systemRouter = router({
    * Read-only diagnostics for the Settings page. Every tuning knob here is
    * env-backed (see main/core/config.ts) and read once at startup, so this reports
    * the *effective* values rather than offering to edit them — editing would
-   * mean a restart to take effect. API keys are reported as a boolean only;
-   * the values never cross the IPC boundary.
+   * mean a restart to take effect. Keys and models are NOT here: they are
+   * editable, and live in features/settings (the `settings` router).
    */
   info: publicProcedure.query(() => {
     const assets = listAssets()
@@ -42,20 +42,6 @@ export const systemRouter = router({
         media: storageDirs().media,
         cache: storageDirs().cache,
         logFile: log.transports.file.getFile().path,
-      },
-      llm: {
-        // Empty model ids fall back to NARRATION_MODEL — shown resolved, not blank.
-        narrationModel: config.geminiNarrationModel,
-        narrateModel: config.narrateModel || config.geminiNarrationModel,
-        castResolveModel: config.castResolveModel || config.geminiNarrationModel,
-        visionModel: config.geminiVisionModel,
-        thinkingLevel: config.geminiNarrationThinkingLevel,
-        narrationLanguage: config.narrationLanguage,
-        ttsProvider: config.ttsProvider,
-        googleApiKeySet: Boolean(config.googleApiKey),
-        openrouterApiKeySet: Boolean(config.openrouterApiKey),
-        sarvamApiKeySet: Boolean(config.sarvamApiKey),
-        thumbnailImageModel: thumbnailConfig.imageModel,
       },
       pipeline: {
         visionBatchSize: config.panelVisionBatchSize,

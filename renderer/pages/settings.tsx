@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import Head from 'next/head'
-import { Check, FolderOpen, Loader2, X } from 'lucide-react'
+import { FolderOpen, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Stat } from '@/components/ui/stat'
 import { PageBody, PageHeader, Section } from '@/components/layout/Page'
+import { ModelsCard } from '@/components/settings/ModelsCard'
+import { ProvidersCard } from '@/components/settings/ProvidersCard'
+import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
 import { formatBytes } from '@/lib/utils'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -27,28 +29,21 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   )
 }
 
-function KeyBadge({ set }: { set: boolean }) {
-  return set ? (
-    <Badge variant="success">
-      <Check className="size-3" /> set
-    </Badge>
-  ) : (
-    <Badge variant="secondary">
-      <X className="size-3" /> not set
-    </Badge>
-  )
-}
-
 /**
- * Read-only diagnostics. Every knob shown here comes from `.env` and is read
- * once at startup (main/core/config.ts), so this reports effective values rather
- * than offering to edit them — an editable copy that needed a restart to take
- * effect would be worse than none. API keys report presence only; the values
- * never leave the main process.
+ * Providers and Models are editable and stored in the DB (main/shared/settings);
+ * they take effect from the next stage, so they need no restart. Everything
+ * below them is read-only diagnostics: env-backed knobs read once at startup
+ * (main/core/config.ts), where an editable copy that needed a restart would be
+ * worse than none. API keys go in and never come back out — only their status.
  */
 export default function SettingsPage() {
   const [info, setInfo] = useState<SystemInfo | null>(null)
   const [loading, setLoading] = useState(true)
+  const {
+    data: settings,
+    error: settingsError,
+    refetch: refetchSettings,
+  } = useQuery<RouterOutputs['settings']['get'] | null>(() => getTrpc().settings.get.query(), [], null)
 
   useEffect(() => {
     getTrpc()
@@ -74,7 +69,7 @@ export default function SettingsPage() {
 
       <PageHeader
         title="Settings"
-        description="Effective configuration and where this app keeps your data."
+        description="API keys, the model each stage runs, and where this app keeps your data."
       />
 
       <PageBody>
@@ -123,29 +118,28 @@ export default function SettingsPage() {
               </Card>
             </Section>
 
-            <Section
-              title="Models"
-              description="Set through environment variables in .env; a change needs an app restart. A model id with '/' runs on OpenRouter, 'sarvam-…' on Sarvam, anything else on Gemini."
-            >
-              <Card>
-                <CardContent className="divide-y pt-6">
-                  <Row label="Narrate model (prose)" value={info.llm.narrateModel} />
-                  <Row label="Narration model (tag, memory)" value={info.llm.narrationModel} />
-                  <Row label="Cast resolve model" value={info.llm.castResolveModel} />
-                  <Row label="Vision model" value={info.llm.visionModel} />
-                  <Row label="Thinking level" value={info.llm.thinkingLevel} />
-                  <Row label="Narration language" value={info.llm.narrationLanguage} />
-                  <Row label="TTS provider" value={info.llm.ttsProvider} />
-                  <Row label="GOOGLE_API_KEY" value={<KeyBadge set={info.llm.googleApiKeySet} />} />
-                  <Row
-                    label="OPENROUTER_API_KEY"
-                    value={<KeyBadge set={info.llm.openrouterApiKeySet} />}
-                  />
-                  <Row label="SARVAM_API_KEY" value={<KeyBadge set={info.llm.sarvamApiKeySet} />} />
-                  <Row label="Thumbnail image model" value={info.llm.thumbnailImageModel} />
-                </CardContent>
-              </Card>
-            </Section>
+            {!settings && settingsError !== null && (
+              <p className="text-sm text-destructive">
+                Couldn&apos;t load settings:{' '}
+                {settingsError instanceof Error ? settingsError.message : String(settingsError)}
+              </p>
+            )}
+            {settings && (
+              <>
+                <Section
+                  title="Providers"
+                  description="API keys, stored in app.db — encrypted with the OS keychain where there is one."
+                >
+                  <ProvidersCard keys={settings.keys} onChange={refetchSettings} />
+                </Section>
+                <Section
+                  title="Models"
+                  description="Which provider and model each stage runs. A change applies from the next stage that starts — no restart."
+                >
+                  <ModelsCard settings={settings} onChange={refetchSettings} />
+                </Section>
+              </>
+            )}
 
             <Section title="Pipeline tuning">
               <Card>

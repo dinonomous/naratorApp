@@ -1,4 +1,3 @@
-import { config } from '~/core/config'
 import log from '~/core/logger'
 import { LLMService } from '~/shared/llm/llmService'
 import * as castRepo from '~/shared/db/repository/castMembers'
@@ -77,14 +76,16 @@ export async function resolveChapterGroups(
   }
 
   const llm = new LLMService({
-    model: config.castResolveModel || config.geminiNarrationModel,
+    slot: 'general',
     signal,
     label: 'castResolve',
-    // NO thinkingLevel. Capping it looked like free money — out=19237 against
-    // in=7911 for 41 one-line answers is mostly reasoning nobody reads — but
+    // Thinking forced OFF, whatever the general slot says. Capping it looked
+    // like free money — out=19237 against in=7911 for 41 one-line answers is
+    // mostly reasoning nobody reads — but
     // the cap is on the whole completion, and at 'low' the model stopped
     // emitting decisions partway: 16 of 41 groups came back absent. The state
     // is what needs shrinking, not the model's room to answer.
+    thinking: 'off',
   })
   const answer = await llm.generateParsed(
     `${RESOLVE_GROUPS_SYSTEM}\n\n## Chapter\n${JSON.stringify(state, null, 1)}`,

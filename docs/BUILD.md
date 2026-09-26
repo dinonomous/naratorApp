@@ -52,17 +52,18 @@ increase — it is a one-dependency change if that trade flips.
 
 ### API keys do not ship, and should not
 
-`core/config.ts` reads `.env` from `app.getAppPath()`, which in a packaged build
-is inside `app.asar` — read-only, and not something to bake secrets into
-anyway. So a fresh install has **no API keys** and every model-backed stage
-fails on first use.
+A fresh install has **no API keys and no models chosen**, so every model-backed
+stage fails on first use with a message pointing at Settings. Both are entered in
+the app: **Settings → Providers** for the Gemini / OpenRouter / Sarvam keys, and
+**Settings → Models** for which provider and model each stage runs. They are
+stored in `app.db` in the userData folder, with the keys encrypted by the OS
+keychain (Keychain on macOS, DPAPI on Windows). Settings shows a key as NOT
+encrypted where no keychain is available — in practice only Linux without a
+keyring.
 
-Supply `SARVAM_API_KEY` / `OPENROUTER_API_KEY` / `GOOGLE_API_KEY` by putting a
-`.env` in the app's userData folder, next to `app.db` — Settings → Locations
-shows the path, and "Open user data" opens it. A packaged build reads it at startup.
-Real environment variables still win over it, because `dotenv` never overwrites
-an existing `process.env` value. A settings screen that writes the file for you
-is not in this build.
+`.env` no longer carries keys or models at all. A packaged build still reads a
+`.env` from the userData folder, next to `app.db`, but only for the tuning knobs
+listed in `.env.example`.
 
 ### macOS: Gatekeeper will refuse the app
 

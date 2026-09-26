@@ -5,6 +5,7 @@ import { AIMessage, HumanMessage } from '@langchain/core/messages'
 import { type InteropZodType } from '@langchain/core/utils/types'
 import { toJsonSchema } from '@langchain/core/utils/json_schema'
 import { config } from '~/core/config'
+import { getApiKey, getModelChoice, type ModelSlot, type Provider, type Thinking } from '../settings'
 import { describeSchemaViolation, extractJson } from './jsonExtract'
 import { structuredOutputProviders } from './openrouterRouting'
 import { TokenUsageCallbackHandler } from './usageTracker'
@@ -27,19 +28,25 @@ export interface StructuredOptions<T> {
 export type ThinkingLevel = 'low' | 'medium' | 'high'
 
 export interface LLMServiceOptions {
-  model: string
+  /**
+   * Which Settings → Models row this instance runs: provider, model and
+   * thinking level all come from there, resolved once at construction.
+   */
+  slot: ModelSlot
+  /**
+   * Overrides the slot's thinking level for this caller only. For a measured
+   * exception, not taste: cast resolve shares the general slot but breaks when
+   * its budget is capped (see resolveGroups.ts).
+   */
+  thinking?: Thinking
   temperature?: number
   topP?: number
   topK?: number
-  /** Only applied for gemini-3 models gate. */
-  thinkingLevel?: ThinkingLevel
   signal?: AbortSignal
   /**
-   * Identifies this instance's calls in the token-usage log (e.g. 'vision',
-   * 'narration'). Set once here, at construction — every `generate*()` call
-   * this instance makes is labeled automatically, no per-call-site code.
-   * Defaults to `model` so an instance that skips this still gets tracked,
-   * just less legibly.
+   * Identifies this instance's calls in the token-usage log. Set once here, at
+   * construction — every `generate*()` call this instance makes is labeled
+   * automatically. Defaults to the slot name.
    */
   label?: string
 }
@@ -153,32 +160,6 @@ function messageContentToText(content: unknown): string {
   return String(content)
 }
 
-/**
- * OpenRouter model ids are always `vendor/model` (`deepseek/deepseek-chat`,
- * `sao10k/l3-8b-stheno-v3.2`); Gemini ids never contain a slash. So the model
- * id alone picks the provider — no provider enum, no factory, and switching
- * one stage to OpenRouter is just setting that stage's model env var.
- */
-export function isOpenRouterModel(model: string): boolean {
-  return !isSarvamModel(model) && model.includes('/')
-}
-
-/**
- * Sarvam ids are `sarvam-105b` / `sarvam-105b-conversations` — no slash, so
- * without this they would fall through to Gemini and fail on an unknown model.
- *
- * Sarvam's chat API is OpenAI-compatible (`POST {base}/chat/completions`,
- * `Authorization: Bearer`), so it reuses the ChatOpenAI client already here
- * rather than adding a dependency: `langchain-sarvam` is Python-only and there
- * is no JS equivalent. Both `tools` and `response_format: json_schema` are
- * supported, so structured output takes the same jsonSchema path as OpenRouter.
- *
- * It is TEXT-ONLY. Do not point VISION_MODEL or THUMBNAIL_PROMPT_MODEL here.
- */
-export function isSarvamModel(model: string): boolean {
-  return model.startsWith('sarvam-')
-}
-
 export class LLMService {
   private llm: BaseChatModel
   private signal?: AbortSignal
@@ -209,24 +190,29 @@ export class LLMService {
 
   /** Resolved once per instance, on the first structured call. See `pinRouting`. */
   private routingPinned: Promise<void> | null = null
-  private readonly model: string
+  /** The model id this instance calls — what vision records on its results. */
+  readonly model: string
+  readonly provider: Provider
 
   constructor(options: LLMServiceOptions) {
+    // Both throw a SettingsError naming the Settings row to fix, which is what
+    // the stage then fails with — before any work, not on the first batch.
+    const choice = getModelChoice(options.slot)
+    const apiKey = getApiKey(choice.provider)
+    const thinking = options.thinking ?? choice.thinking
+    const thinkingLevel: ThinkingLevel | undefined = thinking === 'off' ? undefined : thinking
+    const label = options.label ?? options.slot
+
     this.signal = options.signal
-    this.model = options.model
-    this.sarvam = isSarvamModel(options.model)
-    this.openRouter = isOpenRouterModel(options.model)
+    this.model = choice.model
+    this.provider = choice.provider
+    this.sarvam = choice.provider === 'sarvam'
+    this.openRouter = choice.provider === 'openrouter'
 
     if (this.sarvam) {
-      if (!config.sarvamApiKey) {
-        throw new Error(
-          `Sarvam model "${options.model}" requested but SARVAM_API_KEY is not set ` +
-            '(add it to the .env at the project root).',
-        )
-      }
       this.llm = new ChatOpenAI({
-        model: options.model,
-        apiKey: config.sarvamApiKey,
+        model: choice.model,
+        apiKey,
         temperature: options.temperature ?? 0,
         topP: options.topP,
         maxRetries: 0, // this class does its own retry loop
@@ -243,25 +229,19 @@ export class LLMService {
           // omitting this returns `content: null` on a trivial prompt (see
           // config.sarvamReasoningEffort). thinkingLevel still overrides it
           // for a stage that wants to pay for more.
-          reasoning_effort: options.thinkingLevel ?? config.sarvamReasoningEffort,
+          reasoning_effort: thinkingLevel ?? config.sarvamReasoningEffort,
         },
         // None of OpenRouter's `provider` routing applies — Sarvam serves its
         // own model, so there is no host pool to pin, prefer, or deny.
-        callbacks: [new TokenUsageCallbackHandler(options.label ?? options.model, options.model)],
+        callbacks: [new TokenUsageCallbackHandler(label, choice.model)],
       })
       return
     }
 
     if (this.openRouter) {
-      if (!config.openrouterApiKey) {
-        throw new Error(
-          `OpenRouter model "${options.model}" requested but OPENROUTER_API_KEY is not set ` +
-            '(add it to the .env at the project root).',
-        )
-      }
       this.llm = new ChatOpenAI({
-        model: options.model,
-        apiKey: config.openrouterApiKey,
+        model: choice.model,
+        apiKey,
         temperature: options.temperature ?? 0,
         topP: options.topP,
         maxRetries: 0, // this class does its own retry loop
@@ -281,29 +261,22 @@ export class LLMService {
           // latency and the whole output-token bill, per batch. thinkingLevel
           // was only ever wired to the Gemini client, so the existing knob
           // silently did nothing here. A non-reasoning model ignores this field.
-          ...(options.thinkingLevel ? { reasoning: { effort: options.thinkingLevel } } : {}),
+          ...(thinkingLevel ? { reasoning: { effort: thinkingLevel } } : {}),
         },
-        callbacks: [new TokenUsageCallbackHandler(options.label ?? options.model, options.model)],
+        callbacks: [new TokenUsageCallbackHandler(label, choice.model)],
       })
       return
     }
 
-    if (!config.googleApiKey) {
-      throw new Error(
-        'Gemini API key missing. Set GOOGLE_API_KEY or GEMINI_API_KEY ' +
-          '(e.g. in a .env file at the project root: GOOGLE_API_KEY=your_key).',
-      )
-    }
-
-    const isGemini3 = /gemini-3/i.test(options.model)
+    const isGemini3 = /gemini-3/i.test(choice.model)
     const thinkingConfig =
-      options.thinkingLevel && isGemini3
-        ? { thinkingLevel: options.thinkingLevel.toUpperCase() as 'LOW' | 'MEDIUM' | 'HIGH' }
+      thinkingLevel && isGemini3
+        ? { thinkingLevel: thinkingLevel.toUpperCase() as 'LOW' | 'MEDIUM' | 'HIGH' }
         : undefined
 
     this.llm = new ChatGoogleGenerativeAI({
-      model: options.model,
-      apiKey: config.googleApiKey,
+      model: choice.model,
+      apiKey,
       temperature: options.temperature ?? 0,
       topP: options.topP,
       topK: options.topK,
@@ -312,7 +285,7 @@ export class LLMService {
       thinkingConfig,
       // Fires on every invocation this model makes, including through
       // `.withStructuredOutput()` — see usageTracker.ts's header comment.
-      callbacks: [new TokenUsageCallbackHandler(options.label ?? options.model, options.model)],
+      callbacks: [new TokenUsageCallbackHandler(label, choice.model)],
     })
   }
 

@@ -103,10 +103,10 @@ async function analyzeBatch(
   }
 }
 
-function writeVisionResult(pf: VisionFacts): void {
+function writeVisionResult(pf: VisionFacts, model: string): void {
   visionResultsRepo.insertVisionResult({
     panelId: pf.panelDbId,
-    model: config.geminiVisionModel,
+    model,
     scene: pf.scene,
     continuity: pf.continuity,
     environment: pf.environment,
@@ -128,7 +128,7 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
   console.log(`[Vision Stage] Found ${panels.length} panels to analyze`)
   ctx.onProgress?.(0, panels.length, `0/${panels.length} panels`)
 
-  const llm = new LLMService({ model: config.geminiVisionModel, signal: ctx.signal, label: 'vision' })
+  const llm = new LLMService({ slot: 'vision', signal: ctx.signal })
 
   const batchSize = config.panelVisionBatchSize
   let prevSnapshots: string[] = []
@@ -151,7 +151,7 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
         continue
       }
       console.warn(`[Vision Stage] Could not crop panel #${panel.panelIndex} from the raw image`)
-      writeVisionResult(placeholderFacts(panel.id, panel.panelIndex, 'Image file not found'))
+      writeVisionResult(placeholderFacts(panel.id, panel.panelIndex, 'Image file not found'), llm.model)
     }
     batchInfo.sort((a, b) => a.panelId - b.panelId)
     if (batchInfo.length === 0) continue
@@ -163,7 +163,7 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
       batchInfo[0].panelId === 1,
     )
     for (const pf of facts) {
-      writeVisionResult(pf)
+      writeVisionResult(pf, llm.model)
       if (pf.extractionFailed) failedPanels++
     }
 
@@ -178,17 +178,17 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
   // read "[Analysis Failed]", and narrate fills the silence by inventing or by
   // re-telling the panel before it. That is invisible at the end of the run —
   // the stage says done, the chapter is simply bad — so past a threshold this
-  // fails loudly instead. Swapping VISION_MODEL for one that can't hold the
+  // fails loudly instead. Pointing the vision slot at a model that can't hold the
   // image+schema request is exactly the case this catches.
   const failedShare = failedPanels / panels.length
   console.log(
     `[Vision Stage] Completed vision stage for ${ctx.seriesSlug} #${ctx.chapterNumber} ` +
-      `(${failedPanels}/${panels.length} panels failed extraction, model ${config.geminiVisionModel})`,
+      `(${failedPanels}/${panels.length} panels failed extraction, model ${llm.model})`,
   )
   if (failedShare > MAX_FAILED_PANEL_SHARE) {
     throw new Error(
       `Vision failed on ${failedPanels} of ${panels.length} panels (${Math.round(failedShare * 100)}%) ` +
-        `using "${config.geminiVisionModel}". Narrating from that would produce invented text — ` +
+        `using "${llm.model}". Narrating from that would produce invented text — ` +
         'check the model can take images with a JSON schema, then re-run this stage.',
     )
   }
