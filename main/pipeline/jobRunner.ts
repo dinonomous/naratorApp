@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { EventEmitter } from 'events'
+import { TRPCError } from '@trpc/server'
 import { runChapterPipeline, type RunResult, type StageEventCallback } from './run'
 import { runChunkStage } from '~/features/chunking/chunk'
 import type { ChapterStage, Stage } from './types'
@@ -113,6 +114,16 @@ function startRun(
   exec: (signal: AbortSignal, onStageEvent: StageEventCallback) => Promise<RunResult>,
 ): string {
   pruneFinishedRuns()
+
+  // One run per chapter: a second pipeline run pays for every model call twice,
+  // and a chunk run deletes the panels a running pipeline is working on.
+  const existing = findActiveRunForChapter(seriesSlug, chapterNumber)
+  if (existing) {
+    throw new TRPCError({
+      code: 'CONFLICT',
+      message: `${seriesSlug} #${chapterNumber} already has a run in progress (${existing.lastStage ?? 'starting'})`,
+    })
+  }
 
   const runId = randomUUID()
   const controller = new AbortController()

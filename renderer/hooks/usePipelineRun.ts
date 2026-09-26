@@ -187,20 +187,31 @@ export function usePipelineRun(
     }
   }, [seriesSlug, chapterNumber, refreshStatus, attach])
 
+  /**
+   * A refused start usually means main already has a run for this chapter (it
+   * allows one at a time). Re-sync the timeline and adopt that run, the same
+   * way mounting mid-run does, instead of leaving the UI idle beside it.
+   */
+  const startFailed = useCallback(
+    async (err: unknown, title: string) => {
+      const message = err instanceof Error ? err.message : String(err)
+      toast.error(title, { description: message })
+      const live = await refreshStatus()
+      if (live) {
+        setRunId(live.runId)
+        attach(live.runId)
+        return
+      }
+      setRunning(false)
+      setError(message)
+    },
+    [refreshStatus, attach],
+  )
+
   const start = useCallback(
     async (fromStage?: Stage) => {
       setError(null)
       setRunning(true)
-
-      setStages((prev) => {
-        const targetStage = fromStage || prev.find((s) => s.status !== 'done' && s.stage !== 'chunk')?.stage || 'vision'
-        const targetIdx = CHAPTER_STAGES.indexOf(targetStage)
-        return prev.map((s, i) => {
-          if (i === targetIdx) return { ...s, status: 'running', current: 0 }
-          if (i > targetIdx) return { ...s, status: 'pending', current: undefined }
-          return s
-        })
-      })
 
       try {
         const { runId: newRunId } = await getTrpc().pipeline.run.mutate({
@@ -208,16 +219,24 @@ export function usePipelineRun(
           chapterNumber,
           fromStage,
         })
+        // Only now that main accepted the run: resetting first would blank the
+        // timeline of a run main refused because another is already going.
+        setStages((prev) => {
+          const targetStage = fromStage || prev.find((s) => s.status !== 'done' && s.stage !== 'chunk')?.stage || 'vision'
+          const targetIdx = CHAPTER_STAGES.indexOf(targetStage)
+          return prev.map((s, i) => {
+            if (i === targetIdx) return { ...s, status: 'running', current: 0 }
+            if (i > targetIdx) return { ...s, status: 'pending', current: undefined }
+            return s
+          })
+        })
         setRunId(newRunId)
         attach(newRunId)
       } catch (err) {
-        setRunning(false)
-        const message = err instanceof Error ? err.message : String(err)
-        setError(message)
-        toast.error('Failed to start pipeline run', { description: message })
+        await startFailed(err, 'Failed to start pipeline run')
       }
     },
-    [seriesSlug, chapterNumber, attach],
+    [seriesSlug, chapterNumber, attach, startFailed],
   )
 
   /**
@@ -228,18 +247,15 @@ export function usePipelineRun(
   const startChunk = useCallback(async () => {
     setError(null)
     setRunning(true)
-    setStages((prev) => prev.map((s) => (s.stage === 'chunk' ? { ...s, status: 'running', current: 0 } : s)))
     try {
       const { runId: newRunId } = await getTrpc().chapters.runChunk.mutate({ seriesSlug, chapterNumber })
+      setStages((prev) => prev.map((s) => (s.stage === 'chunk' ? { ...s, status: 'running', current: 0 } : s)))
       setRunId(newRunId)
       attach(newRunId)
     } catch (err) {
-      setRunning(false)
-      const message = err instanceof Error ? err.message : String(err)
-      setError(message)
-      toast.error('Failed to start the chunk stage', { description: message })
+      await startFailed(err, 'Failed to start the chunk stage')
     }
-  }, [seriesSlug, chapterNumber, attach])
+  }, [seriesSlug, chapterNumber, attach, startFailed])
 
   const cancel = useCallback(async () => {
     if (!runId) return

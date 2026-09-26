@@ -10,5 +10,9 @@ import log from 'electron-log/main'
 log.initialize()
 log.transports.file.level = 'info'
 log.transports.console.level = 'debug'
+// initialize() does not capture the main process's own console, and ~60 call
+// sites log with console.* — route them through electron-log so they reach
+// main.log in a packaged build, where there is no terminal to read them from.
+Object.assign(console, log.functions)
 
 export default log

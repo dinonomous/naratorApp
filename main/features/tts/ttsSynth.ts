@@ -79,10 +79,30 @@ export function panelAudioPath(panelId: number): string {
  * there (a restart clears tmp). Everything needed to reproduce it lives in
  * `narration_results`, so this is always recoverable — that's what makes not
  * storing the audio safe. Returns null when the panel has no narration yet.
+ *
+ * Concurrent callers for one panel share a single synthesis: an <audio> element
+ * fires several range requests while the first is still synthesizing, and each
+ * would otherwise pay for its own Sarvam call.
  */
-export async function ensurePanelAudio(panelId: number, signal?: AbortSignal): Promise<string | null> {
+const inFlightAudio = new Map<number, Promise<string | null>>()
+
+export function ensurePanelAudio(panelId: number, signal?: AbortSignal): Promise<string | null> {
   const wavPath = panelAudioPath(panelId)
-  if (fs.existsSync(wavPath)) return wavPath
+  if (fs.existsSync(wavPath)) return Promise.resolve(wavPath)
+
+  let pending = inFlightAudio.get(panelId)
+  if (!pending) {
+    pending = synthesizeMissingPanelAudio(panelId, wavPath, signal).finally(() => inFlightAudio.delete(panelId))
+    inFlightAudio.set(panelId, pending)
+  }
+  return pending
+}
+
+async function synthesizeMissingPanelAudio(
+  panelId: number,
+  wavPath: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
 
   const nr = narrationResultsRepo.getLatestNarrationResult(panelId)
   if (!nr) return null
