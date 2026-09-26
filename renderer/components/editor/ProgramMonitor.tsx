@@ -165,7 +165,6 @@ export function ProgramMonitor({
     <section className="flex min-h-0 flex-1 flex-col bg-black/40">
       <div className="relative flex min-h-0 flex-1 items-center justify-center p-4">
         {showRender && videoUrl ? (
-          // eslint-disable-next-line jsx-a11y/media-has-caption
           <video src={videoUrl} controls className="max-h-full max-w-full" />
         ) : (
           <>

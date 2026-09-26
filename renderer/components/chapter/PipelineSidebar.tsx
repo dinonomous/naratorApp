@@ -131,7 +131,6 @@ export function PipelineSidebar({
             <h2 className="mb-3 section-label">
               Recap video
             </h2>
-            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
             <video src={chapter.videoUrl} controls className="w-full rounded-md" />
           </div>
         </>

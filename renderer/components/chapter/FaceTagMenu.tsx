@@ -167,7 +167,6 @@ export function FaceTagMenu({
                   )}
                 >
                   {c.referenceUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={c.referenceUrl} alt={c.name} className="size-9 shrink-0 rounded-full object-cover" />
                   ) : (
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">

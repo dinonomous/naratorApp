@@ -342,7 +342,6 @@ export function ChapterRangesSection({
                     </Button>
                     {r.thumbnailUrl && (
                       <div className="ml-auto flex items-center gap-2">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={r.thumbnailUrl} alt="" className="h-14 rounded-md border object-cover" />
                         <Button variant="ghost" size="icon" onClick={() => downloadThumbnail(r)} title="Save thumbnail">
                           <Download className="h-4 w-4" />
@@ -397,7 +396,6 @@ export function ChapterRangesSection({
                 )}
 
                 {r.videoUrl && (
-                  // eslint-disable-next-line jsx-a11y/media-has-caption
                   <video src={r.videoUrl} controls className="w-full rounded-md" />
                 )}
               </div>

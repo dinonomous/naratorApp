@@ -347,7 +347,6 @@ export function FramingEditor({
           onPointerUp={onPointerUp}
         >
           {panel.imageUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={panel.imageUrl}
               alt={`Panel ${panel.panelIndex}`}

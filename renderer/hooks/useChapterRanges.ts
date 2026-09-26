@@ -1,24 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
+import { useQuery } from './useQuery'
 
 export function useChapterRanges(seriesSlug: string | undefined) {
-  const [ranges, setRanges] = useState<RouterOutputs['chapterRanges']['list']>([])
-  const [loading, setLoading] = useState(true)
-
-  const refetch = useCallback(async () => {
-    if (!seriesSlug) return
-    setLoading(true)
-    try {
-      setRanges(await getTrpc().chapterRanges.list.query(seriesSlug))
-    } finally {
-      setLoading(false)
-    }
-  }, [seriesSlug])
-
-  useEffect(() => {
-    refetch()
-  }, [refetch])
-
+  const { data: ranges, loading, refetch } = useQuery<RouterOutputs['chapterRanges']['list']>(
+    seriesSlug ? () => getTrpc().chapterRanges.list.query(seriesSlug) : null,
+    [seriesSlug],
+    [],
+  )
   return { ranges, loading, refetch }
 }

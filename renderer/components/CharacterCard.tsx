@@ -110,7 +110,6 @@ export function CharacterCard({
     <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div className="flex items-center gap-3">
         {character.referenceUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={character.referenceUrl}
             alt={character.name}

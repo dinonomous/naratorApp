@@ -57,7 +57,6 @@ function Renders({ slug, series, refetchSeries }: SeriesContext) {
                 <CardTitle className="text-base">Every rendered chapter, concatenated</CardTitle>
               </CardHeader>
               <CardContent>
-                {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                 <video src={series.fullRecapUrl} controls className="w-full rounded-md" />
               </CardContent>
             </Card>

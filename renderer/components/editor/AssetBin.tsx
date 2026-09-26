@@ -129,7 +129,6 @@ export function AssetBin({
               >
                 <div className="flex items-center gap-2 px-2 py-1.5">
                   {asset.thumbUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={asset.thumbUrl} alt="" className="size-8 shrink-0 rounded object-cover" loading="lazy" />
                   ) : (
                     <span className="flex size-8 shrink-0 items-center justify-center rounded bg-muted/40">

@@ -155,7 +155,6 @@ export function PanelCard({
           // width/height are what make loading="lazy" actually lazy: without them
           // every card collapses to zero height, so the browser sees the whole
           // chapter inside the viewport and fetches every crop at once.
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={panel.imageUrl}
             alt={`Panel ${panel.panelIndex}`}
@@ -244,7 +243,6 @@ export function PanelCard({
       <div className="space-y-2 p-3">
         {panel.audioUrl &&
           (showAudio ? (
-            // eslint-disable-next-line jsx-a11y/media-has-caption
             <audio src={panel.audioUrl} controls className="w-full" />
           ) : (
             <Button size="sm" variant="outline" onClick={() => setShowAudio(true)}>

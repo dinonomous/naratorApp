@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
+import { useQuery } from './useQuery'
 
 type Library = RouterOutputs['files']['library']
 export type LibraryAsset = Library['items'][number]
@@ -28,24 +28,13 @@ const EMPTY: Library = {
  * it here would rebuild every row on every keystroke.
  */
 export function useAssets(query: AssetQuery = {}) {
-  const [page, setPage] = useState<Library>(EMPTY)
-  const [loading, setLoading] = useState(true)
-
-  // Serialized so the effect compares by value: callers pass an object literal.
+  // Serialized so the query re-runs by value: callers pass an object literal.
   const key = JSON.stringify(query)
-
-  const refetch = useCallback(async () => {
-    setLoading(true)
-    try {
-      setPage(await getTrpc().files.library.query(JSON.parse(key) as AssetQuery))
-    } finally {
-      setLoading(false)
-    }
-  }, [key])
-
-  useEffect(() => {
-    refetch()
-  }, [refetch])
+  const { data: page, loading, refetch } = useQuery<Library>(
+    () => getTrpc().files.library.query(JSON.parse(key) as AssetQuery),
+    [key],
+    EMPTY,
+  )
 
   return { ...page, loading, refetch }
 }

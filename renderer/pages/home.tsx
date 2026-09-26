@@ -175,7 +175,6 @@ export default function LibraryPage() {
                   className="group flex flex-col overflow-hidden rounded-lg border bg-card outline-none hover:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {s.thumbnailUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={s.thumbnailUrl}
                       alt=""

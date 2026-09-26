@@ -73,7 +73,6 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
       </CardHeader>
       <CardContent className="flex flex-wrap items-start gap-4">
         {series.thumbnailUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={series.thumbnailUrl}
             alt=""
@@ -182,7 +181,6 @@ export function EndCreditsCard({ slug, series, onChanged }: MediaCardProps) {
       <CardContent className="flex flex-wrap items-start gap-4">
         {series.endCreditsUrl ? (
           <>
-            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
             <video
               src={series.endCreditsUrl}
               controls

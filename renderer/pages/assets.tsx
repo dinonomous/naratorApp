@@ -283,7 +283,6 @@ function AssetRow({
       <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded border bg-muted/30">
         {asset.thumbUrl ? (
           // A cached 96px downscale, never the original — see assetThumbUrl.
-          // eslint-disable-next-line @next/next/no-img-element
           <img src={asset.thumbUrl} alt="" className="size-full object-cover" loading="lazy" />
         ) : (
           <Icon className="size-4 text-muted-foreground" />
@@ -334,7 +333,6 @@ function AssetRow({
 
       {asset.kind === 'audio' &&
         (playing ? (
-          // eslint-disable-next-line jsx-a11y/media-has-caption
           <audio src={asset.url} controls autoPlay className="h-8 w-56 shrink-0" />
         ) : (
           // Mounted only when asked for: a page of media elements is most of

@@ -73,7 +73,6 @@ export function SeriesLayout({
         title={
           <span className="flex items-center gap-2.5">
             {series.thumbnailUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={series.thumbnailUrl}
                 alt=""

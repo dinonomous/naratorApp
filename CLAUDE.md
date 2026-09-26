@@ -24,6 +24,7 @@ pnpm dev          # start renderer (:8888) + Electron with hot reload
 pnpm build        # package the app with electron-builder (output in dist/)
 pnpm typecheck    # tsc for BOTH main and renderer — run this, see note below
 pnpm check        # compile + run every assert script in checks/ (no API/DB/Electron)
+pnpm lint         # eslint on renderer/ — ONLY the react-hooks rules (rules-of-hooks, exhaustive-deps)
 pnpm db:generate  # generate a Drizzle SQL migration from main/shared/db/schema.ts
 ```
 

@@ -676,7 +676,6 @@ export function RawImageBboxCanvas({
             if (mode === 'idle') setSelected(null)
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           {previewSettled && (
             <img
               ref={imgRef}

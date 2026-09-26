@@ -1,27 +1,22 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
+import { useQuery } from './useQuery'
 
 export type AudioLayerRow = RouterOutputs['video']['audioLayers']['list'][number]
 
 /** The chapter's placed sounds — SFX, ambience — and the writes the editor makes to them. */
 export function useAudioLayers(chapterId: number | undefined) {
-  const [layers, setLayers] = useState<AudioLayerRow[]>([])
-  const [loading, setLoading] = useState(true)
-
-  const refetch = useCallback(async () => {
-    if (chapterId === undefined) return
-    setLoading(true)
-    try {
-      setLayers(await getTrpc().video.audioLayers.list.query({ chapterId }))
-    } finally {
-      setLoading(false)
-    }
-  }, [chapterId])
-
-  useEffect(() => {
-    refetch()
-  }, [refetch])
+  const {
+    data: layers,
+    setData: setLayers,
+    loading,
+    refetch,
+  } = useQuery<AudioLayerRow[]>(
+    chapterId !== undefined ? () => getTrpc().video.audioLayers.list.query({ chapterId }) : null,
+    [chapterId],
+    [],
+  )
 
   /**
    * Applies a change locally first, then persists. Dragging a sound across a
@@ -60,7 +55,7 @@ export function useAudioLayers(chapterId: number | undefined) {
         await refetch()
       }
     },
-    [refetch],
+    [refetch, setLayers],
   )
 
   const remove = useCallback(
@@ -72,7 +67,7 @@ export function useAudioLayers(chapterId: number | undefined) {
         await refetch()
       }
     },
-    [refetch],
+    [refetch, setLayers],
   )
 
   return { layers, loading, refetch, patch, remove }

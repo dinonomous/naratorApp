@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 import type { PacingEmotion } from '~/features/narration/pacing.config'
+import { useQuery } from './useQuery'
 
 export type MusicTrackRow = RouterOutputs['music']['library'][number]
 
@@ -16,15 +17,7 @@ export type MusicTrackRow = RouterOutputs['music']['library'][number]
  * measured rather than leaving the user to wonder why one plays louder.
  */
 export function useMusicTracks() {
-  const [tracks, setTracks] = useState<MusicTrackRow[]>([])
-
-  const refetch = useCallback(async () => {
-    setTracks(await getTrpc().music.library.query())
-  }, [])
-
-  useEffect(() => {
-    refetch()
-  }, [refetch])
+  const { data: tracks, refetch } = useQuery<MusicTrackRow[]>(() => getTrpc().music.library.query(), [], [])
 
   /** Emotions each asset is tagged for, for the bin's badges. */
   const byAsset = useMemo(() => {

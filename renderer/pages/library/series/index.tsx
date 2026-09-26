@@ -113,7 +113,6 @@ function Overview({ slug, fullRecapUrl }: { slug: string; fullRecapUrl: string |
                 <CardTitle className="text-base">Every rendered chapter, concatenated</CardTitle>
               </CardHeader>
               <CardContent>
-                {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                 <video src={fullRecapUrl} controls className="w-full rounded-md" />
               </CardContent>
             </Card>
