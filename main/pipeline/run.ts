@@ -5,14 +5,15 @@ import log from '~/core/logger'
 import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
 import { visionStage } from '~/features/vision/vision'
 import { castIdStage } from '~/features/cast/castIdentify'
+import { castResolveStage } from '~/features/cast/castResolve'
 import { narrationStage } from '~/features/narration/narration'
 import { ttsStage } from '~/features/tts/tts'
 // DISABLED with the stage below — see STAGE_ORDER in ./types.
 // import { musicStage } from '~/features/music/musicStage'
 import { videoStage } from '~/features/video/video'
 
-// Narration has no enrolment tail any more: the registry grows through face
-// groups, which castId writes and a human resolves. See features/cast/faceGroups.ts.
+// The registry grows through face groups: castId writes them, castResolve names
+// them from the prose, and a human can still correct either in the chapter page.
 const handlers: Record<Stage, StageHandler> = {
   castId: castIdStage,
   vision: visionStage,
@@ -20,6 +21,7 @@ const handlers: Record<Stage, StageHandler> = {
   tts: ttsStage,
   // music: musicStage,
   video: videoStage,
+  castResolve: castResolveStage,
 }
 
 export type StageEventPhase = 'start' | 'progress' | 'done' | 'failed'

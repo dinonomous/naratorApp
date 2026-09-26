@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { getTrpc } from '@/lib/trpc'
 
 // Mirrors main's STAGE_ORDER — music is disabled there; castEnroll is gone.
-export type Stage = 'castId' | 'vision' | 'narration' | 'tts' | 'video'
+export type Stage = 'castId' | 'vision' | 'narration' | 'tts' | 'video' | 'castResolve'
 /** Mirrors main's CHAPTER_STAGES: what the timeline shows, chunk included. */
 export type ChapterStage = 'chunk' | Stage
 export type StageStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -16,7 +16,7 @@ export interface StageState {
   total?: number
 }
 
-const STAGE_ORDER: Stage[] = ['castId', 'vision', 'narration', 'tts', 'video']
+const STAGE_ORDER: Stage[] = ['castId', 'vision', 'narration', 'tts', 'video', 'castResolve']
 const CHAPTER_STAGES: ChapterStage[] = ['chunk', ...STAGE_ORDER]
 
 export interface UsePipelineRunOptions {

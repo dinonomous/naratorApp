@@ -12,8 +12,13 @@
  * - `vision` feeds narration, and its face tags come from the cast gallery that
  *   the earlier chapter's enrolment grows.
  *
- * Everything after them (tts, video) only touches its own chapter's rows, so it
- * stays parallel — which is the point: chapter 26 renders while 27 narrates.
+ * - `castResolve` checks the registry for a name and then awaits (crops, embeds)
+ *   before inserting. Two chapters naming the same newcomer at once would both
+ *   miss the check and create two members; taking turns means the second sees
+ *   the first's name and tops that member up instead.
+ *
+ * tts and video only touch their own chapter's rows, so they stay parallel —
+ * which is the point: chapter 26 renders while 27 narrates.
  *
  * FIFO per key, not "lowest chapter number first". Admitting strictly by number
  * would deadlock the moment a chapter is skipped or started out of order (28
@@ -24,7 +29,7 @@
  */
 
 /** Stages that must not overlap across chapters of the same series. */
-export const CONTINUITY_STAGES = new Set(['vision', 'narration'])
+export const CONTINUITY_STAGES = new Set(['vision', 'narration', 'castResolve'])
 
 const chains = new Map<string, Promise<unknown>>()
 

@@ -12,6 +12,7 @@ const STAGE_LABELS: Record<string, string> = {
   narration: 'Narration',
   tts: 'TTS',
   video: 'Video',
+  castResolve: 'Cast names',
 }
 
 async function cancelRun(runId: string, label: string) {

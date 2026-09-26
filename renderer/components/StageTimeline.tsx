@@ -13,6 +13,7 @@ const STAGE_LABELS: Record<ChapterStage, string> = {
   // music: 'Music',
   tts: 'TTS',
   video: 'Video',
+  castResolve: 'Cast names',
 }
 
 export function StageTimeline({

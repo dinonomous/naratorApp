@@ -11,13 +11,12 @@ import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { upsertCharacterFace } from './castRegistry'
+import { autoResolveChapter, nameGroup } from './castResolve'
 import { EMBEDDING_MODEL, refreshSeriesEmbeddings } from './faceEmbedding'
 import { exportChapterVectors } from './exportVectors'
 
-import { identifyPanel, loadGallery } from './faceMatch'
-import { admissibleRefs, centroidOf, fromBlob, meanVector, pickReferenceFaces, REFS_PER_IDENTITY } from './faceVector'
+import { identifyPanel } from './faceMatch'
 import { castIdStage, groupChapterFaces } from './castIdentify'
-import { resolveChapterGroups } from '~/features/narration/enrollment/resolveGroups'
 import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
 import { mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
 import type { CastMember } from '~/shared/db/schema'
@@ -52,87 +51,6 @@ function requireCharacter(id: number) {
   const character = castRepo.getCastMember(id)
   if (!character) throw new TRPCError({ code: 'NOT_FOUND', message: `No such character: ${id}` })
   return character
-}
-
-/**
- * Attaches a group to a cast member, creating it when only a name is given.
- * Returns the member's id.
- *
- * The ONE naming path: `groups.name` (a human clicking) and `groups.autoResolve`
- * (the model) both land here, so a model-written member is built exactly like a
- * hand-written one and only `resolvedBy` records which it was.
- *
- * References are admitted by `admissibleRefs` (does this face look more like
- * this identity than like anyone else already enrolled?) and then chosen for
- * SPREAD by `pickReferenceFaces`. A group is admitted at `groupSim`, which is
- * looser than a reference may be, and a wrong reference poisons the centroid
- * permanently.
- */
-async function nameGroup(
-  input: { groupId: number; castMemberId?: number; name?: string; description?: string },
-  by: 'human' | 'model',
-): Promise<number> {
-  const group = faceGroupsRepo.getGroup(input.groupId)
-  if (!group) throw new TRPCError({ code: 'NOT_FOUND', message: `No such face group: ${input.groupId}` })
-  const chapter = chaptersRepo.getChapter(group.chapterId)
-  if (!chapter?.rawImageAssetId) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
-  }
-  const rawImagePath = resolvePath(chapter.rawImageAssetId)
-  if (!rawImagePath) throw new TRPCError({ code: 'NOT_FOUND', message: 'Raw image asset missing on disk' })
-
-  const existing = input.castMemberId ? requireCharacter(input.castMemberId) : undefined
-  const name = existing?.name ?? input.name?.trim()
-  if (!name) throw new TRPCError({ code: 'BAD_REQUEST', message: 'A group needs a name or a cast member' })
-
-  const faces = faceGroupsRepo.listFaces(input.groupId).filter((f) => f.embedding)
-  if (faces.length === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Group has no embedded faces' })
-
-  const vectorOf = (f: (typeof faces)[number]) => fromBlob(f.embedding as Buffer)
-  const gallery = loadGallery(chapter.seriesSlug)
-  const mean = gallery?.mean ?? meanVector(faces.map(vectorOf))
-  // A known identity is topped up, not re-enrolled: ten chapters of a character
-  // would otherwise accumulate forty references.
-  const refLimit = existing
-    ? Math.max(0, REFS_PER_IDENTITY - castRepo.listRefs(existing.id).length)
-    : REFS_PER_IDENTITY
-  // Rivals are the OTHER enrolled members. Their centroids are already centred
-  // against `gallery.mean`, which is the same `mean` used below — without a
-  // gallery there are no rivals and nothing can be excluded.
-  const rivals = (gallery?.entries ?? [])
-    .filter((e) => e.name.toLowerCase() !== name.toLowerCase())
-    .map((e) => e.centroid)
-  const trusted = admissibleRefs(faces, vectorOf, centroidOf(faces.map(vectorOf), mean), rivals, mean)
-
-  const panelIndexOf = new Map(panelsRepo.listPanelsByChapter(group.chapterId).map((p) => [p.id, p.panelIndex]))
-  const firstSeenPanel = Math.min(...faces.map((f) => panelIndexOf.get(f.panelId) ?? 0))
-
-  let castMemberId = existing?.id
-  for (const face of pickReferenceFaces(trusted, (f) => f, vectorOf, mean, refLimit)) {
-    const panel = panelsRepo.getPanel(face.panelId)
-    if (!panel) continue
-    const bx1 = panel.bboxX1 ?? 0
-    const by1 = panel.bboxY1 ?? 0
-    const member = await upsertCharacterFace({
-      seriesSlug: chapter.seriesSlug,
-      rawImagePath,
-      bbox: { x1: bx1 + face.x1, y1: by1 + face.y1, x2: bx1 + face.x2, y2: by1 + face.y2 },
-      name,
-      description: input.description,
-      // Deliberate write, human or model — see upsertCharacterFace's mode note.
-      mode: 'add',
-      castMemberId,
-      chapterNumber: chapter.chapterNumber,
-      firstSeenChapter: chapter.chapterNumber,
-      firstSeenPanel,
-    })
-    castMemberId = member.id
-  }
-  if (!castMemberId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'No usable reference crop in this group' })
-
-  for (const face of faceGroupsRepo.listFaces(input.groupId)) panelFacesRepo.setName(face.id, name)
-  faceGroupsRepo.resolveAsNamed(input.groupId, castMemberId, by)
-  return castMemberId
 }
 
 /**
@@ -218,63 +136,10 @@ const groupsRouter = router({
     )
     .mutation(async ({ input }) => withUrl(requireCharacter(await nameGroup(input, 'human')))),
 
-  /**
-   * Asks the model to name every unresolved group in one text-only call, then
-   * applies its answer through the same `nameGroup` a human click takes.
-   *
-   * The descriptor guard lives HERE, not in the resolver, because it is a
-   * registry rule: a descriptor never becomes an identity (see isDescriptor —
-   * every junk entry in the live registry got there this way).
-   *
-   * Whether a name is NEW or already enrolled is decided here too, by
-   * `findByNameOrAlias` — never by the model. It only sees a list of names and
-   * gets that wrong: asked for an attach-or-create action against an empty
-   * registry it answered "attach" for every name, and the guard rejected all of
-   * them. The registry is the authority on its own contents.
-   *
-   * A group that fails a guard is left UNRESOLVED rather than ignored: the
-   * model was wrong about it, which is not evidence that it is scenery.
-   */
-  autoResolve: publicProcedure.input(z.number()).mutation(async ({ input: chapterId }) => {
-    const chapter = chaptersRepo.getChapter(chapterId)
-    if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
-
-    const decisions = await resolveChapterGroups(chapterId, chapter.seriesSlug, new AbortController().signal)
-    // People, not groups: several groups of one person collapse onto one
-    // member, so counting decisions would report "8 Morganas".
-    const members = new Map<number, { name: string; groups: number }>()
-    const applied = { ignored: 0, skipped: [] as string[] }
-
-    for (const decision of decisions) {
-      if (decision.action === 'ignore') {
-        faceGroupsRepo.markIgnored(decision.groupId, 'model')
-        applied.ignored++
-        continue
-      }
-      if (isDescriptor(decision.name)) {
-        applied.skipped.push(`${decision.groupId}: "${decision.name}" is a descriptor`)
-        continue
-      }
-      const known = castRepo.findByNameOrAlias(chapter.seriesSlug, decision.name)
-      try {
-        const memberId = await nameGroup(
-          {
-            groupId: decision.groupId,
-            castMemberId: known?.id,
-            name: decision.name,
-            description: decision.description || undefined,
-          },
-          'model',
-        )
-        const entry = members.get(memberId)
-        if (entry) entry.groups++
-        else members.set(memberId, { name: castRepo.getCastMember(memberId)?.name ?? decision.name, groups: 1 })
-      } catch (err) {
-        applied.skipped.push(`${decision.groupId}: ${(err as Error).message}`)
-      }
-    }
-    return { ...applied, named: [...members.values()] }
-  }),
+  /** The model names every unresolved group — see `autoResolveChapter` in ./castResolve. */
+  autoResolve: publicProcedure
+    .input(z.number())
+    .mutation(({ input: chapterId }) => autoResolveChapter(chapterId, new AbortController().signal)),
 
   /** Scenery: a background face nobody names. A normal, correct answer. */
   ignore: publicProcedure.input(z.number()).mutation(({ input: groupId }) => {

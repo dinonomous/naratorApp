@@ -7,7 +7,12 @@
 // `music` is still disabled — it belongs after tts, since a cue is placed in
 // absolute chapter seconds that only exist once the panels have been voiced.
 // Put the name back in this list and re-enable its handler in run.ts.
-export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video'] as const
+// `castResolve` names the face groups castId left unresolved, from the prose, so
+// a new character enrols without a human pressing Auto-resolve. It needs
+// narration's text, but it is LAST rather than straight after narration: its
+// only reader is the next chapter's castId, so a failed resolver call must not
+// hold back this chapter's tts and video.
+export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video', 'castResolve'] as const
 
 export type Stage = (typeof STAGE_ORDER)[number]
 

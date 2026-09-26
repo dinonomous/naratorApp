@@ -1,11 +1,19 @@
 import assert from 'assert'
-import { isQueueBusy, runInOrder } from '../main/pipeline/stageQueue'
+import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from '../main/pipeline/stageQueue'
+import { STAGE_ORDER } from '../main/pipeline/types'
 
 /**
  * The narration of chapter 27 must not start while 26's is still writing story
  * memory — and one failed chapter must not wedge every chapter behind it.
  */
 async function main() {
+  // castResolve's only reader is the NEXT chapter's castId, so it runs last: a
+  // failed resolver call must never hold back this chapter's tts/video. And it
+  // takes a per-series turn, or two chapters enrol the same newcomer twice.
+  assert.equal(STAGE_ORDER[STAGE_ORDER.length - 1], 'castResolve')
+  assert.ok(STAGE_ORDER.indexOf('castResolve') > STAGE_ORDER.indexOf('narration'))
+  assert.ok(CONTINUITY_STAGES.has('castResolve'))
+
   const order: string[] = []
   let live = 0
   let maxLive = 0

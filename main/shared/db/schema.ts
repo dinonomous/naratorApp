@@ -614,7 +614,7 @@ export const jobs = sqliteTable(
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
     type: text('type', {
-      enum: ['scrape', 'chunk', 'castId', 'vision', 'narration', 'castEnroll', 'tts', 'music', 'video', 'thumbnail', 'panel_narration_refresh'],
+      enum: ['scrape', 'chunk', 'castId', 'vision', 'narration', 'castEnroll', 'castResolve', 'tts', 'music', 'video', 'thumbnail', 'panel_narration_refresh'],
     }).notNull(),
     entityType: text('entity_type', { enum: ['chapter', 'series', 'panel'] }).notNull(),
     entityId: text('entity_id').notNull(),
