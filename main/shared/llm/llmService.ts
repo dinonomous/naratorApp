@@ -9,11 +9,6 @@ import { describeSchemaViolation, extractJson } from './jsonExtract'
 import { structuredOutputProviders } from './openrouterRouting'
 import { TokenUsageCallbackHandler } from './usageTracker'
 
-/**
- * Gemini and OpenRouter. `config.defaultLlmProvider` / `openaiFallback*` are
- * declared but unimplemented — wire them up if either is ever switched on.
- */
-
 export interface StructuredOptions<T> {
   /**
    * Extra "is this actually usable?" test, run after the schema passes.

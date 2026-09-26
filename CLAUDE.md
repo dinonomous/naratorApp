@@ -57,7 +57,7 @@ main/
                       # /audio needs tts's ensurePanelAudio — INJECTED by background.ts via
                       # startMediaServer({ panelAudio }), never imported (shared/ ↛ features/)
       httpRange.ts    # Range header parsing, import-free (checks/httpRange.check.ts)
-      lifecycle.ts    # replaceAsset + startup orphan sweep
+      lifecycle.ts    # initStorage (startup: dirs, tmp wipe, orphan sweep) + replaceAsset/detachAsset
     llm/
       llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
                       # model id picks the provider — "/" = OpenRouter, else Gemini
@@ -185,7 +185,7 @@ Renderer calls it via the typed client `getTrpc()` in `renderer/lib/trpc.ts`.
 - **query** — request/response: `await getTrpc().notes.list.query()`.
 - **mutation** — writes: `await getTrpc().files.import.mutate(path)`.
 - **subscription** — main→renderer streaming (LLM tokens, agent steps, ffmpeg/model progress):
-  `getTrpc().system.demoStream.subscribe(input, { onData })`. In main, return an `observable`.
+  `getTrpc().pipeline.events.subscribe(input, { onData })`. In main, return an `observable`.
 
 To add a backend module: create `main/features/<name>/router.ts`, add it to `appRouter`. Types flow
 to the renderer automatically — a bad call fails at **compile time**. Add zod `.input(...)` on every

@@ -125,7 +125,7 @@ export const pipelineRouter = router({
     .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
     .query(({ input }) => getChapterStageStatus(input.seriesSlug, input.chapterNumber)),
 
-  // Streaming subscription — mirrors `system.demoStream`. Filters to one
+  // Streaming subscription. Filters to one
   // run when `runId` is given, otherwise streams every active run's events.
   events: publicProcedure
     .input(z.object({ runId: z.string().optional() }).optional())

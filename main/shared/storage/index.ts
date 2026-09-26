@@ -8,29 +8,12 @@ import { getDb } from '../db'
 import { assets, type Asset } from '../db/schema'
 import { deleteMusicAnalysis } from '../db/repository/musicAnalysis'
 import type { AssetOrigin } from '../db/schema'
-import log from '~/core/logger'
 import {
   absFromRel,
-  ensureDirs,
   kindFromMime,
   relPathFor,
   storageDirs,
 } from './paths'
-
-/** Ensures the storage tree exists and clears leftover scratch files. Call once on startup. */
-export async function initStorage(): Promise<void> {
-  ensureDirs()
-  cleanupTmp()
-
-  // Safety-net cleanup, not load-bearing — never let it block startup.
-  try {
-    const { sweepOrphanedAssets } = await import('./lifecycle')
-    const { deleted } = await sweepOrphanedAssets()
-    if (deleted > 0) log.info(`[storage] swept ${deleted} orphaned asset(s) on startup`)
-  } catch (err) {
-    log.error('[storage] orphan sweep failed (non-fatal):', err)
-  }
-}
 
 /**
  * Imports a file from an arbitrary source path into the managed library:

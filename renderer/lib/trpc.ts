@@ -10,9 +10,6 @@ let client: CreateTRPCProxyClient<AppRouter> | undefined
  * `ipcLink` needs `window.electronTRPC` (from the preload), which does not exist
  * during Next's server-side render / static export — creating it at module load
  * would crash the page. Call this inside effects/handlers, not at module top.
- *
- *   await getTrpc().system.ping.query('hi')
- *   getTrpc().system.demoStream.subscribe(undefined, { onData })
  */
 export function getTrpc(): CreateTRPCProxyClient<AppRouter> {
   if (!client) {

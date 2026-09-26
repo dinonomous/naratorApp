@@ -125,23 +125,16 @@ export default function SettingsPage() {
 
             <Section
               title="Models"
-              description="Set through environment variables in .env; a change needs an app restart."
+              description="Set through environment variables in .env; a change needs an app restart. A model id with '/' runs on OpenRouter, anything else on Gemini."
             >
               <Card>
                 <CardContent className="divide-y pt-6">
-                  <Row label="Provider" value={info.llm.provider} />
-                  <Row label="Narration model" value={info.llm.narrationModel} />
+                  <Row label="Narrate model (prose)" value={info.llm.narrateModel} />
+                  <Row label="Narration model (tag, memory)" value={info.llm.narrationModel} />
+                  <Row label="Cast resolve model" value={info.llm.castResolveModel} />
                   <Row label="Vision model" value={info.llm.visionModel} />
                   <Row label="Thinking level" value={info.llm.thinkingLevel} />
                   <Row label="GOOGLE_API_KEY" value={<KeyBadge set={info.llm.googleApiKeySet} />} />
-                  <Row
-                    label="OPENAI_API_KEY"
-                    value={<KeyBadge set={info.llm.openaiApiKeySet} />}
-                  />
-                  <Row
-                    label="OpenAI fallback"
-                    value={info.llm.openaiFallbackEnabled ? 'enabled' : 'disabled'}
-                  />
                   <Row
                     label="OPENROUTER_API_KEY"
                     value={<KeyBadge set={info.llm.openrouterApiKeySet} />}

@@ -10,8 +10,28 @@ import {
   musicTracks,
   series,
 } from '../db/schema'
-import { deleteAsset, importFile } from './index'
+import log from '~/core/logger'
+import { cleanupTmp, deleteAsset, importFile } from './index'
+import { ensureDirs } from './paths'
 import type { Asset, AssetOrigin } from '../db/schema'
+
+/**
+ * Ensures the storage tree exists, clears leftover scratch files, and sweeps
+ * orphans. Call once on startup. Lives here, not in index.ts, because it needs
+ * the sweep — and index.ts importing this file would make the two a cycle.
+ */
+export async function initStorage(): Promise<void> {
+  ensureDirs()
+  cleanupTmp()
+
+  // Safety-net cleanup, not load-bearing — never let it block startup.
+  try {
+    const { deleted } = await sweepOrphanedAssets()
+    if (deleted > 0) log.info(`[storage] swept ${deleted} orphaned asset(s) on startup`)
+  } catch (err) {
+    log.error('[storage] orphan sweep failed (non-fatal):', err)
+  }
+}
 
 /**
  * Imports `sourcePath` as a new asset, lets the caller point the owning row's

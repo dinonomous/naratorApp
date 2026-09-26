@@ -4,7 +4,6 @@ import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
-import * as panelsRepo from '~/shared/db/repository/panels'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { deleteAsset, resolvePath, tmpFile } from '~/shared/storage'
@@ -25,8 +24,9 @@ function requireChapterRange(id: number): ChapterRange {
 /** Ordered member chapters for a range, in the video's play order. */
 function memberChapters(range: ChapterRange): Chapter[] {
   const ids: number[] = JSON.parse(range.chapterIdsJson)
+  const byId = new Map(chaptersRepo.listChaptersByIds(ids).map((c) => [c.id, c]))
   return ids.map((id) => {
-    const chapter = chaptersRepo.getChapter(id)
+    const chapter = byId.get(id)
     if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `Chapter ${id} in this range no longer exists` })
     return chapter
   })
@@ -34,10 +34,10 @@ function memberChapters(range: ChapterRange): Chapter[] {
 
 /** Last panel with actual narration in a chapter, read/skip panels excluded — what the viewer last heard. */
 function lastNonEmptyNarration(chapterId: number): string | null {
-  const panels = panelsRepo.listPanelsByChapter(chapterId)
-  for (let i = panels.length - 1; i >= 0; i--) {
-    const nr = narrationResultsRepo.getLatestNarrationResult(panels[i].id)
-    if (nr?.text.trim()) return nr.text.trim()
+  const results = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId)
+  for (let i = results.length - 1; i >= 0; i--) {
+    const text = results[i].text.trim()
+    if (text) return text
   }
   return null
 }

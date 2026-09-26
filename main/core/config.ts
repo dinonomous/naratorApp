@@ -7,6 +7,11 @@ import dotenv from 'dotenv'
  * Runtime config: API keys, model names, tuning constants. Storage paths do
  * NOT belong here — main/shared/storage owns those.
  */
+// Packaged: app.getAppPath() is inside the read-only app.asar, so keys come
+// from userData/.env (next to app.db). First file loaded wins — dotenv never
+// overwrites — and real env vars beat both. Dev skips userData on purpose: this
+// runs before background.ts moves userData to its "(development)" folder.
+if (app.isPackaged) dotenv.config({ path: path.join(app.getPath('userData'), '.env') })
 dotenv.config({ path: path.join(app.getAppPath(), '.env') })
 
 function str(name: string, fallback = ''): string {
@@ -29,7 +34,6 @@ function bool(name: string, fallback: boolean): boolean {
 export const config = {
   // LLM (Gemini) — set GOOGLE_API_KEY or GEMINI_API_KEY
   googleApiKey: str('GOOGLE_API_KEY') || str('GEMINI_API_KEY'),
-  defaultLlmProvider: str('DEFAULT_LLM_PROVIDER', 'gemini'),
   // Env-overridable so a single stage can be pointed at another provider for
   // A/B runs without touching code. A model id containing "/" routes to
   // OpenRouter (see isOpenRouterModel); anything else goes to Gemini — so
@@ -86,16 +90,6 @@ export const config = {
     .map((s) => s.trim())
     .filter(Boolean),
   geminiNarrationThinkingLevel: str('GEMINI_NARRATION_THINKING_LEVEL', 'low').toLowerCase(),
-
-  // Ollama (alt provider)
-  ollamaBaseUrl: str('OLLAMA_BASE_URL', 'https://ollama.com/'),
-  ollamaApiKey: str('OLLAMA_API_KEY'),
-  ollamaModel: str('OLLAMA_MODEL', 'deepseek-v4-flash:cloud'),
-
-  // OpenAI (fallback only, when Gemini returns 503/UNAVAILABLE)
-  openaiApiKey: str('OPENAI_API_KEY'),
-  openaiFallbackEnabled: bool('OPENAI_FALLBACK_ENABLED', false),
-  openaiFallbackModel: str('OPENAI_FALLBACK_MODEL', 'gpt-4o-mini'),
 
   // Panel vision (Gemini)
   panelVisionBatchSize: num('PANEL_VISION_BATCH_SIZE', 6),

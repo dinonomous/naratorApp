@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { chapters, type Chapter, type NewChapter } from '../schema'
 
@@ -8,6 +8,12 @@ export function insertChapter(values: NewChapter): Chapter {
 
 export function getChapter(id: number): Chapter | undefined {
   return getDb().select().from(chapters).where(eq(chapters.id, id)).get()
+}
+
+/** Chapters by id in one statement, in no particular order — callers map by id. */
+export function listChaptersByIds(ids: number[]): Chapter[] {
+  if (ids.length === 0) return []
+  return getDb().select().from(chapters).where(inArray(chapters.id, ids)).all()
 }
 
 export function getChapterByNumber(

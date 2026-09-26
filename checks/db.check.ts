@@ -245,6 +245,14 @@ assert.deepEqual(
   'newest per chapter, ascending, type-filtered, series-scoped',
 )
 assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 2, 2), [{ chapterNumber: 2, text: 'ch2' }])
+
+// A range's member chapters come back in one statement; order is the caller's job.
+assert.deepEqual(
+  chaptersRepo.listChaptersByIds([4, 1, 9, 404]).map((c) => c.id).sort(),
+  [1, 4, 9],
+  'unknown ids are simply absent',
+)
+assert.deepEqual(chaptersRepo.listChaptersByIds([]), [])
 assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 8, 9), [], 'range outside the series')
 
 // Addressed by chapter NUMBER — replaced a getChapterByNumber + getLatest pair,

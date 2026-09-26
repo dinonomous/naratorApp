@@ -96,5 +96,18 @@ export const createWindow = (
 
   win.on('close', saveState)
 
+  // The preload hands every page in this window the whole tRPC surface (delete
+  // files, import any path, open folders). So nothing but the app may load here:
+  // no popups — a child window inherits the preload — and no navigation off
+  // the app's own origin. In-app routing is pushState and never fires this.
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event, url) => {
+    // Not `.origin`: it is "null" for every custom scheme, so app:// (the packaged
+    // build) would compare equal to file:// or any other non-http URL.
+    const to = new URL(url)
+    const from = new URL(win.webContents.getURL())
+    if (to.protocol !== from.protocol || to.host !== from.host) event.preventDefault()
+  })
+
   return win
 }
