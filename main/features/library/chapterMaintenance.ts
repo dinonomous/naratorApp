@@ -1,5 +1,4 @@
 import fsp from 'fs/promises'
-import { STAGE_ORDER } from '~/pipeline/types'
 import { panelAudioPath } from '~/features/tts/ttsSynth'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
@@ -15,6 +14,7 @@ import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import * as storyStateRepo from '~/shared/db/repository/storyState'
 import { deleteAsset } from '~/shared/storage'
+import type { Job } from '~/shared/db/schema'
 
 /**
  * Deletes every vision/narration/audio result for one panel, plus its scratch
@@ -45,6 +45,8 @@ export async function clearPanelResults(panelId: number): Promise<void> {
  */
 export async function clearDownstreamOutputs(
   chapterId: number,
+  // The pipeline's stage list, passed in: library must not import pipeline/.
+  requeueStages: readonly Job['type'][],
   options?: { clearSummary?: boolean; clearRecentChunks?: boolean },
 ): Promise<void> {
   const chapter = chaptersRepo.getChapter(chapterId)
@@ -70,7 +72,7 @@ export async function clearDownstreamOutputs(
     storyStateRepo.putStoryState(chapter.seriesSlug, { ...state, recentChunks: [] })
   }
 
-  for (const stage of STAGE_ORDER) {
+  for (const stage of requeueStages) {
     jobsRepo.createJob({ type: stage, entityType: 'chapter', entityId: String(chapterId) })
   }
 }

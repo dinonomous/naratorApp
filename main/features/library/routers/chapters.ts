@@ -8,10 +8,9 @@ import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as jobsRepo from '~/shared/db/repository/jobs'
-import { clearPanelResults, clearDownstreamOutputs, deleteChapterCascade } from '../chapterMaintenance'
+import { clearPanelResults, deleteChapterCascade } from '../chapterMaintenance'
 import { rebuildFullRecap } from '~/features/video/video'
 import { scrapeChapter } from '~/features/sources'
-import { startChunkRun } from '~/pipeline/jobRunner'
 import { deleteAsset, importFile } from '~/shared/storage'
 import { chapterPreviewUrl, mediaUrlOrNull } from '~/shared/storage/server'
 import { chapterRawSize } from '~/shared/media/panelImage'
@@ -70,15 +69,6 @@ export const chaptersRouter = router({
       return { ...result, chapter: withUrl(requireChapter(result.chapterId)) }
     }),
 
-  // Runs the chunk stage (YOLO panel detection) for a chapter that already has
-  // a raw image. Backgrounded like every other stage — it is minutes of sliding-
-  // window inference, and awaiting it here meant one tRPC call held open with no
-  // progress and no cancel. Still not part of `STAGE_ORDER`/`pipeline.run`: a
-  // re-chunk deletes every panel, so it is never resumed into automatically.
-  runChunk: publicProcedure
-    .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
-    .mutation(({ input }) => ({ runId: startChunkRun(input.seriesSlug, input.chapterNumber) })),
-
   /**
    * What the bbox canvas loads instead of the raw strip: a downscaled JPEG plus
    * the raw image's TRUE size. Panel bboxes stay in raw coordinates — the
@@ -112,31 +102,6 @@ export const chaptersRouter = router({
     .mutation(({ input: { id, ...values } }) => {
       requireChapter(id)
       return withUrl(chaptersRepo.updateChapter(id, values)!)
-    }),
-
-  /**
-   * Mirrors `/library/.../chapters/{n}/reset` — clears vision→video outputs,
-   * keeps panels/chunk stage. Every clear goes through `deleteAsset()`, never
-   * a bare field update, and re-queues pending jobs for vision/narration/tts/
-   * video so the next `runChapterPipeline()` call correctly resumes from
-   * vision instead of thinking those stages are still "done" from before.
-   */
-  reset: publicProcedure
-    .input(
-      z.union([
-        z.number(),
-        z.object({
-          chapterId: z.number(),
-          clearSummary: z.boolean().optional(),
-          clearRecentChunks: z.boolean().optional(),
-        }),
-      ]),
-    )
-    .mutation(async ({ input }) => {
-      const { chapterId, ...options } = typeof input === 'number' ? { chapterId: input } : input
-      requireChapter(chapterId)
-      await clearDownstreamOutputs(chapterId, options)
-      return withUrl(requireChapter(chapterId))
     }),
 
   /**

@@ -10,6 +10,7 @@ import { reclaimOrphanedRunningJobs } from '~/shared/db/repository/jobs'
 import { initStorage } from '~/shared/storage'
 import { startMediaServer } from '~/shared/storage/server'
 import { shutdownWorkerPools } from '~/ml/workerPool'
+import { ensurePanelAudio } from '~/features/tts/ttsSynth'
 import { appRouter } from '~/trpc/router'
 
 const isProd = process.env.NODE_ENV === 'production'
@@ -57,7 +58,7 @@ function patchWebtoonsCdnReferer(): void {
     const reclaimed = reclaimOrphanedRunningJobs()
     if (reclaimed > 0) log.info(`[startup] reclaimed ${reclaimed} interrupted job(s)`)
     await initStorage()
-    await startMediaServer()
+    await startMediaServer({ panelAudio: (panelId) => ensurePanelAudio(panelId) })
   } catch (err) {
     // Don't die silently — a native-module / migration failure is fatal to the
     // backend, so log it clearly. The window still opens so the failure is visible.

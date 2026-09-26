@@ -8,9 +8,9 @@ import log from 'electron-log/main'
 import sharp from 'sharp'
 import { getAsset } from './index'
 import { absFromRel, storageDirs } from './paths'
+import { parseRange } from './httpRange'
 import * as panelsRepo from '../db/repository/panels'
 import { chapterPreviewFile, panelCropCachedFile } from '../media/panelImage'
-import { ensurePanelAudio } from '~/features/tts/ttsSynth'
 import type { Panel } from '../db/schema'
 
 /**
@@ -29,9 +29,27 @@ import type { Panel } from '../db/schema'
 let base = ''
 const token = randomBytes(24).toString('hex')
 
-export function startMediaServer(): Promise<void> {
+/**
+ * Resolves a panel's narration wav, synthesizing it when missing. Passed in at
+ * startup rather than imported: `shared/` must not reach into `features/`, and
+ * this is the only route that needs a feature's logic.
+ */
+export type PanelAudioResolver = (panelId: number) => Promise<string | null>
+let resolvePanelAudio: PanelAudioResolver = async () => null
+
+export function startMediaServer(opts: { panelAudio: PanelAudioResolver }): Promise<void> {
   if (base) return Promise.resolve()
-  const server = http.createServer(handleRequest)
+  resolvePanelAudio = opts.panelAudio
+  const server = http.createServer((req, res) => {
+    // One net for every route: an async throw here would otherwise surface as
+    // an unhandled rejection (the crash dialog in a packaged build) and leave
+    // the request hanging.
+    handleRequest(req, res).catch((err) => {
+      log.warn(`[media] ${req.url?.split('?')[0]} failed:`, err)
+      if (!res.headersSent) res.writeHead(500)
+      res.end()
+    })
+  })
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address() as AddressInfo
@@ -207,7 +225,7 @@ async function servePanelAudio(
   res: http.ServerResponse,
   panelId: number,
 ): Promise<void> {
-  const wavPath = Number.isFinite(panelId) ? await ensurePanelAudio(panelId).catch(() => null) : null
+  const wavPath = Number.isFinite(panelId) ? await resolvePanelAudio(panelId).catch(() => null) : null
   if (!wavPath) {
     res.writeHead(404).end('not found')
     return
@@ -232,24 +250,26 @@ async function streamFile(
   res.setHeader('Content-Type', mime)
   res.setHeader('Accept-Ranges', 'bytes')
 
-  const range = req.headers.range
+  const range = req.headers.range ? parseRange(req.headers.range, size) : undefined
+  if (range === null) {
+    res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end()
+    return
+  }
   if (range) {
-    const m = /bytes=(\d*)-(\d*)/.exec(range)
-    let start = m?.[1] ? Number(m[1]) : 0
-    let end = m?.[2] ? Number(m[2]) : size - 1
-    if (!Number.isFinite(start)) start = 0
-    if (!Number.isFinite(end) || end >= size) end = size - 1
-    if (start > end || start >= size) {
-      res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end()
-      return
-    }
     res.writeHead(206, {
-      'Content-Range': `bytes ${start}-${end}/${size}`,
-      'Content-Length': end - start + 1,
+      'Content-Range': `bytes ${range.start}-${range.end}/${size}`,
+      'Content-Length': range.end - range.start + 1,
     })
-    fs.createReadStream(abs, { start, end }).pipe(res)
   } else {
     res.writeHead(200, { 'Content-Length': size })
-    fs.createReadStream(abs).pipe(res)
   }
+  // pipe() does not forward errors, and an unlistened stream 'error' is an
+  // uncaught exception. A file deleted mid-stream (a re-synth replacing a wav,
+  // the orphan sweep) must end this response, not the main process.
+  fs.createReadStream(abs, range)
+    .on('error', (err) => {
+      log.warn(`[media] stream of ${abs} failed:`, err)
+      res.destroy()
+    })
+    .pipe(res)
 }

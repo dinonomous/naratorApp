@@ -248,7 +248,7 @@ export function usePipelineRun(
     setError(null)
     setRunning(true)
     try {
-      const { runId: newRunId } = await getTrpc().chapters.runChunk.mutate({ seriesSlug, chapterNumber })
+      const { runId: newRunId } = await getTrpc().pipeline.runChunk.mutate({ seriesSlug, chapterNumber })
       setStages((prev) => prev.map((s) => (s.stage === 'chunk' ? { ...s, status: 'running', current: 0 } : s)))
       setRunId(newRunId)
       attach(newRunId)

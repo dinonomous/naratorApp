@@ -76,7 +76,7 @@ export default function ChapterWorkspacePage() {
   const resetPipeline = async () => {
     if (!chapter) return
     try {
-      await getTrpc().chapters.reset.mutate({
+      await getTrpc().pipeline.reset.mutate({
         chapterId: chapter.id,
         clearSummary,
         clearRecentChunks,

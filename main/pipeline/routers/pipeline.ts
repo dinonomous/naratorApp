@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
+import { clearDownstreamOutputs } from '~/features/library/chapterMaintenance'
 import {
   cancelRun,
   findActiveRunForChapter,
@@ -11,6 +12,7 @@ import {
   listActiveRuns,
   onPipelineEvent,
   startChapterRun,
+  startChunkRun,
   type PipelineEvent,
 } from '../jobRunner'
 import { CHAPTER_STAGES, STAGE_ORDER } from '../types'
@@ -58,6 +60,38 @@ export const pipelineRouter = router({
       }
       const runId = startChapterRun(input.seriesSlug, input.chapterNumber, { fromStage: input.fromStage })
       return { runId }
+    }),
+
+  // Runs the chunk stage (YOLO panel detection) for a chapter that already has
+  // a raw image. Backgrounded like every other stage — it is minutes of sliding-
+  // window inference. Still not part of `STAGE_ORDER`/`run`: a re-chunk deletes
+  // every panel, so it is never resumed into automatically.
+  runChunk: publicProcedure
+    .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
+    .mutation(({ input }) => ({ runId: startChunkRun(input.seriesSlug, input.chapterNumber) })),
+
+  /**
+   * Clears vision→video outputs, keeps panels/chunk stage. Every clear goes
+   * through `deleteAsset()`, and pending jobs are re-queued for every stage so
+   * the next `run` resumes from the top instead of thinking those stages are
+   * still "done" from before. Refused mid-run: it deletes rows the run is
+   * writing.
+   */
+  reset: publicProcedure
+    .input(
+      z.object({
+        chapterId: z.number(),
+        clearSummary: z.boolean().optional(),
+        clearRecentChunks: z.boolean().optional(),
+      }),
+    )
+    .mutation(async ({ input: { chapterId, ...options } }) => {
+      const chapter = chaptersRepo.getChapter(chapterId)
+      if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
+      if (findActiveRunForChapter(chapter.seriesSlug, chapter.chapterNumber)) {
+        throw new TRPCError({ code: 'CONFLICT', message: 'Cancel the running pipeline before resetting this chapter' })
+      }
+      await clearDownstreamOutputs(chapterId, STAGE_ORDER, options)
     }),
 
   cancel: publicProcedure

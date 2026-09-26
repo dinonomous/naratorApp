@@ -53,6 +53,9 @@ main/
       paths.ts        # storage-root layout (userData/storage): media/ cache/ tmp/; id-sharded
       index.ts        # StorageService: importFile / resolvePath / listAssets / deleteAsset / tmpFile
       server.ts       # localhost http server: /media/<assetId>, /panel/<id>, /audio/<panelId>
+                      # /audio needs tts's ensurePanelAudio — INJECTED by background.ts via
+                      # startMediaServer({ panelAudio }), never imported (shared/ ↛ features/)
+      httpRange.ts    # Range header parsing, import-free (checks/httpRange.check.ts)
       lifecycle.ts    # replaceAsset + startup orphan sweep
     llm/
       llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
@@ -114,13 +117,15 @@ main/
                       #   those only exist once the panels have been voiced.
                       # router.ts   — music.* : the library (tag/untag), score, clear.
     thumbnail/        # thumbnail.ts, prompts.ts, styles.ts, overlay.ts, pollinationsClient.ts, router.ts
-    library/          # chapterMaintenance.ts + routers/{series,chapters,chapterRanges,panels,files}.ts
+    library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
     sources/          # scraper adapters (webtoons, mangadex) + puppeteer/shared helpers + router.ts
   pipeline/           # orchestration ONLY — knows every feature, no feature knows it
     run.ts            # runChapterPipeline: STAGE_ORDER, resume, progress events
     jobRunner.ts      # job lifecycle + cancellation
     types.ts          # StageRunContext, STAGE_ORDER
-    routers/          # pipeline.ts, jobs.ts
+    routers/          # pipeline.ts (run, runChunk, reset, cancel, events), jobs.ts,
+                      # chapterRanges.ts — recap videos stitch video+tts+thumbnail+outro,
+                      # which makes it orchestration, so it lives here, not in library/
   ml/                 # local ONNX inference — deliberately NOT under features/
     workerPool.ts     # lazy piscina pools (yolo / kokoro)
     workers/          # separate webpack entries; must never import core/config.ts
@@ -156,8 +161,16 @@ tsconfig.json         # main-process TS config + the `~/*` path alias; renderer 
   type-imports `AppRouter` from main, so both alias tables are live in the same compile.
 - **Dependency direction:** `features/*` → `shared/*` and `core/*`. `pipeline/` imports features;
   features never import `pipeline/` except for the `StageRunContext` type. Features should not
-  import each other — a few do today (`tts` and `thumbnail` use narration's `cleanNarrationText`);
-  move that into `shared/` if it spreads further.
+  import each other, but several do today, and each is a known edge rather than an accident:
+  narration's helpers (`cleanNarrationText`, `applyChunkPacing`, `EMOTIONS`, `LANGUAGE_BLOCK`,
+  `formatPanelSnapshot`, `resolveChapterGroups`) are read by tts, music, video, vision and cast;
+  tts ↔ narration (`synthesizePanelAudio` for refresh); video → tts (`ensurePanelAudio`);
+  music → video (`planClips`); library → video/sources/tts (recap rebuild, scraping, a wav path);
+  chunking → library (`clearPanelResults`). Add to this list deliberately or not at all. When a
+  helper gains its THIRD feature consumer, move it into `shared/`.
+- Anything that starts, resets or refuses a chapter RUN is a `pipeline/` procedure, even when
+  the data it touches belongs to a feature: `library` must not import `pipeline/`, so library's
+  `clearDownstreamOutputs` takes the stage list as an argument instead of importing STAGE_ORDER.
 - Standalone `*.check.ts` scripts live in `checks/` at the repo root — NOT beside the code they
   test. They import into `main/` by relative path (`../main/features/...`), never via `~/`, and run
   under plain `tsc` + `node` (`pnpm check`), so everything they transitively reach must resolve
