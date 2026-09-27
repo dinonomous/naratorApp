@@ -1,16 +1,16 @@
 import { Sidebar } from './Sidebar'
 
 /**
- * Two-column app frame: a persistent nav rail and one scrollable content
- * column. The rail is outside the scroll container so it never moves, and the
- * content column owns its own overflow — pages that need their own internal
- * scrolling (the chapter workspace) get `h-full` to work against.
+ * The app as a comic page: the nav and the page are two sheets on the table,
+ * and the table showing between them is the gutter. The page sheet owns its
+ * own overflow, so pages that scroll internally (the chapter workspace) get
+ * a fixed height to work against.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="flex h-dvh gap-1.5 overflow-hidden bg-table p-1.5">
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-background">{children}</main>
     </div>
   )
 }

@@ -1,18 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, Download, Film, Loader2, Trash2, Video } from 'lucide-react'
+import { useRouter } from 'next/router'
+import { ChevronRight, Download, Film, Loader2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { EmptyState, LoadingState } from '@/components/ui/empty-state'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,58 +18,69 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Pager } from '@/components/ui/pager'
+import { ChapterStateBadge } from '@/components/ChapterStateBadge'
 import { getTrpc } from '@/lib/trpc'
+import { chapterState, type StageStatuses } from '@/lib/stages'
+import { usePending } from '@/hooks/usePending'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Chapter = RouterOutputs['chapters']['list'][number]
 
 const PAGE_SIZE = 25
 
-export function statusVariant(status: string): 'success' | 'secondary' | 'warning' {
-  if (status === 'complete') return 'success'
-  if (status === 'pending' || status === 'chunked') return 'secondary'
-  return 'warning'
-}
-
 /**
- * The chapter table. A chapter has two independent axes — does it have its raw
- * image yet ("registered" vs pulled), and how far through the pipeline it is —
- * so both get their own column rather than being collapsed into one badge.
+ * The chapter table: where every chapter stands (its status in words),
+ * pulling a chapter's image, and the way into one. A pulled
+ * row opens on click; the number cell is the real link, for the keyboard.
  */
 export function ChaptersSection({
   chapters,
+  stages,
   loading,
   seriesSlug,
   onChanged,
 }: {
   chapters: Chapter[]
+  stages: Record<number, StageStatuses>
   loading: boolean
   seriesSlug: string
   onChanged: () => void | Promise<void>
 }) {
-  const [pullingId, setPullingId] = useState<number | null>(null)
+  const router = useRouter()
+  const pulling = usePending<number>()
   const [page, setPage] = useState(0)
+
+  // Open on the page holding the latest chapter pulled — where work continues —
+  // once, when the list first arrives; after that the user drives the pager.
+  const placed = useRef(false)
+  useEffect(() => {
+    if (placed.current || chapters.length === 0) return
+    placed.current = true
+    let latest = -1
+    chapters.forEach((c, i) => {
+      if (c.rawImageUrl) latest = i
+    })
+    if (latest > 0) setPage(Math.floor(latest / PAGE_SIZE))
+  }, [chapters])
+
+  const chapterHref = (n: number) => `/library/chapter?slug=${encodeURIComponent(seriesSlug)}&chapter=${n}`
 
   const pullImage = async (c: Chapter) => {
     if (!c.sourceUrl) {
       toast.error('No source URL available for this chapter')
       return
     }
-    setPullingId(c.id)
+    const url = c.sourceUrl
     try {
-      await getTrpc().chapters.scrapeAndRegister.mutate({
-        seriesSlug,
-        chapterNumber: c.chapterNumber,
-        url: c.sourceUrl,
-      })
+      await pulling.track(c.id, () =>
+        getTrpc().chapters.scrapeAndRegister.mutate({ seriesSlug, chapterNumber: c.chapterNumber, url }),
+      )
       await onChanged()
-      toast.success(`Pulled image for chapter ${c.chapterNumber}`)
+      toast.success(`Pulled chapter ${c.chapterNumber}`)
     } catch (err) {
-      toast.error(`Failed to pull image for chapter ${c.chapterNumber}`, {
+      toast.error(`Couldn't pull chapter ${c.chapterNumber}`, {
         description: err instanceof Error ? err.message : String(err),
       })
-    } finally {
-      setPullingId(null)
     }
   }
 
@@ -90,127 +94,116 @@ export function ChaptersSection({
     }
   }
 
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>
-  }
+  if (loading) return <LoadingState count={12} />
 
   if (chapters.length === 0) {
     return (
       <EmptyState
         icon={Film}
         title="No chapters yet"
-        description="Add one from a source URL below, or sync from the linked source to register every chapter at once."
+        description="Sync them from the linked source, or add one by URL below."
       />
     )
   }
 
   return (
     <>
-    <div className="overflow-hidden rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className="w-24">Chapter</TableHead>
-            <TableHead>Summary</TableHead>
-            <TableHead className="w-28">Status</TableHead>
-            <TableHead className="w-20 text-right">Panels</TableHead>
-            <TableHead className="w-20 text-center">Video</TableHead>
-            <TableHead className="w-40" />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {chapters.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((c) => (
-            <TableRow key={c.id}>
-              <TableCell className="font-medium">#{c.chapterNumber}</TableCell>
-
-              <TableCell className="max-w-0">
-                <p className="truncate text-sm text-muted-foreground" data-selectable>
-                  {c.summary || '—'}
-                </p>
-              </TableCell>
-
-              <TableCell>
-                {c.rawImageUrl ? (
-                  <Badge variant={statusVariant(c.status)}>{c.status}</Badge>
-                ) : (
-                  <Badge variant="secondary">no image</Badge>
-                )}
-              </TableCell>
-
-              <TableCell className="text-right text-sm text-muted-foreground">
-                {c.rawImageUrl ? c.panelCount : '—'}
-              </TableCell>
-
-              <TableCell className="text-center">
-                {c.videoUrl ? (
-                  <Video className="mx-auto size-4 text-success" aria-label="Rendered" />
-                ) : (
-                  <span className="text-muted-foreground" aria-label="Not rendered">
-                    —
-                  </span>
-                )}
-              </TableCell>
-
-              <TableCell>
-                <div className="flex items-center justify-end gap-1">
-                  {c.rawImageUrl ? (
-                    <Button variant="outline" size="sm" asChild>
-                      <Link
-                        href={`/library/chapter?slug=${encodeURIComponent(seriesSlug)}&chapter=${c.chapterNumber}`}
-                      >
-                        Open <ArrowRight className="ml-1 size-3" />
-                      </Link>
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => pullImage(c)}
-                      disabled={!c.sourceUrl || pullingId === c.id}
-                    >
-                      {pullingId === c.id ? (
-                        <Loader2 className="mr-1 size-3 animate-spin" />
-                      ) : (
-                        <Download className="mr-1 size-3" />
-                      )}
-                      Pull
-                    </Button>
-                  )}
-
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Delete chapter ${c.chapterNumber}`}
-                      >
-                        <Trash2 className="size-4 text-destructive" />
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Delete chapter {c.chapterNumber}?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This removes every panel, vision/narration/audio result, and the rendered
-                          video for this chapter. This can&apos;t be undone.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => deleteChapter(c.id)}>
-                          Delete
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
-              </TableCell>
+      <Pager page={page} pageSize={PAGE_SIZE} total={chapters.length} onPageChange={setPage} className="mb-2 mt-0" />
+      <div className="overflow-hidden rounded-xl border">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="w-20">Chapter</TableHead>
+              <TableHead>Summary</TableHead>
+              <TableHead className="w-40">Status</TableHead>
+              <TableHead className="w-28" />
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-    <Pager page={page} pageSize={PAGE_SIZE} total={chapters.length} onPageChange={setPage} />
+          </TableHeader>
+          <TableBody>
+            {chapters.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((c) => {
+              const pulled = Boolean(c.rawImageUrl)
+              const state = chapterState(stages[c.id] ?? {}, { hasImage: pulled, complete: c.status === 'complete' })
+              return (
+                <TableRow
+                  key={c.id}
+                  className={pulled ? 'group cursor-pointer' : 'group'}
+                  onClick={pulled ? () => router.push(chapterHref(c.chapterNumber)) : undefined}
+                >
+                  <TableCell>
+                    {pulled ? (
+                      <Link
+                        href={chapterHref(c.chapterNumber)}
+                        className="title-serif rounded-sm text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                      >
+                        {c.chapterNumber}
+                      </Link>
+                    ) : (
+                      <span className="font-serif text-[15px] text-muted-foreground">{c.chapterNumber}</span>
+                    )}
+                  </TableCell>
+
+                  <TableCell className="max-w-0">
+                    <p className="truncate text-muted-foreground" data-selectable>
+                      {c.summary || '—'}
+                    </p>
+                  </TableCell>
+
+                  <TableCell>
+                    <ChapterStateBadge state={state} />
+                  </TableCell>
+
+                  <TableCell>
+                    {/* Clicks here (and inside the portalled dialog, which bubbles through
+                        the React tree) must not open the row. */}
+                    <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                      {pulled ? (
+                        <ChevronRight className="size-4 text-faint transition-colors group-hover:text-foreground" />
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => pullImage(c)}
+                          disabled={!c.sourceUrl || pulling.isPending(c.id)}
+                        >
+                          {pulling.isPending(c.id) ? <Loader2 className="animate-spin" /> : <Download />}
+                          {pulling.isPending(c.id) ? 'Pulling' : 'Pull'}
+                        </Button>
+                      )}
+
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
+                            aria-label={`Delete chapter ${c.chapterNumber}`}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete chapter {c.chapterNumber}?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              This removes every panel, vision, narration and audio result, and the rendered video
+                              for this chapter. This can&apos;t be undone.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => deleteChapter(c.id)}>Delete</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      <Pager page={page} pageSize={PAGE_SIZE} total={chapters.length} onPageChange={setPage} />
     </>
   )
 }

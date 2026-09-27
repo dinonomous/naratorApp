@@ -4,8 +4,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { EmptyState } from '@/components/ui/empty-state'
+import { Card, CardContent } from '@/components/ui/card'
+import { EmptyState, LoadingState } from '@/components/ui/empty-state'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -87,25 +87,28 @@ export function CharactersSection({
     }
   }
 
+  const [formOpen, setFormOpen] = useState(false)
+
   return (
-    <div className="space-y-6">
-      <Section
-        title={`Cast (${characters.length})`}
-        actions={
-          characters.length > 0 && (
+    <Section
+      title={`Cast · ${characters.length}`}
+      actions={
+        <>
+          {characters.length > 0 && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" disabled={clearing}>
-                  {clearing && <Loader2 className="mr-2 size-4 animate-spin" />}
+                <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={clearing}>
+                  {clearing && <Loader2 className="animate-spin" />}
                   Clear all
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    Delete all character face references for this series?
-                  </AlertDialogTitle>
-                  <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
+                  <AlertDialogTitle>Delete the whole cast?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Every character and their reference faces for this series are removed. This can&apos;t be
+                    undone.
+                  </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -113,89 +116,77 @@ export function CharactersSection({
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
-          )
-        }
-      >
-        {loading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : characters.length === 0 ? (
-          <EmptyState
-            icon={Users}
-            title="No characters yet"
-            description="Naming the cast lets vision attribute panels to the right person instead of “a man in a coat”. Add them below, or capture a face from a panel in the chapter workspace."
-          />
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {characters.map((c) => (
-              <CharacterCard
-                key={c.id}
-                character={c}
-                others={characters.filter((o) => o.id !== c.id)}
-                seriesSlug={seriesSlug}
-                onUpdated={onChanged}
-                onDeleted={onChanged}
-                onChanged={onChanged}
-              />
-            ))}
-          </div>
-        )}
-      </Section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Add character</CardTitle>
-          <CardDescription>
-            A reference image is optional but makes vision far more reliable at telling similar
-            characters apart.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="new-char-name">Name</Label>
-              <Input
-                id="new-char-name"
-                placeholder="Kaito"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
+          )}
+          <Button size="sm" variant={formOpen ? 'secondary' : 'default'} onClick={() => setFormOpen((v) => !v)}>
+            <Plus />
+            Add character
+          </Button>
+        </>
+      }
+    >
+      {formOpen && (
+        <Card>
+          <CardContent className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-char-name">Name</Label>
+                <Input id="new-char-name" placeholder="Kaito" value={name} onChange={(e) => setName(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-char-desc">Description</Label>
+                <Input
+                  id="new-char-desc"
+                  placeholder="Silver hair, red coat, scar over left eye"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="new-char-desc">Description</Label>
-              <Input
-                id="new-char-desc"
-                placeholder="Silver hair, red coat, scar over left eye"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={pickReferenceImage} type="button">
-              <ImageIcon className="mr-1 size-4" />
-              {imagePath ? 'Reference selected' : 'Pick reference image'}
-            </Button>
-            {imagePath && (
-              <Button variant="ghost" size="sm" onClick={() => setImagePath(null)} type="button">
-                Clear
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={pickReferenceImage} type="button">
+                <ImageIcon />
+                {imagePath ? 'Reference picked' : 'Pick a reference image'}
               </Button>
-            )}
-            <Button
-              size="sm"
-              className="ml-auto"
-              onClick={addCharacter}
-              disabled={adding || !name.trim()}
-            >
-              {adding ? (
-                <Loader2 className="mr-1 size-4 animate-spin" />
-              ) : (
-                <Plus className="mr-1 size-4" />
+              {imagePath && (
+                <Button variant="ghost" size="sm" onClick={() => setImagePath(null)} type="button">
+                  Clear
+                </Button>
               )}
-              Add character
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+              <span className="text-[12px] text-muted-foreground">
+                Optional, but it helps vision tell similar characters apart.
+              </span>
+              <Button size="sm" className="ml-auto" onClick={addCharacter} disabled={adding || !name.trim()}>
+                {adding && <Loader2 className="animate-spin" />}
+                Add
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {loading ? (
+        <LoadingState shape="cards" />
+      ) : characters.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="No characters yet"
+          description="Naming the cast lets vision attribute panels to the right person instead of “a man in a coat”. Add one here, or name the faces Cast ID finds on a chapter."
+        />
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {characters.map((c) => (
+            <CharacterCard
+              key={c.id}
+              character={c}
+              others={characters.filter((o) => o.id !== c.id)}
+              seriesSlug={seriesSlug}
+              onUpdated={onChanged}
+              onDeleted={onChanged}
+              onChanged={onChanged}
+            />
+          ))}
+        </div>
+      )}
+    </Section>
   )
 }

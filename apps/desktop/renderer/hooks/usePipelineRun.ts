@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getTrpc } from '@/lib/trpc'
+import { CHAPTER_STAGES, STAGE_INFO, type ChapterStage, type Stage } from '@/lib/stages'
 
-// Mirrors main's STAGE_ORDER — music is disabled there; castEnroll is gone.
-export type Stage = 'castId' | 'vision' | 'narration' | 'tts' | 'video' | 'castResolve'
-/** Mirrors main's CHAPTER_STAGES: what the timeline shows, chunk included. */
-export type ChapterStage = 'chunk' | Stage
+export type { ChapterStage, Stage }
 export type StageStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
 
 export interface StageState {
@@ -15,9 +13,6 @@ export interface StageState {
   current?: number
   total?: number
 }
-
-const STAGE_ORDER: Stage[] = ['castId', 'vision', 'narration', 'tts', 'video', 'castResolve']
-const CHAPTER_STAGES: ChapterStage[] = ['chunk', ...STAGE_ORDER]
 
 export interface UsePipelineRunOptions {
   onComplete?: () => void
@@ -139,8 +134,16 @@ export function usePipelineRun(
               )
               toast.error(`Stage ${event.stage} failed`, { description: errMsg })
             } else if (event.type === 'run-complete') {
+              // A stage on run-complete means the run stopped at a review checkpoint.
+              const paused = event.stage
               stop(() => {
-                toast.success(`Chapter ${chapterNumber}: pipeline complete`)
+                if (paused) {
+                  toast.info(`Chapter ${chapterNumber}: ${STAGE_INFO[paused].label} done — paused for review`, {
+                    description: 'Check the result, then press Continue.',
+                  })
+                } else {
+                  toast.success(`Chapter ${chapterNumber}: pipeline complete`)
+                }
                 optionsRef.current?.onComplete?.()
               })
             } else if (event.type === 'run-cancelled') {

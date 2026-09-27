@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { jobs, type Job, type NewJob } from '../schema'
 
@@ -113,6 +113,25 @@ export function deleteByEntity(entityType: Job['entityType'], entityId: string):
  * Latest job per requested type for one entity, in the order given. A type
  * with no job yet is absent from the result, meaning "not started".
  */
+/**
+ * The newest row per (entity, type) across many entities, in one statement —
+ * `listLatestJobsForEntity` per chapter was a query per stage per row.
+ */
+export function listLatestJobsForEntities(
+  entityType: Job['entityType'],
+  entityIds: string[],
+  types: Job['type'][],
+): Job[] {
+  if (entityIds.length === 0 || types.length === 0) return []
+  const db = getDb()
+  const latest = db
+    .select({ id: sql<number>`max(${jobs.id})` })
+    .from(jobs)
+    .where(and(eq(jobs.entityType, entityType), inArray(jobs.entityId, entityIds), inArray(jobs.type, types)))
+    .groupBy(jobs.entityId, jobs.type)
+  return db.select().from(jobs).where(inArray(jobs.id, latest)).all()
+}
+
 export function listLatestJobsForEntity(
   entityType: Job['entityType'],
   entityId: string,

@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { Library, Loader2, Plus, Search, Video } from 'lucide-react'
+import { Library, Loader2, Plus, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadingState } from '@/components/ui/empty-state'
 import { ProgressBar } from '@/components/ui/stat'
 import { PageBody, PageHeader } from '@/components/layout/Page'
 import { useSeriesList } from '@/hooks/useSeries'
@@ -58,7 +58,7 @@ export default function LibraryPage() {
   return (
     <>
       <Head>
-        <title>Library — naratorApp</title>
+        <title>Library — Narator</title>
       </Head>
 
       <PageHeader
@@ -66,13 +66,13 @@ export default function LibraryPage() {
         description="Every series stored locally."
         actions={
           <>
-            <Button variant="outline" asChild>
+            <Button variant="secondary" asChild>
               <Link href="/browse">
-                <Search className="mr-1 size-4" /> Browse sources
+                <Search /> Browse sources
               </Link>
             </Button>
             <Button onClick={() => setShowAddForm((v) => !v)}>
-              <Plus className="mr-1 size-4" /> New series
+              <Plus /> New series
             </Button>
           </>
         }
@@ -83,7 +83,7 @@ export default function LibraryPage() {
           {showAddForm && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">New series</CardTitle>
+                <CardTitle>New series</CardTitle>
                 <CardDescription>
                   Create an empty series to add chapters to. To pull one from a source with its
                   chapter list, use Browse instead.
@@ -122,7 +122,7 @@ export default function LibraryPage() {
                 </div>
                 <div className="flex gap-2">
                   <Button onClick={createSeries} disabled={!slugValid || creating}>
-                    {creating && <Loader2 className="mr-1 size-4 animate-spin" />}
+                    {creating && <Loader2 className="animate-spin" />}
                     Create series
                   </Button>
                   <Button variant="ghost" onClick={() => setShowAddForm(false)}>
@@ -150,7 +150,7 @@ export default function LibraryPage() {
           )}
 
           {loading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
+            <LoadingState shape="wide" />
           ) : series.length === 0 ? (
             <EmptyState
               icon={Library}
@@ -159,7 +159,7 @@ export default function LibraryPage() {
               action={
                 <Button asChild>
                   <Link href="/browse">
-                    <Search className="mr-1 size-4" /> Browse sources
+                    <Search /> Browse sources
                   </Link>
                 </Button>
               }
@@ -167,50 +167,43 @@ export default function LibraryPage() {
           ) : filtered.length === 0 ? (
             <EmptyState title="No matches" description={`Nothing matches “${query}”.`} />
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filtered.map((s) => (
-                <Link
-                  key={s.slug}
-                  href={`/library/series?slug=${encodeURIComponent(s.slug)}`}
-                  className="group flex flex-col overflow-hidden rounded-lg border bg-card outline-none hover:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {s.thumbnailUrl ? (
-                    <img
-                      src={s.thumbnailUrl}
-                      alt=""
-                      className="aspect-video w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex aspect-video w-full items-center justify-center bg-muted text-xs text-muted-foreground">
-                      No thumbnail
-                    </div>
-                  )}
-
-                  <div className="flex flex-1 flex-col gap-2 p-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{s.title || s.slug}</p>
-                      <p className="truncate font-mono text-xs text-muted-foreground">{s.slug}</p>
-                    </div>
-
-                    <div className="mt-auto space-y-1.5 pt-1">
-                      <div className="flex items-center justify-between text-xs text-muted-foreground">
-                        <span>
-                          {s.chapterCount} chapter{s.chapterCount === 1 ? '' : 's'}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filtered.map((s) => {
+                const title = s.title || s.slug
+                return (
+                  <Link
+                    key={s.slug}
+                    href={`/library/series?slug=${encodeURIComponent(s.slug)}`}
+                    className="group flex flex-col overflow-hidden rounded-xl border bg-card outline-none transition-colors hover:border-input focus-visible:ring-2 focus-visible:ring-ring/60"
+                  >
+                    {s.thumbnailUrl ? (
+                      <img src={s.thumbnailUrl} alt="" className="aspect-video w-full border-b object-cover" />
+                    ) : (
+                      // No cover yet: a printed-page placeholder with the title's initial.
+                      <div className="screentone flex aspect-video w-full items-center justify-center border-b">
+                        <span className="title-serif text-[44px] text-muted-foreground/70">
+                          {title.charAt(0).toUpperCase()}
                         </span>
-                        {s.renderedCount > 0 && (
-                          <span className="flex items-center gap-1">
-                            <Video className="size-3" />
-                            {s.renderedCount}
-                          </span>
-                        )}
                       </div>
-                      {s.chapterCount > 0 && (
-                        <ProgressBar value={s.completeCount} total={s.chapterCount} />
-                      )}
+                    )}
+
+                    <div className="flex flex-1 flex-col gap-2.5 p-3">
+                      <p className="title-serif truncate text-[15px] leading-snug">{title}</p>
+                      <div className="mt-auto space-y-1.5">
+                        <div className="flex items-center justify-between text-[12px] text-muted-foreground">
+                          <span>
+                            {s.chapterCount === 0
+                              ? 'No chapters yet'
+                              : `${s.completeCount} of ${s.chapterCount} chapter${s.chapterCount === 1 ? '' : 's'} done`}
+                          </span>
+                          {s.renderedCount > 0 && <span>{s.renderedCount} rendered</span>}
+                        </div>
+                        {s.chapterCount > 0 && <ProgressBar value={s.completeCount} total={s.chapterCount} />}
+                      </div>
                     </div>
-                  </div>
-                </Link>
-              ))}
+                  </Link>
+                )
+              })}
             </div>
           )}
         </div>

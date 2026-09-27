@@ -4,6 +4,7 @@ import { Loader2, Sparkles, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAssets } from '@/hooks/useAssets'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -66,39 +67,25 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Series thumbnail</CardTitle>
-        <CardDescription>
-          Used on the library grid and as the base image for every range&apos;s part badge.
-        </CardDescription>
+        <CardTitle>Cover</CardTitle>
+        <CardDescription>The series&apos; image on the library grid.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-start gap-4">
         {series.thumbnailUrl ? (
-          <img
-            src={series.thumbnailUrl}
-            alt=""
-            className="aspect-video w-56 rounded-md border object-cover"
-          />
+          <img src={series.thumbnailUrl} alt="" className="aspect-video w-56 rounded-lg border object-cover" />
         ) : (
-          <div className="flex aspect-video w-56 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
-            No thumbnail
+          <div className="screentone flex aspect-video w-56 items-center justify-center rounded-lg border text-[12px] text-muted-foreground">
+            No cover yet
           </div>
         )}
 
         <div className="flex flex-col gap-2">
-          <Button variant="outline" size="sm" onClick={generate} disabled={generating}>
-            {generating ? (
-              <Loader2 className="mr-2 size-4 animate-spin" />
-            ) : (
-              <Sparkles className="mr-2 size-4" />
-            )}
-            Generate with AI
+          <Button variant="secondary" size="sm" onClick={generate} disabled={generating}>
+            {generating ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            Generate
           </Button>
-          <Button variant="outline" size="sm" onClick={upload} disabled={uploading}>
-            {uploading ? (
-              <Loader2 className="mr-2 size-4 animate-spin" />
-            ) : (
-              <Upload className="mr-2 size-4" />
-            )}
+          <Button variant="secondary" size="sm" onClick={upload} disabled={uploading}>
+            {uploading ? <Loader2 className="animate-spin" /> : <Upload />}
             Upload image
           </Button>
           {series.thumbnailUrl && (
@@ -106,9 +93,9 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
               variant="ghost"
               size="sm"
               onClick={remove}
-              className="text-destructive hover:text-destructive"
+              className="text-muted-foreground hover:text-destructive"
             >
-              <X className="mr-2 size-4" />
+              <X />
               Remove
             </Button>
           )}
@@ -168,10 +155,10 @@ export function EndCreditsCard({ slug, series, onChanged }: MediaCardProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">End-credits background</CardTitle>
+        <CardTitle>End-credits background</CardTitle>
         <CardDescription>
-          Set once and reused by every range in this series. Without it, ranges render with no
-          outro. The file lives in{' '}
+          The loop every chapter-range video&apos;s outro plays over. Without it, ranges have no outro. The
+          file lives in{' '}
           <Link href="/assets" className="underline underline-offset-2 hover:text-foreground">
             Assets
           </Link>
@@ -185,48 +172,42 @@ export function EndCreditsCard({ slug, series, onChanged }: MediaCardProps) {
               src={series.endCreditsUrl}
               controls
               muted
-              className="aspect-video w-56 rounded-md border object-cover"
+              className="aspect-video w-56 rounded-lg border bg-black object-cover"
             />
             <Button
               variant="ghost"
               size="sm"
               onClick={remove}
-              className="text-destructive hover:text-destructive"
+              className="text-muted-foreground hover:text-destructive"
             >
-              <X className="mr-2 size-4" />
+              <X />
               Remove
             </Button>
           </>
         ) : (
           <>
-            <div className="flex aspect-video w-56 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
-              No background
+            <div className="screentone flex aspect-video w-56 items-center justify-center rounded-lg border text-[12px] text-muted-foreground">
+              No background yet
             </div>
-            <div className="space-y-2">
-              <Button variant="outline" size="sm" onClick={upload} disabled={uploading}>
-                {uploading ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : (
-                  <Upload className="mr-2 size-4" />
-                )}
+            <div className="flex flex-col items-start gap-2">
+              <Button variant="secondary" size="sm" onClick={upload} disabled={uploading}>
+                {uploading ? <Loader2 className="animate-spin" /> : <Upload />}
                 Upload video
               </Button>
 
               {videos.length > 0 && (
-                <select
-                  className="h-8 w-56 rounded-md border bg-background px-2 text-xs"
-                  value=""
-                  onChange={(e) => pickFromLibrary(e.target.value)}
-                  disabled={uploading}
-                  aria-label="Use a video from the asset library"
-                >
-                  <option value="">Or pick from Assets…</option>
-                  {videos.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.originalName ?? v.id}
-                    </option>
-                  ))}
-                </select>
+                <Select value="" onValueChange={pickFromLibrary} disabled={uploading}>
+                  <SelectTrigger size="sm" className="w-56" aria-label="Use a video from the asset library">
+                    <SelectValue placeholder="Or pick one from Assets" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {videos.map((v) => (
+                      <SelectItem key={v.id} value={v.id}>
+                        {v.originalName ?? v.id}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
             </div>
           </>

@@ -17,6 +17,14 @@ export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video', 'ca
 export type Stage = (typeof STAGE_ORDER)[number]
 
 /**
+ * Stages a run stops after, so a person checks the work before anything paid
+ * builds on it. Chunk is one by construction (it is its own run); castId is
+ * one because vision and narration are told these names, and a wrong face is
+ * cheapest to fix before they are. The next run resumes from the stage after.
+ */
+export const REVIEW_AFTER: ReadonlySet<Stage> = new Set<Stage>(['castId'])
+
+/**
  * What the chapter's stage timeline SHOWS, which is not what `runChapterPipeline`
  * runs. `chunk` is a job like any other (it writes a `jobs` row, it can fail,
  * the Activity feed lists it) but it must never be part of a resumed run: a

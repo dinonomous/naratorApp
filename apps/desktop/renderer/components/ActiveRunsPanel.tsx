@@ -1,19 +1,11 @@
 import Link from 'next/link'
-import { Loader2, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { StageTile } from '@/components/StageTile'
 import { getTrpc } from '@/lib/trpc'
+import { STAGE_INFO } from '@/lib/stages'
 import type { ActiveRun } from '@/hooks/useActiveRuns'
-
-const STAGE_LABELS: Record<string, string> = {
-  castId: 'Cast ID',
-  vision: 'Vision',
-  narration: 'Narration',
-  tts: 'TTS',
-  video: 'Video',
-  castResolve: 'Cast names',
-}
 
 async function cancelRun(runId: string, label: string) {
   try {
@@ -29,76 +21,55 @@ async function cancelRun(runId: string, label: string) {
  * reads the durable `jobs` log, which only gains a row once a stage finishes —
  * so mid-run there is nothing there to see. This fills exactly that gap.
  */
-export function ActiveRunsPanel({ runs }: { runs: ActiveRun[] }) {
+export function ActiveRunsPanel({ runs, titles }: { runs: ActiveRun[]; titles: Map<string, string> }) {
   if (runs.length === 0) return null
 
   return (
-    <div className="space-y-2">
+    <div className="grid gap-2 lg:grid-cols-2">
       {runs.map((run) => {
-        const label = `${run.seriesSlug} #${run.chapterNumber}`
+        const series = titles.get(run.seriesSlug) || run.seriesSlug
+        const label = `${series} · Chapter ${run.chapterNumber}`
         const hasCount = run.total !== undefined && run.total > 0
-        const percent = hasCount
-          ? Math.min(100, Math.round(((run.current ?? 0) / run.total!) * 100))
-          : 0
+        const percent = hasCount ? Math.min(100, Math.round(((run.current ?? 0) / run.total!) * 100)) : 0
 
         return (
-          <div
-            key={run.runId}
-            className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2.5"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <Loader2 className="size-3.5 shrink-0 animate-spin text-amber-500" />
+          <div key={run.runId} className="rounded-xl border bg-card px-3.5 py-3">
+            <div className="flex items-center gap-2.5">
+              {run.stage && <StageTile stage={run.stage} />}
+              <div className="min-w-0 flex-1">
                 <Link
                   href={`/library/chapter?slug=${encodeURIComponent(run.seriesSlug)}&chapter=${run.chapterNumber}`}
-                  className="truncate text-sm font-medium hover:underline"
+                  className="block truncate font-medium text-primary hover:underline"
                 >
                   {label}
                 </Link>
-                {run.stage && (
-                  <Badge variant="warning" className="shrink-0">
-                    {STAGE_LABELS[run.stage] ?? run.stage}
-                  </Badge>
-                )}
+                <p className="truncate text-[12px] text-muted-foreground">
+                  {run.stage ? STAGE_INFO[run.stage].label : 'Starting'}
+                  {hasCount && ` · ${run.current ?? 0} of ${run.total}`}
+                  {run.message && !hasCount && ` · ${run.message}`}
+                </p>
               </div>
-
-              <div className="flex shrink-0 items-center gap-2">
-                {hasCount && (
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {run.current ?? 0} / {run.total} ({percent}%)
-                  </span>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="size-7 p-0"
-                  title="Cancel this run"
-                  aria-label={`Cancel ${label}`}
-                  onClick={() => cancelRun(run.runId, label)}
-                >
-                  <X className="size-3.5" />
-                </Button>
-              </div>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7 text-muted-foreground"
+                title="Cancel this run"
+                aria-label={`Cancel ${label}`}
+                onClick={() => cancelRun(run.runId, label)}
+              >
+                <X className="size-3.5" />
+              </Button>
             </div>
 
             {/* Indeterminate until the stage reports a total — a 0% bar next to
                 a stage that is genuinely working reads as "stuck". */}
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-fill">
               {hasCount ? (
-                <div
-                  className="h-full bg-amber-500 transition-all duration-300"
-                  style={{ width: `${percent}%` }}
-                />
+                <div className="h-full rounded-full bg-brand transition-[width] duration-300" style={{ width: `${percent}%` }} />
               ) : (
-                <div className="h-full w-1/3 animate-pulse rounded-full bg-amber-500/60" />
+                <div className="h-full w-1/3 animate-pulse rounded-full bg-brand/50" />
               )}
             </div>
-
-            {run.message && (
-              <p className="mt-1.5 truncate text-xs text-muted-foreground" title={run.message}>
-                {run.message}
-              </p>
-            )}
           </div>
         )
       })}

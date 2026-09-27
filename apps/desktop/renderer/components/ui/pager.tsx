@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 /**
  * The one pager in the app — range on the left, prev/page/next on the right.
@@ -14,25 +15,26 @@ export function Pager({
   pageSize,
   total,
   onPageChange,
+  className,
 }: {
   page: number
   pageSize: number
   total: number
   onPageChange: (page: number) => void
+  className?: string
 }) {
   if (total <= pageSize) return null
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
 
   return (
-    <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+    <div className={cn('mt-3 flex items-center justify-between text-[12px] text-muted-foreground', className)}>
       <span className="tabular-nums">
         {page * pageSize + 1}–{Math.min(total, (page + 1) * pageSize)} of {total}
       </span>
       <div className="flex items-center gap-1">
         <Button
           size="sm"
-          variant="outline"
-          className="h-7 px-2"
+          variant="secondary"
           disabled={page === 0}
           onClick={() => onPageChange(Math.max(0, page - 1))}
         >
@@ -44,8 +46,7 @@ export function Pager({
         </span>
         <Button
           size="sm"
-          variant="outline"
-          className="h-7 px-2"
+          variant="secondary"
           disabled={page + 1 >= pageCount}
           onClick={() => onPageChange(page + 1)}
         >

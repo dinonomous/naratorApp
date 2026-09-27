@@ -1,6 +1,6 @@
 import { getChapterByNumber } from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
-import { STAGE_ORDER, type ChapterStage, type Stage, type StageHandler, type StageRunContext } from './types'
+import { REVIEW_AFTER, STAGE_ORDER, type ChapterStage, type Stage, type StageHandler, type StageRunContext } from './types'
 import log from '~/core/logger'
 import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
 import { visionStage } from '~/features/vision/vision'
@@ -44,6 +44,8 @@ export interface RunResult {
   ranStages: Stage[]
   failedStage?: Stage
   error?: string
+  /** Set when the run stopped at a review checkpoint rather than the end. */
+  pausedAfter?: Stage
 }
 
 export async function runChapterPipeline(
@@ -112,6 +114,9 @@ export async function runChapterPipeline(
     jobsRepo.markDone(job.id)
     options.onStageEvent?.(stage, 'done')
     ranStages.push(stage)
+
+    const isLast = stage === STAGE_ORDER[STAGE_ORDER.length - 1]
+    if (REVIEW_AFTER.has(stage) && !isLast) return { status: 'done', ranStages, pausedAfter: stage }
   }
 
   return { status: 'done', ranStages }

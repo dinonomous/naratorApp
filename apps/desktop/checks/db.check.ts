@@ -555,6 +555,23 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   assert.deepEqual(faceGroupsRepo.listByChapter(1), [], 'chapter delete clears its groups')
 }
 
+// Latest job per (entity, type) across entities: newest row wins, entities stay apart.
+{
+  const a = jobsRepo.createJob({ type: 'vision', entityType: 'chapter', entityId: '7001' })
+  jobsRepo.markFailed(a.id, 'first try')
+  const b = jobsRepo.createJob({ type: 'vision', entityType: 'chapter', entityId: '7001' })
+  jobsRepo.markDone(b.id)
+  jobsRepo.createJob({ type: 'castId', entityType: 'chapter', entityId: '7002' })
+  jobsRepo.createJob({ type: 'vision', entityType: 'series', entityId: '7001' })
+  const latest = jobsRepo.listLatestJobsForEntities('chapter', ['7001', '7002'], ['vision', 'castId'])
+  const key = (j: { entityId: string; type: string; status: string }) => `${j.entityId}:${j.type}=${j.status}`
+  assert.deepEqual(latest.map(key).sort(), ['7001:vision=done', '7002:castId=pending'])
+  assert.deepEqual(jobsRepo.listLatestJobsForEntities('chapter', [], ['vision']), [])
+  jobsRepo.deleteByEntity('chapter', '7001')
+  jobsRepo.deleteByEntity('chapter', '7002')
+  jobsRepo.deleteByEntity('series', '7001')
+}
+
 // app_settings: an upsert per key; delete touches only its own key.
 {
   assert.equal(appSettingsRepo.getSetting('model.vision'), undefined)

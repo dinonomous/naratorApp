@@ -107,16 +107,16 @@ export function CharacterCard({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <div className="flex flex-col gap-2.5 rounded-xl border bg-card p-3">
       <div className="flex items-center gap-3">
         {character.referenceUrl ? (
           <img
             src={character.referenceUrl}
             alt={character.name}
-            className="size-12 rounded-full object-cover"
+            className="size-11 rounded-lg border object-cover object-top"
           />
         ) : (
-          <div className="flex size-12 items-center justify-center rounded-full bg-muted text-lg font-semibold text-muted-foreground">
+          <div className="screentone flex size-11 items-center justify-center rounded-lg border font-serif text-[18px] text-muted-foreground">
             {character.name.charAt(0).toUpperCase()}
           </div>
         )}
@@ -125,7 +125,7 @@ export function CharacterCard({
             <Input value={name} onChange={(e) => setName(e.target.value)} className="h-8" />
           ) : (
             <div className="flex min-w-0 items-center gap-2">
-              <p className="truncate font-medium">{character.name}</p>
+              <p className="title-serif truncate text-[15px] capitalize">{character.name}</p>
               {character.looksLikeDescriptor && (
                 <Badge variant="warning" className="shrink-0 gap-1">
                   <AlertTriangle className="h-3 w-3" />
@@ -141,14 +141,14 @@ export function CharacterCard({
           )}
         </div>
         {!editing && (
-          <div className="flex gap-1">
-            <Button size="icon" variant="ghost" onClick={() => setEditing(true)}>
-              <Pencil />
+          <div className="flex gap-0.5">
+            <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" onClick={() => setEditing(true)} aria-label={`Edit ${character.name}`}>
+              <Pencil className="size-3.5" />
             </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button size="icon" variant="ghost">
-                  <Trash2 />
+                <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" aria-label={`Delete ${character.name}`}>
+                  <Trash2 className="size-3.5" />
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
@@ -185,7 +185,7 @@ export function CharacterCard({
           <div className="flex justify-end gap-2">
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
               onClick={() => {
                 setName(character.name)
                 setDescription(character.description)
@@ -199,35 +199,11 @@ export function CharacterCard({
               <Check /> Save
             </Button>
           </div>
-        </div>
-      ) : (
-        <>
-          <p className="text-sm text-muted-foreground">
-            {character.description || 'No description yet.'}
-          </p>
-
-          {/* The facts that decide whether an entry is real: a member with no
-              references and no gallery vector is doing nothing but competing for
-              matches. */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span title="Reference images enrolled for this character">
-              <span className="font-medium text-foreground">{character.refCount}</span> refs
-            </span>
-            {character.inGallery ? (
-              <Badge variant="success" className="h-5">In gallery</Badge>
-            ) : (
-              <Badge variant="secondary" className="h-5" title="No usable face vector — cannot be matched against">
-                Not matchable
-              </Badge>
-            )}
-            {character.firstSeenChapter > 0 && <span>first seen ch{character.firstSeenChapter}</span>}
-          </div>
-
           {others.length > 0 && (
-            <div className="flex items-center gap-2 border-t pt-3">
-              <GitMerge className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <div className="flex items-center gap-2 border-t pt-2.5">
+              <GitMerge className="size-3.5 shrink-0 text-muted-foreground" />
               <Select value={mergeTarget} onValueChange={setMergeTarget}>
-                <SelectTrigger className="h-8 flex-1 text-xs">
+                <SelectTrigger size="sm" className="flex-1">
                   <SelectValue placeholder="Merge this into…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -240,7 +216,7 @@ export function CharacterCard({
               </Select>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
-                  <Button size="sm" variant="outline" disabled={!mergeTarget || merging}>
+                  <Button size="sm" variant="secondary" disabled={!mergeTarget || merging}>
                     Merge
                   </Button>
                 </AlertDialogTrigger>
@@ -264,6 +240,30 @@ export function CharacterCard({
               </AlertDialog>
             </div>
           )}
+        </div>
+      ) : (
+        <>
+          <p className="line-clamp-3 text-[12px] leading-relaxed text-muted-foreground">
+            {character.description || 'No description yet.'}
+          </p>
+
+          {/* The facts that decide whether an entry is real: a member with no
+              references and no gallery vector is doing nothing but competing for
+              matches. */}
+          <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
+            <span title="Reference images enrolled for this character">
+              <span className="font-medium text-foreground">{character.refCount}</span> refs
+            </span>
+            {character.inGallery ? (
+              <Badge variant="success">Matchable</Badge>
+            ) : (
+              <Badge variant="secondary" title="No usable face vector — cannot be matched against">
+                Not matchable
+              </Badge>
+            )}
+            {character.firstSeenChapter > 0 && <span>First seen in chapter {character.firstSeenChapter}</span>}
+          </div>
+
         </>
       )}
     </div>

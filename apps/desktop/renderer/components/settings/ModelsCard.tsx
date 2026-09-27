@@ -80,9 +80,9 @@ function ModelRow({
   return (
     <div className="space-y-2 py-4">
       <div className="flex items-baseline gap-2">
-        <span className="text-sm font-medium">{def.label}</span>
+        <span className="font-medium text-primary">{def.label}</span>
         {!saved && <Badge variant="warning">not set</Badge>}
-        <span className="text-xs text-muted-foreground">{def.purpose}</span>
+        <span className="text-[12px] text-muted-foreground">{def.purpose}</span>
       </div>
 
       <form
@@ -176,7 +176,7 @@ export function ModelsCard({ settings, onChange }: { settings: Settings; onChang
   ) as Record<Provider, boolean>
   return (
     <Card>
-      <CardContent className="divide-y pt-2">
+      <CardContent className="divide-y">
         {SLOT_IDS.map((slot) => (
           <ModelRow key={slot} slot={slot} saved={settings.models[slot]} keySet={keySet} onChange={onChange} />
         ))}

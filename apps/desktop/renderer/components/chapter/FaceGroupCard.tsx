@@ -48,13 +48,13 @@ export function FaceGroupCard({
   return (
     <div
       className={cn(
-        'rounded-lg border p-3',
-        group.status === 'named' && 'border-primary/40 bg-primary/5',
+        'rounded-lg border p-2.5',
+        group.status === 'named' && 'border-success/40 bg-success/5',
         group.status === 'ignored' && 'opacity-50',
       )}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-xs font-medium">
+        <p className="text-[13px] font-medium text-primary">
           {group.castMemberName ?? `${group.faceCount} face${group.faceCount === 1 ? '' : 's'}`}
           <span className="ml-2 font-normal text-muted-foreground">
             {group.appearances.length} panel{group.appearances.length === 1 ? '' : 's'}
@@ -84,7 +84,7 @@ export function FaceGroupCard({
         )}
       </div>
 
-      <p className="mb-2 text-[11px] text-muted-foreground">
+      <p className="mb-2 text-[12px] text-muted-foreground">
         Panels{' '}
         {group.appearances.map((a, i) => (
           <span key={a.faceId}>
@@ -102,43 +102,44 @@ export function FaceGroupCard({
       </p>
 
       {context.map((a) => (
-        <p key={a.faceId} className="mb-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-          <span className="font-medium text-foreground">p{a.panelIndex}</span> {a.narration ?? a.scene}
-        </p>
+        <div key={a.faceId} className="caption-box mb-1 px-2 py-1 text-[12px] leading-snug">
+          <p className="line-clamp-2">
+            <span className="order-tag mr-1 align-[1px]">{a.panelIndex}</span>
+            {a.narration ?? a.scene}
+          </p>
+        </div>
       ))}
 
       <div className="mt-2 flex flex-wrap gap-1.5">
         {group.status === 'ignored' ? (
-          <Button size="sm" variant="outline" className="h-7 flex-1 text-[11px]" disabled={busy} onClick={onReopen}>
-            <Undo2 className="mr-1 size-3" />
+          <Button size="sm" variant="secondary" className="flex-1" disabled={busy} onClick={onReopen}>
+            <Undo2 />
             Put it back
           </Button>
         ) : (
           <>
             <Button
               size="sm"
-              variant="outline"
-              className="h-7 flex-1 text-[11px]"
+              className="flex-1"
               disabled={busy}
               onClick={(e) => setMenuAt({ x: e.clientX, y: e.clientY })}
             >
-              {busy ? <Loader2 className="mr-1 size-3 animate-spin" /> : <UserRoundCheck className="mr-1 size-3" />}
+              {busy ? <Loader2 className="animate-spin" /> : <UserRoundCheck />}
               Name
             </Button>
-            <Button size="sm" variant="ghost" className="h-7 text-[11px]" disabled={busy} onClick={onIgnore}>
-              <EyeOff className="mr-1 size-3" />
+            <Button size="sm" variant="secondary" disabled={busy} onClick={onIgnore}>
+              <EyeOff />
               Ignore
             </Button>
             {group.faceCount > 1 && (
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-7 text-[11px]"
                 disabled={busy}
                 onClick={onRegroup}
                 title="Re-cluster this chapter — the groups are drawn again from the cached vectors"
               >
-                <Scissors className="mr-1 size-3" />
+                <Scissors />
                 Split
               </Button>
             )}

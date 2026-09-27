@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 import Head from 'next/head'
-import { FolderOpen, Loader2 } from 'lucide-react'
+import { FolderOpen, Monitor, Moon, Sun } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Stat } from '@/components/ui/stat'
+import { LoadingState } from '@/components/ui/empty-state'
 import { PageBody, PageHeader, Section } from '@/components/layout/Page'
 import { ModelsCard } from '@/components/settings/ModelsCard'
 import { ProvidersCard } from '@/components/settings/ProvidersCard'
 import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
-import { formatBytes } from '@/lib/utils'
+import { cn, formatBytes } from '@/lib/utils'
+import { useTheme, type ThemePref } from '@/lib/theme'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type SystemInfo = RouterOutputs['system']['info']
@@ -20,11 +22,42 @@ type OpenTarget = 'userData' | 'storageRoot' | 'logFile' | 'database'
 /** Label + value row, with the value monospaced and selectable for copying out. */
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-2 text-sm">
+    <div className="flex items-start justify-between gap-4 py-2">
       <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 break-all text-right font-mono text-xs" data-selectable>
+      <span className="min-w-0 break-all text-right font-mono text-[12px]" data-selectable>
         {value}
       </span>
+    </div>
+  )
+}
+
+const THEMES: Array<{ id: ThemePref; label: string; icon: typeof Sun }> = [
+  { id: 'light', label: 'Light', icon: Sun },
+  { id: 'dark', label: 'Dark', icon: Moon },
+  { id: 'system', label: 'System', icon: Monitor },
+]
+
+/** Light, dark, or whatever the OS is set to. Stored per machine, applied before first paint. */
+function AppearanceControl() {
+  const { pref, setPref } = useTheme()
+  return (
+    <div className="flex w-fit gap-0.5 rounded-full bg-fill p-0.5" role="radiogroup" aria-label="Theme">
+      {THEMES.map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={pref === id}
+          onClick={() => setPref(id)}
+          className={cn(
+            'flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60',
+            pref === id ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <Icon className="size-3.5" />
+          {label}
+        </button>
+      ))}
     </div>
   )
 }
@@ -64,62 +97,25 @@ export default function SettingsPage() {
   return (
     <>
       <Head>
-        <title>Settings — naratorApp</title>
+        <title>Settings — Narator</title>
       </Head>
 
       <PageHeader
         title="Settings"
-        description="API keys, the model each stage runs, and where this app keeps your data."
+        description="How the app looks, the API keys and model each stage runs, and where your data lives."
       />
 
       <PageBody>
         {loading || !info ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="size-5 animate-spin text-muted-foreground" />
-          </div>
+          <LoadingState shape="cards" count={3} />
         ) : (
-          <div className="space-y-8">
-            <Section title="Storage">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Stat label="Stored assets" value={info.storage.assetCount} />
-                <Stat label="On disk" value={formatBytes(info.storage.totalBytes)} />
-                <Stat
-                  label="Videos"
-                  value={info.storage.byKind.video?.count ?? 0}
-                  hint={formatBytes(info.storage.byKind.video?.bytes ?? 0)}
-                />
-              </div>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Locations</CardTitle>
-                  <CardDescription>
-                    Panel crops and panel audio are not stored — they are derived on demand from
-                    the raw chapter image and the saved narration.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="divide-y">
-                  <Row label="Storage root" value={info.paths.storageRoot} />
-                  <Row label="Database" value={info.paths.database} />
-                  <Row label="User data" value={info.paths.userData} />
-                  <Row label="Log file" value={info.paths.logFile} />
-                  <div className="flex flex-wrap gap-2 pt-3">
-                    <Button variant="outline" size="sm" onClick={() => reveal('storageRoot')}>
-                      <FolderOpen className="mr-2 size-4" /> Open storage
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => reveal('userData')}>
-                      <FolderOpen className="mr-2 size-4" /> Open user data
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => reveal('logFile')}>
-                      <FolderOpen className="mr-2 size-4" /> Reveal log file
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+          <div className="space-y-7">
+            <Section title="Appearance" description="Follows your system unless you pick one.">
+              <AppearanceControl />
             </Section>
 
             {!settings && settingsError !== null && (
-              <p className="text-sm text-destructive">
+              <p className="text-destructive">
                 Couldn&apos;t load settings:{' '}
                 {settingsError instanceof Error ? settingsError.message : String(settingsError)}
               </p>
@@ -141,38 +137,45 @@ export default function SettingsPage() {
               </>
             )}
 
-            <Section title="Pipeline tuning">
+            <Section title="Storage">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Stat label="Stored assets" value={info.storage.assetCount} />
+                <Stat label="On disk" value={formatBytes(info.storage.totalBytes)} />
+                <Stat
+                  label="Videos"
+                  value={info.storage.byKind.video?.count ?? 0}
+                  hint={formatBytes(info.storage.byKind.video?.bytes ?? 0)}
+                />
+              </div>
+
               <Card>
-                <CardContent className="divide-y pt-6">
-                  <Row label="Vision batch size" value={info.pipeline.visionBatchSize} />
-                  <Row label="Panel max px" value={info.pipeline.panelMaxPx} />
-                  <Row label="Narration batch size" value={info.pipeline.narrationBatchSize} />
-                  <Row label="Story memory window" value={info.pipeline.recentWindow} />
-                  <Row label="TTS workers" value={info.pipeline.ttsWorkers} />
-                  <Row
-                    label="TTS voices"
-                    value={`${info.pipeline.ttsVoiceBase} → ${info.pipeline.ttsVoiceTension}`}
-                  />
-                  <Row label="Video render workers" value={info.pipeline.videoWorkers} />
-                  <Row label="YOLO confidence" value={info.pipeline.yoloConf} />
+                <CardHeader>
+                  <CardTitle>Locations</CardTitle>
+                  <CardDescription>
+                    Panel crops and panel audio are not stored — they are derived on demand from
+                    the raw chapter image and the saved narration.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="divide-y">
+                  <Row label="Storage root" value={info.paths.storageRoot} />
+                  <Row label="Database" value={info.paths.database} />
+                  <Row label="User data" value={info.paths.userData} />
+                  <Row label="Log file" value={info.paths.logFile} />
+                  <div className="flex flex-wrap gap-2 pt-3">
+                    <Button variant="secondary" size="sm" onClick={() => reveal('storageRoot')}>
+                      <FolderOpen /> Open storage
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => reveal('userData')}>
+                      <FolderOpen /> Open user data
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => reveal('logFile')}>
+                      <FolderOpen /> Reveal log file
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             </Section>
 
-            <Section title="About">
-              <Card>
-                <CardContent className="divide-y pt-6">
-                  <Row
-                    label="Version"
-                    value={`${info.app.version}${info.app.packaged ? '' : ' (dev)'}`}
-                  />
-                  <Row label="Electron" value={info.app.electron} />
-                  <Row label="Chromium" value={info.app.chrome} />
-                  <Row label="Node" value={info.app.node} />
-                  <Row label="Platform" value={`${info.app.platform} · ${info.app.cpus} cores`} />
-                </CardContent>
-              </Card>
-            </Section>
           </div>
         )}
       </PageBody>

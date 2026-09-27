@@ -69,7 +69,7 @@ export function FaceBoxOverlay({
             <div
               className={cn(
                 'size-full rounded-sm border-2 transition-colors',
-                named ? 'border-emerald-400' : 'border-amber-400/70 border-dashed',
+                named ? 'border-[#3fbf7f]' : 'border-[#ec6a48] border-dashed',
                 onSelect && 'hover:brightness-125',
               )}
             />
@@ -79,7 +79,7 @@ export function FaceBoxOverlay({
               <span
                 className={cn(
                   'whitespace-nowrap rounded px-1 py-px text-[10px] font-medium leading-tight',
-                  named ? 'bg-emerald-500 text-white' : 'bg-amber-500/80 text-black',
+                  named ? 'bg-[#2e9a63] text-white' : 'bg-[#d2472a] text-white',
                 )}
                 title={`gap ${face.gap.toFixed(3)} · detector ${face.detectConf.toFixed(2)}${onSelect ? ' · click to correct' : ''}`}
               >

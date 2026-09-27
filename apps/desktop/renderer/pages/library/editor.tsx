@@ -12,6 +12,7 @@ import { ProgramMonitor, type MonitorClip } from '@/components/editor/ProgramMon
 import { usePlayback, type PlaybackLayer } from '@/components/editor/usePlayback'
 import { RawImageBboxCanvas, type RawFace } from '@/components/chapter/RawImageBboxCanvas'
 import { useChapter } from '@/hooks/useChapter'
+import { useSeries } from '@/hooks/useSeries'
 import { useCharacters } from '@/hooks/useCharacters'
 import { useAssets } from '@/hooks/useAssets'
 import { useAudioLayers } from '@/hooks/useAudioLayers'
@@ -45,6 +46,7 @@ export default function EditorPage() {
   const chapterNumber = chapterParam !== undefined ? Number(chapterParam) : undefined
 
   const { chapter, loading: chapterLoading } = useChapter(slug, chapterNumber)
+  const { series } = useSeries(slug)
   const { panels, refetch: refetchPanels } = usePanels(chapter?.id)
   const { characters, refetch: refetchCharacters } = useCharacters(slug)
   const { layers: layerRows, refetch: refetchLayers, patch: patchLayer, remove: removeLayer } =
@@ -234,25 +236,27 @@ export default function EditorPage() {
   return (
     <>
       <Head>
-        <title>{`${slug} · Chapter ${chapterNumber} — Editor`}</title>
+        <title>{`${series?.title || slug} · Chapter ${chapterNumber} — Editor`}</title>
       </Head>
 
-      <div className="flex min-h-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center gap-3 border-b px-3 py-2">
+      {/* Always ink, whatever the app theme: a screening room, where the
+          picture is judged against dark rather than against white paper. */}
+      <div className="dark flex min-h-0 flex-1 flex-col bg-background text-foreground">
+        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b px-4">
           <Link
             href={`/library/chapter?slug=${encodeURIComponent(slug)}&chapter=${chapterNumber}`}
-            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+            className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeft className="size-4" />
-            <span className="max-w-[14rem] truncate">{slug}</span>
+            <ArrowLeft className="size-4 shrink-0" />
+            <span className="max-w-[16rem] truncate">{series?.title || slug}</span>
           </Link>
-          <span className="text-muted-foreground">/</span>
-          <h1 className="text-sm font-semibold">Chapter {chapterNumber}</h1>
+          <span className="text-faint">/</span>
+          <h1 className="title-serif text-[18px]">Chapter {chapterNumber}</h1>
           <Badge variant="secondary">{clips.length} clips</Badge>
-          <span className="font-mono text-xs text-muted-foreground">{formatTime(total)}</span>
+          <span className="font-mono text-[12px] text-muted-foreground">{formatTime(total)}</span>
           {excluded.length > 0 && (
             <span
-              className="text-xs text-muted-foreground"
+              className="text-[12px] text-muted-foreground"
               title={excluded
                 .map((e) => `panel ${e.panelIndex}: ${e.reason === 'no-bbox' ? 'no bbox' : 'no narration'}`)
                 .join('\n')}
@@ -262,9 +266,9 @@ export default function EditorPage() {
           )}
 
           <div className="ml-auto flex items-center gap-1">
-            <Button variant="ghost" size="sm" asChild>
+            <Button variant="secondary" size="sm" asChild>
               <Link href={`/library/chapter?slug=${encodeURIComponent(slug)}&chapter=${chapterNumber}`}>
-                <LayoutGrid className="size-4" />
+                <LayoutGrid />
                 Panel view
               </Link>
             </Button>
@@ -278,14 +282,8 @@ export default function EditorPage() {
           <div className="flex w-[clamp(20rem,30%,34rem)] shrink-0 flex-col border-r">
             <div className="flex shrink-0 gap-1 border-b px-2 py-1.5">
               {TABS.map((t) => (
-                <Button
-                  key={t.id}
-                  size="sm"
-                  variant={tab === t.id ? 'secondary' : 'ghost'}
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => setTab(t.id)}
-                >
-                  <t.icon className="size-3.5" />
+                <Button key={t.id} size="sm" variant={tab === t.id ? 'secondary' : 'ghost'} onClick={() => setTab(t.id)}>
+                  <t.icon />
                   {t.label}
                 </Button>
               ))}

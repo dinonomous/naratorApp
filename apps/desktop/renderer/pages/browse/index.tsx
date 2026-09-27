@@ -7,7 +7,7 @@ import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadingState } from '@/components/ui/empty-state'
 import {
   Select,
   SelectContent,
@@ -90,17 +90,17 @@ export default function BrowsePage() {
   return (
     <>
       <Head>
-        <title>Browse — naratorApp</title>
+        <title>Browse — Narator</title>
       </Head>
 
-      <PageHeader
-        title="Browse"
-        description="Find a series on a source, then import the chapters you want."
-        actions={
-          <div className="w-48">
+      <PageHeader title="Browse" description="Find a series on a source, then import the chapters you want." />
+
+      <PageBody width="wide">
+        <div className="space-y-6">
+          <div className="flex gap-2">
             <Select value={sourceId} onValueChange={setSourceId} disabled={sourcesLoading}>
-              <SelectTrigger aria-label="Source">
-                <SelectValue placeholder="Source…" />
+              <SelectTrigger aria-label="Source" className="w-40">
+                <SelectValue placeholder="Source" />
               </SelectTrigger>
               <SelectContent>
                 {sources.map((source) => (
@@ -110,13 +110,6 @@ export default function BrowsePage() {
                 ))}
               </SelectContent>
             </Select>
-          </div>
-        }
-      />
-
-      <PageBody width="wide">
-        <div className="space-y-6">
-          <div className="flex gap-2">
             <div className="relative flex-1">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -140,14 +133,14 @@ export default function BrowsePage() {
                     loadPopular(sourceId)
                   }}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:text-foreground"
                 >
                   <X className="size-4" />
                 </button>
               )}
             </div>
             <Button onClick={search} disabled={loading}>
-              {loading && <Loader2 className="mr-1 size-4 animate-spin" />}
+              {loading && <Loader2 className="animate-spin" />}
               Search
             </Button>
           </div>
@@ -156,9 +149,7 @@ export default function BrowsePage() {
             title={showingPopular ? `Popular on ${sourceName}` : `Results for “${query}”`}
           >
             {loading ? (
-              <div className="flex justify-center py-12">
-                <Loader2 className="size-5 animate-spin text-muted-foreground" />
-              </div>
+              <LoadingState shape="covers" />
             ) : results.length === 0 ? (
               <EmptyState
                 icon={Search}
@@ -166,7 +157,7 @@ export default function BrowsePage() {
                 description={`Nothing came back from ${sourceName}. Try a different term or source.`}
               />
             ) : (
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
                 {results.map((result) => (
                   <button
                     key={result.externalId}
@@ -176,21 +167,23 @@ export default function BrowsePage() {
                         `/browse/series?sourceId=${encodeURIComponent(sourceId)}&externalId=${encodeURIComponent(result.externalId)}`,
                       )
                     }
-                    className="group flex flex-col overflow-hidden rounded-lg border bg-card text-left outline-none hover:border-ring/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group flex flex-col overflow-hidden rounded-xl border bg-card text-left outline-none transition-colors hover:border-input focus-visible:ring-2 focus-visible:ring-ring/60"
                   >
                     {result.coverUrl ? (
                       <img
                         src={result.coverUrl}
                         alt=""
-                        className="aspect-[3/4] w-full object-cover"
+                        className="aspect-[3/4] w-full border-b object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                       />
                     ) : (
-                      <div className="flex aspect-[3/4] w-full items-center justify-center bg-muted text-xs text-muted-foreground">
-                        No cover
+                      <div className="screentone flex aspect-[3/4] w-full items-center justify-center border-b">
+                        <span className="title-serif text-[40px] text-muted-foreground/70">
+                          {result.title.charAt(0).toUpperCase()}
+                        </span>
                       </div>
                     )}
-                    <div className="p-2.5">
-                      <p className="line-clamp-2 text-sm font-medium">{result.title}</p>
+                    <div className="px-2.5 py-2">
+                      <p className="line-clamp-2 text-[13px] font-medium leading-snug text-primary">{result.title}</p>
                     </div>
                   </button>
                 ))}

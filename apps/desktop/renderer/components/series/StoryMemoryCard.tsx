@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -89,41 +88,39 @@ export function StoryMemoryCard({ slug }: { slug: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Story so far</CardTitle>
+        <CardTitle>Story so far</CardTitle>
         <CardDescription>
-          What the narrator remembers across chapters. Edit or clear this before a fresh run —
-          stale memory is the usual cause of narration referring to events that never happened.
+          What the narrator remembers across chapters. Edit or clear it before a fresh run — stale memory is
+          the usual cause of narration referring to events that never happened.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3">
         <div className="space-y-1.5">
-          <Label htmlFor="m-summary">Total summary</Label>
-          <Textarea
+          <Label htmlFor="m-summary">Summary</Label>
+          <textarea
             id="m-summary"
             value={totalSummary}
             onChange={(e) => setTotalSummary(e.target.value)}
-            rows={5}
-            placeholder="Compressed story so far across chapters…"
+            rows={6}
+            placeholder="The story so far, compressed across chapters"
+            className="caption-box field-sizing-content resize-none"
           />
         </div>
 
         <div className="space-y-1.5">
           <Label htmlFor="m-hooks">Open hooks</Label>
-          <Textarea
+          <textarea
             id="m-hooks"
             value={openHooksText}
             onChange={(e) => setOpenHooksText(e.target.value)}
-            rows={3}
-            placeholder="Unresolved plot threads — one per line"
+            rows={4}
+            placeholder="Unresolved threads, one per line"
+            className="caption-box field-sizing-content max-h-80 resize-none"
           />
-          <p className="text-xs text-muted-foreground">One per line.</p>
-        </div>
-
-        <div className="flex items-center justify-between rounded-md border px-3 py-2">
-          <span className="text-sm text-muted-foreground">Narration continuity tail</span>
-          <span className="text-sm font-medium">
-            {recentChunksCount} chunk{recentChunksCount === 1 ? '' : 's'}
-          </span>
+          <p className="text-[12px] text-muted-foreground">
+            One thread per line · {openHooks().length} open · continuity tail holds {recentChunksCount} chunk
+            {recentChunksCount === 1 ? '' : 's'}
+          </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -132,22 +129,22 @@ export function StoryMemoryCard({ slug }: { slug: string }) {
             Save story memory
           </Button>
           {recentChunksCount > 0 && (
-            <Button variant="outline" onClick={clearNarrationTail}>
-              Clear narration tail
+            <Button variant="secondary" onClick={clearNarrationTail}>
+              Clear continuity tail
             </Button>
           )}
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="ghost" className="text-destructive hover:text-destructive">
-                Clear all story memory
+              <Button variant="ghost" className="ml-auto text-muted-foreground hover:text-destructive">
+                Clear all memory
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>Clear all story memory?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This erases the total summary, open hooks, and narration continuity tail for this
-                  series. This can&apos;t be undone.
+                  This erases the summary, open hooks and continuity tail for this series. This can&apos;t be
+                  undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

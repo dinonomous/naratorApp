@@ -175,7 +175,15 @@ function startRun(
       run.current = undefined
       run.total = undefined
       if (result.status === 'done') {
-        emit({ type: 'run-complete', runId, seriesSlug, chapterNumber, message: 'Pipeline complete' })
+        // `stage` on a run-complete names the checkpoint it stopped at, if any.
+        emit({
+          type: 'run-complete',
+          runId,
+          seriesSlug,
+          chapterNumber,
+          stage: result.pausedAfter,
+          message: result.pausedAfter ? `Paused after ${result.pausedAfter} for review` : 'Pipeline complete',
+        })
       } else if (result.status === 'cancelled') {
         emit({ type: 'run-cancelled', runId, seriesSlug, chapterNumber, message: 'Pipeline cancelled' })
       } else {

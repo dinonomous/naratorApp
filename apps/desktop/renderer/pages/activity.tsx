@@ -2,10 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import { Activity as ActivityIcon, Loader2, RefreshCw } from 'lucide-react'
+import { StageTile } from '@/components/StageTile'
+import { useSeriesList } from '@/hooks/useSeries'
+import { isChapterStage, stageLabel } from '@/lib/stages'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadingState } from '@/components/ui/empty-state'
 import {
   Table,
   TableBody,
@@ -23,9 +26,9 @@ import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type JobRow = RouterOutputs['jobs']['listRecent'][number]
 
-function statusVariant(status: string): 'success' | 'warning' | 'destructive' | 'secondary' {
+function statusVariant(status: string): 'success' | 'brand' | 'destructive' | 'secondary' {
   if (status === 'done') return 'success'
-  if (status === 'running') return 'warning'
+  if (status === 'running') return 'brand'
   if (status === 'failed') return 'destructive'
   return 'secondary'
 }
@@ -48,16 +51,18 @@ function formatDuration(job: JobRow): string {
 
 function formatWhen(job: JobRow): string {
   const ms = parseTs(job.startedAt ?? job.createdAt)
-  return ms === null ? '—' : new Date(ms).toLocaleString()
+  if (ms === null) return '—'
+  return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
-function entityLabel(job: JobRow): React.ReactNode {
+function entityLabel(job: JobRow, titles: Map<string, string>): React.ReactNode {
   if (!job.seriesSlug) return <span className="text-muted-foreground">deleted</span>
 
+  const series = titles.get(job.seriesSlug) || job.seriesSlug
   const label =
     job.chapterNumber !== null
-      ? `${job.seriesSlug} #${job.chapterNumber}${job.panelIndex !== null ? ` · panel ${job.panelIndex}` : ''}`
-      : job.seriesSlug
+      ? `${series} · Chapter ${job.chapterNumber}${job.panelIndex !== null ? ` · panel ${job.panelIndex}` : ''}`
+      : series
 
   const href =
     job.chapterNumber !== null
@@ -83,6 +88,8 @@ export default function ActivityPage() {
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState(0)
   const { runs } = useActiveRuns()
+  const { series } = useSeriesList()
+  const titles = new Map(series.map((s) => [s.slug, s.title]))
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -115,19 +122,15 @@ export default function ActivityPage() {
   return (
     <>
       <Head>
-        <title>Activity — naratorApp</title>
+        <title>Activity — Narator</title>
       </Head>
 
       <PageHeader
         title="Activity"
         description="Every pipeline stage this app has run, newest first."
         actions={
-          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-            {loading ? (
-              <Loader2 className="mr-2 size-4 animate-spin" />
-            ) : (
-              <RefreshCw className="mr-2 size-4" />
-            )}
+          <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+            {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
             Refresh
           </Button>
         }
@@ -140,22 +143,20 @@ export default function ActivityPage() {
               title="Running now"
               description="Live progress from the main process. These keep going while you work elsewhere in the app."
             >
-              <ActiveRunsPanel runs={runs} />
+              <ActiveRunsPanel runs={runs} titles={titles} />
             </Section>
           )}
 
           <div className="space-y-4">
             {(failed > 0 || running > 0) && (
               <div className="flex gap-2">
-                {running > 0 && <Badge variant="warning">{running} running</Badge>}
+                {running > 0 && <Badge variant="brand">{running} running</Badge>}
                 {failed > 0 && <Badge variant="destructive">{failed} failed</Badge>}
               </div>
             )}
 
           {loading && jobs.length === 0 ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingState />
           ) : jobs.length === 0 ? (
             <EmptyState
               icon={ActivityIcon}
@@ -163,12 +164,12 @@ export default function ActivityPage() {
               description="Stage runs appear here as soon as you start a pipeline on a chapter."
             />
           ) : (
-            <div className="overflow-hidden rounded-lg border">
+            <div className="overflow-hidden rounded-xl border">
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-44">When</TableHead>
-                    <TableHead className="w-32">Stage</TableHead>
+                    <TableHead className="w-36">When</TableHead>
+                    <TableHead className="w-40">Stage</TableHead>
                     <TableHead>Target</TableHead>
                     <TableHead className="w-28">Status</TableHead>
                     <TableHead className="w-24 text-right">Duration</TableHead>
@@ -177,17 +178,18 @@ export default function ActivityPage() {
                 <TableBody>
                   {jobs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((job) => (
                     <TableRow key={job.id}>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {formatWhen(job)}
+                      <TableCell className="text-[12px] text-muted-foreground">{formatWhen(job)}</TableCell>
+                      <TableCell>
+                        <span className="flex items-center gap-2 font-medium text-primary">
+                          {isChapterStage(job.type) && <StageTile stage={job.type} size="sm" />}
+                          {stageLabel(job.type)}
+                        </span>
                       </TableCell>
-                      <TableCell className="font-medium">{job.type}</TableCell>
                       <TableCell className="max-w-0">
-                        <div className="truncate text-sm text-muted-foreground">
-                          {entityLabel(job)}
-                        </div>
+                        <div className="truncate text-muted-foreground">{entityLabel(job, titles)}</div>
                         {job.error && (
                           <p
-                            className="mt-0.5 truncate text-xs text-destructive"
+                            className="mt-0.5 truncate text-[12px] text-destructive"
                             title={job.error}
                             data-selectable
                           >
@@ -198,7 +200,7 @@ export default function ActivityPage() {
                       <TableCell>
                         <Badge variant={statusVariant(job.status)}>{job.status}</Badge>
                       </TableCell>
-                      <TableCell className="text-right text-sm text-muted-foreground">
+                      <TableCell className="text-right text-muted-foreground">
                         {formatDuration(job)}
                       </TableCell>
                     </TableRow>

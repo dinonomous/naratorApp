@@ -1,7 +1,7 @@
-import { RefreshCw, Square } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowRight, ChevronDown, Download, Loader2, RefreshCw, RotateCw, ScanFace, Scissors, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Separator } from '@/components/ui/separator'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,7 +14,8 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { StageTimeline } from '@/components/StageTimeline'
-import type { ChapterStage, usePipelineRun } from '@/hooks/usePipelineRun'
+import { STAGE_INFO, STAGE_ORDER, type ChapterStage } from '@/lib/stages'
+import type { usePipelineRun } from '@/hooks/usePipelineRun'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Chapter = RouterOutputs['chapters']['getByNumber']
@@ -30,6 +31,65 @@ type PipelineSidebarProps = {
   onRunStage: (stage: ChapterStage) => void
   onRunFullPipeline: () => void
   onResetPipeline: () => void
+  onPull: () => void
+  pulling: boolean
+}
+
+/**
+ * The chapter's one next step, worked out from where the stages stand — so the
+ * primary button always says what it will do, and the stops at each review
+ * checkpoint read as "continue", not as something having gone wrong.
+ */
+function nextStep(
+  chapter: Chapter | null,
+  panelsCount: number,
+  status: (s: ChapterStage) => string | undefined,
+) {
+  if (!chapter?.rawImageUrl) {
+    return chapter?.sourceUrl
+      ? {
+          label: 'Pull chapter image',
+          icon: Download,
+          hint: 'Downloads this chapter’s page from its source and stitches it into one image.',
+          stage: 'pull' as const,
+        }
+      : {
+          label: 'Pull chapter image',
+          hint: 'This chapter has no source URL. Add it by URL from the series’ Chapters tab.',
+          stage: null,
+        }
+  }
+  if (panelsCount === 0) {
+    return {
+      label: 'Detect panels',
+      icon: Scissors,
+      hint: 'Cuts the page into panels, then stops so you can fix any box.',
+      stage: 'chunk' as const,
+    }
+  }
+  // A finished chapter is re-run on purpose, never nudged into it: every stage
+  // after this costs model calls again.
+  if (chapter.status === 'complete') {
+    return { label: 'Run again from Cast ID', icon: RotateCw, hint: null, stage: 'castId' as const, quiet: true }
+  }
+  if (status('castId') !== 'done') {
+    return {
+      label: 'Identify cast',
+      icon: ScanFace,
+      hint: 'Matches faces to the cast, then stops so you can name the new ones.',
+      stage: 'castId' as const,
+    }
+  }
+  const pending = STAGE_ORDER.find((s) => status(s) !== 'done')
+  if (pending) {
+    return {
+      label: `Continue to ${STAGE_INFO[pending].label}`,
+      icon: ArrowRight,
+      hint: 'Runs every remaining stage through to the video.',
+      stage: 'continue' as const,
+    }
+  }
+  return { label: 'Run again from Cast ID', icon: RotateCw, hint: null, stage: 'castId' as const, quiet: true }
 }
 
 export function PipelineSidebar({
@@ -43,61 +103,85 @@ export function PipelineSidebar({
   onRunStage,
   onRunFullPipeline,
   onResetPipeline,
+  onPull,
+  pulling,
 }: PipelineSidebarProps) {
+  const [confirmRechunk, setConfirmRechunk] = useState(false)
+  const status = (s: ChapterStage) => pipeline.stages.find((x) => x.stage === s)?.status
+  const step = nextStep(chapter, panelsCount, status)
+
+  // Re-chunking deletes every panel, and with them any box corrected by hand.
+  const runStage = (stage: ChapterStage) => {
+    if (stage === 'chunk' && panelsCount > 0) setConfirmRechunk(true)
+    else onRunStage(stage)
+  }
+
+  const runNext = () => {
+    if (step.stage === 'continue') onRunFullPipeline()
+    else if (step.stage === 'pull') onPull()
+    else if (step.stage) onRunStage(step.stage)
+  }
+  const Icon = step.icon
+
   return (
-    <aside className="w-[320px] shrink-0 space-y-4 overflow-y-scroll custom-scrollbar">
+    <aside className="custom-scrollbar flex w-[clamp(260px,24vw,300px)] shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border bg-card p-3.5">
       <div>
-        <h2 className="mb-3 section-label">Pipeline</h2>
+        <h2 className="section-label mb-3">Pipeline</h2>
         <StageTimeline
           stages={pipeline.stages}
           running={pipeline.running}
-          onRunStage={pipeline.running ? undefined : onRunStage}
+          onRunStage={chapter?.rawImageUrl ? runStage : undefined}
         />
-      </div>
 
-      <div className="flex gap-2">
         {pipeline.running ? (
-          <Button variant="destructive" onClick={() => pipeline.cancel()} className="flex-1">
-            <Square className="mr-2 h-4 w-4" /> Stop
+          <Button variant="secondary" onClick={() => pipeline.cancel()} className="w-full text-destructive">
+            <Square className="size-3 fill-current" /> Stop
           </Button>
         ) : (
-          <Button onClick={onRunFullPipeline} className="flex-1" disabled={panelsCount === 0}>
-            Run full pipeline
-          </Button>
+          <>
+            <Button
+              onClick={runNext}
+              className="w-full"
+              variant={'quiet' in step && step.quiet ? 'secondary' : 'default'}
+              disabled={!step.stage || pulling}
+            >
+              {pulling ? <Loader2 className="animate-spin" /> : Icon && <Icon />}
+              {pulling ? 'Pulling…' : step.label}
+            </Button>
+            {step.hint && <p className="mt-2 text-[12px] text-muted-foreground">{step.hint}</p>}
+          </>
         )}
       </div>
 
       {panelsCount > 0 && (
-        <>
-          <Separator />
-          <div className="space-y-3">
-            <p className="text-xs text-muted-foreground">
-              Re-run vision/narration without re-chunking.
+        <details className="group rounded-lg border">
+          <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2 text-[12px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+            Reset vision → video
+            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-3 border-t px-3 py-3">
+            <p className="text-[12px] text-muted-foreground">
+              Clears narration, audio and the video so they run again. Panels and faces are kept.
             </p>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2">
               <Checkbox checked={clearSummary} onCheckedChange={(v) => onClearSummaryChange(v === true)} />
               Clear chapter summary
             </label>
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={clearRecentChunks}
-                onCheckedChange={(v) => onClearRecentChunksChange(v === true)}
-              />
+            <label className="flex items-center gap-2">
+              <Checkbox checked={clearRecentChunks} onCheckedChange={(v) => onClearRecentChunksChange(v === true)} />
               Clear series narration tail
             </label>
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" className="w-full">
-                  <RefreshCw className="mr-2 h-4 w-4" /> Reset pipeline
+                <Button variant="secondary" size="sm" className="w-full" disabled={pipeline.running}>
+                  <RefreshCw className="size-3.5" /> Reset
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    Reset vision → video? Panels and chunk data are kept.
-                  </AlertDialogTitle>
+                  <AlertDialogTitle>Reset vision → video?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Checkpoint, narration, audio, and video outputs are cleared.
+                    Narration, audio and the rendered video are cleared. Panels, boxes and faces are kept.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -107,34 +191,40 @@ export function PipelineSidebar({
               </AlertDialogContent>
             </AlertDialog>
           </div>
-        </>
+        </details>
       )}
 
       {chapter?.summary && (
-        <>
-          <Separator />
-          <div>
-            <h2 className="mb-3 section-label">
-              Summary
-            </h2>
-            <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
-              {chapter.summary}
-            </p>
-          </div>
-        </>
+        <div>
+          <h2 className="section-label mb-2">Summary</h2>
+          <p className="caption-box" data-selectable>
+            {chapter.summary}
+          </p>
+        </div>
       )}
 
       {chapter?.videoUrl && (
-        <>
-          <Separator />
-          <div>
-            <h2 className="mb-3 section-label">
-              Recap video
-            </h2>
-            <video src={chapter.videoUrl} controls className="w-full rounded-md" />
-          </div>
-        </>
+        <div>
+          <h2 className="section-label mb-2">Chapter video</h2>
+          <video src={chapter.videoUrl} controls preload="none" className="w-full rounded-lg border bg-black" />
+        </div>
       )}
+
+      <AlertDialog open={confirmRechunk} onOpenChange={setConfirmRechunk}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Detect panels again?</AlertDialogTitle>
+            <AlertDialogDescription>
+              All {panelsCount} panels are replaced, including any box you corrected by hand, and everything
+              after chunking has to run again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => onRunStage('chunk')}>Re-chunk</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </aside>
   )
 }

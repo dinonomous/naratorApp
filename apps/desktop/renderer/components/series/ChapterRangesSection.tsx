@@ -1,14 +1,11 @@
-import { useMemo, useState } from 'react'
-import { Download, Film, ImagePlus, Loader2, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Download, ImagePlus, Loader2, Play, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
-import { EmptyState } from '@/components/ui/empty-state'
+import { Skeleton } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,6 +18,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { getTrpc } from '@/lib/trpc'
+import { usePending } from '@/hooks/usePending'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Chapter = RouterOutputs['chapters']['list'][number]
@@ -57,16 +55,19 @@ export function ChapterRangesSection({
   hasEndCredits,
   onChanged,
 }: ChapterRangesSectionProps) {
-  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [label, setLabel] = useState('')
   const [labelTouched, setLabelTouched] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [renderingId, setRenderingId] = useState<number | null>(null)
+  const rendering = usePending<number>()
   const [outroDrafts, setOutroDrafts] = useState<Record<number, string>>({})
-  const [generatingOutroId, setGeneratingOutroId] = useState<number | null>(null)
-  const [savingOutroId, setSavingOutroId] = useState<number | null>(null)
+  const generatingOutro = usePending<number>()
+  const savingOutro = usePending<number>()
   const [thumbLabelDrafts, setThumbLabelDrafts] = useState<Record<number, string>>({})
-  const [generatingThumbId, setGeneratingThumbId] = useState<number | null>(null)
+  const generatingThumb = usePending<number>()
+  const [playing, setPlaying] = useState<number | null>(null)
+  const [openPanel, setOpenPanel] = useState<Record<number, 'thumb' | 'outro' | null>>({})
 
   const outroValue = (r: ChapterRange) => outroDrafts[r.id] ?? r.outroText ?? ''
   const outroDirty = (r: ChapterRange) => outroValue(r) !== (r.outroText ?? '')
@@ -78,19 +79,15 @@ export function ChapterRangesSection({
     thumbLabelDrafts[r.id] ?? r.label ?? r.partLabel ?? ''
 
   const generateThumbnail = async (r: ChapterRange) => {
-    setGeneratingThumbId(r.id)
     try {
-      const updated = await getTrpc().chapterRanges.generateThumbnail.mutate({
-        id: r.id,
-        label: thumbLabelValue(r).trim(),
-      })
+      const updated = await generatingThumb.track(r.id, () =>
+        getTrpc().chapterRanges.generateThumbnail.mutate({ id: r.id, label: thumbLabelValue(r).trim() }),
+      )
       setThumbLabelDrafts((prev) => ({ ...prev, [r.id]: updated.partLabel ?? '' }))
       await onChanged()
       toast.success('Thumbnail generated for this range')
     } catch (err) {
       toast.error('Failed to generate thumbnail', { description: String(err) })
-    } finally {
-      setGeneratingThumbId(null)
     }
   }
 
@@ -108,62 +105,58 @@ export function ChapterRangesSection({
   }
 
   const generateOutro = async (id: number) => {
-    setGeneratingOutroId(id)
     try {
-      const updated = await getTrpc().chapterRanges.generateOutro.mutate(id)
+      const updated = await generatingOutro.track(id, () => getTrpc().chapterRanges.generateOutro.mutate(id))
       setOutroDrafts((prev) => ({ ...prev, [id]: updated.outroText ?? '' }))
       toast.success('Outro generated — review before rendering')
     } catch (err) {
       toast.error('Failed to generate outro', { description: String(err) })
-    } finally {
-      setGeneratingOutroId(null)
     }
   }
 
   const saveOutro = async (id: number) => {
-    setSavingOutroId(id)
     try {
-      await getTrpc().chapterRanges.update.mutate({ id, outroText: outroDrafts[id] ?? '' })
+      await savingOutro.track(id, () => getTrpc().chapterRanges.update.mutate({ id, outroText: outroDrafts[id] ?? '' }))
       await onChanged()
       toast.success('Outro saved')
     } catch (err) {
       toast.error('Failed to save outro', { description: String(err) })
-    } finally {
-      setSavingOutroId(null)
     }
   }
 
   const readyChapters = chapters.filter((c) => c.videoUrl)
 
-  const suggestedLabel = useMemo(() => {
-    const nums = chapters.filter((c) => selected.has(c.id)).map((c) => c.chapterNumber)
-    if (nums.length === 0) return ''
-    const min = Math.min(...nums)
-    const max = Math.max(...nums)
-    return min === max ? `Chapter ${min}` : `Chapters ${min}-${max}`
-  }, [chapters, selected])
+  // A range is picked by its ends, not 121 checkboxes; what's inside is shown
+  // back before anything is created, including which chapters can't join yet.
+  const lo = Number(from)
+  const hi = Number(to)
+  const bounded = from !== '' && to !== '' && lo <= hi
+  const inRange = bounded
+    ? chapters.filter((c) => c.chapterNumber >= lo && c.chapterNumber <= hi).sort((a, b) => a.chapterNumber - b.chapterNumber)
+    : []
+  const missing = inRange.filter((c) => !c.videoUrl).map((c) => c.chapterNumber)
+  const canCreate = inRange.length > 0 && missing.length === 0
+  const suggestedLabel = !bounded ? '' : lo === hi ? `Chapter ${lo}` : `Chapters ${lo}-${hi}`
 
-  const toggle = (chapterId: number, checked: boolean) => {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (checked) next.add(chapterId)
-      else next.delete(chapterId)
-      return next
-    })
-  }
+  const preview = !bounded
+    ? from !== '' && to !== '' ? 'The first chapter must come before the last.' : 'Pick the first and last chapter.'
+    : inRange.length === 0
+      ? 'No chapters in that range.'
+      : missing.length > 0
+        ? `${missing.slice(0, 6).join(', ')}${missing.length > 6 ? ` and ${missing.length - 6} more` : ''} ${missing.length === 1 ? 'has' : 'have'} no video yet.`
+        : `${inRange.length} chapter video${inRange.length === 1 ? '' : 's'} ready to join.`
 
   const createRange = async () => {
-    if (selected.size === 0) return
+    if (!canCreate) return
     setCreating(true)
     try {
-      // Preserve chapter order regardless of pick order — the concat plays in this order.
-      const chapterIds = chapters.filter((c) => selected.has(c.id)).map((c) => c.id)
       await getTrpc().chapterRanges.create.mutate({
         seriesSlug,
-        chapterIds,
+        chapterIds: inRange.map((c) => c.id),
         label: labelTouched ? label.trim() : undefined,
       })
-      setSelected(new Set())
+      setFrom('')
+      setTo('')
       setLabel('')
       setLabelTouched(false)
       await onChanged()
@@ -176,15 +169,12 @@ export function ChapterRangesSection({
   }
 
   const renderRange = async (id: number) => {
-    setRenderingId(id)
     try {
-      await getTrpc().chapterRanges.render.mutate(id)
+      await rendering.track(id, () => getTrpc().chapterRanges.render.mutate(id))
       await onChanged()
       toast.success('Range video rendered')
     } catch (err) {
       toast.error('Failed to render range', { description: String(err) })
-    } finally {
-      setRenderingId(null)
     }
   }
 
@@ -198,211 +188,248 @@ export function ChapterRangesSection({
     }
   }
 
-  return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">New range</CardTitle>
-          <CardDescription>
-            Pick the chapters to concatenate. Only chapters that already have a rendered video can
-            be picked — a range joins existing videos, it doesn&apos;t render from panels.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {readyChapters.length === 0 ? (
-            <EmptyState
-              icon={Film}
-              title="No rendered chapters yet"
-              description="Run the pipeline through the video stage on at least one chapter, then group them here."
-            />
-          ) : (
-            <div className="max-h-64 space-y-1 overflow-y-auto">
-              {chapters.map((c) => (
-                <div key={c.id} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted/50">
-                  <Checkbox
-                    id={`range-ch-${c.id}`}
-                    checked={selected.has(c.id)}
-                    disabled={!c.videoUrl}
-                    onCheckedChange={(checked) => toggle(c.id, checked as boolean)}
-                  />
-                  <Label
-                    htmlFor={`range-ch-${c.id}`}
-                    className={`flex-1 cursor-pointer text-sm ${!c.videoUrl ? 'text-muted-foreground' : ''}`}
-                  >
-                    Chapter {c.chapterNumber}
-                  </Label>
-                  {!c.videoUrl && (
-                    <span className="text-xs text-muted-foreground">no video yet</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+  // Newest first: a range just created lands next to the form that made it.
+  const ordered = [...ranges].sort((a, b) => b.id - a.id)
 
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder={suggestedLabel || 'Label'}
-              value={labelTouched ? label : suggestedLabel}
-              onChange={(e) => {
-                setLabel(e.target.value)
-                setLabelTouched(true)
-              }}
-              className="max-w-xs"
-            />
-            <Button size="sm" onClick={createRange} disabled={selected.size === 0 || creating}>
-              {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Create range ({selected.size} selected)
+  return (
+    <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+      {/* The first tile is the way to make another one. */}
+      <div className="flex flex-col rounded-xl border border-dashed bg-card p-4">
+        <p className="title-serif text-[16px]">New video</p>
+        <p className="mt-0.5 text-[12px] text-muted-foreground">Join rendered chapters into one upload.</p>
+        {readyChapters.length === 0 ? (
+          <p className="mt-auto pt-6 text-[12px] text-muted-foreground">
+            No chapter has a rendered video yet. Run one through the video stage first.
+          </p>
+        ) : (
+          <div className="mt-4 flex flex-1 flex-col gap-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="range-from">From chapter</Label>
+                <Input
+                  id="range-from"
+                  type="number"
+                  min={1}
+                  placeholder={String(readyChapters[0].chapterNumber)}
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="range-to">To chapter</Label>
+                <Input
+                  id="range-to"
+                  type="number"
+                  min={1}
+                  placeholder={String(readyChapters[readyChapters.length - 1].chapterNumber)}
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="range-label">Title</Label>
+              <Input
+                id="range-label"
+                placeholder={suggestedLabel || 'Chapters 7-12'}
+                value={labelTouched ? label : suggestedLabel}
+                onChange={(e) => {
+                  setLabel(e.target.value)
+                  setLabelTouched(true)
+                }}
+              />
+            </div>
+            <p className={`text-[12px] ${missing.length > 0 ? 'text-warning' : 'text-muted-foreground'}`}>{preview}</p>
+            <Button className="mt-auto" onClick={createRange} disabled={!canCreate || creating}>
+              {creating ? <Loader2 className="animate-spin" /> : <Plus />}
+              Create video
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        )}
+      </div>
 
-      <Card>
-        <CardContent className="divide-y p-0">
-          {loading ? (
-            <p className="px-6 py-4 text-sm text-muted-foreground">Loading…</p>
-          ) : ranges.length === 0 ? (
-            <p className="px-6 py-6 text-center text-sm text-muted-foreground">
-              No ranges yet — create one above.
-            </p>
-          ) : (
-            ranges.map((r) => (
-              <div key={r.id} className="flex flex-col gap-3 px-6 py-4">
-                <div className="flex items-center gap-3">
-                  <Film className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium">{r.label || `Range #${r.id}`}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {r.chapterNumbers.length} chapter{r.chapterNumbers.length === 1 ? '' : 's'} — {r.chapterNumbers.join(', ')}
-                    </p>
-                  </div>
-                  <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => renderRange(r.id)}
-                    disabled={renderingId === r.id}
-                  >
-                    {renderingId === r.id ? (
-                      <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                    ) : (
-                      <RefreshCw className="mr-1 h-3 w-3" />
-                    )}
-                    {r.status === 'complete' ? 'Re-render' : 'Render'}
-                  </Button>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button variant="ghost" size="icon">
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Delete this range?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This removes the grouping and its rendered video. The source chapters and their
-                          individual videos are untouched.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => deleteRange(r.id)}>Delete</AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
-
-                <div className="space-y-2 rounded-md border p-3">
-                  <div className="flex items-center gap-3">
-                    <Label className="shrink-0 text-xs uppercase tracking-wide text-muted-foreground">
-                      Thumbnail text
-                    </Label>
-                    <Input
-                      value={thumbLabelValue(r)}
-                      onChange={(e) => setThumbLabelDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))}
-                      placeholder="CHAPTERS 7-12"
-                      className="max-w-55"
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => generateThumbnail(r)}
-                      disabled={generatingThumbId === r.id}
-                    >
-                      {generatingThumbId === r.id ? (
-                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+      {loading
+        ? [0, 1].map((i) => <Skeleton key={i} className="aspect-[4/3] rounded-xl" />)
+        : ordered.map((r) => {
+            const panel = openPanel[r.id] ?? null
+            const toggle = (p: 'thumb' | 'outro') => setOpenPanel((prev) => ({ ...prev, [r.id]: prev[r.id] === p ? null : p }))
+            return (
+              <div key={r.id} className="flex flex-col overflow-hidden rounded-xl border bg-card">
+                {/* Nothing is loaded until asked for: a grid of <video> elements
+                    each fetching its file is what made this page heavy. */}
+                <div className="relative aspect-video bg-black">
+                  {playing === r.id && r.videoUrl ? (
+                    <video src={r.videoUrl} controls autoPlay className="size-full" />
+                  ) : (
+                    <>
+                      {r.thumbnailUrl ? (
+                        <img src={r.thumbnailUrl} alt="" className="size-full object-cover" />
                       ) : (
-                        <ImagePlus className="mr-1 h-3 w-3" />
+                        <div className="screentone flex size-full items-center justify-center">
+                          <span className="title-serif px-6 text-center text-[22px] text-muted-foreground">
+                            {r.label || `Range #${r.id}`}
+                          </span>
+                        </div>
                       )}
-                      {generatingThumbId === r.id
-                        ? 'Generating…'
-                        : r.thumbnailUrl
-                          ? 'Regenerate'
-                          : 'Generate'}
-                    </Button>
-                    {r.thumbnailUrl && (
-                      <div className="ml-auto flex items-center gap-2">
-                        <img src={r.thumbnailUrl} alt="" className="h-14 rounded-md border object-cover" />
-                        <Button variant="ghost" size="icon" onClick={() => downloadThumbnail(r)} title="Save thumbnail">
-                          <Download className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    A new image for these chapters alone — their narration picks the hook, their panels
-                    are the art reference, and this text is drawn into the image in bold. Takes ~30s.
-                  </p>
+                      <Badge variant={statusVariant(r.status)} className="absolute left-2.5 top-2.5 bg-card/90 backdrop-blur">
+                        {statusLabel(r.status)}
+                      </Badge>
+                      {r.videoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPlaying(r.id)}
+                          aria-label={`Play ${r.label || 'video'}`}
+                          className="group absolute inset-0 flex items-center justify-center outline-none"
+                        >
+                          <span className="grid size-12 place-items-center rounded-full bg-black/55 text-white backdrop-blur transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-ring">
+                            <Play className="ml-0.5 size-5 fill-current" />
+                          </span>
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
 
-                {hasEndCredits ? (
-                  <div className="space-y-2 rounded-md border p-3">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-xs uppercase tracking-wide text-muted-foreground">
-                        End-credits outro
-                      </Label>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => generateOutro(r.id)}
-                        disabled={generatingOutroId === r.id}
-                      >
-                        {generatingOutroId === r.id ? (
-                          <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                        ) : (
-                          <Sparkles className="mr-1 h-3 w-3" />
-                        )}
-                        {r.outroText ? 'Regenerate' : 'Generate'}
-                      </Button>
+                <div className="flex flex-1 flex-col gap-2.5 p-3">
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="title-serif truncate text-[16px]">{r.label || `Range #${r.id}`}</p>
+                      <p className="text-[12px] text-muted-foreground">
+                        {/* The count alone when the title already names the span. */}
+                        {r.label ? '' : `${chapterSpan(r.chapterNumbers)} · `}
+                        {r.chapterNumbers.length} chapter{r.chapterNumbers.length === 1 ? '' : 's'}
+                      </p>
                     </div>
-                    <Textarea
-                      value={outroValue(r)}
-                      onChange={(e) => setOutroDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))}
-                      placeholder="Generate a line, or write your own — spoken over the end-credits background after Render."
-                      rows={3}
-                      className="text-sm"
-                    />
-                    {outroDirty(r) && (
-                      <Button size="sm" onClick={() => saveOutro(r.id)} disabled={savingOutroId === r.id}>
-                        {savingOutroId === r.id && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
-                        Save outro
-                      </Button>
-                    )}
+                    <Button
+                      size="sm"
+                      variant={r.status === 'complete' ? 'secondary' : 'default'}
+                      onClick={() => renderRange(r.id)}
+                      disabled={rendering.isPending(r.id) || r.status === 'rendering'}
+                    >
+                      {rendering.isPending(r.id) || r.status === 'rendering' ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                      {r.status === 'complete' ? 'Re-render' : 'Render'}
+                    </Button>
                   </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Upload an end-credits background in Series settings to add an outro to this range.
-                  </p>
-                )}
 
-                {r.videoUrl && (
-                  <video src={r.videoUrl} controls className="w-full rounded-md" />
-                )}
+                  <div className="flex items-center gap-1">
+                    <Button size="sm" variant={panel === 'thumb' ? 'secondary' : 'ghost'} onClick={() => toggle('thumb')}>
+                      <ImagePlus /> Thumbnail
+                    </Button>
+                    <Button size="sm" variant={panel === 'outro' ? 'secondary' : 'ghost'} onClick={() => toggle('outro')}>
+                      <Sparkles /> Outro
+                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="ml-auto size-7 text-muted-foreground hover:text-destructive"
+                          aria-label={`Delete ${r.label || 'range'}`}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Delete {r.label || 'this video'}?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            This removes the video and its thumbnail. The chapters and their own videos are untouched.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => deleteRange(r.id)}>Delete</AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </div>
+
+                  {panel === 'thumb' && (
+                    <div className="space-y-2 border-t pt-2.5">
+                      <Label htmlFor={`thumb-${r.id}`}>Text on the thumbnail</Label>
+                      <div className="flex gap-1.5">
+                        <Input
+                          id={`thumb-${r.id}`}
+                          value={thumbLabelValue(r)}
+                          onChange={(e) => setThumbLabelDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                          placeholder="CHAPTERS 7-12"
+                        />
+                        <Button
+                          variant="secondary"
+                          onClick={() => generateThumbnail(r)}
+                          disabled={generatingThumb.isPending(r.id)}
+                        >
+                          {generatingThumb.isPending(r.id) && <Loader2 className="animate-spin" />}
+                          {generatingThumb.isPending(r.id) ? 'Generating' : r.thumbnailUrl ? 'Regenerate' : 'Generate'}
+                        </Button>
+                        {r.thumbnailUrl && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => downloadThumbnail(r)}
+                            title="Save thumbnail"
+                            aria-label="Save thumbnail"
+                          >
+                            <Download className="size-4" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {panel === 'outro' && (
+                    <div className="space-y-2 border-t pt-2.5">
+                      {hasEndCredits ? (
+                        <>
+                          <textarea
+                            value={outroValue(r)}
+                            onChange={(e) => setOutroDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                            placeholder="The line spoken over the end credits"
+                            rows={3}
+                            className="caption-box field-sizing-content resize-none"
+                          />
+                          <div className="flex gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => generateOutro(r.id)}
+                              disabled={generatingOutro.isPending(r.id)}
+                            >
+                              {generatingOutro.isPending(r.id) ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                              {r.outroText ? 'Write another' : 'Write one'}
+                            </Button>
+                            {outroDirty(r) && (
+                              <Button size="sm" onClick={() => saveOutro(r.id)} disabled={savingOutro.isPending(r.id)}>
+                                {savingOutro.isPending(r.id) && <Loader2 className="animate-spin" />}
+                                Save
+                              </Button>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-[12px] text-muted-foreground">
+                          Add an end-credits background in this series&apos; Settings to give videos an outro.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+            )
+          })}
     </div>
   )
+}
+
+/** "7–12" for a run, the list otherwise (trimmed when long). */
+function chapterSpan(nums: number[]): string {
+  if (nums.length === 0) return 'No chapters'
+  const sorted = [...nums].sort((a, b) => a - b)
+  const contiguous = sorted.every((n, i) => i === 0 || n === sorted[i - 1] + 1)
+  if (contiguous) return sorted.length === 1 ? `Chapter ${sorted[0]}` : `Chapters ${sorted[0]}–${sorted[sorted.length - 1]}`
+  return `Chapters ${sorted.length > 6 ? `${sorted.slice(0, 5).join(', ')} … ${sorted[sorted.length - 1]}` : sorted.join(', ')}`
+}
+
+function statusLabel(status: string): string {
+  return { complete: 'Rendered', rendering: 'Rendering', failed: 'Render failed' }[status] ?? 'Not rendered'
 }

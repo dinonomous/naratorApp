@@ -539,11 +539,11 @@ export function RawImageBboxCanvas({
   const drawing = mode !== 'idle'
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-lg border bg-card">
+    <div className="flex h-full flex-col overflow-hidden rounded-xl border bg-card">
       {/* ── Toolbar ─────────────────────────────────────────────────
           One row: tools on the left, what's selected / unsaved on the right.
           Wraps rather than overflows, since this pane is narrow. */}
-      <div className="flex flex-col gap-1.5 border-b bg-muted/30 px-2 py-1.5">
+      <div className="flex flex-col gap-1.5 border-b px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Mode switcher — icon-only; the hint line below names the mode. */}
           <div className="flex items-center gap-0.5 rounded-md border bg-background/60 p-0.5">
@@ -623,8 +623,8 @@ export function RawImageBboxCanvas({
 
             {dirtyCount > 0 && (
               <>
-                <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-400">
-                  <span className="size-1.5 rounded-full bg-amber-400" />
+                <span className="flex items-center gap-1.5 text-[11px] font-medium text-warning">
+                  <span className="size-1.5 rounded-full bg-warning" />
                   {dirtyCount} unsaved
                 </span>
                 <Button

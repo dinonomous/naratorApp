@@ -8,17 +8,17 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { PageBody, Section } from '@/components/layout/Page'
 import { SeriesLayout, type SeriesContext } from '@/components/series/SeriesLayout'
-import { SeriesSettingsCard } from '@/components/series/SeriesSettingsCard'
+import { EndCreditsCard, ThumbnailCard } from '@/components/series/SeriesMedia'
 import { getTrpc } from '@/lib/trpc'
 
 /**
- * Series settings, with the destructive actions fenced off at the bottom —
- * the same shape as a GitHub repository's settings page, for the same reason:
+ * The series' own media, with the destructive action fenced off at the bottom:
  * deleting is rare, irreversible, and must never sit next to a save button.
+ * (How the series is narrated lives on the Narration tab.)
  */
 export default function SeriesSettingsPage() {
   return (
-    <SeriesLayout description="Narration defaults, and the destructive stuff.">
+    <SeriesLayout>
       {(ctx) => <Settings {...ctx} />}
     </SeriesLayout>
   )
@@ -44,14 +44,17 @@ function Settings({ slug, series, refetchSeries }: SeriesContext) {
   return (
     <PageBody>
       <div className="space-y-8">
-        <Section title="Series settings">
-          <SeriesSettingsCard slug={slug} series={series} onSaved={refetchSeries} />
+        <Section title="Cover and end credits">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <ThumbnailCard slug={slug} series={series} onChanged={refetchSeries} />
+            <EndCreditsCard slug={slug} series={series} onChanged={refetchSeries} />
+          </div>
         </Section>
 
         <Section title="Danger zone">
-          <Card className="border-destructive/50">
+          <Card className="border-destructive/40">
             <CardHeader>
-              <CardTitle className="text-base text-destructive">Delete this series</CardTitle>
+              <CardTitle className="text-destructive">Delete this series</CardTitle>
               <CardDescription>
                 Removes the series and everything under it: every chapter and its panels, all
                 vision, narration and audio results, every rendered video, the chapter ranges, the
@@ -61,7 +64,7 @@ function Settings({ slug, series, refetchSeries }: SeriesContext) {
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor="confirm-slug" className="text-xs">
+                <Label htmlFor="confirm-slug" className="text-[12px]">
                   Type <span className="font-mono font-semibold text-foreground">{slug}</span> to
                   confirm
                 </Label>
@@ -81,11 +84,7 @@ function Settings({ slug, series, refetchSeries }: SeriesContext) {
                 disabled={confirm.trim() !== slug || deleting}
                 onClick={deleteSeries}
               >
-                {deleting ? (
-                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                ) : (
-                  <Trash2 className="mr-1 h-4 w-4" />
-                )}
+                {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
                 I understand, delete this series
               </Button>
             </CardContent>

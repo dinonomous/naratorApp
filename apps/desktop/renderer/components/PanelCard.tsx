@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Play, ScanFace, Trash2 } from 'lucide-react'
+import { Loader2, Play, ScanFace, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,11 +22,14 @@ import type { RouterOutputs } from '@/lib/trpcTypes'
 type Panel = RouterOutputs['panels']['listForChapter'][number]
 type CastMember = RouterOutputs['characters']['list'][number]
 
-function emotionVariant(emotion: string | null): 'destructive' | 'warning' | 'secondary' | 'success' {
-  if (emotion === 'tension') return 'destructive'
-  if (emotion === 'hype') return 'warning'
-  if (emotion === 'sadness') return 'secondary'
-  return 'success'
+/** A mood, not a status: a neutral chip with a coloured dot, never an alarm-red badge. */
+const EMOTION_DOT: Record<string, string> = {
+  tension: 'bg-[#d2472a]',
+  hype: 'bg-[#e0a548]',
+  sadness: 'bg-[#6f8fd8]',
+  humor: 'bg-[#c68be0]',
+  warmth: 'bg-[#e39a6b]',
+  neutral: 'bg-[#a29e96]',
 }
 
 export function PanelCard({
@@ -176,15 +177,21 @@ export function PanelCard({
             }}
           />
         )}
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/70 to-transparent p-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-white">#{panel.panelIndex}</span>
-            {panel.emotion && <Badge variant={emotionVariant(panel.emotion)}>{panel.emotion}</Badge>}
+        {/* Reading order, like the page number of a printed chapter. */}
+        <span className="order-tag absolute left-2 top-2">{panel.panelIndex}</span>
+        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/60 to-transparent p-1.5">
+          <div className="flex items-center gap-1.5">
+            {panel.emotion && (
+              <span className="flex h-5 items-center gap-1.5 rounded-full bg-black/55 px-2 text-[11px] text-white">
+                <span className={cn('size-1.5 rounded-full', EMOTION_DOT[panel.emotion] ?? EMOTION_DOT.neutral)} />
+                {panel.emotion}
+              </span>
+            )}
             {panel.faces.length > 0 && (
               <Button
                 size="icon"
                 variant="ghost"
-                className={cn('size-7 text-white hover:text-white', showFaces && 'bg-white/20')}
+                className={cn('size-6 text-white hover:bg-white/20 hover:text-white', showFaces && 'bg-white/20')}
                 title={`${panel.faces.filter((f) => f.name).length}/${panel.faces.length} faces identified — click to toggle boxes`}
                 onClick={() => setShowFaces((v) => !v)}
               >
@@ -194,7 +201,7 @@ export function PanelCard({
           </div>
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button size="icon" variant="ghost" className="size-7 text-white hover:text-white">
+              <Button size="icon" variant="ghost" className="size-6 text-white hover:bg-white/20 hover:text-white" aria-label={`Delete panel ${panel.panelIndex}`}>
                 <Trash2 className="size-3.5" />
               </Button>
             </AlertDialogTrigger>
@@ -240,25 +247,34 @@ export function PanelCard({
         )}
       </div>
 
-      <div className="space-y-2 p-3">
-        {panel.audioUrl &&
-          (showAudio ? (
-            <audio src={panel.audioUrl} controls className="w-full" />
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => setShowAudio(true)}>
-              <Play /> Play narration
-            </Button>
-          ))}
-
-        <Textarea
+      <div className="space-y-2 p-2">
+        {/* The narrator's line, in a caption box: it reads as a caption until you click into it. */}
+        <textarea
           value={narration}
           onChange={(e) => setNarration(e.target.value)}
-          rows={3}
-          placeholder="(no narration)"
+          rows={2}
+          placeholder="No narration for this panel"
+          className="caption-box field-sizing-content resize-none placeholder:font-sans placeholder:text-[12px]"
+          data-selectable
         />
-        <Button size="sm" onClick={saveNarration} disabled={!dirty || saving}>
-          Save &amp; regenerate audio
-        </Button>
+        {(panel.audioUrl || dirty) && (
+          <div className="flex items-center gap-2">
+            {panel.audioUrl &&
+              (showAudio ? (
+                <audio src={panel.audioUrl} controls autoPlay className="h-8 min-w-0 flex-1" />
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => setShowAudio(true)} title="Play this panel's narration">
+                  <Play /> Listen
+                </Button>
+              ))}
+            {dirty && (
+              <Button size="sm" className="ml-auto" onClick={saveNarration} disabled={saving}>
+                {saving && <Loader2 className="animate-spin" />}
+                Save &amp; re-voice
+              </Button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2, Sparkles } from 'lucide-react'
+import { Loader2, ScanFace, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { getTrpc } from '@/lib/trpc'
@@ -113,27 +113,41 @@ export function FaceGroupsSection({
 
   // A pane with nothing in it is worse than no pane: it eats width the panel
   // gallery wants. castId has not run, or every face is already named.
-  if (groups.length === 0 && ungrouped === 0) return null
+  if (ungrouped === 0 && shown.length === 0) {
+    if (hidden === 0) return null
+    // Only decided or single-face groups left: a slim tab keeps them reachable
+    // without holding a fifth of the page open for them.
+    return (
+      <button
+        type="button"
+        onClick={() => setShowBackground(true)}
+        title={`${hidden} ignored or single-face group${hidden === 1 ? '' : 's'} — show them`}
+        className="flex w-9 shrink-0 flex-col items-center gap-2 self-start rounded-xl border bg-card py-3 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      >
+        <ScanFace className="size-4" />
+        <span className="text-[11px] font-medium [writing-mode:vertical-rl]">Faces · {hidden}</span>
+      </button>
+    )
+  }
 
   return (
-    <section className="flex min-h-0 w-[clamp(16rem,20%,24rem)] shrink-0 flex-col">
+    <section className="flex min-h-0 w-[clamp(14rem,20%,22rem)] shrink-0 flex-col overflow-hidden rounded-xl border bg-card">
       {/* Stacked, not a justify-between row: this pane is a fifth of the page,
           and the controls collided with the panel gallery's heading beside it. */}
-      <div className="mb-2 flex flex-col items-start gap-1">
+      <div className="flex shrink-0 flex-col items-start gap-1 border-b px-3 py-2.5">
         <h2 className="section-label">
-          Faces {unresolved.length > 0 && `(${unresolved.length} unresolved)`}
+          {unresolved.length > 0 ? `Faces to review · ${unresolved.length}` : 'Faces'}
         </h2>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="-ml-2 flex flex-wrap items-center gap-0.5">
           {unresolved.length > 0 && (
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 px-2 text-[11px]"
               disabled={resolving || busyId !== null}
               onClick={autoResolve}
               title="One text-only call: names every unresolved group from the chapter's narration"
             >
-              {resolving ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Sparkles className="mr-1 size-3" />}
+              {resolving ? <Loader2 className="animate-spin" /> : <Sparkles />}
               Resolve with model
             </Button>
           )}
@@ -141,7 +155,6 @@ export function FaceGroupsSection({
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 px-2 text-[11px]"
               onClick={() => setShowBackground((v) => !v)}
             >
               {showBackground ? 'Hide' : 'Show'} {hidden} more
@@ -151,7 +164,7 @@ export function FaceGroupsSection({
       </div>
 
       {ungrouped > 0 && (
-        <p className="mb-2 rounded-md border border-warning/25 bg-warning/10 px-3 py-1.5 text-[11px] text-warning">
+        <p className="shrink-0 border-b bg-warning/8 px-3 py-2 text-[12px] text-warning">
           {ungrouped} unnamed face{ungrouped === 1 ? '' : 's'} sit outside any group — a panel’s box moved since
           castId ran.{' '}
           <button type="button" className="font-medium underline" onClick={regroup}>
@@ -160,11 +173,8 @@ export function FaceGroupsSection({
         </p>
       )}
 
-      <div className="custom-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto">
-        {shown.length === 0 ? (
-          <p className="text-xs text-muted-foreground">Every group in this chapter is resolved.</p>
-        ) : (
-          shown.map((group) => (
+      <div className="custom-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
+        {shown.map((group) => (
             <FaceGroupCard
               key={group.id}
               group={group}
@@ -186,8 +196,7 @@ export function FaceGroupsSection({
                 run(group.id, () => getTrpc().characters.groups.reopen.mutate(group.id), 'Back in the queue')
               }
             />
-          ))
-        )}
+          ))}
       </div>
     </section>
   )

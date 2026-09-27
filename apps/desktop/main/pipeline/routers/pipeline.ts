@@ -15,7 +15,7 @@ import {
   startChunkRun,
   type PipelineEvent,
 } from '../jobRunner'
-import { CHAPTER_STAGES, STAGE_ORDER } from '../types'
+import { CHAPTER_STAGES, STAGE_ORDER, type ChapterStage } from '../types'
 
 /** Latest job row per stage, in `CHAPTER_STAGES` (so `chunk` shows up too). */
 function getChapterStageStatus(seriesSlug: string, chapterNumber: number) {
@@ -124,6 +124,18 @@ export const pipelineRouter = router({
   status: publicProcedure
     .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
     .query(({ input }) => getChapterStageStatus(input.seriesSlug, input.chapterNumber)),
+
+  // Every chapter's latest status per stage in one statement: the chapter
+  // table's stage strip and the overview's "Needs you" list. A stage with no
+  // row is pending, and is simply absent here.
+  stagesForSeries: publicProcedure.input(z.string()).query(({ input: seriesSlug }) => {
+    const ids = chaptersRepo.listChaptersBySeries(seriesSlug).map((c) => String(c.id))
+    const out: Record<number, Partial<Record<ChapterStage, string>>> = {}
+    for (const job of jobsRepo.listLatestJobsForEntities('chapter', ids, [...CHAPTER_STAGES])) {
+      ;(out[Number(job.entityId)] ??= {})[job.type as ChapterStage] = job.status
+    }
+    return out
+  }),
 
   // Streaming subscription. Filters to one
   // run when `runId` is given, otherwise streams every active run's events.

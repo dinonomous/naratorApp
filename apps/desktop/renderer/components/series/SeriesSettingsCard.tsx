@@ -89,17 +89,17 @@ export function SeriesSettingsCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Narrator</CardTitle>
+        <CardTitle>Narrator</CardTitle>
         <CardDescription>
-          These steer every vision and narration call for this series. Changes apply to the next
-          pipeline run — already-generated narration is untouched.
+          Steers every vision and narration call for this series. Changes apply from the next run;
+          narration already written is untouched.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-5 sm:grid-cols-2">
+      <CardContent className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="s-mode">Narrator mode</Label>
           <Select value={narratorMode} onValueChange={setNarratorMode}>
-            <SelectTrigger id="s-mode" className="w-full">
+            <SelectTrigger id="s-mode" className="w-full py-1.5 data-[size=default]:h-auto">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -107,7 +107,7 @@ export function SeriesSettingsCard({
                 <SelectItem key={m.value} value={m.value}>
                   <span className="flex flex-col items-start">
                     <span>{m.label}</span>
-                    <span className="text-xs text-muted-foreground">{m.hint}</span>
+                    <span className="text-[11px] text-muted-foreground">{m.hint}</span>
                   </span>
                 </SelectItem>
               ))}
@@ -118,7 +118,7 @@ export function SeriesSettingsCard({
         <div className="space-y-1.5">
           <Label htmlFor="s-person">Narration person</Label>
           <Select value={narrationPerson} onValueChange={setNarrationPerson}>
-            <SelectTrigger id="s-person" className="w-full">
+            <SelectTrigger id="s-person" className="w-full py-1.5 data-[size=default]:h-auto">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -126,7 +126,7 @@ export function SeriesSettingsCard({
                 <SelectItem key={p.value} value={p.value}>
                   <span className="flex flex-col items-start">
                     <span>{p.label}</span>
-                    <span className="text-xs text-muted-foreground">{p.hint}</span>
+                    <span className="text-[11px] text-muted-foreground">{p.hint}</span>
                   </span>
                 </SelectItem>
               ))}
@@ -163,7 +163,7 @@ export function SeriesSettingsCard({
             rows={3}
             placeholder="Spoiler-safe context for the narrator"
           />
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[12px] text-muted-foreground">
             Anything the narrator should know but the panels don&apos;t show. Keep it spoiler-safe —
             it is in scope for every chapter, including ones before the reveal.
           </p>

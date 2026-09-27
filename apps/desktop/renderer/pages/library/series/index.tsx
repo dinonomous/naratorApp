@@ -1,123 +1,127 @@
 import Link from 'next/link'
-import { ArrowRight, Film, Video } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
+import { ArrowRight, ChevronRight, Film } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadingState } from '@/components/ui/empty-state'
 import { Stat, ProgressBar } from '@/components/ui/stat'
 import { PageBody, Section } from '@/components/layout/Page'
 import { SeriesLayout } from '@/components/series/SeriesLayout'
-import { statusVariant } from '@/components/series/ChaptersSection'
+import { ChapterStateBadge } from '@/components/ChapterStateBadge'
 import { useChapters } from '@/hooks/useChapters'
 import { useCharacters } from '@/hooks/useCharacters'
+import { useSeriesStages } from '@/hooks/useSeriesStages'
+import { chapterState } from '@/lib/stages'
 
 /**
- * Series landing page: where the series stands, and the shortest route back
- * into whatever was last being worked on. Everything editable lives on a
- * sibling tab.
+ * Series landing page: where the series stands, what is waiting on the user,
+ * and the shortest route back into what was last being worked on.
  */
 export default function SeriesOverviewPage() {
-  return (
-    <SeriesLayout>
-      {({ slug, series }) => <Overview slug={slug} fullRecapUrl={series.fullRecapUrl} />}
-    </SeriesLayout>
-  )
+  return <SeriesLayout backdrop>{({ slug }) => <Overview slug={slug} />}</SeriesLayout>
 }
 
-function Overview({ slug, fullRecapUrl }: { slug: string; fullRecapUrl: string | null }) {
+function Overview({ slug }: { slug: string }) {
   const { chapters, loading } = useChapters(slug)
   const { characters } = useCharacters(slug)
+  const { stages } = useSeriesStages(slug, chapters)
 
   const withImage = chapters.filter((c) => c.rawImageUrl)
   const rendered = chapters.filter((c) => c.videoUrl)
-  const complete = chapters.filter((c) => c.status === 'complete')
+  const states = new Map(
+    withImage.map((c) => [c.id, chapterState(stages[c.id] ?? {}, { hasImage: true, complete: c.status === 'complete' })]),
+  )
+  const done = withImage.filter((c) => states.get(c.id)?.label === 'Done')
 
-  // Most recent first — the chapter you were last working on is the one you
-  // most likely want to reopen.
+  // What is waiting on the user (a checkpoint, a failure) or moving right now.
+  const needsYou = withImage
+    .filter((c) => states.get(c.id)?.needsYou || states.get(c.id)?.running)
+    .sort((a, b) => b.chapterNumber - a.chapterNumber)
+    .slice(0, 8)
+
+  // Most recent first — the chapter last worked on is the one most likely wanted.
   const recent = [...withImage].sort((a, b) => b.chapterNumber - a.chapterNumber).slice(0, 6)
+  const chapterHref = (n: number) => `/library/chapter?slug=${encodeURIComponent(slug)}&chapter=${n}`
 
   return (
     <PageBody>
-      <div className="space-y-8">
+      <div className="space-y-6">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label="Chapters" value={chapters.length} hint={`${withImage.length} with images`} />
+          <Stat label="Chapters" value={chapters.length} hint={`${withImage.length} pulled`} />
           <Stat
-            label="Pipeline complete"
-            value={complete.length}
-            hint={
-              <ProgressBar value={complete.length} total={chapters.length || 1} className="mt-1" />
-            }
+            label="Done"
+            value={done.length}
+            hint={<ProgressBar value={done.length} total={chapters.length || 1} className="mt-1" />}
           />
           <Stat label="Rendered videos" value={rendered.length} />
-          <Stat label="Characters" value={characters.length} />
+          <Stat label="Cast" value={characters.length} />
         </div>
+
+        {needsYou.length > 0 && (
+          <Section title="Needs you" description="Chapters stopped for a review, failed, or running now.">
+            <div className="divide-y overflow-hidden rounded-xl border">
+              {needsYou.map((c) => {
+                const state = states.get(c.id)!
+                return (
+                  <Link
+                    key={c.id}
+                    href={chapterHref(c.chapterNumber)}
+                    className="group flex items-center gap-3 bg-card px-4 py-2.5 outline-none transition-colors hover:bg-fill/60 focus-visible:bg-fill"
+                  >
+                    <span className="title-serif w-24 shrink-0 text-[15px]">Chapter {c.chapterNumber}</span>
+                    <ChapterStateBadge state={state} />
+                    <ChevronRight className="ml-auto size-4 text-faint group-hover:text-foreground" />
+                  </Link>
+                )
+              })}
+            </div>
+          </Section>
+        )}
 
         <Section
           title="Recent chapters"
           actions={
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="secondary" size="sm" asChild>
               <Link href={`/library/series/chapters?slug=${encodeURIComponent(slug)}`}>
-                All chapters <ArrowRight className="ml-1 size-3" />
+                All chapters <ArrowRight />
               </Link>
             </Button>
           }
         >
           {loading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
+            <LoadingState shape="cards" />
           ) : recent.length === 0 ? (
             <EmptyState
               icon={Film}
               title="Nothing to open yet"
-              description="Chapters need their raw image pulled before the pipeline can run on them."
+              description="A chapter needs its image pulled before the pipeline can run on it."
               action={
                 <Button size="sm" asChild>
-                  <Link href={`/library/series/chapters?slug=${encodeURIComponent(slug)}`}>
-                    Go to chapters
-                  </Link>
+                  <Link href={`/library/series/chapters?slug=${encodeURIComponent(slug)}`}>Go to chapters</Link>
                 </Button>
               }
             />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {recent.map((c) => (
-                <Link
-                  key={c.id}
-                  href={`/library/chapter?slug=${encodeURIComponent(slug)}&chapter=${c.chapterNumber}`}
-                  className="rounded-lg border bg-card p-4 outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">Chapter {c.chapterNumber}</span>
-                    <Badge variant={statusVariant(c.status)}>{c.status}</Badge>
-                  </div>
-                  <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-                    {c.summary || 'No summary yet.'}
-                  </p>
-                  <div className="mt-3 flex items-center gap-3 text-xs text-muted-foreground">
-                    <span>{c.panelCount} panels</span>
-                    {c.videoUrl && (
-                      <span className="flex items-center gap-1 text-success">
-                        <Video className="size-3" /> rendered
-                      </span>
-                    )}
-                  </div>
-                </Link>
-              ))}
+              {recent.map((c) => {
+                const state = states.get(c.id)!
+                return (
+                  <Link
+                    key={c.id}
+                    href={chapterHref(c.chapterNumber)}
+                    className="flex flex-col gap-2.5 rounded-xl border bg-card p-3 outline-none transition-colors hover:border-input focus-visible:ring-2 focus-visible:ring-ring/60"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="title-serif text-[16px]">Chapter {c.chapterNumber}</span>
+                      <ChapterStateBadge state={state} />
+                    </div>
+                    <p className="line-clamp-3 text-[12px] leading-relaxed text-muted-foreground">
+                      {c.summary || 'No summary yet.'}
+                    </p>
+                  </Link>
+                )
+              })}
             </div>
           )}
         </Section>
-
-        {fullRecapUrl && (
-          <Section title="Full recap">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Every rendered chapter, concatenated</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <video src={fullRecapUrl} controls className="w-full rounded-md" />
-              </CardContent>
-            </Card>
-          </Section>
-        )}
       </div>
     </PageBody>
   )

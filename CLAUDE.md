@@ -169,7 +169,13 @@ main/
   pipeline/           # orchestration ONLY — knows every feature, no feature knows it
     run.ts            # runChapterPipeline: STAGE_ORDER, resume, progress events
     jobRunner.ts      # job lifecycle + cancellation
-    types.ts          # StageRunContext, STAGE_ORDER
+    types.ts          # StageRunContext, STAGE_ORDER, REVIEW_AFTER — import-free, so the
+                      # renderer reads the real stage order (renderer/lib/stages.ts).
+                      # REVIEW_AFTER: stages a run STOPS after for a person to check
+                      # (castId; chunk is always its own run). run.ts returns
+                      # `pausedAfter`, run-complete carries it as `stage`, and the next
+                      # run resumes at the following stage. The UI draws each stop as a
+                      # horizontal squiggle (`.squiggle`): where a person steps in.
     routers/          # pipeline.ts (run, runChunk, reset, cancel, events), jobs.ts,
                       # chapterRanges.ts — recap videos stitch video+tts+thumbnail+outro,
                       # which makes it orchestration, so it lives here, not in library/
@@ -181,13 +187,20 @@ main/
     router.ts         # appRouter (root) + `export type AppRouter` (the typed contract)
     system.ts         # system/demo router (no domain of its own)
 renderer/             # Next.js UI
-  pages/              # _app, _document (dark by default), home, library, activity, settings
+  pages/              # _app (fonts), _document (theme boot script), home, browse, library,
+                      # activity, settings. Series tabs: library/series/{index,chapters,cast,
+                      # narration,videos,settings}.
                       # assets.tsx — the asset manager: every stored file, its size, and what
                       #   still points at it (usage from repository/assetUsage.ts).
-  components/ui/      # shadcn/ui components
+  components/ui/      # shadcn/ui components, restyled to the design language below
+  components/         # StageTile / ChapterStateBadge — how a stage and a chapter's status
+                      # look everywhere (rail, table, overview, activity)
+  lib/stages.ts       # THE stage table: labels, what each does, icon, checkpoints, and
+                      # chapterState() — a chapter's status in words
+  lib/theme.ts        # light / dark / system; the boot script paints before hydration
   lib/utils.ts        # cn() helper
   lib/trpc.ts         # getTrpc() — lazy typed tRPC client (see IPC gotcha)
-  styles/globals.css  # Tailwind v4 + shadcn theme tokens
+  styles/globals.css  # Tailwind v4 tokens: the whole design language lives here
   components.json     # shadcn config (run shadcn from INSIDE renderer/)
   preload.d.ts        # types for window.native
 drizzle/              # generated migrations (committed; shipped via extraResources)
@@ -384,7 +397,8 @@ loads media by **URL, never over IPC** (no serializing big files).
 - **electron-unhandled is pinned to v4** — v5 is ESM-only and can't be `require`d in nextron's
   CommonJS main bundle. Same trap applies to any sindresorhus dep; check for a CJS build first.
 - **Don't run `pnpm dev` while installing deps / editing main files.** Nextron restarts the main
-  process on every save, and a native rebuild mid-run can leave a half-built binary → hard crash.
+  process on every save — and on any `package.json` change, so even `pnpm add --ignore-scripts`
+  of a renderer-only package (fonts) restarts it and kills a running stage, and a native rebuild mid-run can leave a half-built binary → hard crash.
   Two more consequences worth knowing: a save mid-pipeline **kills the running stage** (an
   in-flight ffmpeg/TTS run dies with it, and `cleanupTmp()` then wipes scratch on the new
   process's startup), and the restart races the old process for `--remote-debugging-port`/
@@ -404,6 +418,17 @@ loads media by **URL, never over IPC** (no serializing big files).
 - TypeScript throughout; keep `pnpm typecheck` green.
 - Add shadcn components from inside `renderer/`: `cd renderer && pnpm dlx shadcn@latest add <name>`.
 - Style with theme tokens (`bg-background`, `text-muted-foreground`, …), not hardcoded colors.
+- **Design language ("ink & paper", in `globals.css`)**: white sheets on a warm table (the gaps
+  are panel gutters), ink for text and the primary action, and ONE saturated colour, the seal
+  (`brand`), kept for what is running, review checkpoints, focus and the logo. Each stage has a
+  pastel tile (`tile-<stage>`). Figtree for UI, Newsreader serif for titles and anything the
+  narrator says, Geist Mono for ids. Narration always sits in a `.caption-box` (a manhua caption)
+  and nothing else does; panel numbers are `.order-tag`s; `.screentone` fills any slot with no
+  image yet; `.squiggle` marks a review stop. Buttons and tabs are pills; 13px UI text;
+  `secondary` is the everyday button. The sidebar is a 48px rail that opens over the page on
+  hover/focus. Loading states are skeletons shaped like the content (`LoadingState shape=`).
+  Theme follows the OS by default; the editor is always dark (a nested `.dark` — which is why
+  `.dark` redeclares the `var(--foreground)` aliases).
 - A feature owns its own tRPC router (`features/<name>/router.ts`, or `routers/` when it has
   several); `main/trpc/router.ts` only stitches them together. Backend logic stays in `main/`,
   never in the renderer.

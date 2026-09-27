@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { getTrpc } from '@/lib/trpc'
 
 /**
@@ -47,46 +46,32 @@ export function AddChapterCard({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Add a chapter by URL</CardTitle>
-        <CardDescription>
-          Scrapes and stitches the page into this chapter&apos;s raw image. This runs
-          synchronously and can take up to a minute.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[240px] flex-1 space-y-1.5">
-            <Label htmlFor="ch-url">Chapter URL</Label>
-            <Input
-              id="ch-url"
-              placeholder="https://www.webtoons.com/…"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-          </div>
-          <div className="w-24 space-y-1.5">
-            <Label htmlFor="ch-num">Number</Label>
-            <Input
-              id="ch-num"
-              placeholder="1"
-              type="number"
-              min={1}
-              value={number}
-              onChange={(e) => setNumber(e.target.value)}
-            />
-          </div>
-          <Button onClick={add} disabled={scraping || !number || !url.trim()}>
-            {scraping ? (
-              <Loader2 className="mr-1 size-4 animate-spin" />
-            ) : (
-              <Plus className="mr-1 size-4" />
-            )}
-            {scraping ? 'Scraping…' : 'Scrape & add'}
-          </Button>
+    <div className="space-y-2">
+      <p className="text-[12px] text-muted-foreground">
+        For a chapter the source listing missed, or a source with no listing. Scrapes and stitches the page;
+        this can take up to a minute.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-[240px] flex-1 space-y-1.5">
+          <Label htmlFor="ch-url">Chapter URL</Label>
+          <Input id="ch-url" placeholder="https://www.webtoons.com/…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </div>
-      </CardContent>
-    </Card>
+        <div className="w-24 space-y-1.5">
+          <Label htmlFor="ch-num">Number</Label>
+          <Input
+            id="ch-num"
+            placeholder="1"
+            type="number"
+            min={1}
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+          />
+        </div>
+        <Button onClick={add} disabled={scraping || !number || !url.trim()}>
+          {scraping ? <Loader2 className="animate-spin" /> : <Plus />}
+          {scraping ? 'Pulling…' : 'Pull and add'}
+        </Button>
+      </div>
+    </div>
   )
 }

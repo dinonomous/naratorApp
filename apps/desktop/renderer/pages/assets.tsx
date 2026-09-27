@@ -18,7 +18,7 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { EmptyState } from '@/components/ui/empty-state'
+import { EmptyState, LoadingState } from '@/components/ui/empty-state'
 import { PageBody, PageHeader } from '@/components/layout/Page'
 import { Pager } from '@/components/ui/pager'
 import {
@@ -124,7 +124,7 @@ export default function AssetsPage() {
   return (
     <>
       <Head>
-        <title>Assets — naratorApp</title>
+        <title>Assets — Narator</title>
       </Head>
 
       <PageHeader
@@ -132,54 +132,52 @@ export default function AssetsPage() {
         description={`${totals.count} file${totals.count === 1 ? '' : 's'} · ${formatBytes(totals.bytes)} on disk · ${totals.imported} imported · ${totals.unused} unused`}
         actions={
           <Button onClick={importFiles} disabled={importing}>
-            {importing ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-            Import
+            {importing ? <Loader2 className="animate-spin" /> : <Upload />}
+            Import files
           </Button>
         }
       />
 
       <PageBody width="wide">
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-0.5 rounded-md border bg-background/60 p-0.5">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-0.5 rounded-full bg-fill p-0.5" role="group" aria-label="File type">
             {KIND_FILTERS.map((f) => (
-              <Button
+              <button
                 key={f.id}
-                size="sm"
-                variant="ghost"
+                type="button"
                 aria-pressed={kind === f.id}
                 onClick={() => setKind(f.id)}
-                className={cn('h-7 px-2.5 text-xs text-muted-foreground', kind === f.id && 'bg-primary/15 text-foreground')}
+                className={cn(
+                  'h-7 rounded-full px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60',
+                  kind === f.id ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                )}
               >
                 {f.label}
-              </Button>
+              </button>
             ))}
           </div>
 
-          <Button
-            size="sm"
-            variant={unusedOnly ? 'secondary' : 'ghost'}
-            className="h-8 text-xs"
+          <button
+            type="button"
+            aria-pressed={unusedOnly}
             onClick={() => setUnusedOnly((v) => !v)}
             title="Files nothing points at — safe to delete, and never swept if you imported them"
+            className={cn(
+              'h-8 rounded-full border px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60',
+              unusedOnly ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+            )}
           >
             Unused only
-          </Button>
+          </button>
 
           <div className="relative ml-auto w-64">
-            <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by name"
-              className="h-8 pl-8 text-xs"
-            />
+            <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name" className="pl-8" />
           </div>
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="size-5 animate-spin text-muted-foreground" />
-          </div>
+          <LoadingState />
         ) : shown.length === 0 ? (
           <EmptyState
             icon={FolderOpen}
@@ -200,7 +198,7 @@ export default function AssetsPage() {
           />
         ) : (
           <>
-          <div className="overflow-hidden rounded-lg border">
+          <div className="overflow-hidden rounded-xl border">
             {shown.map((asset, i) => (
               <AssetRow
                 key={asset.id}
@@ -278,9 +276,14 @@ function AssetRow({
   const Icon = KIND_ICON[asset.kind]
   const [playing, setPlaying] = useState(false)
 
+  // What the file IS reads better than its stored name, which for anything
+  // the pipeline made is a UUID.
+  const title = asset.uses.length === 1 ? asset.uses[0].label : (asset.originalName ?? asset.id)
+  const showName = asset.uses.length === 1 && asset.originalName
+
   return (
-    <div className={cn('flex items-center gap-3 bg-card px-3 py-2', !first && 'border-t')}>
-      <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded border bg-muted/30">
+    <div className={cn('group flex items-center gap-3 bg-card px-3 py-2 transition-colors hover:bg-fill/40', !first && 'border-t')}>
+      <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted">
         {asset.thumbUrl ? (
           // A cached 96px downscale, never the original — see assetThumbUrl.
           <img src={asset.thumbUrl} alt="" className="size-full object-cover" loading="lazy" />
@@ -290,23 +293,34 @@ function AssetRow({
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm" data-selectable>
-            {asset.originalName ?? asset.id}
-          </span>
-          {asset.origin === 'import' ? (
-            <Badge variant="info">imported</Badge>
-          ) : (
-            <Badge variant="outline">generated</Badge>
+        {asset.uses.length === 1 && asset.uses[0].seriesSlug ? (
+          <Link
+            href={
+              asset.uses[0].chapterNumber !== undefined
+                ? `/library/editor?slug=${encodeURIComponent(asset.uses[0].seriesSlug)}&chapter=${asset.uses[0].chapterNumber}`
+                : `/library/series?slug=${encodeURIComponent(asset.uses[0].seriesSlug)}`
+            }
+            className="block truncate font-medium text-primary hover:underline"
+          >
+            {title}
+          </Link>
+        ) : (
+          <p className="truncate font-medium text-primary" data-selectable>
+            {title}
+          </p>
+        )}
+        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+          <span>{formatBytes(asset.size)}</span>
+          <span className="text-faint">·</span>
+          <span>{asset.origin === 'import' ? 'Imported' : 'Made by the pipeline'}</span>
+          {showName && (
+            <>
+              <span className="text-faint">·</span>
+              <span className="truncate font-mono text-[11px] text-faint">{asset.originalName}</span>
+            </>
           )}
-        </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span className="font-mono">{formatBytes(asset.size)}</span>
-          <span>·</span>
-          <span className="font-mono">{asset.mime}</span>
-          {asset.uses.length === 0 ? (
-            <Badge variant="warning">unused</Badge>
-          ) : (
+          {asset.uses.length === 0 && <Badge variant="warning">Unused</Badge>}
+          {asset.uses.length > 1 &&
             asset.uses.map((use, i) =>
               use.seriesSlug ? (
                 <Link
@@ -317,7 +331,7 @@ function AssetRow({
                       : `/library/series?slug=${encodeURIComponent(use.seriesSlug)}`
                   }
                 >
-                  <Badge variant="secondary" className="hover:bg-accent">
+                  <Badge variant="secondary" className="hover:bg-fill-hover">
                     {use.label}
                   </Badge>
                 </Link>
@@ -326,8 +340,7 @@ function AssetRow({
                   {use.label}
                 </Badge>
               ),
-            )
-          )}
+            )}
         </div>
       </div>
 
@@ -337,24 +350,25 @@ function AssetRow({
         ) : (
           // Mounted only when asked for: a page of media elements is most of
           // what made this list heavy.
-          <Button size="sm" variant="ghost" className="h-8 shrink-0 text-xs" onClick={() => setPlaying(true)}>
-            <Music className="size-3.5" />
+          <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setPlaying(true)}>
+            <Music />
             Play
           </Button>
         ))}
 
-      <div className="flex shrink-0 items-center gap-1">
-        <Button size="icon" variant="ghost" className="size-8 text-muted-foreground" title="Save a copy" onClick={onSaveAs}>
+      <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
+        <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" title="Save a copy" aria-label="Save a copy" onClick={onSaveAs}>
           <Download className="size-3.5" />
         </Button>
-        <Button size="icon" variant="ghost" className="size-8 text-muted-foreground" title="Show in folder" onClick={onReveal}>
+        <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" title="Show in folder" aria-label="Show in folder" onClick={onReveal}>
           <FolderOpen className="size-3.5" />
         </Button>
         <Button
           size="icon"
           variant="ghost"
-          className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          className="size-7 text-muted-foreground hover:text-destructive"
           title="Delete"
+          aria-label="Delete"
           onClick={onDelete}
         >
           <Trash2 className="size-3.5" />

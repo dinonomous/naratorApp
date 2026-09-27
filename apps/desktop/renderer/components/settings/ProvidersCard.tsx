@@ -69,7 +69,7 @@ function ProviderRow({ provider, status, onChange }: { provider: Provider; statu
 
   return (
     <div className="flex flex-wrap items-center gap-3 py-3">
-      <div className="w-28 shrink-0 text-sm font-medium">{label}</div>
+      <div className="w-28 shrink-0 font-medium text-primary">{label}</div>
       <StatusBadge status={status} />
       <form
         className="ml-auto flex min-w-0 flex-1 items-center gap-2 sm:max-w-md"
@@ -91,7 +91,7 @@ function ProviderRow({ provider, status, onChange }: { provider: Provider; statu
           {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Save
         </Button>
         {provider === 'gemini' && status.set && (
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={check}>
+          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={check}>
             Check key
           </Button>
         )}
@@ -116,7 +116,7 @@ export function ProvidersCard({ keys, onChange }: { keys: Record<Provider, KeySt
   const unencrypted = PROVIDERS.some((p) => keys[p].set && !keys[p].encrypted)
   return (
     <Card>
-      <CardContent className="divide-y pt-3">
+      <CardContent className="divide-y">
         {PROVIDERS.map((provider) => (
           <ProviderRow key={provider} provider={provider} status={keys[provider]} onChange={onChange} />
         ))}

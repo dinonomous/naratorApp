@@ -6,10 +6,10 @@ import { cn } from '@/lib/utils'
 export type Crumb = { label: string; href?: string }
 
 /**
- * The one header every page uses. Fixed height rhythm (breadcrumb → title →
- * optional tab row) so switching pages doesn't shift the content start line.
- * Not sticky by itself — it sits above `PageBody`, which is the scroll
- * container, so the header stays put for free.
+ * The one header every page uses: breadcrumb, serif title with its actions on
+ * the same row, an optional one-line description, and an optional pill tab
+ * row. It sits above `PageBody`, which is the scroll container, so it stays
+ * put for free.
  */
 export function PageHeader({
   title,
@@ -25,37 +25,31 @@ export function PageHeader({
   tabs?: React.ReactNode
 }) {
   return (
-    <header className="shrink-0 border-b bg-background">
-      <div className="px-6 pb-4 pt-5">
-        {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav aria-label="Breadcrumb" className="mb-2 flex items-center gap-1 text-xs text-muted-foreground">
-            {breadcrumbs.map((crumb, i) => (
-              <span key={`${crumb.label}-${i}`} className="flex items-center gap-1">
-                {i > 0 && <ChevronRight className="size-3" aria-hidden="true" />}
-                {crumb.href ? (
-                  <Link href={crumb.href} className="hover:text-foreground">
-                    {crumb.label}
-                  </Link>
-                ) : (
-                  <span>{crumb.label}</span>
-                )}
-              </span>
-            ))}
-          </nav>
-        )}
+    <header className="shrink-0 border-b px-5 pt-3.5">
+      {breadcrumbs && breadcrumbs.length > 0 && (
+        <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1 text-[12px] text-muted-foreground">
+          {breadcrumbs.map((crumb, i) => (
+            <span key={`${crumb.label}-${i}`} className="flex min-w-0 items-center gap-1">
+              {i > 0 && <ChevronRight className="size-3 shrink-0" aria-hidden="true" />}
+              {crumb.href ? (
+                <Link href={crumb.href} className="truncate hover:text-foreground">
+                  {crumb.label}
+                </Link>
+              ) : (
+                <span className="truncate">{crumb.label}</span>
+              )}
+            </span>
+          ))}
+        </nav>
+      )}
 
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
-            {description && (
-              <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-            )}
-          </div>
-          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-        </div>
+      <div className="flex min-h-8 items-center justify-between gap-4">
+        <h1 className="title-serif min-w-0 truncate text-[20px] leading-tight">{title}</h1>
+        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
+      {description && <p className="mt-0.5 text-[12px] text-muted-foreground">{description}</p>}
 
-      {tabs && <div className="px-6">{tabs}</div>}
+      <div className={tabs ? 'mt-3 pb-2.5' : 'pb-3.5'}>{tabs}</div>
     </header>
   )
 }
@@ -78,21 +72,21 @@ export function PageBody({
   }[width]
 
   return (
-    <div className="flex-1 overflow-y-auto custom-scrollbar">
-      <div className={cn('mx-auto px-6 py-6', maxWidth, className)}>{children}</div>
+    <div className="custom-scrollbar flex-1 overflow-y-auto">
+      <div className={cn('mx-auto px-5 py-5', maxWidth, className)}>{children}</div>
     </div>
   )
 }
 
 /**
- * Underline tab row backed by real routes rather than local state, so each
- * view is linkable, reloadable, and free to grow its own data fetching.
+ * Pill tab row backed by real routes rather than local state, so each view is
+ * linkable, reloadable, and free to grow its own data fetching.
  */
 export function PageTabs({ items }: { items: Array<{ href: string; label: string }> }) {
   const router = useRouter()
 
   return (
-    <nav className="-mb-px flex gap-1 overflow-x-auto" aria-label="Section">
+    <nav className="flex gap-1 overflow-x-auto" aria-label="Section">
       {items.map((item) => {
         // Compare pathnames only — every series tab carries the same `?slug=`.
         const active = router.pathname === item.href.split('?')[0]
@@ -102,11 +96,9 @@ export function PageTabs({ items }: { items: Array<{ href: string; label: string
             href={item.href}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'whitespace-nowrap border-b-2 px-3 py-2.5 text-sm outline-none',
-              'focus-visible:ring-2 focus-visible:ring-ring',
-              active
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground',
+              'flex h-7 items-center whitespace-nowrap rounded-full px-3 text-[13px] outline-none transition-colors',
+              'focus-visible:ring-2 focus-visible:ring-ring/60',
+              active ? 'bg-fill font-medium text-primary' : 'text-muted-foreground hover:bg-fill/60 hover:text-foreground',
             )}
           >
             {item.label}
@@ -130,11 +122,11 @@ export function Section({
   children: React.ReactNode
 }) {
   return (
-    <section className="space-y-3">
+    <section className="space-y-2.5">
       <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="section-label">{title}</h2>
-          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+        <div className="min-w-0">
+          <h2 className="text-[13px] font-semibold text-primary">{title}</h2>
+          {description && <p className="mt-0.5 text-[12px] text-muted-foreground">{description}</p>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
