@@ -72,9 +72,9 @@ jobs:
         with:
           name: narator-${{ matrix.artifact }}
           path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.exe
-            dist/*.blockmap
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.zip
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.blockmap
           if-no-files-found: error
           retention-days: 14

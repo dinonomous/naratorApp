@@ -3,6 +3,8 @@ name: add-pipeline-stage
 description: Add a new pipeline stage or feature module to main/ — the feature-first folder, its tRPC router, its config, and (if it runs per chapter) its STAGE_ORDER entry. Use when adding a stage like vision/narration/tts/music, a new feature folder under main/features/, or a new tRPC sub-router.
 ---
 
+> Paths below are relative to `apps/desktop/` (see the Monorepo section of CLAUDE.md).
+
 # Adding a pipeline stage / feature module
 
 `main/` is feature-first. A feature owns **everything** for one stage: its prompts, its

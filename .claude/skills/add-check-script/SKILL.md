@@ -3,6 +3,8 @@ name: add-check-script
 description: Write a checks/*.check.ts assert script — this repo's test convention. Use when adding or fixing a test, when logic needs pinning, or when about to reach for Jest/Vitest (there is none here).
 ---
 
+> Paths below are relative to `apps/desktop/` (see the Monorepo section of CLAUDE.md).
+
 # Writing a `checks/*.check.ts`
 
 This repo has **no test framework**. Tests are standalone assert scripts in `checks/` at the

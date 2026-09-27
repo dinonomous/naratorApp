@@ -1,6 +1,6 @@
 # dependencies
 node_modules
-/renderer/node_modules
+/apps/desktop/renderer/node_modules
 
 # logs
 *.log
@@ -10,15 +10,15 @@ yarn-error.log*
 
 # next.js & nextron
 .next
-/renderer/.next
+/apps/desktop/renderer/.next
 *.tsbuildinfo
 # The ROOT next-env.d.ts is a leftover from running `next build` at the repo
 # root (see the stale-.next gotcha in CLAUDE.md) — nothing includes it.
 # renderer/next-env.d.ts is deliberately NOT ignored: renderer/tsconfig.json
 # lists it in `include`, so without it in the repo `pnpm typecheck` in CI runs
 # without Next's ambient types. Next's own convention is to commit it.
-/next-env.d.ts
-!renderer/next-env.d.ts
+/apps/desktop/next-env.d.ts
+!apps/desktop/renderer/next-env.d.ts
 
 # local sqlite databases (the real db lives in the OS userData dir)
 *.db
@@ -26,9 +26,9 @@ yarn-error.log*
 *.db-wal
 
 # build & distribution
-/app
-/dist
-/out
+/apps/desktop/app
+/apps/desktop/dist
+/apps/desktop/out
 *.exe
 *.dmg
 *.AppImage
@@ -50,8 +50,8 @@ Thumbs.db
 
 # Electron-builder specific
 # Some configurations use /dist_electron or /build
-/dist_electron
-/build
+/apps/desktop/dist_electron
+/apps/desktop/build
 
 # Tailwind CSS v4 Cache
 # Tailwind v4 has an internal cache for its new high-performance engine
@@ -69,19 +69,19 @@ Thumbs.db
 # Local CV models: 708MB, fetched by cv-character-id/fetchModels.js +
 # exportDetector.py. The two older models here are tracked for historical
 # reasons; do not add more binaries of this size to the repo.
-resources/models/vision_model.onnx
-resources/models/anime-face-detector.onnx
+apps/desktop/resources/models/vision_model.onnx
+apps/desktop/resources/models/anime-face-detector.onnx
 
 # generated debug artifacts
-cv-character-id/samples/
-eval-out/
+apps/desktop/cv-character-id/samples/
+apps/desktop/eval-out/
 
 # YOLO/CLIP training env — see training/README.md. The venv and datasets are
 # regenerable (requirements.txt + export_panels.py) and datasets/ alone runs
 # into gigabytes of exported chapter-window crops.
-training/.venv/
-training/datasets/
-training/runs/
+apps/desktop/training/.venv/
+apps/desktop/training/datasets/
+apps/desktop/training/runs/
 
 # Claude Code local overrides (settings.json and .mcp.json ARE committed)
 .claude/settings.local.json

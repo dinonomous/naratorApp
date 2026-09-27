@@ -19,13 +19,13 @@ cross-compiles; that is what the matrix is for.
 
 ### Git LFS is load-bearing
 
-The ONNX models in `resources/models` are LFS objects. `actions/checkout` must
+The ONNX models in `apps/desktop/resources/models` are LFS objects. `actions/checkout` must
 have `lfs: true` or the build packages **133-byte pointer files** as the models.
 Nothing fails at build time — the app installs, launches, and then dies on the
 first inference with a model-parse error.
 
 Worth knowing this happens locally too: a clone without LFS smudge leaves the
-same pointers on disk. Check with `head -c 40 resources/models/best.onnx` — if
+same pointers on disk. Check with `head -c 40 apps/desktop/resources/models/best.onnx` — if
 it says `version https://git-lfs...`, run `git lfs pull`.
 
 ### Two models are not in the repo at all

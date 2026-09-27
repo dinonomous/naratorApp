@@ -4,6 +4,24 @@ Guidance for working in this repo. This is a **Nextron** desktop app: Next.js + 
 with a Node backend that lives in the **Electron main process** (intended to host agents /
 LangChain and other logic). SQLite persistence via better-sqlite3 + Drizzle ORM.
 
+## Monorepo
+
+This is a **pnpm workspace** (`pnpm-workspace.yaml`: `apps/*`, `packages/*`). The desktop
+app below lives in **`apps/desktop/`** — every path in the rest of this file (`main/`,
+`renderer/`, `checks/`, `drizzle/`, `resources/`, `dist/`, …) is relative to that folder.
+New backends go in `apps/<name>/`; code shared between apps goes in `packages/<name>/`.
+
+- Root scripts (`pnpm dev|build|typecheck|lint|check|db:generate`) delegate to
+  `apps/desktop`; run other apps with `pnpm -C apps/<name> <script>`.
+- `pnpm.onlyBuiltDependencies`/`overrides` live in the ROOT `package.json` — pnpm ignores
+  them in a workspace package. One lockfile, at the root.
+- `.npmrc` sets `node-linker=hoisted`. electron-builder 24 can't follow pnpm's symlinked
+  store out of a workspace package: the packaged app died with `Cannot find module
+  'clean-stack'`. Hoisting in turn means electron-builder can't find Electron's version in
+  `apps/desktop/node_modules`, so `electron` is pinned EXACTLY (no `^`) in its package.json.
+- The app's `package.json` name stays `my-nextron-app` on purpose: Electron derives the
+  userData dir (app.db, storage/) from it, so renaming it orphans existing data.
+
 ## Stack
 
 | Layer      | Tech                                        |

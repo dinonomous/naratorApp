@@ -24,7 +24,7 @@ pnpm dev       # start renderer + Electron with hot reload
 Other scripts:
 
 ```bash
-pnpm build      # package the app with electron-builder (output in dist/)
+pnpm build      # package the app with electron-builder (output in apps/desktop/dist/)
 pnpm typecheck  # type-check both the main process and the renderer
 ```
 

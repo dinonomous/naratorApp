@@ -10,7 +10,7 @@
       "request": "attach",
       "port": 9292,
       "skipFiles": ["<node_internals>/**"],
-      "localRoot": "${workspaceFolder}",
+      "localRoot": "${workspaceFolder}/apps/desktop",
       "sourceMaps": true
     },
     {
@@ -19,7 +19,7 @@
       "request": "attach",
       "port": 5858,
       "urlFilter": "http://localhost:*",
-      "webRoot": "${workspaceFolder}/renderer",
+      "webRoot": "${workspaceFolder}/apps/desktop/renderer",
       "sourceMaps": true
     }
   ],

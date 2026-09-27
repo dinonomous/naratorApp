@@ -8,7 +8,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"${f#$PWD/}\" in app/*|dist/*|renderer/.next/*|drizzle/0*|drizzle/meta/*) echo \"$f is generated — do not hand-edit (see CLAUDE.md Gotchas). For drizzle/, edit main/shared/db/schema.ts and run pnpm db:generate.\" >&2; exit 2;; esac",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"${f#$PWD/}\" in apps/desktop/app/*|apps/desktop/dist/*|apps/desktop/renderer/.next/*|apps/desktop/drizzle/0*|apps/desktop/drizzle/meta/*) echo \"$f is generated — do not hand-edit (see CLAUDE.md Gotchas). For drizzle/, edit apps/desktop/main/shared/db/schema.ts and run pnpm db:generate.\" >&2; exit 2;; esac",
             "statusMessage": "Checking for generated paths"
           }
         ]
@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"$f\" in *.ts|*.tsx) case \"${f#$PWD/}\" in main/*|renderer/*) pnpm typecheck 2>&1 || exit 2;; esac;; esac",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"$f\" in *.ts|*.tsx) case \"${f#$PWD/}\" in apps/desktop/main/*|apps/desktop/renderer/*) pnpm typecheck 2>&1 || exit 2;; esac;; esac",
             "asyncRewake": true,
             "timeout": 180,
             "rewakeSummary": "pnpm typecheck failed",
