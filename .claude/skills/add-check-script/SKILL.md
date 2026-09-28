@@ -1,19 +1,19 @@
 ---
 name: add-check-script
-description: Write a checks/*.check.ts assert script — this repo's test convention. Use when adding or fixing a test, when logic needs pinning, or when about to reach for Jest/Vitest (there is none here).
+description: Write a tools/checks/*.check.ts assert script — this repo's test convention. Use when adding or fixing a test, when logic needs pinning, or when about to reach for Jest/Vitest (there is none here).
 ---
 
 > Paths below are relative to `apps/desktop/` (see the Monorepo section of CLAUDE.md).
 
-# Writing a `checks/*.check.ts`
+# Writing a `tools/checks/*.check.ts`
 
-This repo has **no test framework**. Tests are standalone assert scripts in `checks/` at the
+This repo has **no test framework**. Tests are standalone assert scripts in `tools/checks/` at the
 repo root, compiled by plain `tsc` and run under plain `node` via `pnpm check`. Do not add
 Jest, Vitest, or any runner — the constraint is the point.
 
 ## Hard constraints (all enforced by `pnpm check` failing)
 
-- **Lives in `checks/`**, not beside the code it tests.
+- **Lives in `tools/checks/`**, not beside the code it tests.
 - **Imports by relative path**: `import { planMusic } from '../main/features/music/musicPlan'`.
   **Never `~/`** — there is no bundler here to resolve the alias.
 - **Everything it transitively reaches must resolve without a bundler**, and must not touch
@@ -21,7 +21,7 @@ Jest, Vitest, or any runner — the constraint is the point.
   `./connection` (types only) and never from `./index` (which calls `app.getPath()` at module load).
   If your import chain drags in `electron`, the fix is usually upstream: split the pure part out.
 - **`import assert from 'node:assert/strict'`** — that's the whole framework.
-- The DB exception: `checks/db.check.ts` points the **real** repositories at an in-memory
+- The DB exception: `tools/checks/db.check.ts` points the **real** repositories at an in-memory
   better-sqlite3 and tests the actual SQL. Follow that file if you need DB coverage.
 
 ## Shape
@@ -48,5 +48,5 @@ Trivial one-liners need no check. One runnable check per piece of non-trivial lo
 pnpm check
 ```
 
-Compiles `checks/tsconfig.json` to `node_modules/.cache/checks/` and runs every `*.check.js`,
+Compiles `tools/checks/tsconfig.json` to `node_modules/.cache/checks/` and runs every `*.check.js`,
 stopping at the first failure.

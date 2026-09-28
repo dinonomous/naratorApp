@@ -12,7 +12,7 @@ import { buildCompressionPrompt } from './prompts/compression'
  * storyState/chapterSummaries repositories.
  */
 
-const CHAPTER_SUMMARY_TYPE = 'story'
+const CHAPTER_SUMMARY_TYPE = chapterSummariesRepo.STORY_SUMMARY
 
 /**
  * Formats character bios for the narration prompt's "## Known Characters"

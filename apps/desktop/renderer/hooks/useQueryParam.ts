@@ -24,5 +24,7 @@ export function useQueryParam(name: string): string | undefined {
 
   const fromRouter = router.query[name]
   if (typeof fromRouter === 'string') return fromRouter
-  return fallback
+  // Once the router has parsed the URL it is the truth: a param a shallow
+  // replace removed must read as gone, not as the value the page loaded with.
+  return router.isReady ? undefined : fallback
 }

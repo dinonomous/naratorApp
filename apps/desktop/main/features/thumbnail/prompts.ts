@@ -86,7 +86,7 @@ export function parsePanelRef(
  * digest for a 60-panel chapter is its opening 12 panels — the setup, never
  * the climax, which is the exact thing the hook pick is looking for.
  */
-function spread<T>(items: T[], k: number): T[] {
+export function spread<T>(items: T[], k: number): T[] {
   if (items.length <= k || k <= 0) return items
   const step = (items.length - 1) / (k - 1)
   return Array.from({ length: k }, (_, i) => items[Math.round(i * step)])
@@ -229,6 +229,86 @@ Work in this order — do not skip the first step:
 Pick the peak of THIS span specifically. If two chapters here both have a big moment, take the
 bigger one — do not average them into something generic that would fit any chapter of any series.`
 
+/** Plain chunker — the shortlist's map step. */
+export function windows<T>(items: T[], size: number): T[][] {
+  const n = Math.max(1, Math.floor(size))
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += n) out.push(items.slice(i, i + n))
+  return out
+}
+
+/**
+ * The creator's own words for this thumbnail, saved on the range (or the
+ * series, for the cover). One block, three consumers, each with its own `rule`
+ * saying how much weight it gets there. Empty in → empty out, so a thumbnail
+ * with no direction gets byte-identical prompts to before this existed.
+ */
+export function userDirectionBlock(userPrompt: string, rule: string): string {
+  const text = truncate(userPrompt, 1000)
+  if (!text) return ''
+  return `=== CREATOR'S DIRECTION ===
+The person making this video wrote:
+"""
+${text}
+"""
+${rule}`
+}
+
+const HOOK_DIRECTION_RULE = `If this direction names or describes a moment that is in the chapters below, that moment IS the
+hook — build the beats and panelRefs around it. If it asks for something these chapters do not
+contain, ignore that part and pick the peak as usual. Otherwise weigh it above your own ranking.`
+
+/** The hook pick's full prompt. With no direction this is exactly what it always was. */
+export function buildHookPickPrompt(digest: string, userPrompt = ''): string {
+  const direction = userDirectionBlock(userPrompt, HOOK_DIRECTION_RULE)
+  return `${PICK_HOOK_INSTRUCTIONS}${direction ? `\n\n${direction}` : ''}\n\n--- CHAPTERS ---\n\n${digest}`
+}
+
+/**
+ * The shortlist round's answer. `chapter` is the number exactly as listed;
+ * anything outside the window it was asked about is dropped by the caller.
+ * `moment` is logged, never used downstream — the hook pick re-reads the real
+ * panels of every chapter that survives, so a lossy one-liner here can't leak
+ * into what the thumbnail shows.
+ */
+export const ShortlistSchema = z.object({
+  picks: z.array(z.object({ chapter: z.number(), moment: z.string().default('') })),
+})
+
+export interface ChapterSummaryText {
+  chapterNumber: number
+  text: string
+}
+
+const SHORTLIST_DIRECTION_RULE = `If a chapter below contains what this direction names or describes, it MUST be one of your picks.`
+
+/**
+ * One window of a range too big for the hook pick to read panel by panel. The
+ * model sees each chapter's stored 3-5 sentence story summary and keeps the few
+ * whose biggest moment would sell the video. The rubric is the hook pick's, so
+ * the funnel and the final choice rank by the same idea of "biggest".
+ */
+export function buildShortlistPrompt(summaries: ChapterSummaryText[], keep: number, userPrompt = ''): string {
+  const direction = userDirectionBlock(userPrompt, SHORTLIST_DIRECTION_RULE)
+  const listing = summaries.map((s) => `Chapter ${s.chapterNumber}: ${truncate(s.text, 700)}`).join('\n\n')
+  return `You are shortlisting chapters for a YouTube recap thumbnail. The video covers a long run of
+chapters; below is a short summary of some of them. Pick the ${keep} chapter(s) whose single
+biggest moment would make the strongest thumbnail — a reveal, a reversal, a betrayal, a death, a
+power awakening, the moment a relationship breaks or lands.
+
+- Weigh irreversible physical stakes highest: someone is shot, dies, is taken, is exposed.
+- Frequency is not weight: a thread mentioned in every chapter loses to one bullet.
+- The list is in story order. Do not favour the chapters nearest the end of it.
+
+Return picks: up to ${keep} entries, strongest first. "chapter" is the chapter number exactly as
+listed below — no others. "moment" is one line naming that chapter's moment concretely: WHO does
+WHAT to WHOM.
+${direction ? `\n${direction}\n` : ''}
+--- CHAPTER SUMMARIES ---
+
+${listing}`
+}
+
 const SAFETY_LIMITS = `Hard limits, regardless of what the chapters contain:
 - No exposed nudity, no sexual acts, nothing explicit. Tension and anticipation only.
 - No character who reads as a minor in any romantic or suggestive framing.
@@ -250,7 +330,16 @@ export function buildImagePromptInstructions(
   hook: string,
   beats: string[],
   titleText: string,
+  userPrompt = '',
 ): string {
+  // Before SAFETY_LIMITS on purpose: the last word the writer reads is the
+  // hard limits, so a direction can shape the picture but never lift them.
+  const direction = userDirectionBlock(
+    userPrompt,
+    `Follow it for what is shown and how it looks — composition, colour, mood, who is in frame. The
+ANATOMY rules above and the hard limits below win over it wherever they conflict.`,
+  )
+
   const titleBlock = titleText.trim()
     ? `TEXT: the image MUST contain the words "${titleText.trim().toUpperCase()}" rendered large and
 BOLD — heavy comic display lettering, thick contrasting outline, legible at thumbnail size. Put
@@ -355,7 +444,7 @@ this explicitly in your prompt rather than assuming it:
 
 ${titleBlock}
 
-${SAFETY_LIMITS}
+${direction ? `${direction}\n\n` : ''}${SAFETY_LIMITS}
 
 Write it as flowing prompt prose of concrete visual nouns — who is where, wearing exactly what,
 doing what, lit how, against what — following the depth order above. No story exposition, no

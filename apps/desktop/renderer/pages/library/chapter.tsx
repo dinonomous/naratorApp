@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
-import { Crop, Download, Images, Loader2, PanelLeftClose, PanelLeftOpen, Scissors } from 'lucide-react'
+import { useRouter } from 'next/router'
+import { Clapperboard, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { EmptyState, LoadingState, Skeleton } from '@/components/ui/empty-state'
+import { EmptyState, Skeleton } from '@/components/ui/empty-state'
 import { PanelCard } from '@/components/PanelCard'
 import { ChapterHeader } from '@/components/chapter/ChapterHeader'
 import { PipelineSidebar } from '@/components/chapter/PipelineSidebar'
-import { RawImageBboxCanvas } from '@/components/chapter/RawImageBboxCanvas'
+import { StagePane } from '@/components/chapter/StagePane'
+import { ChunkView } from '@/components/chapter/ChunkView'
 import { FaceGroupsSection } from '@/components/chapter/FaceGroupsSection'
-import { FramingEditor } from '@/components/chapter/FramingEditor'
+import { NarrationView } from '@/components/chapter/NarrationView'
 import { useChapter } from '@/hooks/useChapter'
 import { useChapters } from '@/hooks/useChapters'
 import { usePanels } from '@/hooks/usePanels'
@@ -20,19 +22,26 @@ import { usePipelineRun, type ChapterStage } from '@/hooks/usePipelineRun'
 import { useQueryParam } from '@/hooks/useQueryParam'
 import { chapterState } from '@/lib/stages'
 import { getTrpc } from '@/lib/trpc'
+import { cn } from '@/lib/utils'
+
+/** The stages with a view of their own; the rest are only rows in the pipeline. */
+const VIEWS = new Set<string>(['chunk', 'castId', 'narration', 'video'])
 
 /**
- * Chapter workspace: the raw page with editable panel boxes (while there is
- * correcting to do), the faces waiting for a name (while there are any), the
- * panel gallery with its narration, and the pipeline rail. Each pane scrolls
- * independently — the page never does.
+ * Chapter workspace: the pipeline, and at most one stage's view beside it.
  *
- * The canvas hides itself once chunking has produced panels. It exists to
- * CORRECT panel boxes, which is a job with an end; the toolbar brings it back.
+ * With nothing open the pipeline sits alone in the middle of the page.
+ * Clicking a stage that has a view slides the view in from the left and moves
+ * the pipeline to the right edge; clicking it again (or the view's close)
+ * hands the page back. Which view is open lives in `?stage=`, so it survives
+ * a reload and the trip to the video editor and back.
  */
 export default function ChapterWorkspacePage() {
+  const router = useRouter()
   const slug = useQueryParam('slug')
   const chapterParam = useQueryParam('chapter')
+  const stageParam = useQueryParam('stage')
+  const view = stageParam && VIEWS.has(stageParam) ? (stageParam as ChapterStage) : null
   const chapterNumber = chapterParam !== undefined ? Number(chapterParam) : undefined
 
   const { chapter, loading: chapterLoading, notFound, refetch: refetchChapter } = useChapter(
@@ -50,10 +59,26 @@ export default function ChapterWorkspacePage() {
   const [castStale, setCastStale] = useState(false)
   const [clearSummary, setClearSummary] = useState(true)
   const [clearRecentChunks, setClearRecentChunks] = useState(false)
-  /** null = follow the default (open until panels exist); a boolean pins it. */
-  const [canvasPinned, setCanvasPinned] = useState<boolean | null>(null)
-  const [framingOpen, setFramingOpen] = useState(false)
   const [pulling, setPulling] = useState(false)
+  /** The panel a face group's link points at, shown beside the groups. */
+  const [previewPanelId, setPreviewPanelId] = useState<number | null>(null)
+
+  // Prev/next chapter keeps this page mounted, so what belongs to one chapter
+  // has to be dropped by hand — or chapter 36's notices follow you to 37.
+  useEffect(() => {
+    setVideoStale(false)
+    setCastStale(false)
+    setPreviewPanelId(null)
+  }, [chapter?.id])
+
+  // Built from location.search, not router.query: under static export the
+  // query starts empty, and spreading it would drop slug and chapter.
+  const setView = (next: ChapterStage | null) => {
+    const params = new URLSearchParams(window.location.search)
+    if (next) params.set('stage', next)
+    else params.delete('stage')
+    void router.replace(`${router.pathname}?${params}`, undefined, { shallow: true })
+  }
 
   const pipeline = usePipelineRun(slug ?? '', chapterNumber ?? 0, {
     onComplete: () => {
@@ -118,10 +143,7 @@ export default function ChapterWorkspacePage() {
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-5 w-24" />
         </div>
-        <div className="flex min-h-0 flex-1 gap-1.5 p-1.5">
-          <div className="flex-1 rounded-xl border p-3">
-            <LoadingState shape="cards" count={4} />
-          </div>
+        <div className="flex min-h-0 flex-1 justify-center p-1.5">
           <Skeleton className="w-[clamp(260px,24vw,300px)] rounded-xl" />
         </div>
       </>
@@ -147,13 +169,131 @@ export default function ChapterWorkspacePage() {
   // Only chapters with a raw image are navigable — the workspace has nothing
   // to show for a merely-registered one.
   const openable = new Set(chapters.filter((c) => c.rawImageUrl).map((c) => c.chapterNumber))
-  const chunking = pipeline.stages.find((s) => s.stage === 'chunk')?.status === 'running'
   const audioReady = pipeline.stages.find((s) => s.stage === 'tts')?.status === 'done'
-  const showCanvas = canvasPinned ?? panels.length === 0
   const state = chapterState(Object.fromEntries(pipeline.stages.map((s) => [s.stage, s.status])), {
     hasImage: Boolean(chapter?.rawImageUrl),
     complete: chapter?.status === 'complete',
   })
+  const previewPanel = panels.find((p) => p.id === previewPanelId)
+  const close = () => setView(null)
+
+  const notices: { message: string; action: string; onAction: () => void }[] = []
+  if (castStale) {
+    notices.push({
+      message: 'Character names changed — vision and narration still hold the old names.',
+      action: 'Re-run from Cast ID',
+      onAction: () => runFromStage('castId'),
+    })
+  }
+  if (videoStale && audioReady) {
+    notices.push({
+      message: 'Narration changed — the rendered video is out of date.',
+      action: 'Re-run video',
+      onAction: () => runFromStage('video'),
+    })
+  }
+
+  const renderView = (stage: ChapterStage) => {
+    switch (stage) {
+      case 'chunk':
+        return (
+          <ChunkView
+            chapter={chapter}
+            panels={panels}
+            characters={characters}
+            onPanelsChanged={refetchPanels}
+            onClose={close}
+          />
+        )
+      case 'castId':
+        return (
+          <FaceGroupsSection
+            chapterId={chapter?.id}
+            characters={characters}
+            panels={panels}
+            onResolved={async () => {
+              setCastStale(true)
+              await Promise.all([refetchPanels(), refetchCharacters()])
+            }}
+            onPanelClick={setPreviewPanelId}
+            activePanelId={previewPanelId}
+            onClose={close}
+            aside={
+              previewPanel && (
+                <aside
+                  key={previewPanel.id}
+                  className="custom-scrollbar w-[clamp(18rem,34%,30rem)] shrink-0 overflow-y-auto border-l p-3 animate-in fade-in duration-200"
+                >
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="section-label">Panel {previewPanel.panelIndex}</h3>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7"
+                      onClick={() => setPreviewPanelId(null)}
+                      aria-label="Close panel"
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                  <PanelCard
+                    key={previewPanel.id}
+                    panel={previewPanel}
+                    characters={characters}
+                    onDeleted={() => {
+                      setPreviewPanelId(null)
+                      refetchPanels()
+                    }}
+                    onFaceAssigned={async () => {
+                      setCastStale(true)
+                      await Promise.all([refetchPanels(), refetchCharacters()])
+                    }}
+                  />
+                </aside>
+              )
+            }
+          />
+        )
+      case 'narration':
+        return (
+          <NarrationView
+            seriesSlug={slug}
+            chapterNumber={chapterNumber}
+            summary={chapter?.summary}
+            panels={panels}
+            onNarrationSaved={async () => {
+              setVideoStale(true)
+              await refetchPanels()
+            }}
+            onClose={close}
+          />
+        )
+      case 'video':
+        return (
+          <StagePane stage="video" onClose={close}>
+            {chapter?.videoUrl ? (
+              <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+                <video
+                  src={chapter.videoUrl}
+                  controls
+                  preload="metadata"
+                  className="max-h-full max-w-full rounded-lg bg-black"
+                />
+              </div>
+            ) : (
+              <EmptyState
+                icon={Clapperboard}
+                title="No video yet"
+                description="The chapter video is rendered once every line has been voiced."
+                className="m-3 flex-1"
+              />
+            )}
+          </StagePane>
+        )
+      default:
+        return null
+    }
+  }
 
   return (
     <>
@@ -171,127 +311,19 @@ export default function ChapterWorkspacePage() {
         hasNext={openable.has(chapterNumber + 1)}
       />
 
+      {/* Three columns: the view, the pipeline, and a spacer. With no view the
+          spacer grows as much as the view's column, which centres the
+          pipeline; opening one collapses the spacer, and the flex-grow
+          transition slides the pipeline to the right edge. */}
       <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden p-1.5">
-        {chapter?.rawImageUrl && showCanvas && (
-          <aside className="w-[clamp(20rem,26%,32rem)] shrink-0">
-            <RawImageBboxCanvas
-              imageUrl={chapter.rawImageUrl}
-              chapterId={chapter.id}
-              panels={panels}
-              characters={characters}
-              onPanelsChanged={refetchPanels}
-            />
-          </aside>
-        )}
-
-        <FaceGroupsSection
-          chapterId={chapter?.id}
-          characters={characters}
-          onResolved={async () => {
-            setCastStale(true)
-            await Promise.all([refetchPanels(), refetchCharacters()])
-          }}
-          onPanelClick={(panelId) =>
-            document.getElementById(`panel-${panelId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-          }
-        />
-
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
-          <div className="flex h-10 shrink-0 items-center gap-1 overflow-hidden whitespace-nowrap border-b px-3">
-            <h2 className="section-label mr-2 shrink-0 whitespace-nowrap">Panels {panels.length > 0 && `· ${panels.length}`}</h2>
-            {chapter?.rawImageUrl && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setCanvasPinned(!showCanvas)}
-                title="The raw page with editable panel boxes"
-              >
-                {showCanvas ? <PanelLeftClose /> : <PanelLeftOpen />}
-                {showCanvas ? 'Hide boxes' : 'Edit boxes'}
-              </Button>
-            )}
-            {panels.length > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setFramingOpen(true)}
-                title="Draw the video-framing rect inside each panel"
-              >
-                <Crop />
-                Frame for video
-              </Button>
-            )}
-          </div>
-
-          {castStale && (
-            <Notice
-              message="Character names changed — vision and narration still hold the old names."
-              action="Re-run from Cast ID"
-              onAction={() => runFromStage('castId')}
-            />
+        <div className="min-w-0 flex-1 basis-0">
+          {view && (
+            <div key={view} className="h-full animate-in fade-in slide-in-from-left-8 duration-300">
+              {/* Every view reads panels; without this they'd flash "nothing yet". */}
+              {panelsLoading && panels.length === 0 ? <Skeleton className="h-full rounded-xl" /> : renderView(view)}
+            </div>
           )}
-          {videoStale && audioReady && (
-            <Notice
-              message="Narration changed — the rendered video is out of date."
-              action="Re-run video"
-              onAction={() => runFromStage('video')}
-            />
-          )}
-
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
-            {panelsLoading ? (
-              <LoadingState shape="cards" count={4} />
-            ) : panels.length === 0 ? (
-              <EmptyState
-                icon={Images}
-                title={chapter?.rawImageUrl ? 'No panels yet' : 'This chapter has no image yet'}
-                description={
-                  chapter?.rawImageUrl
-                    ? 'Chunking finds every panel on the page. You can correct any box afterwards.'
-                    : chapter?.sourceUrl
-                      ? 'Pull it from its source to start working on it.'
-                      : 'It has no source URL. Add it by URL from the series’ Chapters tab.'
-                }
-                action={
-                  chapter?.rawImageUrl ? (
-                    <Button onClick={() => runFromStage('chunk')} disabled={chunking}>
-                      {chunking ? <Loader2 className="animate-spin" /> : <Scissors />}
-                      Detect panels
-                    </Button>
-                  ) : (
-                    chapter?.sourceUrl && (
-                      <Button onClick={pullImage} disabled={pulling}>
-                        {pulling ? <Loader2 className="animate-spin" /> : <Download />}
-                        {pulling ? 'Pulling…' : 'Pull chapter image'}
-                      </Button>
-                    )
-                  )
-                }
-              />
-            ) : (
-              <div className="columns-[17rem] gap-3">
-                {panels.map((p) => (
-                  <PanelCard
-                    key={p.id}
-                    panel={p}
-                    seriesSlug={slug}
-                    chapterNumber={chapterNumber}
-                    characters={characters}
-                    onDeleted={() => refetchPanels()}
-                    onNarrationSaved={async () => {
-                      setVideoStale(true)
-                      await refetchPanels()
-                    }}
-                    onFaceAssigned={async () => {
-                      setCastStale(true)
-                      await Promise.all([refetchPanels(), refetchCharacters()])
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
+        </div>
 
         <PipelineSidebar
           chapter={chapter}
@@ -306,24 +338,20 @@ export default function ChapterWorkspacePage() {
           onResetPipeline={resetPipeline}
           onPull={pullImage}
           pulling={pulling}
+          selected={view}
+          onSelect={{
+            canSelect: (stage) => VIEWS.has(stage),
+            select: (stage) => setView(stage === view ? null : stage),
+          }}
+          notices={notices}
+          wide={!view}
+        />
+
+        <div
+          aria-hidden="true"
+          className={cn('-ml-1.5 basis-0 transition-[flex-grow] duration-300 ease-out', view ? 'grow-0' : 'grow')}
         />
       </div>
-
-      {framingOpen && (
-        <FramingEditor panels={panels} onClose={() => setFramingOpen(false)} onSaved={refetchPanels} />
-      )}
     </>
-  )
-}
-
-/** Something the user changed has made a later stage's output stale. */
-function Notice({ message, action, onAction }: { message: string; action: string; onAction: () => void }) {
-  return (
-    <div className="flex shrink-0 items-center gap-3 border-b bg-warning/8 px-3 py-2 text-[12px] font-medium text-warning">
-      <span className="min-w-0 flex-1">{message}</span>
-      <Button size="sm" variant="secondary" onClick={onAction}>
-        {action}
-      </Button>
-    </div>
   )
 }

@@ -9,10 +9,10 @@ import type { RouterOutputs } from '@/lib/trpcTypes'
 type FaceGroup = RouterOutputs['characters']['groups']['list'][number]
 type CastMember = RouterOutputs['characters']['list'][number]
 
-/** Face thumbnails shown before the row scrolls. */
-const VISIBLE_FACES = 8
+/** Face thumbnails shown before the rest collapse into a "+N". */
+const VISIBLE_FACES = 14
 /** Solo-panel lines quoted under the thumbnails — enough to name someone, not a wall. */
-const CONTEXT_LINES = 2
+const CONTEXT_LINES = 3
 
 /**
  * One identity to resolve: its faces, where they appear, and what the story
@@ -30,6 +30,7 @@ export function FaceGroupCard({
   onReopen,
   onRegroup,
   onPanelClick,
+  activePanelId,
 }: {
   group: FaceGroup
   characters: CastMember[]
@@ -39,46 +40,88 @@ export function FaceGroupCard({
   onReopen: () => void
   onRegroup: () => void
   onPanelClick: (panelId: number) => void
+  /** The panel open beside the groups, marked wherever this group points at it. */
+  activePanelId?: number | null
 }) {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
 
   const context = group.appearances.filter((a) => a.solo && (a.narration || a.scene)).slice(0, CONTEXT_LINES)
   const lead = group.appearances[0]
 
+  const actions =
+    group.status === 'ignored' ? (
+      <Button size="sm" variant="secondary" disabled={busy} onClick={onReopen}>
+        <Undo2 />
+        Put it back
+      </Button>
+    ) : (
+      <>
+        {group.faceCount > 1 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={onRegroup}
+            title="Re-cluster this chapter — the groups are drawn again from the cached vectors"
+          >
+            <Scissors />
+            Split
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" disabled={busy} onClick={onIgnore}>
+          <EyeOff />
+          Ignore
+        </Button>
+        <Button size="sm" disabled={busy} onClick={(e) => setMenuAt({ x: e.clientX, y: e.clientY })}>
+          {busy ? <Loader2 className="animate-spin" /> : <UserRoundCheck />}
+          Name
+        </Button>
+      </>
+    )
+
   return (
     <div
       className={cn(
-        'rounded-lg border p-2.5',
+        'rounded-xl border bg-card p-3 transition-[border-color,box-shadow] duration-200 hover:border-foreground/15 hover:shadow-sm',
         group.status === 'named' && 'border-success/40 bg-success/5',
-        group.status === 'ignored' && 'opacity-50',
+        group.status === 'ignored' && 'opacity-60 hover:opacity-100',
       )}
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-[13px] font-medium text-primary">
+      {/* Who, how often, and what to do about it — one row, so the faces get the height. */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="min-w-0 flex-1 text-[13px] font-medium text-primary">
           {group.castMemberName ?? `${group.faceCount} face${group.faceCount === 1 ? '' : 's'}`}
           <span className="ml-2 font-normal text-muted-foreground">
             {group.appearances.length} panel{group.appearances.length === 1 ? '' : 's'}
             {group.hasSoloPanel ? '' : ' · no solo panel'}
+            {group.status !== 'unresolved' && ` · ${group.status}`}
           </span>
         </p>
-        {group.status !== 'unresolved' && (
-          <span className="text-[11px] text-muted-foreground">{group.status}</span>
-        )}
+        <div className="flex items-center gap-1">{actions}</div>
       </div>
 
-      <div className="custom-scrollbar mb-2 flex gap-1.5 overflow-x-auto pb-1">
+      <div className="mb-3 flex flex-wrap gap-1.5">
         {group.appearances.slice(0, VISIBLE_FACES).map((a) => (
-          <button key={a.faceId} type="button" onClick={() => onPanelClick(a.panelId)} title={`Panel ${a.panelIndex}`}>
+          <button
+            key={a.faceId}
+            type="button"
+            onClick={() => onPanelClick(a.panelId)}
+            title={`Panel ${a.panelIndex}`}
+            className={cn(
+              'rounded-md outline-none transition-transform duration-150 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring/60',
+              a.panelId === activePanelId && 'ring-2 ring-ring ring-offset-1 ring-offset-card',
+            )}
+          >
             <CropPreview
               imageUrl={a.imageUrl}
               box={a.box}
               natSize={{ w: a.panelWidth, h: a.panelHeight }}
-              size={56}
+              size={64}
             />
           </button>
         ))}
         {group.appearances.length > VISIBLE_FACES && (
-          <div className="flex size-14 shrink-0 items-center justify-center rounded-md border text-[11px] text-muted-foreground">
+          <div className="flex size-16 shrink-0 items-center justify-center rounded-md border text-[11px] text-muted-foreground">
             +{group.appearances.length - VISIBLE_FACES}
           </div>
         )}
@@ -91,7 +134,11 @@ export function FaceGroupCard({
             {i > 0 && ', '}
             <button
               type="button"
-              className={cn('hover:underline', a.solo && 'font-semibold text-foreground')}
+              className={cn(
+                'rounded-sm hover:text-foreground hover:underline',
+                a.solo && 'font-semibold text-foreground',
+                a.panelId === activePanelId && 'bg-fill px-1 text-foreground',
+              )}
               onClick={() => onPanelClick(a.panelId)}
             >
               {a.panelIndex}
@@ -101,51 +148,23 @@ export function FaceGroupCard({
         {group.coPresent.length > 0 && <> · with {group.coPresent.join(', ')}</>}
       </p>
 
-      {context.map((a) => (
-        <div key={a.faceId} className="caption-box mb-1 px-2 py-1 text-[12px] leading-snug">
-          <p className="line-clamp-2">
-            <span className="order-tag mr-1 align-[1px]">{a.panelIndex}</span>
-            {a.narration ?? a.scene}
-          </p>
-        </div>
-      ))}
-
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {group.status === 'ignored' ? (
-          <Button size="sm" variant="secondary" className="flex-1" disabled={busy} onClick={onReopen}>
-            <Undo2 />
-            Put it back
-          </Button>
-        ) : (
-          <>
-            <Button
-              size="sm"
-              className="flex-1"
-              disabled={busy}
-              onClick={(e) => setMenuAt({ x: e.clientX, y: e.clientY })}
+      {context.length > 0 && (
+        <div className="space-y-1">
+          {context.map((a) => (
+            <button
+              key={a.faceId}
+              type="button"
+              onClick={() => onPanelClick(a.panelId)}
+              className="caption-box block w-full px-2 py-1 text-left text-[12px] leading-snug transition-colors hover:border-foreground/20"
             >
-              {busy ? <Loader2 className="animate-spin" /> : <UserRoundCheck />}
-              Name
-            </Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={onIgnore}>
-              <EyeOff />
-              Ignore
-            </Button>
-            {group.faceCount > 1 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={onRegroup}
-                title="Re-cluster this chapter — the groups are drawn again from the cached vectors"
-              >
-                <Scissors />
-                Split
-              </Button>
-            )}
-          </>
-        )}
-      </div>
+              <span className="line-clamp-2">
+                <span className="order-tag mr-1 align-[1px]">{a.panelIndex}</span>
+                {a.narration ?? a.scene}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {menuAt && lead && (
         <FaceTagMenu

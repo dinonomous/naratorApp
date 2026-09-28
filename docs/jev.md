@@ -264,7 +264,7 @@ A false "no" is safe in the direction this codebase already relies on: the chara
 reappears next chapter against a grown gallery. Missing costs a delay; a wrong reference
 poisons a centroid permanently.
 
-**Why it is parked, not dropped.** `evals/morgana-ch1.json` now exists, so the current
+**Why it is parked, not dropped.** `tools/evals/morgana-ch1.json` now exists, so the current
 flow's failure rate can be measured before anything is added to it. If the residual errors
 are name-reuse ("narration says Martha for three different women"), the gate has earned
 itself on evidence. If they are clustering or threshold problems, it would never have helped
@@ -333,7 +333,7 @@ spends accuracy that is.
 - **Model id and thresholds go in `core/config.ts`** next to the other env-backed knobs;
   the pinned `jev-1.13.0` and the confidence cut-offs are calibration, and calibration
   belongs in a reviewed file (same argument as `pacing.config.ts` / `music.config.ts`).
-- **A `checks/jev*.check.ts` can't call the API** (`pnpm check` forbids network/DB), so
+- **A `tools/checks/jev*.check.ts` can't call the API** (`pnpm check` forbids network/DB), so
   test the prompt-assembly and the threshold logic as pure functions and keep the HTTP
   call in a thin uncovered wrapper.
 

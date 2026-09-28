@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard } from 'lucide-react'
+import { toast } from 'sonner'
+import { ArrowLeft, Captions, ChevronLeft, ChevronRight, Clapperboard, Loader2 } from 'lucide-react'
 import { ChapterStateBadge } from '@/components/ChapterStateBadge'
 import { Button } from '@/components/ui/button'
+import { getTrpc } from '@/lib/trpc'
 import type { ChapterState } from '@/lib/stages'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
@@ -30,6 +33,21 @@ export function ChapterHeader({
   hasNext: boolean
 }) {
   const chapterHref = (n: number) => `/library/chapter?slug=${encodeURIComponent(slug)}&chapter=${n}`
+  const [savingSrt, setSavingSrt] = useState(false)
+
+  // Back from the pre-git app: YouTube subtitles for this chapter's video.
+  const downloadSrt = async () => {
+    if (!chapter) return
+    setSavingSrt(true)
+    try {
+      const result = await getTrpc().video.saveChapterSrt.mutate({ chapterId: chapter.id })
+      if (result.saved) toast.success('Subtitles saved', { description: `${result.cues} captions · ${result.path}` })
+    } catch (err) {
+      toast.error('Failed to save subtitles', { description: String(err) })
+    } finally {
+      setSavingSrt(false)
+    }
+  }
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-2.5 border-b px-4">
@@ -49,6 +67,18 @@ export function ChapterHeader({
       )}
 
       <div className="ml-auto flex items-center gap-1">
+        {chapter?.videoUrl && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={downloadSrt}
+            disabled={savingSrt}
+            title="Download subtitles (.srt) to upload to YouTube"
+          >
+            {savingSrt ? <Loader2 className="animate-spin" /> : <Captions />}
+            SRT
+          </Button>
+        )}
         {chapter && chapter.panelCount > 0 && (
           <Button variant="secondary" size="sm" asChild>
             <Link href={`/library/editor?slug=${encodeURIComponent(slug)}&chapter=${chapterNumber}`}>

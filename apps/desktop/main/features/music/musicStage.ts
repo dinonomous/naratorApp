@@ -2,15 +2,11 @@ import log from '~/core/logger'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import * as musicAnalysisRepo from '~/shared/db/repository/musicAnalysis'
 import * as musicTracksRepo from '~/shared/db/repository/musicTracks'
-import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { getAsset } from '~/shared/storage'
-import * as panelsRepo from '~/shared/db/repository/panels'
-import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 // A cue is placed in the seconds the RENDER will produce, so music reads the
 // video's own clip plan. Read-only: unlike video.ts's collectValidPanels this
-// re-synthesizes nothing, so scoring stays a click rather than an hour of TTS —
-// where TTS hasn't run, planClips estimates from word counts.
-import { planClips } from '~/features/video/clipPlan'
+// re-synthesizes nothing, so scoring stays a click rather than an hour of TTS.
+import { chapterClipPlan } from '~/features/video/chapterPlan'
 import { ensureAnalysis } from './analysis'
 import { planMusic, type MusicClip, type MusicTrackChoice } from './musicPlan'
 import type { AudioLayer } from '~/shared/db/schema'
@@ -56,25 +52,10 @@ export async function scoreChapter(
     }
   })
 
-  // Three statements for a whole chapter, not three per panel.
-  const panels = panelsRepo.listPanelsByChapter(chapterId).sort((a, b) => a.panelIndex - b.panelIndex)
-  const narration = new Map(
-    narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelId, n]),
-  )
-  const audio = new Map(
-    audioResultsRepo.listLatestAudioResultsByChapter(chapterId).map((a) => [a.panelId, a]),
-  )
-  const { clips } = planClips(
-    panels.map((panel) => ({
-      panelId: panel.id,
-      panelIndex: panel.panelIndex,
-      narration: narration.get(panel.id)?.text ?? null,
-      emotion: narration.get(panel.id)?.emotion ?? null,
-      audioDurationSeconds: audio.get(panel.id)?.durationSeconds ?? null,
-      appliedPause: audio.get(panel.id)?.appliedPause ?? null,
-      hasBbox: panel.bboxX1 !== null && panel.bboxY1 !== null && panel.bboxX2 !== null && panel.bboxY2 !== null,
-    })),
-  )
+  const {
+    plan: { clips },
+    narration,
+  } = chapterClipPlan(chapterId)
   const musicClips: MusicClip[] = clips.map((clip) => ({
     start: clip.start,
     duration: clip.duration,

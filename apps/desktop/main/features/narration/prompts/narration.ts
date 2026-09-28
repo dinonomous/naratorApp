@@ -192,7 +192,7 @@ export interface BuildNarrationPromptOptions {
   /**
    * Target words per panel — the video's length dial (config.narrationWordsPerPanel).
    * Passed in rather than read here: core/config.ts touches electron at module
-   * load, and this module has to stay importable by checks/ under plain node.
+   * load, and this module has to stay importable by tools/checks/ under plain node.
    */
   wordsPerPanel?: number
   /** 'en' (default) or 'hi'. See LANGUAGE_BLOCK. Passed in, for the same reason. */

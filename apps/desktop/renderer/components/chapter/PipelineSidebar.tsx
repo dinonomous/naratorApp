@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, ChevronDown, Download, Loader2, RefreshCw, RotateCw, ScanFace, Scissors, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   AlertDialog,
@@ -33,6 +34,12 @@ type PipelineSidebarProps = {
   onResetPipeline: () => void
   onPull: () => void
   pulling: boolean
+  selected: ChapterStage | null
+  onSelect: { canSelect: (stage: ChapterStage) => boolean; select: (stage: ChapterStage) => void }
+  /** Something the user changed has made a later stage's output stale. */
+  notices: { message: string; action: string; onAction: () => void }[]
+  /** Alone on the page: it has the room to breathe, so it takes more of it. */
+  wide: boolean
 }
 
 /**
@@ -105,6 +112,10 @@ export function PipelineSidebar({
   onResetPipeline,
   onPull,
   pulling,
+  selected,
+  onSelect,
+  notices,
+  wide,
 }: PipelineSidebarProps) {
   const [confirmRechunk, setConfirmRechunk] = useState(false)
   const status = (s: ChapterStage) => pipeline.stages.find((x) => x.stage === s)?.status
@@ -124,24 +135,50 @@ export function PipelineSidebar({
   const Icon = step.icon
 
   return (
-    <aside className="custom-scrollbar flex w-[clamp(260px,24vw,300px)] shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border bg-card p-3.5">
+    <aside
+      className={cn(
+        'my-auto h-fit custom-scrollbar flex shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border bg-card p-4 transition-[width] duration-300 ease-out',
+        wide ? 'w-[clamp(22rem,32vw,28rem)]' : 'w-[clamp(22rem,32vw,28rem)]',
+      )}
+    >
       <div>
         <h2 className="section-label mb-3">Pipeline</h2>
         <StageTimeline
           stages={pipeline.stages}
           running={pipeline.running}
           onRunStage={chapter?.rawImageUrl ? runStage : undefined}
+          selected={selected}
+          onSelect={onSelect}
         />
 
+        {/* Above the primary button: each is a re-run, and this column is the
+            one thing on screen whichever view is open. */}
+        {!pipeline.running &&
+          notices.map((n) => (
+            <div
+              key={n.message}
+              className="mb-2 space-y-2 rounded-lg bg-warning/8 p-2.5 text-[12px] font-medium text-warning animate-in fade-in slide-in-from-top-1 duration-300"
+            >
+              <p>{n.message}</p>
+              <Button size="sm" variant="secondary" onClick={n.onAction}>
+                {n.action}
+              </Button>
+            </div>
+          ))}
+
         {pipeline.running ? (
-          <Button variant="secondary" onClick={() => pipeline.cancel()} className="w-full text-destructive">
+          <Button
+            variant="secondary"
+            onClick={() => pipeline.cancel()}
+            className="w-full text-destructive transition-[background-color,transform] active:scale-[0.98]"
+          >
             <Square className="size-3 fill-current" /> Stop
           </Button>
         ) : (
           <>
             <Button
               onClick={runNext}
-              className="w-full"
+              className="w-full transition-[background-color,transform] active:scale-[0.98]"
               variant={'quiet' in step && step.quiet ? 'secondary' : 'default'}
               disabled={!step.stage || pulling}
             >
@@ -192,22 +229,6 @@ export function PipelineSidebar({
             </AlertDialog>
           </div>
         </details>
-      )}
-
-      {chapter?.summary && (
-        <div>
-          <h2 className="section-label mb-2">Summary</h2>
-          <p className="caption-box" data-selectable>
-            {chapter.summary}
-          </p>
-        </div>
-      )}
-
-      {chapter?.videoUrl && (
-        <div>
-          <h2 className="section-label mb-2">Chapter video</h2>
-          <video src={chapter.videoUrl} controls preload="none" className="w-full rounded-lg border bg-black" />
-        </div>
       )}
 
       <AlertDialog open={confirmRechunk} onOpenChange={setConfirmRechunk}>

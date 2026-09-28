@@ -7,6 +7,8 @@ import { getAsset, resolvePath } from '~/shared/storage'
 import { detachAsset } from '~/shared/storage/lifecycle'
 import { mediaUrl } from '~/shared/storage/server'
 import { probeDuration } from '~/shared/media/ffmpeg'
+import * as chaptersRepo from '~/shared/db/repository/chapters'
+import { chapterSubtitleCues, saveSrtFile } from './subtitles'
 import type { AudioLayer } from '~/shared/db/schema'
 
 /** Attaches the media-server url so the renderer can drop it into an <audio>. */
@@ -93,5 +95,13 @@ export const videoRouter = router({
       if (!stillUsed) await detachAsset(layer.assetId)
       return true
     }),
+  }),
+
+  /** YouTube subtitles for one chapter's video, timed on its clip plan. Asks where to save. */
+  saveChapterSrt: publicProcedure.input(z.object({ chapterId: z.number() })).mutation(async ({ input }) => {
+    const chapter = chaptersRepo.getChapter(input.chapterId)
+    if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No chapter ${input.chapterId}` })
+    const { cues } = await chapterSubtitleCues(chapter.id)
+    return saveSrtFile(`${chapter.seriesSlug}-ch${String(chapter.chapterNumber).padStart(3, '0')}`, cues)
   }),
 })

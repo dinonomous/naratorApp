@@ -8,7 +8,7 @@
  *      minute, the most obvious way a scored video sounds machine-made;
  *   3. the track whose measured energy is nearest the run's mean intensity wins.
  *
- * Pure (config + measurement maths only), so checks/musicPlan.check.ts exercises
+ * Pure (config + measurement maths only), so tools/checks/musicPlan.check.ts exercises
  * it under plain node. Output is plain `audio_layers` rows, so every edit the
  * editor already makes to a sound applies to a bed and the mix needs no music
  * code at all.

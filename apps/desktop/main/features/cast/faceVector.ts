@@ -184,7 +184,7 @@ export function cosineSim(a: Float32Array, b: Float32Array): number {
 
 /**
  * How many reference crops one identity gets. Measured, not guessed: the
- * leave-one-out sweep in scripts/ccip-eval.mjs only reaches usable KNOWN
+ * leave-one-out sweep in tools/scripts/ccip-eval.mjs only reaches usable KNOWN
  * accuracy at 3+ refs, and the members sitting at 1 ref are where nearly every
  * misidentification came from.
  */

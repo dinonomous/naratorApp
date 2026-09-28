@@ -1,25 +1,22 @@
+import { EventEmitter } from 'events'
 import fsp from 'fs/promises'
-import { config, thumbnailConfig } from '~/core/config'
+import { thumbnailConfig } from '~/core/config'
 import * as castRepo from '~/shared/db/repository/castMembers'
+import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
-import { LLMService, type ContentPart } from '~/shared/llm/llmService'
+import { LLMService } from '~/shared/llm/llmService'
 import { getApiKey, getModelChoice } from '~/shared/settings'
 import log from '~/core/logger'
 import { panelCropFile } from '~/shared/media/panelImage'
+import { createThumbnailGraph, type SpanChapter, type ThumbnailGraphResult } from './graph'
 import { generateImage } from './openrouterImage'
-import {
-  buildDigest,
-  buildImagePromptInstructions,
-  HookPickSchema,
-  parsePanelRef,
-  PICK_HOOK_INSTRUCTIONS,
-  type ThumbnailPanelFacts,
-} from './prompts'
+import { parsePanelRef, type ChapterSummaryText, type ThumbnailPanelFacts } from './prompts'
+import type { ThumbnailEvent } from './steps'
 import type { Panel } from '~/shared/db/schema'
 
 /**
@@ -27,12 +24,9 @@ import type { Panel } from '~/shared/db/schema'
  * ids, the series-level card passes its latest chapter. Standalone and
  * on-demand — deliberately NOT in `STAGE_ORDER`/`runChapterPipeline`.
  *
- *   digest -> pick the peak -> crop those panels -> write the prompt -> FLUX
- *
- * Strictly sequential with no branching, so it is a function and not a
- * StateGraph (contrast narration/graph.ts, which earns one by pipelining two
- * phases concurrently). If a "score the image and retry" loop is ever wanted,
- * that is when this becomes a graph.
+ * The steps themselves live in graph.ts. This file is the wiring: it resolves
+ * the models, and hands the graph the DB reads, crops and image call it needs,
+ * so the graph stays free of electron and runs under plain node in checks.
  *
  * Every step reads the CALLER'S chapters only. That is the whole point: the
  * old version always built from the series' latest chapter, so every range of
@@ -63,12 +57,17 @@ function chapterPanelFacts(chapterId: number, chapterNumber: number): ThumbnailP
   })
 }
 
+/** The narration stage's stored story summaries for these chapters, in one query. */
+function storySummaries(seriesSlug: string, chapters: SpanChapter[]): ChapterSummaryText[] {
+  const numbers = chapters.map((c) => c.chapterNumber)
+  const wanted = new Set(numbers)
+  return chapterSummariesRepo
+    .listLatestBySeries(seriesSlug, chapterSummariesRepo.STORY_SUMMARY, Math.min(...numbers), Math.max(...numbers))
+    .filter((s) => wanted.has(s.chapterNumber))
+}
+
 /** Resolves the refs the hook pick returned back to real panel rows, in its order. */
-function resolveRefPanels(
-  refs: string[],
-  chapters: { id: number; chapterNumber: number }[],
-  limit: number,
-): Panel[] {
+function resolveRefPanels(refs: string[], chapters: SpanChapter[], limit: number): Panel[] {
   const panelsByChapter = new Map(chapters.map((c) => [c.chapterNumber, panelsRepo.listPanelsByChapter(c.id)]))
   const out: Panel[] = []
   const seen = new Set<number>()
@@ -87,32 +86,70 @@ function resolveRefPanels(
   return out
 }
 
+/** Reference panels, cut live from the chapter raw image — no stored asset, no file left behind. */
+async function refImages(refs: string[], chapters: SpanChapter[], limit: number) {
+  let panels = resolveRefPanels(refs, chapters, limit)
+  if (panels.length === 0 && chapters.length > 0) {
+    // The pick named nothing resolvable. A middle panel of the last chapter is
+    // a poor reference but still real art from this span, which beats letting
+    // the image model invent the character from the text alone.
+    const fallback = panelsRepo.listPanelsByChapter(chapters[chapters.length - 1].id)
+    if (fallback.length > 0) panels = [fallback[Math.floor(fallback.length / 2)]]
+    log.warn(`[thumbnail] hook named no usable panel; falling back to ${panels.length} panel(s)`)
+  }
+
+  const panelIds: number[] = []
+  const dataUrls: string[] = []
+  for (const panel of panels) {
+    const path = await panelCropFile(panel)
+    if (!path) continue
+    try {
+      const encoded = await encodePanelImage(path)
+      if (!encoded) continue
+      panelIds.push(panel.id)
+      dataUrls.push(encoded.dataUrl)
+    } finally {
+      await fsp.rm(path, { force: true }).catch(() => {})
+    }
+  }
+  return { panelIds, dataUrls }
+}
+
+/**
+ * Live progress for every generate in flight, each tagged with its caller's
+ * key (steps.ts thumbnailProgressKey). router.ts's `events` subscription
+ * filters it down to one run.
+ */
+const progressBus = new EventEmitter()
+progressBus.setMaxListeners(0) // one listener per open range card; none is a leak
+
+export function onThumbnailEvent(listener: (event: ThumbnailEvent) => void): () => void {
+  progressBus.on('event', listener)
+  return () => progressBus.off('event', listener)
+}
+
 export interface GenerateThumbnailInput {
   seriesSlug: string
   /** The chapters this thumbnail is FOR — a range's members, or one chapter. */
   chapterIds: number[]
   /** Baked into the image in bold by the image model. Empty = no text. */
   titleText: string
+  /** The creator's saved direction for this thumbnail. Empty = none. */
+  userPrompt?: string
+  /** Streams this run's progress under that key (steps.ts thumbnailProgressKey). Absent = silent. */
+  progressKey?: string
   signal?: AbortSignal
 }
 
-export interface GenerateThumbnailResult {
-  bytes: Buffer
-  hook: string
-  prompt: string
-  refPanelIds: number[]
-}
+export type GenerateThumbnailResult = ThumbnailGraphResult
 
-export async function generateThumbnailImage(
-  input: GenerateThumbnailInput,
-): Promise<GenerateThumbnailResult> {
+export async function generateThumbnailImage(input: GenerateThumbnailInput): Promise<GenerateThumbnailResult> {
   const { seriesSlug, chapterIds, titleText, signal } = input
 
   const chapters = chapterIds
     .map((id) => chaptersRepo.getChapter(id))
     .filter((c): c is NonNullable<typeof c> => Boolean(c))
-    .sort((a, b) => a.chapterNumber - b.chapterNumber)
-  if (chapters.length === 0) throw new Error('No chapters to build a thumbnail from.')
+    .map((c) => ({ id: c.id, chapterNumber: c.chapterNumber }))
 
   // Every model this takes, resolved before the first paid call: an unset
   // image model found after the hook and prompt calls would waste both.
@@ -120,106 +157,40 @@ export async function generateThumbnailImage(
   // crops, so it needs the vision model.
   const picker = new LLMService({ slot: 'general', signal, label: 'thumbnail:hook' })
   const writer = new LLMService({ slot: 'vision', signal, label: 'thumbnail:prompt' })
-  getModelChoice('thumbnailImage')
+  const imageModel = getModelChoice('thumbnailImage').model
   getApiKey('openrouter')
+  const { progressKey } = input
 
-  // 1. Digest: this span's narration + visual facts, nothing outside it.
-  const panelFacts = chapters.flatMap((c) => chapterPanelFacts(c.id, c.chapterNumber))
-  if (panelFacts.length === 0) {
-    throw new Error(
-      `Chapters ${chapters.map((c) => c.chapterNumber).join(', ')} have no narration or vision results yet — ` +
-        'run the pipeline through narration first.',
-    )
-  }
-  const digest = buildDigest({
-    seriesSlug,
-    series: seriesRepo.getSeries(seriesSlug),
-    characters: castRepo.listCastMembersBySeries(seriesSlug),
-    panels: panelFacts,
-    panelsPerChapter: thumbnailConfig.digestPanels,
-  })
-
-  // 2. Pick the peak of THIS span, and which panels show it. Its own model and
-  //    thinking budget: this is a ranking judgement over the whole range, and
-  //    it is the one call that decides whether the thumbnail is about the right
-  //    thing at all — the thumbnailHook slot.
-  const pick = await picker.generateParsed(
-    `${PICK_HOOK_INSTRUCTIONS}\n\n--- CHAPTERS ---\n\n${digest}`,
-    HookPickSchema,
-    { accept: (v) => Boolean(v.hook.trim()) },
-  )
-  // zod's `.default()` applies during parsing but `z.infer` still types the
-  // field as possibly-undefined — same known gap the vision and thumbnail
-  // compose steps both work around. Normalise once, here.
-  const beats = pick.beats ?? []
-
-  // Via the logger, NOT console.log: electron-log only mirrors what goes
-  // through it into userData/logs/main.log, so a console.log here is invisible
-  // the moment the dev console is gone — which is exactly when someone asks
-  // why the thumbnail sold the wrong moment. The per-chapter survey is logged
-  // too: it is the record of what the model considered before it chose.
-  log.info(
-    `[thumbnail] hook pick (${picker.model}) ` +
-      `over ${chapters.length} chapter(s) [${chapters.map((c) => c.chapterNumber).join(',')}]`,
-  )
-  for (const [i, peak] of (pick.chapterPeaks ?? []).entries()) {
-    const where = chapters[i] ? `ch${chapters[i].chapterNumber}` : `#${i + 1}`
-    log.info(`[thumbnail]   considered ${where}: ${peak}`)
-  }
-  log.info(`[thumbnail] chose: ${pick.hook}`)
-  for (const [i, beat] of beats.entries()) log.info(`[thumbnail]   beat ${i + 1}: ${beat}`)
-  log.info(`[thumbnail] panels: ${pick.panelRefs.join(', ') || 'none'} | reason: ${pick.reason ?? ''}`)
-
-  // 3. Reference panels — cut live from the chapter raw image, no stored asset.
-  let refPanels = resolveRefPanels(pick.panelRefs, chapters, thumbnailConfig.refPanels)
-  if (refPanels.length === 0) {
-    // The pick named nothing resolvable. A middle panel of the last chapter is
-    // a poor reference but still real art from this span, which beats letting
-    // the image model invent the character from the text alone.
-    const fallback = panelsRepo.listPanelsByChapter(chapters[chapters.length - 1].id)
-    if (fallback.length > 0) refPanels = [fallback[Math.floor(fallback.length / 2)]]
-    log.warn(`[thumbnail] hook named no usable panel; falling back to ${refPanels.length} panel(s)`)
-  }
-
-  const cropPaths: string[] = []
-  try {
-    for (const panel of refPanels) {
-      const path = await panelCropFile(panel)
-      if (path) cropPaths.push(path)
-    }
-    const encoded = await Promise.all(cropPaths.map((p) => encodePanelImage(p)))
-    const refDataUrls = encoded.filter((e): e is NonNullable<typeof e> => Boolean(e)).map((e) => e.dataUrl)
-
-    // 4. Write the image prompt FROM the art, not from a template.
-    const titleForImage = (titleText.trim() || pick.title_text || '').trim()
-    const parts: ContentPart[] = [
-      { type: 'text', text: buildImagePromptInstructions(pick.hook, beats, titleForImage) },
-      ...refDataUrls.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
-    ]
-    const prompt = (await writer.generateWithContent(parts)).trim().replace(/^```[a-z]*\n?|```$/g, '').trim()
-    if (!prompt) throw new Error('The prompt writer returned nothing.')
-    log.info(`[thumbnail] prompt (${prompt.length} chars): ${prompt.slice(0, 200)}...`)
-
-    // 5. Whether the crops ALSO go to the image model is the identity-vs-style
-    //    trade-off documented on `thumbnailConfig.sendReferences`. With them,
-    //    face and wardrobe track the source closely but the rendering drifts
-    //    toward the source's own line work; without them, the character sheet
-    //    in the prompt is all the identity there is. The style override in the
-    //    prompt applies in both cases.
-    const bytes = await generateImage(prompt, {
-      references: thumbnailConfig.sendReferences ? refDataUrls : undefined,
+  const graph = createThumbnailGraph(
+    {
+      picker,
+      writer,
+      loadSummaries: (span) => storySummaries(seriesSlug, span),
+      loadDigestInput: (span) => ({
+        seriesSlug,
+        series: seriesRepo.getSeries(seriesSlug),
+        characters: castRepo.listCastMembersBySeries(seriesSlug),
+        panels: span.flatMap((c) => chapterPanelFacts(c.id, c.chapterNumber)),
+        panelsPerChapter: thumbnailConfig.digestPanels,
+      }),
+      loadRefImages: refImages,
+      renderImage: (prompt, references) => generateImage(prompt, { references, signal }),
+      imageModel,
+      logger: log,
+      onProgress: progressKey
+        ? (progress) => progressBus.emit('event', { ...progress, key: progressKey, at: Date.now() } satisfies ThumbnailEvent)
+        : undefined,
       signal,
-    })
+    },
+    {
+      detailChapters: thumbnailConfig.detailChapters,
+      shortlistWindow: thumbnailConfig.shortlistWindow,
+      refPanels: thumbnailConfig.refPanels,
+      sendReferences: thumbnailConfig.sendReferences,
+    },
+  )
 
-    return {
-      bytes,
-      hook: pick.hook,
-      prompt,
-      refPanelIds: refPanels.map((p) => p.id),
-    }
-  } finally {
-    for (const p of cropPaths) await fsp.rm(p, { force: true }).catch(() => {})
-  }
+  return graph.run({ seriesSlug, chapters, titleText, userPrompt: input.userPrompt ?? '' })
 }
 
 /** Newest chapter of a series that actually has panels — the series card's span. */

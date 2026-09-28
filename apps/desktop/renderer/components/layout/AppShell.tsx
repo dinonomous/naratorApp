@@ -10,7 +10,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-dvh gap-1.5 overflow-hidden bg-table p-1.5">
       <Sidebar />
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-background">{children}</main>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-background">{children}</main>
     </div>
   )
 }

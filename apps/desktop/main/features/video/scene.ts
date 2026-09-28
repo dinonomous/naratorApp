@@ -7,7 +7,7 @@
  *   canvas        renderer/components/editor/previewCompositor.ts  (the monitor)
  *
  * They differ only in HOW they put pixels down; WHAT they draw is this file's
- * answer, so the preview cannot disagree with the export. checks/scene.check.ts
+ * answer, so the preview cannot disagree with the export. tools/checks/scene.check.ts
  * evaluates both sides and compares. Video generation stays independent — swap
  * ffmpeg and the monitor is unaffected.
  *

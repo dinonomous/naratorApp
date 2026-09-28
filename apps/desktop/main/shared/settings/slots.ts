@@ -2,7 +2,7 @@
  * Which model does what — the table Settings edits and every LLM call reads.
  *
  * Import-free on purpose: the renderer value-imports it (labels, allowed
- * providers, requirements) and checks/ runs it under plain node, so both sides
+ * providers, requirements) and tools/checks/ runs it under plain node, so both sides
  * judge a model against the SAME requirements.
  */
 

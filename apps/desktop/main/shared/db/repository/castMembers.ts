@@ -181,3 +181,12 @@ export function deleteRefsByCastMember(castMemberId: number): void {
   getDb().delete(castMemberRefs).where(eq(castMemberRefs.castMemberId, castMemberId)).run()
 }
 
+export function getRef(id: number): CastMemberRef | undefined {
+  return getDb().select().from(castMemberRefs).where(eq(castMemberRefs.id, id)).get()
+}
+
+/** Row delete only — delete the ref's `assetId` via storage first, this doesn't. */
+export function deleteRef(id: number): void {
+  getDb().delete(castMemberRefs).where(eq(castMemberRefs.id, id)).run()
+}
+

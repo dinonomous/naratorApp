@@ -112,7 +112,7 @@ export function SeriesLayout({
           aria-hidden="true"
           src={cover}
           alt=""
-          className="pointer-events-none absolute right-0 top-0 h-[30rem] w-[min(60%,46rem)] object-cover object-top opacity-90"
+          className="pointer-events-none absolute right-0 top-0 h-120 w-[min(60%,46rem)] object-cover object-top opacity-90"
           style={{
             maskImage: 'linear-gradient(to right, transparent, black 55%), linear-gradient(to bottom, black 35%, transparent)',
             maskComposite: 'intersect',

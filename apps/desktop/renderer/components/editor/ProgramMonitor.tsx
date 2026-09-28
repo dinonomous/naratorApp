@@ -47,7 +47,7 @@ function evict<T>(map: Map<string, T>, max: number, close?: (value: T) => void):
  *
  * Everything positional comes from the render's own modules
  * (`computeKenBurnsGeometry` / `kenBurnsFrame`), so this cannot drift into
- * being a prettier-but-different picture — see checks/kenBurns.check.ts.
+ * being a prettier-but-different picture — see tools/checks/kenBurns.check.ts.
  */
 export function ProgramMonitor({
   clips,

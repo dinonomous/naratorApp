@@ -82,6 +82,9 @@ export const series = sqliteTable('series', {
   narratorMode: text('narrator_mode').notNull().default(''),
   narrationPerson: text('narration_person').notNull().default(''),
   narratorVoicePath: text('narrator_voice_path').notNull().default(''),
+  // The creator's own direction for the series cover thumbnail — the same
+  // field chapterRanges.thumbnailPrompt is for a range. See thumbnail/graph.ts.
+  thumbnailPrompt: text('thumbnail_prompt').notNull().default(''),
   ...timestamps,
   updatedAt: text('updated_at')
     .notNull()
@@ -308,6 +311,11 @@ export const chapterRanges = sqliteTable(
     // the series thumbnail; the range now generates its own image from its own
     // chapters. See main/features/thumbnail/thumbnail.ts.
     partLabel: text('part_label'),
+    // The creator's own direction for this range's thumbnail ("use the ch 40
+    // betrayal", "night, rain, her alone"). Steers both which moment is picked
+    // and how it is drawn; the safety limits still win. Saved so Regenerate
+    // keeps it.
+    thumbnailPrompt: text('thumbnail_prompt').notNull().default(''),
     thumbnailAssetId: text('thumbnail_asset_id').references(() => assets.id),
     status: text('status', { enum: ['pending', 'rendering', 'complete', 'failed'] })
       .notNull()

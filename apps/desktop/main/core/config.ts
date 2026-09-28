@@ -231,7 +231,7 @@ export const castConfig = {
   // Average-linkage cut for "these faces are one person" within a chapter.
   //
   // MEASURED, replacing the greedy pass's unmeasured 0.5. Sweep over
-  // morgana-and-oz #1 (evals/grouping-eval.ts, 73 faces / 28 labelled),
+  // morgana-and-oz #1 (tools/evals/grouping-eval.ts, 73 faces / 28 labelled),
   // purity x completeness:
   //   0.35  0.923 x 0.867    0.40  0.933 x 0.747
   //   0.45  1.000 x 0.719    0.50  1.000 x 0.669    0.60  1.000 x 0.606
@@ -366,4 +366,10 @@ export const thumbnailConfig = {
   // Panels per chapter summarised into the hook-picking digest. A range can be
   // 6+ chapters of 60 panels, which is far more than the pick needs.
   digestPanels: num('THUMBNAIL_DIGEST_PANELS', 30),
+  // Most chapters the hook pick reads panel by panel (~3k tokens each). A
+  // bigger range is first shortlisted down to this many on the chapters'
+  // stored story summaries (features/thumbnail/graph.ts).
+  detailChapters: num('THUMBNAIL_DETAIL_CHAPTERS', 10),
+  // Chapter summaries per shortlist call (~150 tokens each).
+  shortlistWindow: num('THUMBNAIL_SHORTLIST_WINDOW', 25),
 } as const

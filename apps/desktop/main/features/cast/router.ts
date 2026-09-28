@@ -152,7 +152,7 @@ const groupsRouter = router({
 
   /**
    * Dev tool: dumps this chapter's face vectors at several crop margins to
-   * `evals/<slug>-ch<n>-vectors.json`. Read-only on the app's own data.
+   * `tools/evals/<slug>-ch<n>-vectors.json`. Read-only on the app's own data.
    *
    * Lives here because ONNX is built against Electron's ABI, so the offline
    * evals cannot embed anything themselves. See features/cast/exportVectors.ts.
@@ -257,17 +257,51 @@ export const charactersRouter = router({
     }),
 
   // Add another reference image to an existing character (front/side/expression/…).
+  // Mirrors upsertCharacterFace's 'add' path: null the cached centroid (the
+  // corpus it was centred against just grew) and re-embed, best-effort.
   addReference: publicProcedure
     .input(z.object({ characterId: z.number(), sourcePath: z.string(), label: z.string().optional() }))
     .mutation(async ({ input }) => {
-      requireCharacter(input.characterId)
+      const character = requireCharacter(input.characterId)
       const asset = await importFile(input.sourcePath)
-      return castRepo.insertRef({
+      const ref = castRepo.insertRef({
         castMemberId: input.characterId,
         assetId: asset.id,
         label: input.label ?? '',
       })
+      castRepo.updateCastMember(character.id, { centroid: null, centroidMean: null, embeddingModel: null })
+      try {
+        await refreshSeriesEmbeddings(character.seriesSlug)
+      } catch (err) {
+        console.warn(`[Cast] Face embeddings not updated: ${(err as Error).message}`)
+      }
+      return { ...ref, url: mediaUrlOrNull(ref.assetId) }
     }),
+
+  // The reference gallery for one character — the characters page shows only
+  // the primary ref (toView); this is what a per-character gallery view needs.
+  listReferences: publicProcedure.input(z.number()).query(({ input: characterId }) =>
+    castRepo.listRefs(characterId).map((r) => ({ ...r, url: mediaUrlOrNull(r.assetId) })),
+  ),
+
+  // Undo for addReference / the destructive delete a bad reference needs.
+  // Same centroid-invalidate-and-reembed as addReference, since the corpus
+  // shrank; best-effort for the same reason (missing encoder must not block a
+  // delete that otherwise succeeded).
+  removeReference: publicProcedure.input(z.number()).mutation(async ({ input: refId }) => {
+    const ref = castRepo.getRef(refId)
+    if (!ref) throw new TRPCError({ code: 'NOT_FOUND', message: `No such reference: ${refId}` })
+    const character = requireCharacter(ref.castMemberId)
+    castRepo.deleteRef(refId)
+    await deleteAsset(ref.assetId)
+    castRepo.updateCastMember(character.id, { centroid: null, centroidMean: null, embeddingModel: null })
+    try {
+      await refreshSeriesEmbeddings(character.seriesSlug)
+    } catch (err) {
+      console.warn(`[Cast] Face embeddings not updated: ${(err as Error).message}`)
+    }
+    return true
+  }),
 
   // Backfills vectors for references enrolled before embeddings existed, and
   // re-derives every centroid. Idempotent; safe to hit repeatedly.

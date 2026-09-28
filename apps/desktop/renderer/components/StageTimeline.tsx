@@ -14,10 +14,16 @@ export function StageTimeline({
   stages,
   running,
   onRunStage,
+  selected,
+  onSelect,
 }: {
   stages: StageState[]
   running: boolean
   onRunStage?: (stage: ChapterStage) => void
+  /** The stage whose view is open beside the pipeline. */
+  selected?: ChapterStage | null
+  /** Only stages with a view are selectable; absent means "none". */
+  onSelect?: { canSelect: (stage: ChapterStage) => boolean; select: (stage: ChapterStage) => void }
 }) {
   return (
     <ol>
@@ -30,40 +36,66 @@ export function StageTimeline({
         const pausedHere =
           Boolean(checkpoint) && !running && s.status === 'done' && stages.slice(i + 1).every((x) => x.status === 'pending')
 
+        const selectable = onSelect?.canSelect(s.stage) ?? false
+        // A button when it opens a view, a plain row otherwise. The run button
+        // is its sibling, never its child: a button can't hold a button.
+        const Row = selectable ? 'button' : 'div'
+
         return (
           <li key={s.stage}>
-            <div className="group relative flex gap-2.5 pb-3">
+            <div className="group relative pb-3.5">
               {next && <span aria-hidden="true" className="absolute bottom-0 left-3 top-7 w-px bg-border" />}
-              <span className="relative self-start">
-                <StageTile stage={s.stage} muted={s.status === 'pending' || s.status === 'cancelled'} />
-                <StatusMark status={s.status} />
-              </span>
+              <Row
+                {...(selectable && {
+                  type: 'button' as const,
+                  onClick: () => onSelect?.select(s.stage),
+                  'aria-pressed': selected === s.stage,
+                  title: selected === s.stage ? `Close ${info.label}` : `Open ${info.label}`,
+                })}
+                // Negative margin + matching padding: the highlight gets room
+                // without moving the tile off the timeline's line.
+                className={cn(
+                  '-mx-2 -my-1.5 flex w-[calc(100%+1rem)] gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-200',
+                  selectable &&
+                    'cursor-pointer outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/60',
+                  selected === s.stage && 'bg-fill shadow-[inset_0_0_0_1px_var(--border)] hover:bg-fill',
+                )}
+              >
+                <span
+                  className={cn(
+                    'relative self-start transition-transform duration-200 ease-out',
+                    selectable && 'group-hover:scale-[1.06]',
+                  )}
+                >
+                  <StageTile stage={s.stage} muted={s.status === 'pending' || s.status === 'cancelled'} />
+                  <StatusMark status={s.status} />
+                </span>
 
-              <div className="min-w-0 flex-1">
-                <div className="flex h-6 items-center gap-2">
+                <span className="block min-w-0 flex-1">
                   <span
                     className={cn(
-                      'text-[13px] font-medium',
+                      'flex h-6 items-center text-[13px] font-medium',
                       s.status === 'pending' ? 'text-muted-foreground' : 'text-primary',
                     )}
                   >
                     {info.label}
                   </span>
-                  {onRunStage && !running && (
-                    <button
-                      type="button"
-                      onClick={() => onRunStage(s.stage)}
-                      title={s.stage === 'chunk' ? 'Detect panels again' : `Run from ${info.label}`}
-                      aria-label={s.stage === 'chunk' ? 'Re-chunk' : `Run from ${info.label}`}
-                      className="ml-auto flex h-6 items-center gap-1 rounded-full px-2 text-[11px] text-muted-foreground opacity-0 outline-none transition-opacity hover:bg-fill hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:opacity-100"
-                    >
-                      {s.status === 'pending' ? <Play className="size-3" /> : <RotateCw className="size-3" />}
-                      {s.stage === 'chunk' ? 'Re-chunk' : 'Run from here'}
-                    </button>
-                  )}
-                </div>
-                <StepDetail state={s} does={info.does} />
-              </div>
+                  <StepDetail state={s} does={info.does} />
+                </span>
+              </Row>
+
+              {onRunStage && !running && (
+                <button
+                  type="button"
+                  onClick={() => onRunStage(s.stage)}
+                  title={s.stage === 'chunk' ? 'Detect panels again' : `Run from ${info.label}`}
+                  aria-label={s.stage === 'chunk' ? 'Re-chunk' : `Run from ${info.label}`}
+                  className="absolute right-0 top-0 flex h-6 translate-x-1 items-center gap-1 rounded-full px-2 text-[11px] text-muted-foreground opacity-0 outline-none transition-[opacity,transform,background-color] duration-200 hover:bg-fill-hover hover:text-foreground focus-visible:translate-x-0 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:translate-x-0 group-hover:opacity-100"
+                >
+                  {s.status === 'pending' ? <Play className="size-3" /> : <RotateCw className="size-3" />}
+                  {s.stage === 'chunk' ? 'Re-chunk' : 'Run from here'}
+                </button>
+              )}
             </div>
 
             {checkpoint && <Checkpoint label={checkpoint} active={pausedHere} />}
@@ -112,32 +144,32 @@ function StepDetail({ state, does }: { state: StageState; does: string }) {
     const hasCount = state.total !== undefined && state.total > 0
     const percent = hasCount ? Math.min(100, Math.round(((state.current ?? 0) / state.total!) * 100)) : 0
     return (
-      <div className="mt-0.5 space-y-1.5">
-        <p className="text-[12px] tabular-nums text-brand">
+      <span className="mt-0.5 block space-y-1.5">
+        <span className="block text-[12px] tabular-nums text-brand">
           {!hasCount
             ? 'Starting…'
             : state.stage === 'chunk'
               ? `${percent}% scanned`
               : `${state.current ?? 0} of ${state.total} panels`}
-        </p>
-        <div className="h-1 w-full overflow-hidden rounded-full bg-fill">
+        </span>
+        <span className="block h-1 w-full overflow-hidden rounded-full bg-fill">
           {hasCount ? (
-            <div className="h-full rounded-full bg-brand transition-[width] duration-300" style={{ width: `${percent}%` }} />
+            <span className="block h-full rounded-full bg-brand transition-[width] duration-300" style={{ width: `${percent}%` }} />
           ) : (
-            <div className="h-full w-1/3 animate-pulse rounded-full bg-brand/50" />
+            <span className="block h-full w-1/3 animate-pulse rounded-full bg-brand/50" />
           )}
-        </div>
-      </div>
+        </span>
+      </span>
     )
   }
   if (state.status === 'failed') {
     return (
-      <p className="mt-0.5 line-clamp-2 text-[12px] text-destructive" title={state.error ?? undefined} data-selectable>
+      <span className="mt-0.5 line-clamp-2 text-[12px] text-destructive" title={state.error ?? undefined} data-selectable>
         {state.error || 'Failed'}
-      </p>
+      </span>
     )
   }
-  return <p className="text-[12px] text-muted-foreground">{does}</p>
+  return <span className="block text-[12px] text-muted-foreground">{does}</span>
 }
 
 /**

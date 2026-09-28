@@ -1,4 +1,4 @@
-// Import-free so checks/httpRange.check.ts can run it under plain node.
+// Import-free so tools/checks/httpRange.check.ts can run it under plain node.
 
 /**
  * One `bytes=` range → inclusive offsets. `undefined` = serve the whole file

@@ -26,7 +26,7 @@ which only exist once the panels have been voiced. Stage order is a data depende
    - `<name>.config.ts` — every tuning number in one reviewed file (like `PACING`, `MUSIC`).
      Numbers arrived at by looking/listening belong here, not scattered as literals.
    - pure modules (geometry, parsing, measurement) separated from the I/O ones — that split is
-     what makes a `checks/` script possible at all.
+     what makes a `tools/checks/` script possible at all.
    - `prompts/` if it calls a model.
    - `router.ts` — or `routers/` when it has several (see `features/library/routers/`).
 
@@ -47,9 +47,9 @@ which only exist once the panels have been voiced. Stage order is a data depende
    Never hand-edit `drizzle/`. Queries go in `shared/db/repository/`, never in the feature —
    a feature loading rows and joining them in JS is a query that hasn't been written yet.
    If you add a new asset FK, add it to **both** `repository/assetUsage.ts` and
-   `sweepOrphanedAssets()`, or "unused" and "garbage" will disagree (`checks/db.check.ts` pins this).
+   `sweepOrphanedAssets()`, or "unused" and "garbage" will disagree (`tools/checks/db.check.ts` pins this).
 
-6. **Leave a check behind.** Any non-trivial pure logic gets one `checks/<name>.check.ts` —
+6. **Leave a check behind.** Any non-trivial pure logic gets one `tools/checks/<name>.check.ts` —
    see the `add-check-script` skill for the constraints.
 
 7. `pnpm typecheck` (a project hook runs this for you on edits under `main/`), then `pnpm check`.

@@ -52,7 +52,7 @@ export function AddChapterCard({
         this can take up to a minute.
       </p>
       <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-[240px] flex-1 space-y-1.5">
+        <div className="min-w-60 flex-1 space-y-1.5">
           <Label htmlFor="ch-url">Chapter URL</Label>
           <Input id="ch-url" placeholder="https://www.webtoons.com/…" value={url} onChange={(e) => setUrl(e.target.value)} />
         </div>

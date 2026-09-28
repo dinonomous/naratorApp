@@ -2,7 +2,7 @@ import { safeStorage } from 'electron'
 
 /**
  * API keys at rest. The only file in shared/settings that touches electron,
- * so the rest stays importable from checks/.
+ * so the rest stays importable from tools/checks/.
  *
  * safeStorage encrypts with the OS keychain (Keychain, DPAPI, libsecret /
  * kwallet). On Linux with no keyring it falls back to `basic_text` — a

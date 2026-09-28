@@ -74,14 +74,14 @@ apps/desktop/resources/models/anime-face-detector.onnx
 
 # generated debug artifacts
 apps/desktop/cv-character-id/samples/
-apps/desktop/eval-out/
+apps/desktop/tools/eval-out/
 
-# YOLO/CLIP training env — see training/README.md. The venv and datasets are
+# YOLO/CLIP training env — see tools/training/README.md. The venv and datasets are
 # regenerable (requirements.txt + export_panels.py) and datasets/ alone runs
 # into gigabytes of exported chapter-window crops.
-apps/desktop/training/.venv/
-apps/desktop/training/datasets/
-apps/desktop/training/runs/
+apps/desktop/tools/training/.venv/
+apps/desktop/tools/training/datasets/
+apps/desktop/tools/training/runs/
 
 # Claude Code local overrides (settings.json and .mcp.json ARE committed)
 .claude/settings.local.json

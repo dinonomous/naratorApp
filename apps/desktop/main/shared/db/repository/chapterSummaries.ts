@@ -3,6 +3,13 @@ import { getDb } from '../connection'
 import { chapters, chapterSummaries, type ChapterSummary, type NewChapterSummary } from '../schema'
 
 /**
+ * The narrator's 3-5 sentence per-chapter summary (narration/storyMemory.ts
+ * writes it; the thumbnail shortlist reads it). Here rather than in narration
+ * so a reader doesn't have to import that feature to name the row it wants.
+ */
+export const STORY_SUMMARY = 'story'
+
+/**
  * Replaces the summary of this (chapter, type) rather than appending — see
  * visionResults. `type` is part of the key: 'narration' and 'story' are
  * different summaries of the same chapter and must not evict each other.

@@ -16,7 +16,7 @@
  *
  * Deliberately import-free (a structural `Runnable`, not Piscina, and the gap
  * passed in rather than read from `core/config`, which imports electron) so
- * checks/inferenceQueue.check.ts can run it under plain node.
+ * tools/checks/inferenceQueue.check.ts can run it under plain node.
  */
 export interface Runnable {
   run(task: unknown): Promise<unknown>

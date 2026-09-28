@@ -2,7 +2,7 @@
  * The state cast resolution shows the model, and how its answer is forced back
  * onto the group list.
  *
- * Pure — no DB, no LLM, no `~/` imports — so `checks/resolveGroups.check.ts`
+ * Pure — no DB, no LLM, no `~/` imports — so `tools/checks/resolveGroups.check.ts`
  * runs it under plain tsc + node. Same split as faceVector vs faceMatch: the
  * decision worth testing is separated from what fetches its inputs.
  */
@@ -38,7 +38,7 @@ export type Decision =
 
 /**
  * Builds the model's whole view of the chapter. Pure: every input is passed in,
- * so `checks/resolveGroups.check.ts` drives it without a DB.
+ * so `tools/checks/resolveGroups.check.ts` drives it without a DB.
  *
  * Only panels that contain a group are included. Jev's and Gemini's shared
  * failure mode is accuracy falling as irrelevant state grows, and a chapter's

@@ -25,7 +25,7 @@
  * waiting on a 27 nobody queued), and the queue order IS the order the user
  * pressed run in.
  *
- * Deliberately import-free so checks/ can run it under plain node.
+ * Deliberately import-free so tools/checks/ can run it under plain node.
  */
 
 /** Stages that must not overlap across chapters of the same series. */

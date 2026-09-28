@@ -1,19 +1,29 @@
 import fsp from 'fs/promises'
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
+import { observable } from '@trpc/server/observable'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
-import { generateThumbnailImage, latestChapterIdWithPanels } from './thumbnail'
+import { generateThumbnailImage, latestChapterIdWithPanels, onThumbnailEvent } from './thumbnail'
+import { thumbnailProgressKey, type ThumbnailEvent } from './steps'
 
 export const thumbnailRouter = router({
   // The series cover: the same generator every chapter range uses, pointed at
   // the series' latest chapter. Always regenerates — there is no fingerprint
   // skip any more, because pressing Generate has to produce a new image.
   generate: publicProcedure
-    .input(z.object({ seriesSlug: z.string(), titleText: z.string().optional() }))
+    .input(
+      z.object({
+        seriesSlug: z.string(),
+        titleText: z.string().optional(),
+        // The creator's direction. Given = saved on the series first, so the
+        // next press reuses it; omitted = the saved one.
+        userPrompt: z.string().max(1000).optional(),
+      }),
+    )
     .mutation(async ({ input }) => {
       const chapterId = latestChapterIdWithPanels(input.seriesSlug)
       if (chapterId === null) {
@@ -23,11 +33,16 @@ export const thumbnailRouter = router({
         })
       }
 
+      if (input.userPrompt !== undefined) {
+        seriesRepo.updateSeries(input.seriesSlug, { thumbnailPrompt: input.userPrompt.trim() })
+      }
       const series = seriesRepo.getSeries(input.seriesSlug)
       const result = await generateThumbnailImage({
         seriesSlug: input.seriesSlug,
         chapterIds: [chapterId],
         titleText: input.titleText ?? '',
+        userPrompt: series?.thumbnailPrompt ?? '',
+        progressKey: thumbnailProgressKey.series(input.seriesSlug),
       })
 
       const tmpPath = tmpFile('.png')
@@ -47,4 +62,16 @@ export const thumbnailRouter = router({
         prompt: result.prompt,
       }
     }),
+
+  // Live progress of one generate — a range's (`range:<id>`) or the cover's
+  // (`series:<slug>`), keys from steps.ts. Subscribe BEFORE calling the
+  // mutation: both ride the same IPC channel in order, so no early step is
+  // missed.
+  events: publicProcedure.input(z.object({ key: z.string() })).subscription(({ input }) =>
+    observable<ThumbnailEvent>((emit) =>
+      onThumbnailEvent((event) => {
+        if (event.key === input.key) emit.next(event)
+      }),
+    ),
+  ),
 })

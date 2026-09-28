@@ -8,17 +8,24 @@ LangChain and other logic). SQLite persistence via better-sqlite3 + Drizzle ORM.
 
 This is a **pnpm workspace** (`pnpm-workspace.yaml`: `apps/*`, `packages/*`). The desktop
 app below lives in **`apps/desktop/`** — every path in the rest of this file (`main/`,
-`renderer/`, `checks/`, `drizzle/`, `resources/`, `dist/`, …) is relative to that folder.
+`renderer/`, `tools/checks/`, `drizzle/`, `resources/`, `dist/`, …) is relative to that folder.
 New backends go in `apps/<name>/`; code shared between apps goes in `packages/<name>/`.
 
 - Root scripts (`pnpm dev|build|typecheck|lint|check|db:generate`) delegate to
   `apps/desktop`; run other apps with `pnpm -C apps/<name> <script>`.
 - `pnpm.onlyBuiltDependencies`/`overrides` live in the ROOT `package.json` — pnpm ignores
   them in a workspace package. One lockfile, at the root.
-- `.npmrc` sets `node-linker=hoisted`. electron-builder 24 can't follow pnpm's symlinked
-  store out of a workspace package: the packaged app died with `Cannot find module
-  'clean-stack'`. Hoisting in turn means electron-builder can't find Electron's version in
-  `apps/desktop/node_modules`, so `electron` is pinned EXACTLY (no `^`) in its package.json.
+- Default pnpm layout (no hoisting): an app can only import what its own `package.json`
+  declares, so nothing that works locally breaks when one app is installed alone.
+  electron-builder is v26+ because v24 couldn't collect deps from pnpm's store — and nextron
+  sets `ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES`, so a missing dep doesn't fail the
+  build; it ships and dies at launch (`Cannot find module …`). After touching deps or the
+  builder, boot the packaged app (`dist/linux-unpacked/`), not just `pnpm build`.
+- `better-sqlite3`/`sharp` are rebuilt for ELECTRON's ABI by the desktop postinstall, and pnpm
+  keeps one copy per version. A Node backend using the same version would load the
+  Electron build and fail with `NODE_MODULE_VERSION`. Avoid native deps in backends, or deploy
+  install only that app there (`pnpm install --frozen-lockfile --filter <app>...`), which
+  never runs the desktop postinstall.
 - The app's `package.json` name stays `my-nextron-app` on purpose: Electron derives the
   userData dir (app.db, storage/) from it, so renaming it orphans existing data.
 
@@ -41,7 +48,7 @@ New backends go in `apps/<name>/`; code shared between apps goes in `packages/<n
 pnpm dev          # start renderer (:8888) + Electron with hot reload
 pnpm build        # package the app with electron-builder (output in dist/)
 pnpm typecheck    # tsc for BOTH main and renderer — run this, see note below
-pnpm check        # compile + run every assert script in checks/ (no API/DB/Electron)
+pnpm check        # compile + run every assert script in tools/checks/ (no API/DB/Electron)
 pnpm lint         # eslint on renderer/ — ONLY the react-hooks rules (rules-of-hooks, exhaustive-deps)
 pnpm db:generate  # generate a Drizzle SQL migration from main/shared/db/schema.ts
 ```
@@ -74,7 +81,7 @@ main/
       server.ts       # localhost http server: /media/<assetId>, /panel/<id>, /audio/<panelId>
                       # /audio needs tts's ensurePanelAudio — INJECTED by background.ts via
                       # startMediaServer({ panelAudio }), never imported (shared/ ↛ features/)
-      httpRange.ts    # Range header parsing, import-free (checks/httpRange.check.ts)
+      httpRange.ts    # Range header parsing, import-free (tools/checks/httpRange.check.ts)
       lifecycle.ts    # initStorage (startup: dirs, tmp wipe, orphan sweep) + replaceAsset/detachAsset
     llm/
       llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
@@ -86,7 +93,7 @@ main/
       slots.ts        # THE slot table: vision, general, narrate, thumbnailImage — split by
                       # what a model must DO; several stages share `general`. Plus
                       # what each needs (image in/out, schema), which providers may serve it.
-                      # Import-free: the renderer value-imports it, checks/ run it.
+                      # Import-free: the renderer value-imports it, tools/checks/ run it.
       secrets.ts      # safeStorage wrap — the only electron import in here
       index.ts        # getModelChoice(slot) / getApiKey(provider) — both throw a message
                       # naming the Settings row to fix; settingsForUi() never returns a key
@@ -125,7 +132,7 @@ main/
                       #   Two backends consume it and nothing else: sharp+ffmpeg here, and the
                       #   editor's canvas monitor (renderer/components/editor/previewCompositor).
                       #   Pure + import-free-ish so the renderer can value-import it; new
-                      #   background/transition kinds are added here first. checks/scene.check.ts
+                      #   background/transition kinds are added here first. tools/checks/scene.check.ts
                       #   proves the two backends agree frame for frame.
                       # clipPlan.ts — which panels become clips, in what order, for how long.
                       # audioMix.ts — the chapter's SFX/ambience layers, placed in ABSOLUTE
@@ -136,6 +143,13 @@ main/
                       #   What a tRPC handler (and the music stage) may call; video.ts's
                       #   collectValidPanels is the render's version and re-synthesizes missing
                       #   audio on the way.
+                      # srt.ts      — YouTube subtitles, pure: ONE cue per narrated panel, from
+                      #   the end of its pause to the end of its speech, on the render's own plan
+                      #   (audio_results duration+pause — no wav needed; ported from the pre-git
+                      #   Python app). Never split a panel into timed pieces: char-count timing
+                      #   measured 1.2s median off the voice. Panel cues: ~0.09s. subtitles.ts —
+                      #   DB + ffprobe + save dialog. Ranges (chapterRanges.saveSrt) offset each
+                      #   chapter by its probed video length and caption the end-credits line.
                       # router.ts   — audioLayers CRUD (the editor writes here).
     music/            # the `music` pipeline STAGE: background music chosen from emotion tags
                       # music.config.ts — every tuning number (cue length, fades, target bed
@@ -161,7 +175,19 @@ main/
                       #   STAGE_ORDER because a cue is placed in absolute chapter seconds, and
                       #   those only exist once the panels have been voiced.
                       # router.ts   — music.* : the library (tag/untag), score, clear.
-    thumbnail/        # thumbnail.ts, prompts.ts, openrouterImage.ts, router.ts
+    thumbnail/        # graph.ts — the generator as a LangGraph: scope → shortlist (loop) → digest →
+                      #   pickHook → gatherRefs → writePrompt → render. A range over
+                      #   THUMBNAIL_DETAIL_CHAPTERS (10) is first narrowed on the narrator's stored
+                      #   chapter summaries, in windows, so a 200-chapter range never sends one 600k-
+                      #   token hook pick. Deps are injected: runs under plain node in checks.
+                      # thumbnail.ts — the wiring (models, DB loaders, crops) + the progress bus.
+                      # prompts.ts — pure. steps.ts — import-free step list, progress event and
+                      #   key (`range:<id>` / `series:<slug>`); the renderer's live feed
+                      #   (components/ThumbnailProgress.tsx) reads it. Each node reports via
+                      #   graph.ts `note()`, which writes main.log AND the `thumbnail.events` stream.
+                      # `thumbnail_prompt` on chapter_ranges/series: the creator's saved direction,
+                      #   read by shortlist, hook pick and prompt writer; safety limits still win.
+                      # openrouterImage.ts, router.ts
     settings/         # router.ts (settings.*) + modelCatalog.ts: each provider's model list,
                       # one cached fetch per session; catalogParse.ts is the pure half
     library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
@@ -231,7 +257,7 @@ tsconfig.json         # main-process TS config + the `~/*` path alias; renderer 
 - Anything that starts, resets or refuses a chapter RUN is a `pipeline/` procedure, even when
   the data it touches belongs to a feature: `library` must not import `pipeline/`, so library's
   `clearDownstreamOutputs` takes the stage list as an argument instead of importing STAGE_ORDER.
-- Standalone `*.check.ts` scripts live in `checks/` at the repo root — NOT beside the code they
+- Standalone `*.check.ts` scripts live in `tools/checks/` — NOT beside the code they
   test. They import into `main/` by relative path (`../main/features/...`), never via `~/`, and run
   under plain `tsc` + `node` (`pnpm check`), so everything they transitively reach must resolve
   without a bundler and must not touch electron, the DB, or a live model.
@@ -266,7 +292,7 @@ Binary bytes never go over tRPC — media is served by the http server (see File
 - Drizzle runs synchronously (better-sqlite3), so handlers return query results directly.
 - **Repositories import `getDb` from `./connection`, never from `./index`.** `index.ts` imports
   `electron` and calls `app.getPath()` at module load, so importing it drags Electron into
-  everything downstream; `connection.ts` imports only types. That is what lets `checks/db.check.ts`
+  everything downstream; `connection.ts` imports only types. That is what lets `tools/checks/db.check.ts`
   point the real repositories at an in-memory DB and test the actual SQL under plain node.
 - Query logic belongs in `repository/`, not in a feature. A feature loading rows and joining or
   deduping them in JS is a query that hasn't been written yet — it was 1+N round trips per chapter
@@ -308,7 +334,7 @@ loads media by **URL, never over IPC** (no serializing big files).
 - **Who points at an asset is derived, never stored.** `repository/assetUsage.ts` rebuilds it
   from the owning columns — deliberately the SAME set `sweepOrphanedAssets()` reads, so "the
   manager says unused" and "the sweep says garbage" cannot disagree. Adding a new asset FK means
-  adding it to BOTH (checks/db.check.ts pins this).
+  adding it to BOTH (tools/checks/db.check.ts pins this).
 - **Serve:** `main/shared/storage/server.ts` runs a `127.0.0.1` http server with a
   per-launch token; `asset.url` (e.g. `http://127.0.0.1:<port>/media/<id>?t=…`) goes
   straight into `<img>/<audio>/<video>`. Supports HTTP range for seeking.
@@ -452,7 +478,7 @@ All committed, so the whole tree comes with the repo.
 | Skill | For |
 | ----- | --- |
 | `add-pipeline-stage` | New `features/<name>/` folder, its router, its `STAGE_ORDER` entry. Encodes the feature-first rules and the `~/`-vs-relative import direction. |
-| `add-check-script`   | Writing a `checks/*.check.ts`. There is no test framework here on purpose — this is the convention and its constraints (no `~/`, no electron, no live DB). |
+| `add-check-script`   | Writing a `tools/checks/*.check.ts`. There is no test framework here on purpose — this is the convention and its constraints (no `~/`, no electron, no live DB). |
 
 **Hooks** — `.claude/settings.json`:
 
@@ -474,7 +500,7 @@ API against the version actually installed rather than from memory.
   `ponytail:ponytail-audit` on the tree when hunting for things to delete.
 - `engineering-skills:senior-computer-vision` — the `ml/` ONNX path: YOLO panel/face detection,
   CLIP embeddings, thresholds, inference cost.
-- `engineering-skills:senior-prompt-engineer` — `features/*/prompts/` and `evals/`; eval-driven
+- `engineering-skills:senior-prompt-engineer` — `features/*/prompts/` and `tools/evals/`; eval-driven
   prompt iteration rather than eyeballing one chapter.
 - `engineering-skills:senior-frontend` — `renderer/` (Next 14 Pages Router, React 18, Tailwind v4).
 - `engineering-advanced-skills:sql-database-assistant` — Drizzle schema and query work.

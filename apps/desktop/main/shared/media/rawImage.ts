@@ -11,7 +11,7 @@ import { computeLetterbox } from './panelGeometry'
  * `cropRaw` a memcpy rather than a decode.
  *
  * Deliberately sharp-light: `cropRaw` and `packCHW` are plain typed-array work,
- * so `checks/rawImage.check.ts` runs them under bare node.
+ * so `tools/checks/rawImage.check.ts` runs them under bare node.
  */
 export interface RawImage {
   data: Buffer

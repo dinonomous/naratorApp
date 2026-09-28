@@ -1,7 +1,7 @@
 /**
  * What the numbers MEAN: parsing ffmpeg's report into the two values the scorer
  * uses — a track's energy, and the gain that puts it at bed level. Pure string
- * work, so checks/musicAnalysis.check.ts pins it against a captured sample
+ * work, so tools/checks/musicAnalysis.check.ts pins it against a captured sample
  * without running ffmpeg.
  */
 import { MUSIC } from './music.config'

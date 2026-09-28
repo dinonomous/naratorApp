@@ -1,4 +1,4 @@
-// Relative, not `~/`: checks/modelCatalog.check.ts runs this under plain node,
+// Relative, not `~/`: tools/checks/modelCatalog.check.ts runs this under plain node,
 // where the alias does not resolve. slots.ts is import-free, so nothing else follows.
 import type { ModelInfo } from '../../shared/settings/slots'
 

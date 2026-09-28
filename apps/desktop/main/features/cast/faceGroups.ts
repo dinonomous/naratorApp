@@ -3,7 +3,7 @@ import { centreVector, cosineSim } from './faceVector'
 /**
  * Groups a chapter's unnamed faces into identities, by vector alone.
  *
- * Pure — no DB, no ONNX, no Electron — so `checks/faceGroups.check.ts` runs it
+ * Pure — no DB, no ONNX, no Electron — so `tools/checks/faceGroups.check.ts` runs it
  * under plain tsc + node.
  */
 

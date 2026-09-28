@@ -76,7 +76,7 @@ export function LoadingState({
       {shape === 'covers' && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
           {items.map((i) => (
-            <Skeleton key={i} className="aspect-[3/4] rounded-xl" />
+            <Skeleton key={i} className="aspect-3/4 rounded-xl" />
           ))}
         </div>
       )}

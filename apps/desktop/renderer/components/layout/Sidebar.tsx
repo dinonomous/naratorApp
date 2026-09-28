@@ -59,7 +59,7 @@ export function Sidebar() {
         {count > 0 && (
           <>
             <span
-              className="absolute left-[22px] top-1.5 size-2 rounded-full bg-brand ring-2 ring-sidebar transition-opacity group-hover/side:opacity-0 group-focus-within/side:opacity-0"
+              className="absolute left-5.5 top-1.5 size-2 rounded-full bg-brand ring-2 ring-sidebar transition-opacity group-hover/side:opacity-0 group-focus-within/side:opacity-0"
               aria-label={`${count} running`}
             />
             <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold tabular-nums text-brand-foreground opacity-0 transition-opacity group-hover/side:opacity-100 group-focus-within/side:opacity-100">
@@ -73,7 +73,7 @@ export function Sidebar() {
 
   return (
     <div className="relative w-12 shrink-0">
-      <aside className="group/side absolute inset-y-0 left-0 z-40 flex w-12 flex-col overflow-hidden rounded-[10px] bg-sidebar transition-[width,box-shadow] duration-200 ease-out hover:w-52 hover:shadow-xl hover:ring-1 hover:ring-border focus-within:w-52 focus-within:shadow-xl focus-within:ring-1 focus-within:ring-border">
+      <aside className="group/side absolute inset-y-0 left-0 z-40 flex w-12 flex-col overflow-hidden rounded-2xl bg-sidebar transition-[width,box-shadow] duration-200 ease-out hover:w-52 hover:shadow-xl hover:ring-1 hover:ring-border focus-within:w-52 focus-within:shadow-xl focus-within:ring-1 focus-within:ring-border">
         <div className="flex h-12 shrink-0 items-center gap-2.5 px-3">
           <BrandMark className="size-6 shrink-0" />
           <span className="title-serif whitespace-nowrap text-[17px] opacity-0 transition-opacity duration-200 group-hover/side:opacity-100 group-focus-within/side:opacity-100">

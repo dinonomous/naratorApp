@@ -382,7 +382,7 @@ function Track({
 } & Pick<React.HTMLAttributes<HTMLDivElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'>) {
   return (
     <div className={cn('relative border-b bg-background/20', height)} {...dnd}>
-      <span className="pointer-events-none sticky left-0 z-[5] float-left px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+      <span className="pointer-events-none sticky left-0 z-5 float-left px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">
         {label}
       </span>
       {children}

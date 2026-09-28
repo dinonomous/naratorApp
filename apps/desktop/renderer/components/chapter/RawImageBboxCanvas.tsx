@@ -64,6 +64,14 @@ function clamp(v: number, lo: number, hi: number) {
   return Math.max(lo, Math.min(hi, v))
 }
 
+function putBbox(panelId: number, box: Box) {
+  const n = normalizeBox(box)
+  return getTrpc().panels.updateBbox.mutate({
+    panelId,
+    bbox: { x1: Math.round(n.x1), y1: Math.round(n.y1), x2: Math.round(n.x2), y2: Math.round(n.y2) },
+  })
+}
+
 const HANDLES: { id: HandleId; cursor: string }[] = [
   { id: 'tl', cursor: 'nwse-resize' },
   { id: 'tr', cursor: 'nesw-resize' },
@@ -145,6 +153,8 @@ export function RawImageBboxCanvas({
   onPanelsChanged,
   onFaceAssigned,
   onSelectPanel,
+  className,
+  side = false,
 }: {
   imageUrl: string
   chapterId: number
@@ -163,6 +173,13 @@ export function RawImageBboxCanvas({
   onPanelsChanged: () => void | Promise<void>
   onFaceAssigned?: () => void | Promise<void>
   onSelectPanel?: (panelId: number) => void
+  className?: string
+  /**
+   * Tools in a column right of the page instead of a row above it: for hosts
+   * wide enough to spare the width (the chapter's Chunk view), where the tall
+   * strip wants every pixel of height.
+   */
+  side?: boolean
 }) {
   const imgRef = useRef<HTMLImageElement>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -176,6 +193,26 @@ export function RawImageBboxCanvas({
   const [dirty, setDirty] = useState<Set<number>>(new Set())
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
+  const bboxesRef = useRef(bboxes)
+  bboxesRef.current = bboxes
+  const onPanelsChangedRef = useRef(onPanelsChanged)
+  onPanelsChangedRef.current = onPanelsChanged
+
+  // Unmounting drops local state, and the chapter page unmounts this on every
+  // tab or view switch: save what was moved but not yet saved rather than lose it.
+  useEffect(
+    () => () => {
+      const ids = [...dirtyRef.current].filter((id) => bboxesRef.current[id])
+      if (ids.length === 0) return
+      Promise.all(ids.map((id) => putBbox(id, bboxesRef.current[id])))
+        .then(() => {
+          toast.success(`Saved ${ids.length} box change${ids.length === 1 ? '' : 's'}`)
+          return onPanelsChangedRef.current()
+        })
+        .catch((err) => toast.error('Failed to save box changes', { description: String(err) }))
+    },
+    [],
+  )
 
   const [selected, setSelected] = useState<number | null>(null)
   const [hovered, setHovered] = useState<number | null>(null)
@@ -382,11 +419,7 @@ export function RawImageBboxCanvas({
   const saveBbox = async (panelId: number) => {
     const box = bboxes[panelId]
     if (!box) return
-    const n = normalizeBox(box)
-    await getTrpc().panels.updateBbox.mutate({
-      panelId,
-      bbox: { x1: Math.round(n.x1), y1: Math.round(n.y1), x2: Math.round(n.x2), y2: Math.round(n.y2) },
-    })
+    await putBbox(panelId, box)
     setDirty((prev) => {
       if (!prev.has(panelId)) return prev
       const next = new Set(prev)
@@ -539,11 +572,23 @@ export function RawImageBboxCanvas({
   const drawing = mode !== 'idle'
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border bg-card">
+    <div
+      className={cn(
+        'flex h-full overflow-hidden rounded-xl border bg-card',
+        side ? 'flex-row justify-center' : 'flex-col',
+        className,
+      )}
+    >
       {/* ── Toolbar ─────────────────────────────────────────────────
           One row: tools on the left, what's selected / unsaved on the right.
-          Wraps rather than overflows, since this pane is narrow. */}
-      <div className="flex flex-col gap-1.5 border-b px-2 py-1.5">
+          Wraps rather than overflows, since this pane is narrow. As a side
+          column the same pieces stack instead. */}
+      <div
+        className={cn(
+          'flex flex-col',
+          side ? 'order-last w-60 shrink-0 gap-3 p-3' : 'gap-1.5 border-b px-2 py-1.5',
+        )}
+      >
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Mode switcher — icon-only; the hint line below names the mode. */}
           <div className="flex items-center gap-0.5 rounded-md border bg-background/60 p-0.5">
@@ -591,7 +636,7 @@ export function RawImageBboxCanvas({
           </Button>
 
           {/* Status: what's selected, or what the chapter holds. */}
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className={cn('flex items-center gap-1.5', side ? 'w-full flex-wrap pt-1' : 'ml-auto')}>
             {selectedPanel ? (
               <>
                 <Badge variant="secondary" className="font-mono">
@@ -646,7 +691,7 @@ export function RawImageBboxCanvas({
           </div>
         </div>
 
-        <p className="text-[11px] leading-tight text-muted-foreground">
+        <p className={cn('text-[11px] text-muted-foreground', side ? 'leading-relaxed' : 'leading-tight')}>
           {[
             `${activeMode.label}: ${activeMode.hint}`,
             mode === 'idle' && arrowNudge ? '↑↓←→ to nudge' : null,
@@ -658,7 +703,12 @@ export function RawImageBboxCanvas({
       </div>
 
       {/* ── Image + overlay ─────────────────────────────────────── */}
-      <div className="custom-scrollbar relative flex-1 overflow-auto bg-muted/10 p-2">
+      <div
+        className={cn(
+          'custom-scrollbar relative overflow-auto bg-muted/10 p-2',
+          side ? 'w-1/2 min-w-88 shrink-0 border-x' : 'flex-1',
+        )}
+      >
         <div
           className="relative w-full select-none"
           style={{

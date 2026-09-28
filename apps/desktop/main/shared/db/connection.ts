@@ -7,7 +7,7 @@ import type * as schema from './schema'
  * Deliberately separate from `index.ts`: that file imports `electron` and calls
  * `app.getPath()` at module load, so anything reaching it — every repository,
  * and therefore anything importing one — could only ever run inside Electron.
- * This module imports nothing but types, which is what lets `checks/db.check.ts`
+ * This module imports nothing but types, which is what lets `tools/checks/db.check.ts`
  * point the repositories at a throwaway in-memory database and test the real
  * SQL under plain node.
  *

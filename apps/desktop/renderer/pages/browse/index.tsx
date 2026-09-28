@@ -173,10 +173,10 @@ export default function BrowsePage() {
                       <img
                         src={result.coverUrl}
                         alt=""
-                        className="aspect-[3/4] w-full border-b object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                        className="aspect-3/4 w-full border-b object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                       />
                     ) : (
-                      <div className="screentone flex aspect-[3/4] w-full items-center justify-center border-b">
+                      <div className="screentone flex aspect-3/4 w-full items-center justify-center border-b">
                         <span className="title-serif text-[40px] text-muted-foreground/70">
                           {result.title.charAt(0).toUpperCase()}
                         </span>

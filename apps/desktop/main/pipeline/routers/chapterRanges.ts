@@ -11,8 +11,12 @@ import { replaceAsset } from '~/shared/storage/lifecycle'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import { rebuildFullRecapVideo, renderEndCredits } from '~/features/video/videoRender'
 import { generateThumbnailImage } from '~/features/thumbnail/thumbnail'
+import { thumbnailProgressKey } from '~/features/thumbnail/steps'
 import { synthesizeAdHocAudio } from '~/features/tts/ttsSynth'
 import { generateOutroText } from '~/features/video/outro'
+import { offsetCues, type SubtitleCue } from '~/features/video/srt'
+import { chapterSubtitleCues, saveSrtFile } from '~/features/video/subtitles'
+import { probeDuration } from '~/shared/media/ffmpeg'
 import type { Chapter, ChapterRange } from '~/shared/db/schema'
 
 function requireChapterRange(id: number): ChapterRange {
@@ -202,8 +206,19 @@ export const chapterRangesRouter = router({
   //
   // ~30s and three model calls per press, so this stays an explicit button.
   generateThumbnail: publicProcedure
-    .input(z.object({ id: z.number(), label: z.string().optional() }))
+    .input(
+      z.object({
+        id: z.number(),
+        label: z.string().optional(),
+        // The creator's direction. Given = saved on the range first, so
+        // Regenerate reuses it; omitted = the saved one.
+        userPrompt: z.string().max(1000).optional(),
+      }),
+    )
     .mutation(async ({ input }) => {
+      if (input.userPrompt !== undefined) {
+        chapterRangesRepo.updateChapterRange(input.id, { thumbnailPrompt: input.userPrompt.trim() })
+      }
       const range = requireChapterRange(input.id)
       const chapters = memberChapters(range)
       // range.label ("Chapters 13-18") outranks partLabel: partLabel is a
@@ -217,6 +232,8 @@ export const chapterRangesRouter = router({
         seriesSlug: range.seriesSlug,
         chapterIds: chapters.map((c) => c.id),
         titleText: label,
+        userPrompt: range.thumbnailPrompt,
+        progressKey: thumbnailProgressKey.range(range.id),
       })
 
       const tmpPath = tmpFile('.png')
@@ -230,6 +247,30 @@ export const chapterRangesRouter = router({
       }
       return withUrl(requireChapterRange(input.id))
     }),
+
+  // YouTube subtitles for this range's video: each member chapter's cues, in
+  // order, shifted by the chapters before it — by their MEASURED video
+  // lengths, which is what the concat actually lays end to end. The
+  // end-credits line gets a cue only when the rendered video really carries a
+  // segment after the chapters (the outro may have been set after the render).
+  saveSrt: publicProcedure.input(z.number()).mutation(async ({ input: rangeId }) => {
+    const range = requireChapterRange(rangeId)
+    const cues: SubtitleCue[] = []
+    let offset = 0
+    for (const chapter of memberChapters(range)) {
+      const timed = await chapterSubtitleCues(chapter.id)
+      cues.push(...offsetCues(timed.cues, offset))
+      offset += timed.seconds
+    }
+
+    const videoPath = range.videoAssetId ? resolvePath(range.videoAssetId) : null
+    const total = videoPath ? await probeDuration(videoPath) : null
+    const outro = range.outroText?.trim()
+    if (outro && total !== null && total - offset > 1) cues.push({ start: offset, end: total, text: outro })
+
+    const name = (range.label || `${range.seriesSlug}-range-${range.id}`).trim().replace(/\s+/g, '-')
+    return saveSrtFile(name, cues)
+  }),
 
   update: publicProcedure
     .input(

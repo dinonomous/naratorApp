@@ -159,7 +159,7 @@ export async function exportChapterVectors(
     faces: out,
   }
   // cwd is the repo root under `pnpm dev`, which is the only place this runs.
-  const file = path.join(process.cwd(), 'evals', `${chapterRow.seriesSlug}-ch${chapterRow.chapterNumber}-vectors.json`)
+  const file = path.join(process.cwd(), 'tools', 'evals', `${chapterRow.seriesSlug}-ch${chapterRow.chapterNumber}-vectors.json`)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, JSON.stringify(dump))
   return { file, faces: out.length, margins }

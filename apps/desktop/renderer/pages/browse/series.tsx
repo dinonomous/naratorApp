@@ -213,9 +213,9 @@ export default function BrowseSeriesPage() {
         {detail && (
           <div className="mb-5 flex gap-4">
             {detail.coverUrl ? (
-              <img src={detail.coverUrl} alt="" className="aspect-[3/4] w-24 shrink-0 rounded-lg border object-cover" />
+              <img src={detail.coverUrl} alt="" className="aspect-3/4 w-24 shrink-0 rounded-lg border object-cover" />
             ) : (
-              <div className="screentone aspect-[3/4] w-24 shrink-0 rounded-lg border" />
+              <div className="screentone aspect-3/4 w-24 shrink-0 rounded-lg border" />
             )}
             <div className="min-w-0 space-y-1.5">
               <p className="text-[12px] text-muted-foreground">

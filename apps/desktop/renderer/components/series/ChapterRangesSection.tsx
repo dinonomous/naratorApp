@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Download, ImagePlus, Loader2, Play, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
+import { Captions, Download, ImagePlus, Loader2, Play, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,7 +19,11 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { getTrpc } from '@/lib/trpc'
+import { cn } from '@/lib/utils'
 import { usePending } from '@/hooks/usePending'
+import { useThumbnailProgress } from '@/hooks/useThumbnailProgress'
+import { ThumbnailProgress, ThumbnailRunBadge } from '@/components/ThumbnailProgress'
+import { thumbnailProgressKey } from '~/features/thumbnail/steps'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Chapter = RouterOutputs['chapters']['list'][number]
@@ -65,7 +70,9 @@ export function ChapterRangesSection({
   const generatingOutro = usePending<number>()
   const savingOutro = usePending<number>()
   const [thumbLabelDrafts, setThumbLabelDrafts] = useState<Record<number, string>>({})
+  const [thumbPromptDrafts, setThumbPromptDrafts] = useState<Record<number, string>>({})
   const generatingThumb = usePending<number>()
+  const thumbProgress = useThumbnailProgress()
   const [playing, setPlaying] = useState<number | null>(null)
   const [openPanel, setOpenPanel] = useState<Record<number, 'thumb' | 'outro' | null>>({})
 
@@ -77,17 +84,35 @@ export function ChapterRangesSection({
   // matches the server's fallback chain in chapterRanges.generateThumbnail.
   const thumbLabelValue = (r: ChapterRange) =>
     thumbLabelDrafts[r.id] ?? r.label ?? r.partLabel ?? ''
+  const thumbPromptValue = (r: ChapterRange) => thumbPromptDrafts[r.id] ?? r.thumbnailPrompt
 
   const generateThumbnail = async (r: ChapterRange) => {
     try {
       const updated = await generatingThumb.track(r.id, () =>
-        getTrpc().chapterRanges.generateThumbnail.mutate({ id: r.id, label: thumbLabelValue(r).trim() }),
+        thumbProgress.track(thumbnailProgressKey.range(r.id), () =>
+          getTrpc().chapterRanges.generateThumbnail.mutate({
+            id: r.id,
+            label: thumbLabelValue(r).trim(),
+            userPrompt: thumbPromptValue(r),
+          }),
+        ),
       )
       setThumbLabelDrafts((prev) => ({ ...prev, [r.id]: updated.partLabel ?? '' }))
+      setThumbPromptDrafts((prev) => ({ ...prev, [r.id]: updated.thumbnailPrompt }))
       await onChanged()
       toast.success('Thumbnail generated for this range')
     } catch (err) {
       toast.error('Failed to generate thumbnail', { description: String(err) })
+    }
+  }
+
+  const savingSrt = usePending<number>()
+  const downloadSrt = async (r: ChapterRange) => {
+    try {
+      const result = await savingSrt.track(r.id, () => getTrpc().chapterRanges.saveSrt.mutate(r.id))
+      if (result.saved) toast.success('Subtitles saved', { description: `${result.cues} captions · ${result.path}` })
+    } catch (err) {
+      toast.error('Failed to save subtitles', { description: String(err) })
     }
   }
 
@@ -249,9 +274,11 @@ export function ChapterRangesSection({
       </div>
 
       {loading
-        ? [0, 1].map((i) => <Skeleton key={i} className="aspect-[4/3] rounded-xl" />)
+        ? [0, 1].map((i) => <Skeleton key={i} className="aspect-4/3 rounded-xl" />)
         : ordered.map((r) => {
             const panel = openPanel[r.id] ?? null
+            const thumbRun = thumbProgress.run(thumbnailProgressKey.range(r.id))
+            const makingThumb = generatingThumb.isPending(r.id)
             const toggle = (p: 'thumb' | 'outro') => setOpenPanel((prev) => ({ ...prev, [r.id]: prev[r.id] === p ? null : p }))
             return (
               <div key={r.id} className="flex flex-col overflow-hidden rounded-xl border bg-card">
@@ -263,9 +290,13 @@ export function ChapterRangesSection({
                   ) : (
                     <>
                       {r.thumbnailUrl ? (
-                        <img src={r.thumbnailUrl} alt="" className="size-full object-cover" />
+                        <img
+                          src={r.thumbnailUrl}
+                          alt=""
+                          className={cn('size-full object-cover transition-opacity duration-500', makingThumb && 'opacity-50')}
+                        />
                       ) : (
-                        <div className="screentone flex size-full items-center justify-center">
+                        <div className={cn('screentone flex size-full items-center justify-center', makingThumb && 'animate-pulse')}>
                           <span className="title-serif px-6 text-center text-[22px] text-muted-foreground">
                             {r.label || `Range #${r.id}`}
                           </span>
@@ -274,6 +305,11 @@ export function ChapterRangesSection({
                       <Badge variant={statusVariant(r.status)} className="absolute left-2.5 top-2.5 bg-card/90 backdrop-blur">
                         {statusLabel(r.status)}
                       </Badge>
+                      {makingThumb && thumbRun && (
+                        <div className="absolute inset-x-2.5 bottom-2.5 z-10 flex">
+                          <ThumbnailRunBadge run={thumbRun} />
+                        </div>
+                      )}
                       {r.videoUrl && (
                         <button
                           type="button"
@@ -318,6 +354,17 @@ export function ChapterRangesSection({
                     <Button size="sm" variant={panel === 'outro' ? 'secondary' : 'ghost'} onClick={() => toggle('outro')}>
                       <Sparkles /> Outro
                     </Button>
+                    {r.videoUrl && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => downloadSrt(r)}
+                        disabled={savingSrt.isPending(r.id)}
+                        title="Download subtitles (.srt) to upload to YouTube"
+                      >
+                        {savingSrt.isPending(r.id) ? <Loader2 className="animate-spin" /> : <Captions />} SRT
+                      </Button>
+                    )}
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button
@@ -374,6 +421,17 @@ export function ChapterRangesSection({
                           </Button>
                         )}
                       </div>
+                      <Label htmlFor={`thumb-prompt-${r.id}`}>Your direction (optional)</Label>
+                      <Textarea
+                        id={`thumb-prompt-${r.id}`}
+                        value={thumbPromptValue(r)}
+                        onChange={(e) => setThumbPromptDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                        placeholder="e.g. use the betrayal in chapter 40; night, rain, her alone in frame"
+                        maxLength={1000}
+                        rows={2}
+                        disabled={makingThumb}
+                      />
+                      {thumbRun && <ThumbnailProgress run={thumbRun} />}
                     </div>
                   )}
 

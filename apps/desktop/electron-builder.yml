@@ -35,3 +35,7 @@ mac:
 # is the kind of thing this build deliberately does not have.
 win:
   target: nsis
+# icon.icns holds only legacy bitmaps (no PNG frame), which electron-builder 26
+# can't convert for Linux. icon.png is the 256px frame of icon.ico.
+linux:
+  icon: resources/icon.png

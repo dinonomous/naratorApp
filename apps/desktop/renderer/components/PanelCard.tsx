@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Loader2, Play, ScanFace, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { ScanFace, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -22,37 +22,22 @@ import type { RouterOutputs } from '@/lib/trpcTypes'
 type Panel = RouterOutputs['panels']['listForChapter'][number]
 type CastMember = RouterOutputs['characters']['list'][number]
 
-/** A mood, not a status: a neutral chip with a coloured dot, never an alarm-red badge. */
-const EMOTION_DOT: Record<string, string> = {
-  tension: 'bg-[#d2472a]',
-  hype: 'bg-[#e0a548]',
-  sadness: 'bg-[#6f8fd8]',
-  humor: 'bg-[#c68be0]',
-  warmth: 'bg-[#e39a6b]',
-  neutral: 'bg-[#a29e96]',
-}
-
+/**
+ * One panel with its face boxes: click a box to name who it is. Cast ID's view
+ * shows it beside the face groups, for the panel a group's link points at.
+ */
 export function PanelCard({
   panel,
-  seriesSlug,
-  chapterNumber,
   characters,
   onDeleted,
-  onNarrationSaved,
   onFaceAssigned,
 }: {
   panel: Panel
-  seriesSlug: string
-  chapterNumber: number
   characters: CastMember[]
   onDeleted: (id: number) => void
-  onNarrationSaved: () => void
   /** Refetch after a face gets a name — the picked/created character may be new too. */
   onFaceAssigned?: () => void | Promise<void>
 }) {
-  const [narration, setNarration] = useState(panel.narration ?? '')
-  const [saving, setSaving] = useState(false)
-  const [showAudio, setShowAudio] = useState(false)
   const [showFaces, setShowFaces] = useState(true)
 
   // Which detected face the FaceTagMenu is open for, and where to anchor it —
@@ -60,37 +45,6 @@ export function PanelCard({
   const [activeFace, setActiveFace] = useState<Face | null>(null)
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null)
   const [assigning, setAssigning] = useState(false)
-
-  // Panel cards stay mounted (keyed by id) across `refetchPanels()` calls, so
-  // if this panel's narration changes server-side for any reason other than
-  // this card's own save (e.g. the pipeline re-running narration while the
-  // workspace is open), sync the textarea instead of showing stale text.
-  useEffect(() => {
-    setNarration(panel.narration ?? '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panel.narration])
-
-  const dirty = narration !== (panel.narration ?? '')
-
-  const saveNarration = async () => {
-    setSaving(true)
-    try {
-      await getTrpc().narration.refreshPanel.mutate({
-        seriesSlug,
-        chapterNumber,
-        panelIndex: panel.panelIndex,
-        narration,
-      })
-      onNarrationSaved()
-      toast.success(`Panel ${panel.panelIndex} narration updated`, {
-        description: 'Manual edits reset that panel’s pacing to defaults. Re-run the video stage to hear this change in the final render.',
-      })
-    } catch (err) {
-      toast.error('Failed to save narration', { description: String(err) })
-    } finally {
-      setSaving(false)
-    }
-  }
 
   const remove = async () => {
     try {
@@ -149,8 +103,7 @@ export function PanelCard({
   }
 
   return (
-    // The id is the scroll target for a face group's panel links.
-    <div id={`panel-${panel.id}`} className="mb-3 break-inside-avoid overflow-hidden rounded-lg border bg-card">
+    <div className="overflow-hidden rounded-lg border bg-card">
       <div className="relative">
         {panel.imageUrl && (
           // width/height are what make loading="lazy" actually lazy: without them
@@ -179,14 +132,8 @@ export function PanelCard({
         )}
         {/* Reading order, like the page number of a printed chapter. */}
         <span className="order-tag absolute left-2 top-2">{panel.panelIndex}</span>
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/60 to-transparent p-1.5">
+        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-linear-to-t from-black/60 to-transparent p-1.5">
           <div className="flex items-center gap-1.5">
-            {panel.emotion && (
-              <span className="flex h-5 items-center gap-1.5 rounded-full bg-black/55 px-2 text-[11px] text-white">
-                <span className={cn('size-1.5 rounded-full', EMOTION_DOT[panel.emotion] ?? EMOTION_DOT.neutral)} />
-                {panel.emotion}
-              </span>
-            )}
             {panel.faces.length > 0 && (
               <Button
                 size="icon"
@@ -244,36 +191,6 @@ export function PanelCard({
             highlightName={activeFace.name ?? activeFace.best}
             named={activeFace.name !== null}
           />
-        )}
-      </div>
-
-      <div className="space-y-2 p-2">
-        {/* The narrator's line, in a caption box: it reads as a caption until you click into it. */}
-        <textarea
-          value={narration}
-          onChange={(e) => setNarration(e.target.value)}
-          rows={2}
-          placeholder="No narration for this panel"
-          className="caption-box field-sizing-content resize-none placeholder:font-sans placeholder:text-[12px]"
-          data-selectable
-        />
-        {(panel.audioUrl || dirty) && (
-          <div className="flex items-center gap-2">
-            {panel.audioUrl &&
-              (showAudio ? (
-                <audio src={panel.audioUrl} controls autoPlay className="h-8 min-w-0 flex-1" />
-              ) : (
-                <Button size="sm" variant="ghost" onClick={() => setShowAudio(true)} title="Play this panel's narration">
-                  <Play /> Listen
-                </Button>
-              ))}
-            {dirty && (
-              <Button size="sm" className="ml-auto" onClick={saveNarration} disabled={saving}>
-                {saving && <Loader2 className="animate-spin" />}
-                Save &amp; re-voice
-              </Button>
-            )}
-          </div>
         )}
       </div>
     </div>

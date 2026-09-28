@@ -4,9 +4,15 @@ import { Loader2, Sparkles, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { useAssets } from '@/hooks/useAssets'
 import { getTrpc } from '@/lib/trpc'
+import { cn } from '@/lib/utils'
+import { useThumbnailProgress } from '@/hooks/useThumbnailProgress'
+import { ThumbnailProgress, ThumbnailRunBadge } from '@/components/ThumbnailProgress'
+import { thumbnailProgressKey } from '~/features/thumbnail/steps'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Series = RouterOutputs['series']['get']
@@ -25,11 +31,17 @@ type MediaCardProps = {
 export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
   const [generating, setGenerating] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [direction, setDirection] = useState(series.thumbnailPrompt)
+  const progress = useThumbnailProgress()
+  const progressKey = thumbnailProgressKey.series(slug)
+  const run = progress.run(progressKey)
 
   const generate = async () => {
     setGenerating(true)
     try {
-      const result = await getTrpc().thumbnail.generate.mutate({ seriesSlug: slug })
+      const result = await progress.track(progressKey, () =>
+        getTrpc().thumbnail.generate.mutate({ seriesSlug: slug, userPrompt: direction }),
+      )
       await onChanged()
       toast.success('Thumbnail generated', { description: result.hook })
     } catch (err) {
@@ -71,13 +83,32 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
         <CardDescription>The series&apos; image on the library grid.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-start gap-4">
-        {series.thumbnailUrl ? (
-          <img src={series.thumbnailUrl} alt="" className="aspect-video w-56 rounded-lg border object-cover" />
-        ) : (
-          <div className="screentone flex aspect-video w-56 items-center justify-center rounded-lg border text-[12px] text-muted-foreground">
-            No cover yet
-          </div>
-        )}
+        <div className="relative w-56 shrink-0">
+          {series.thumbnailUrl ? (
+            <img
+              src={series.thumbnailUrl}
+              alt=""
+              className={cn(
+                'aspect-video w-full rounded-lg border object-cover transition-opacity duration-500',
+                generating && 'opacity-50',
+              )}
+            />
+          ) : (
+            <div
+              className={cn(
+                'screentone flex aspect-video w-full items-center justify-center rounded-lg border text-[12px] text-muted-foreground',
+                generating && 'animate-pulse',
+              )}
+            >
+              {generating ? '' : 'No cover yet'}
+            </div>
+          )}
+          {generating && run && (
+            <div className="absolute inset-x-2 bottom-2 flex">
+              <ThumbnailRunBadge run={run} />
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-col gap-2">
           <Button variant="secondary" size="sm" onClick={generate} disabled={generating}>
@@ -100,6 +131,21 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
             </Button>
           )}
         </div>
+
+        <div className="flex w-full flex-col gap-1.5">
+          <Label htmlFor="cover-direction">Your direction (optional)</Label>
+          <Textarea
+            id="cover-direction"
+            value={direction}
+            onChange={(e) => setDirection(e.target.value)}
+            placeholder="e.g. her alone in the burning hall, crown at her feet"
+            maxLength={1000}
+            rows={2}
+            disabled={generating}
+          />
+        </div>
+
+        {run && <ThumbnailProgress run={run} className="w-full" />}
       </CardContent>
     </Card>
   )

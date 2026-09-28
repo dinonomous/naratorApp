@@ -10,7 +10,7 @@
     {
       "name": "cut-labeller",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8890", "--bind", "127.0.0.1", "--directory", "eval-out/cuts"],
+      "runtimeArgs": ["-m", "http.server", "8890", "--bind", "127.0.0.1", "--directory", "tools/eval-out/cuts"],
       "port": 8890
     }
   ]
