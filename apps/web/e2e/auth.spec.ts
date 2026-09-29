@@ -13,6 +13,8 @@ import { API_ORIGIN, dbExec, readOtp, signInWithEmailCode, waitForCaptchaReady, 
 // beta.spec.ts via ./otp.ts, since both specs drive the same sign-in widget.
 
 test("email-code sign-in, its cookie, and a wrong code", async ({ page, context }) => {
+  // Local D1 keeps rate_limit rows between runs, so a re-run within 60s starts with a full bucket.
+  await waitOutSignInRateLimit(2); // two verify attempts: the wrong code, then the real one
   const email = `e2e-${randomUUID()}@example.com`;
 
   await page.goto("/sign-in");
