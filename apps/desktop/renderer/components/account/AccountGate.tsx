@@ -4,9 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { BrandMark } from '@/components/layout/BrandMark'
 import { getTrpc } from '@/lib/trpc'
-import type { RouterOutputs } from '@/lib/trpcTypes'
-
-type AccountStatus = RouterOutputs['account']['status']
+import { useAccountStatus, type AccountStatus } from '@/hooks/useAccountStatus'
 type DeviceInfo = AccountStatus['devices'][number]
 
 /**
@@ -16,17 +14,9 @@ type DeviceInfo = AccountStatus['devices'][number]
  * Account uses.
  */
 export function AccountGate({ children }: { children: React.ReactNode }) {
-  const [status, setStatus] = useState<AccountStatus | null>(null)
-
-  useEffect(() => {
-    const trpc = getTrpc()
-    trpc.account.status
-      .query()
-      .then(setStatus)
-      .catch((err) => toast.error('Could not reach the account backend', { description: String(err) }))
-    const sub = trpc.account.events.subscribe(undefined, { onData: setStatus })
-    return () => sub.unsubscribe()
-  }, [])
+  const [status] = useAccountStatus((err) =>
+    toast.error('Could not reach the account backend', { description: String(err) }),
+  )
 
   // Nothing to gate on yet (first round trip still in flight) — a blink, not a flash of the wrong screen.
   if (!status) return null

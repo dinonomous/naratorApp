@@ -264,11 +264,14 @@ renderer/             # Next.js UI
   lib/utils.ts        # cn() helper
   lib/trpc.ts         # getTrpc() — lazy typed tRPC client (see IPC gotcha)
   styles/globals.css  # Tailwind v4 tokens: the whole design language lives here
-  components.json     # shadcn config (run shadcn from INSIDE renderer/)
   preload.d.ts        # types for window.native
+components.json       # shadcn config. It lives HERE, beside the package.json that owns the renderer's deps,
+                      #   so `pnpm dlx shadcn@latest add <name>` (run from apps/desktop) installs deps into
+                      #   the right package.json and writes to renderer/components/ui. Style `new-york`.
 drizzle/              # generated migrations (committed; shipped via extraResources)
 drizzle.config.ts     # drizzle-kit config (schema path points at main/shared/db/schema.ts)
-tsconfig.json         # main-process TS config + the `~/*` path alias; renderer has its own
+tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → renderer ONLY so the shadcn
+                      #   CLI can resolve paths. main/ importing `@/` is a bug; noStrayJs.check.ts fails on it
 ```
 
 ### Import rules
@@ -479,7 +482,13 @@ loads media by **URL, never over IPC** (no serializing big files).
 ## Conventions
 
 - TypeScript throughout; keep `pnpm typecheck` green.
-- Add shadcn components from inside `renderer/`: `cd renderer && pnpm dlx shadcn@latest add <name>`.
+- **Add shadcn components from `apps/desktop`** with `pnpm dlx shadcn@latest add <name>`. Use `--dry-run` first
+  to preview, and stop `pnpm dev` first because it edits `package.json`.
+  - Don't hand-write shadcn components.
+  - Registry components import `cn` from the `cn` npm package, and `@/lib/utils` re-exports it, so both
+    import paths work.
+  - After adding, restyle only the surfaces to the design language (e.g. popovers use `rounded-xl shadow-lg`, like
+    `select.tsx`). Keep the rest as upstream ships it.
 - Style with theme tokens (`bg-background`, `text-muted-foreground`, …), not hardcoded colors.
 - **Design language ("ink & paper", in `globals.css`)**: white sheets on a warm table (the gaps
   are panel gutters), ink for text and the primary action, and ONE saturated colour, the seal

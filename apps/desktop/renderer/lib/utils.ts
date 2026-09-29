@@ -1,9 +1,5 @@
-import { clsx, type ClassValue } from 'clsx'
-import { twMerge } from 'tailwind-merge'
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
-}
+// shadcn's registry imports `cn` from the `cn` package (Sept 2026); this keeps `@/lib/utils` working too.
+export { cn } from 'cn'
 
 /** Human file size. One copy: the asset bin, the asset manager and settings all show it. */
 export function formatBytes(bytes: number): string {

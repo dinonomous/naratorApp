@@ -15,6 +15,7 @@ meRoute.get("/me", requireUser, async (c) => {
     id: user.id,
     email: user.email,
     name: user.name,
+    image: user.image ?? null,
     role: user.role ?? "user",
     plan: "free",
   });

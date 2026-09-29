@@ -14,11 +14,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
-function findJs(dir: string, found: string[] = []): string[] {
+function findFiles(dir: string, match: (name: string) => boolean, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) findJs(full, found)
-    else if (entry.name.endsWith('.js')) found.push(full)
+    if (entry.isDirectory()) findFiles(full, match, found)
+    else if (match(entry.name)) found.push(full)
   }
   return found
 }
@@ -38,7 +38,18 @@ function repoRoot(): string {
 }
 
 const mainDir = path.join(repoRoot(), 'main')
-const stray = findJs(mainDir).map((p) => path.relative(mainDir, p))
+const stray = findFiles(mainDir, (n) => n.endsWith('.js')).map((p) => path.relative(mainDir, p))
 
 assert.deepEqual(stray, [], `compiled .js under main/ shadows its .ts source:\n  ${stray.join('\n  ')}`)
+
+// `@/` resolves in apps/desktop/tsconfig.json (so the shadcn CLI, run from apps/desktop, can
+// place renderer files) — which means nothing stops main/ importing renderer code but this.
+const rendererImports = findFiles(mainDir, (n) => /\.tsx?$/.test(n)).filter((p) =>
+  /from\s+['"]@\//.test(fs.readFileSync(p, 'utf8')),
+)
+assert.deepEqual(
+  rendererImports.map((p) => path.relative(mainDir, p)),
+  [],
+  'main/ must never import the renderer (`@/…`); use `~/…` for main code',
+)
 console.log('noStrayJs.check.ts OK')

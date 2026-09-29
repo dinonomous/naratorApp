@@ -88,8 +88,9 @@ describe("GET /v1/me auth", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { id: string };
+    const body = (await res.json()) as { id: string; image: string | null };
     expect(body.id).toBe(userId);
+    expect(body.image).toBeNull();
   });
 });
 

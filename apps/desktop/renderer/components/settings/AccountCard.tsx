@@ -7,13 +7,13 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
+import { useAccountStatus } from '@/hooks/useAccountStatus'
 
-type AccountStatus = RouterOutputs['account']['status']
 type DeviceInfo = RouterOutputs['account']['devices'][number]
 
 /** Settings → Account: email/plan, devices (with Remove), sign out, and the unencrypted-storage warning. */
 export function AccountCard() {
-  const [status, setStatus] = useState<AccountStatus | null>(null)
+  const [status, setStatus] = useAccountStatus()
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -23,13 +23,6 @@ export function AccountCard() {
       .then(setDevices)
       .catch(() => setDevices(null))
   }
-
-  useEffect(() => {
-    const trpc = getTrpc()
-    trpc.account.status.query().then(setStatus).catch(() => undefined)
-    const sub = trpc.account.events.subscribe(undefined, { onData: setStatus })
-    return () => sub.unsubscribe()
-  }, [])
 
   useEffect(() => {
     if (status?.state === 'signed_in') loadDevices()

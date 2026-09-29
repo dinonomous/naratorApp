@@ -27,6 +27,8 @@ and reruns every check, so **never claim a check you didn't run**, and report fa
   (`pnpm -C apps/desktop typecheck` etc.) BEFORE editing and add zero new errors.
 - **The root `.env` holds secrets.** Read only named keys (`grep -E '^(KEY1|KEY2)=' .env`), never
   the whole file. Never print secret values.
+- **shadcn components (desktop):** add them with `pnpm dlx shadcn@latest add <name>` run from `apps/desktop`,
+  where `components.json` lives. NEVER hand-write or hand-copy one. See CLAUDE.md Conventions.
 - **Library APIs:** check the INSTALLED version (read `node_modules` source, or context7), never memory.
   If an assumption in the plan turns out false, stop and report rather than patching around it.
 - **Ponytail minimalism:**

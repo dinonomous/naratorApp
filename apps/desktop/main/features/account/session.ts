@@ -28,6 +28,8 @@ export interface DeviceInfo {
 export interface AccountStatus {
   state: AccountState
   email: string | null
+  name: string | null
+  image: string | null
   plan: string | null
   deviceId: string
   /** Populated only in `device_limit`, so the renderer can offer Remove. */
@@ -55,6 +57,8 @@ let verifiedThisLaunch = false
 let current: Omit<AccountStatus, 'deviceId' | 'refreshTokenEncrypted'> = {
   state: 'signed_out',
   email: null,
+  name: null,
+  image: null,
   plan: null,
   devices: [],
   error: null,
@@ -153,8 +157,8 @@ async function registerDeviceAndLoadMe(): Promise<void> {
   const meRes = await authedFetch('/v1/me')
   if (await checkDeviceRevoked(meRes)) return
   if (!meRes.ok) throw new Error(`GET /v1/me failed: ${meRes.status}`)
-  const me = (await meRes.json()) as { email: string; plan: string }
-  setState({ state: 'signed_in', email: me.email, plan: me.plan, devices: [], error: null })
+  const me = (await meRes.json()) as { email: string; name: string | null; image: string | null; plan: string }
+  setState({ state: 'signed_in', email: me.email, name: me.name, image: me.image, plan: me.plan, devices: [], error: null })
 }
 
 async function performRefresh(): Promise<string> {
@@ -226,7 +230,7 @@ export async function signOutLocally(): Promise<void> {
   clearStoredRefreshToken()
   accessToken = null
   accessTokenExpiresAt = 0
-  setState({ state: 'signed_out', email: null, plan: null, devices: [], error: null })
+  setState({ state: 'signed_out', email: null, name: null, image: null, plan: null, devices: [], error: null })
 }
 
 /** Restores the session at startup: refresh if a token is stored, `offline`/`signed_out` otherwise. Never throws. */

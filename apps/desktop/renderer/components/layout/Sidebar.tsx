@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { Activity, BarChart3, Compass, FolderOpen, Library, Settings, type LucideIcon } from 'lucide-react'
+import { Activity, BarChart3, Compass, FolderOpen, Library, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useActiveRuns } from '@/hooks/useActiveRuns'
 import { BrandMark } from './BrandMark'
+import { NavUser } from './NavUser'
 
 type NavItem = {
   href: string
@@ -21,8 +23,6 @@ const PRIMARY: NavItem[] = [
   { href: '/usage', label: 'Usage', icon: BarChart3, match: ['/usage'] },
 ]
 
-const SECONDARY: NavItem[] = [{ href: '/settings', label: 'Settings', icon: Settings, match: ['/settings'] }]
-
 /**
  * An icon rail that opens over the page on hover (or keyboard focus). The rail
  * keeps its 48px in the layout and the open panel floats above the content,
@@ -32,6 +32,8 @@ export function Sidebar() {
   const router = useRouter()
   // Mounted app-wide, so background work stays visible from any page.
   const { runs } = useActiveRuns()
+  // The account menu is portaled outside <aside>, so hover/focus-within alone would collapse the rail under it.
+  const [menuOpen, setMenuOpen] = useState(false)
 
   const isActive = (item: NavItem) => item.match.some((prefix) => router.pathname.startsWith(prefix))
 
@@ -53,17 +55,17 @@ export function Sidebar() {
         )}
       >
         <Icon className="size-4 shrink-0" strokeWidth={active ? 2.1 : 1.8} aria-hidden="true" />
-        <span className="truncate opacity-0 transition-opacity duration-200 group-hover/side:opacity-100 group-focus-within/side:opacity-100">
+        <span className="truncate opacity-0 transition-opacity duration-200 group-hover/side:opacity-100 group-focus-within/side:opacity-100 group-data-[menu-open]/side:opacity-100">
           {item.label}
         </span>
 
         {count > 0 && (
           <>
             <span
-              className="absolute left-5.5 top-1.5 size-2 rounded-full bg-brand ring-2 ring-sidebar transition-opacity group-hover/side:opacity-0 group-focus-within/side:opacity-0"
+              className="absolute left-5.5 top-1.5 size-2 rounded-full bg-brand ring-2 ring-sidebar transition-opacity group-hover/side:opacity-0 group-focus-within/side:opacity-0 group-data-[menu-open]/side:opacity-0"
               aria-label={`${count} running`}
             />
-            <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold tabular-nums text-brand-foreground opacity-0 transition-opacity group-hover/side:opacity-100 group-focus-within/side:opacity-100">
+            <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold tabular-nums text-brand-foreground opacity-0 transition-opacity group-hover/side:opacity-100 group-focus-within/side:opacity-100 group-data-[menu-open]/side:opacity-100">
               {count}
             </span>
           </>
@@ -74,10 +76,13 @@ export function Sidebar() {
 
   return (
     <div className="relative w-12 shrink-0">
-      <aside className="group/side absolute inset-y-0 left-0 z-40 flex w-12 flex-col overflow-hidden rounded-2xl bg-sidebar transition-[width,box-shadow] duration-200 ease-out hover:w-52 hover:shadow-xl hover:ring-1 hover:ring-border focus-within:w-52 focus-within:shadow-xl focus-within:ring-1 focus-within:ring-border">
+      <aside
+        data-menu-open={menuOpen || undefined}
+        className="group/side absolute inset-y-0 left-0 z-40 flex w-12 flex-col overflow-hidden rounded-2xl bg-sidebar transition-[width,box-shadow] duration-200 ease-out hover:w-52 hover:shadow-xl hover:ring-1 hover:ring-border focus-within:w-52 focus-within:shadow-xl focus-within:ring-1 focus-within:ring-border data-[menu-open]:w-52 data-[menu-open]:shadow-xl data-[menu-open]:ring-1 data-[menu-open]:ring-border"
+      >
         <div className="flex h-12 shrink-0 items-center gap-2.5 px-3">
           <BrandMark className="size-6 shrink-0" />
-          <span className="title-serif whitespace-nowrap text-[17px] opacity-0 transition-opacity duration-200 group-hover/side:opacity-100 group-focus-within/side:opacity-100">
+          <span className="title-serif whitespace-nowrap text-[17px] opacity-0 transition-opacity duration-200 group-hover/side:opacity-100 group-focus-within/side:opacity-100 group-data-[menu-open]/side:opacity-100">
             Narator
           </span>
         </div>
@@ -86,7 +91,9 @@ export function Sidebar() {
           {PRIMARY.map(renderItem)}
         </nav>
 
-        <div className="flex flex-col gap-0.5 whitespace-nowrap p-2">{SECONDARY.map(renderItem)}</div>
+        <div className="whitespace-nowrap p-2">
+          <NavUser onOpenChange={setMenuOpen} />
+        </div>
       </aside>
     </div>
   )
