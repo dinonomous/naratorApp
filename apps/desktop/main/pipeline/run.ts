@@ -1,5 +1,6 @@
 import { getChapterByNumber } from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
+import { withUsageScope } from '~/shared/llm/usageTracker'
 import { REVIEW_AFTER, STAGE_ORDER, type ChapterStage, type Stage, type StageHandler, type StageRunContext } from './types'
 import log from '~/core/logger'
 import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
@@ -90,7 +91,8 @@ export async function runChapterPipeline(
     const runStage = async () => {
       if (signal.aborted) throw new Error('cancelled')
       jobsRepo.markRunning(job.id)
-      await handlers[stage](ctx)
+      // Every model call the stage makes is booked to this chapter.
+      await withUsageScope({ seriesSlug, chapterNumber, stage }, () => handlers[stage](ctx))
     }
 
     try {

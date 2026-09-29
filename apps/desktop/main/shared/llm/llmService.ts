@@ -6,6 +6,7 @@ import { type InteropZodType } from '@langchain/core/utils/types'
 import { toJsonSchema } from '@langchain/core/utils/json_schema'
 import { config } from '~/core/config'
 import { getApiKey, getModelChoice, type ModelSlot, type Provider, type Thinking } from '../settings'
+import { Cooldown } from './cooldown'
 import { describeSchemaViolation, extractJson } from './jsonExtract'
 import { structuredOutputProviders } from './openrouterRouting'
 import { TokenUsageCallbackHandler } from './usageTracker'
@@ -163,6 +164,9 @@ function messageContentToText(content: unknown): string {
 export class LLMService {
   private llm: BaseChatModel
   private signal?: AbortSignal
+  // ponytail: per instance, so two stages or chapters on the same key don't
+  // share it; a module-level map keyed by provider+model if that shows in logs.
+  private rateLimit = new Cooldown()
   private openRouter: boolean
   private sarvam: boolean
   /**
@@ -201,7 +205,8 @@ export class LLMService {
     const apiKey = getApiKey(choice.provider)
     const thinking = options.thinking ?? choice.thinking
     const thinkingLevel: ThinkingLevel | undefined = thinking === 'off' ? undefined : thinking
-    const label = options.label ?? options.slot
+    // One handler for whichever client is built below — see usageTracker.ts.
+    const callbacks = [new TokenUsageCallbackHandler(options.label ?? options.slot, choice.provider, choice.model)]
 
     this.signal = options.signal
     this.model = choice.model
@@ -233,7 +238,7 @@ export class LLMService {
         },
         // None of OpenRouter's `provider` routing applies — Sarvam serves its
         // own model, so there is no host pool to pin, prefer, or deny.
-        callbacks: [new TokenUsageCallbackHandler(label, choice.model)],
+        callbacks,
       })
       return
     }
@@ -255,6 +260,8 @@ export class LLMService {
           // in a chapter can silently land on a host that ignores
           // response_format and comes back with nothing.
           provider: { require_parameters: true },
+          // Puts the billed `cost` in `usage`, which the usage ledger records.
+          usage: { include: true },
           // Reasoning models on OpenRouter default to an UNBOUNDED thinking
           // budget. Measured on one narration batch: out=18398 tokens for ~400
           // words of prose, so ~18k went to reasoning nobody reads — 100s of
@@ -263,7 +270,7 @@ export class LLMService {
           // silently did nothing here. A non-reasoning model ignores this field.
           ...(thinkingLevel ? { reasoning: { effort: thinkingLevel } } : {}),
         },
-        callbacks: [new TokenUsageCallbackHandler(label, choice.model)],
+        callbacks,
       })
       return
     }
@@ -285,7 +292,7 @@ export class LLMService {
       thinkingConfig,
       // Fires on every invocation this model makes, including through
       // `.withStructuredOutput()` — see usageTracker.ts's header comment.
-      callbacks: [new TokenUsageCallbackHandler(label, choice.model)],
+      callbacks,
     })
   }
 
@@ -336,31 +343,34 @@ export class LLMService {
     return this.routingPinned
   }
 
-  /** Throws once retries are exhausted; callers turn that into placeholder facts. */
+  /**
+   * Throws once retries are exhausted; callers turn that into placeholder facts.
+   *
+   * Two budgets: `pipelineMaxRetries` for transport failures and
+   * `rateLimitRetries` for 429s. A 429 trips the instance-wide cooldown instead
+   * of sleeping locally, so every concurrent call on this instance waits out
+   * the same window, and the jitter spreads their wake-ups.
+   */
   private async callWithRetry<T>(fn: () => Promise<T>): Promise<T> {
-    let lastError: unknown
-    for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
+    let failures = 0
+    let rateLimits = 0
+    for (;;) {
       checkCancelled(this.signal)
+      const wait = this.rateLimit.waitMs(Date.now())
+      if (wait > 0) await interruptibleSleep(wait + Math.random() * 1000, this.signal)
       try {
         return await fn()
       } catch (err) {
-        lastError = err
-        if (attempt === config.pipelineMaxRetries) break
-
         const message = err instanceof Error ? err.message : String(err)
-        const isRateLimit = message.includes('429') || message.includes('RESOURCE_EXHAUSTED')
-        const isValidationError = /zod|validation/i.test(message)
-
-        if (isRateLimit) {
-          await interruptibleSleep(rateLimitSleepSeconds(message) * 1000, this.signal)
-        } else if (isValidationError) {
-          await interruptibleSleep(1000, this.signal)
-        } else {
-          await interruptibleSleep(2000, this.signal)
+        if (message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
+          if (++rateLimits > config.rateLimitRetries) throw err
+          this.rateLimit.trip(Date.now(), rateLimitSleepSeconds(message) * 1000)
+          continue
         }
+        if (++failures >= config.pipelineMaxRetries) throw err
+        await interruptibleSleep(/zod|validation/i.test(message) ? 1000 : 2000, this.signal)
       }
     }
-    throw lastError
   }
 
   /** Simple text-based generation. Same retry loop as structured calls. */

@@ -17,6 +17,7 @@ import { generateOutroText } from '~/features/video/outro'
 import { offsetCues, type SubtitleCue } from '~/features/video/srt'
 import { chapterSubtitleCues, saveSrtFile } from '~/features/video/subtitles'
 import { probeDuration } from '~/shared/media/ffmpeg'
+import { withUsageScope } from '~/shared/llm/usageTracker'
 import type { Chapter, ChapterRange } from '~/shared/db/schema'
 
 function requireChapterRange(id: number): ChapterRange {
@@ -124,7 +125,9 @@ export const chapterRangesRouter = router({
       .some((r) => r.id !== rangeId && r.status === 'complete')
 
     console.log(`[chapterRanges] generateOutro #${rangeId}: calling Gemini (hasPreviousRanges=${hasPreviousRanges})`)
-    const text = await generateOutroText({ closingLine, hasPreviousRanges })
+    const text = await withUsageScope({ seriesSlug: range.seriesSlug, stage: 'outro' }, () =>
+      generateOutroText({ closingLine, hasPreviousRanges }),
+    )
     console.log(`[chapterRanges] generateOutro #${rangeId}: done (${text.length} chars)`)
     return withUrl(chapterRangesRepo.updateChapterRange(rangeId, { outroText: text })!)
   }),

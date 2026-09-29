@@ -22,6 +22,7 @@ import { Pager } from '@/components/ui/pager'
 import { ActiveRunsPanel } from '@/components/ActiveRunsPanel'
 import { useActiveRuns } from '@/hooks/useActiveRuns'
 import { getTrpc } from '@/lib/trpc'
+import { parseSqliteTs } from '@/lib/utils'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type JobRow = RouterOutputs['jobs']['listRecent'][number]
@@ -33,16 +34,9 @@ function statusVariant(status: string): 'success' | 'brand' | 'destructive' | 's
   return 'secondary'
 }
 
-/** `startedAt`/`finishedAt` are SQLite `current_timestamp` strings (UTC, no zone marker). */
-function parseTs(value: string | null): number | null {
-  if (!value) return null
-  const ms = Date.parse(value.includes('T') ? value : `${value.replace(' ', 'T')}Z`)
-  return Number.isFinite(ms) ? ms : null
-}
-
 function formatDuration(job: JobRow): string {
-  const started = parseTs(job.startedAt)
-  const finished = parseTs(job.finishedAt)
+  const started = parseSqliteTs(job.startedAt)
+  const finished = parseSqliteTs(job.finishedAt)
   if (started === null || finished === null) return '—'
   const seconds = Math.max(0, Math.round((finished - started) / 1000))
   if (seconds < 60) return `${seconds}s`
@@ -50,7 +44,7 @@ function formatDuration(job: JobRow): string {
 }
 
 function formatWhen(job: JobRow): string {
-  const ms = parseTs(job.startedAt ?? job.createdAt)
+  const ms = parseSqliteTs(job.startedAt ?? job.createdAt)
   if (ms === null) return '—'
   return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }

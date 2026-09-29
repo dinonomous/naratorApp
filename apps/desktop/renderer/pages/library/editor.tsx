@@ -88,6 +88,7 @@ export default function EditorPage() {
         audioDurationSeconds: p.durationSeconds,
         appliedPause: p.appliedPause,
         hasBbox: p.bboxX1 !== null && p.bboxY1 !== null && p.bboxX2 !== null && p.bboxY2 !== null,
+        effect: p.videoEffect,
       })),
     )
     const byId = new Map(panels.map((p) => [p.id, p]))

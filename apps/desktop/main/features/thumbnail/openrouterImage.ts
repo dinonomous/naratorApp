@@ -1,6 +1,7 @@
 import sharp from 'sharp'
 import log from '~/core/logger'
 import { config, thumbnailConfig } from '~/core/config'
+import { recordUsage, type LlmUsageEvent } from '~/shared/llm/usageTracker'
 import { getApiKey, getModelChoice } from '~/shared/settings'
 
 /**
@@ -76,6 +77,21 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
       : {}),
   }
 
+  // Not a LangChain call, so it books itself: once per image, success or final failure.
+  const startedAt = Date.now()
+  const book = (outcome: Pick<LlmUsageEvent, 'ok' | 'costUsd' | 'error'>) =>
+    recordUsage({
+      label: 'thumbnail:image',
+      provider: 'openrouter',
+      model,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cachedTokens: 0,
+      latencyMs: Date.now() - startedAt,
+      ...outcome,
+    })
+
   let lastError: unknown
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (opts.signal?.aborted) throw new Error('cancelled')
@@ -124,6 +140,7 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
 
       const cost = payload.usage?.cost
       log.info(`[thumbnail] ${model} returned an image${cost != null ? ` (cost $${cost.toFixed(4)})` : ''}`)
+      book({ ok: true, costUsd: cost })
 
       return await sharp(Buffer.from(b64, 'base64'))
         .resize(width, height, { fit: 'cover' })
@@ -139,5 +156,7 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
       }
     }
   }
-  throw lastError instanceof Error ? lastError : new Error(String(lastError))
+  const error = lastError instanceof Error ? lastError : new Error(String(lastError))
+  book({ ok: false, error: error.message })
+  throw error
 }

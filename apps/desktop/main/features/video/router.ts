@@ -3,12 +3,14 @@ import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import * as musicTracksRepo from '~/shared/db/repository/musicTracks'
+import * as panelsRepo from '~/shared/db/repository/panels'
 import { getAsset, resolvePath } from '~/shared/storage'
 import { detachAsset } from '~/shared/storage/lifecycle'
 import { mediaUrl } from '~/shared/storage/server'
 import { probeDuration } from '~/shared/media/ffmpeg'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { chapterSubtitleCues, saveSrtFile } from './subtitles'
+import { VIDEO_EFFECTS } from './effects'
 import type { AudioLayer } from '~/shared/db/schema'
 
 /** Attaches the media-server url so the renderer can drop it into an <audio>. */
@@ -103,5 +105,41 @@ export const videoRouter = router({
     if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No chapter ${input.chapterId}` })
     const { cues } = await chapterSubtitleCues(chapter.id)
     return saveSrtFile(`${chapter.seriesSlug}-ch${String(chapter.chapterNumber).padStart(3, '0')}`, cues)
+  }),
+
+  /** Per-panel VideoEffect assignment — the Effects dialog's pool + random assign. */
+  effects: router({
+    apply: publicProcedure
+      .input(
+        z.object({
+          chapterId: z.number(),
+          scope: z.enum(['chapter', 'series']),
+          pool: z.array(z.enum(VIDEO_EFFECTS)).min(1),
+        }),
+      )
+      .mutation(({ input }) => {
+        const chapter = chaptersRepo.getChapter(input.chapterId)
+        if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No chapter ${input.chapterId}` })
+
+        const targetChapters =
+          input.scope === 'series' ? chaptersRepo.listChaptersBySeries(chapter.seriesSlug) : [chapter]
+        const panelIds = targetChapters.flatMap((c) => panelsRepo.listPanelsByChapter(c.id).map((p) => p.id))
+
+        const assignments = panelIds.map((panelId) => ({
+          panelId,
+          effect: input.pool[Math.floor(Math.random() * input.pool.length)],
+        }))
+        const previous = panelsRepo.setPanelVideoEffects(assignments)
+        return { count: assignments.length, previous }
+      }),
+
+    /** Plain setter, no randomization — what the client's Undo toast calls. */
+    restore: publicProcedure
+      .input(z.object({ assignments: z.array(z.object({ panelId: z.number(), effect: z.string() })) }))
+      .mutation(({ input }) =>
+        panelsRepo.setPanelVideoEffects(
+          input.assignments.map((a) => ({ panelId: a.panelId, effect: a.effect })),
+        ),
+      ),
   }),
 })

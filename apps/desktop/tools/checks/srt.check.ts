@@ -27,10 +27,10 @@ const long =
   'and for the first time since she had arrived at the manor she understood exactly what Gabriel had been hiding.'
 
 const { clips } = planClips([
-  { panelId: 1, panelIndex: 0, narration: 'She runs.', emotion: 'tension', audioDurationSeconds: 2, appliedPause: 0.5, hasBbox: true },
-  { panelId: 2, panelIndex: 1, narration: '', emotion: null, audioDurationSeconds: null, appliedPause: null, hasBbox: true },
-  { panelId: 3, panelIndex: 2, narration: 'He [waits](+2) *alone*.', emotion: 'sadness', audioDurationSeconds: 3, appliedPause: 1, hasBbox: true },
-  { panelId: 4, panelIndex: 3, narration: long, emotion: 'tension', audioDurationSeconds: 11.2, appliedPause: 0.3, hasBbox: true },
+  { panelId: 1, panelIndex: 0, narration: 'She runs.', emotion: 'tension', audioDurationSeconds: 2, appliedPause: 0.5, hasBbox: true, effect: '' },
+  { panelId: 2, panelIndex: 1, narration: '', emotion: null, audioDurationSeconds: null, appliedPause: null, hasBbox: true, effect: '' },
+  { panelId: 3, panelIndex: 2, narration: 'He [waits](+2) *alone*.', emotion: 'sadness', audioDurationSeconds: 3, appliedPause: 1, hasBbox: true, effect: '' },
+  { panelId: 4, panelIndex: 3, narration: long, emotion: 'tension', audioDurationSeconds: 11.2, appliedPause: 0.3, hasBbox: true, effect: '' },
 ])
 const text = new Map([
   [1, 'She runs.'],

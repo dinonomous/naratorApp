@@ -14,7 +14,8 @@ export const OUT_H = 1080
 export const FPS = 24
 const LAYOUT_SCALE = OUT_H / 720.0
 
-const ZOOM_RANGES: Record<string, [number, number]> = {
+/** Exported so scene.ts's explicit effects can reuse the neutral magnitude. */
+export const ZOOM_RANGES: Record<string, [number, number]> = {
   tension: [1.0, 1.04],
   hype: [1.0, 1.07],
   sadness: [1.02, 1.0],

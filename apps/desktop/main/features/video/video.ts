@@ -115,6 +115,7 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
       audioDurationSeconds: r.duration,
       appliedPause: r.pause,
       hasBbox: true,
+      effect: r.panel.videoEffect,
     })),
   )
 

@@ -1,7 +1,6 @@
 /**
- * Five-panel lookback continuity, shared by vision and narration.
- * `formatPanelSnapshot` feeds vision's rolling cross-batch window;
- * `formatPriorPanelsBlock` feeds narration.
+ * Five-panel lookback continuity for narration (`formatPriorPanelsBlock`).
+ * `VisionPanelFacts` is the row shape vision writes and narration reads.
  */
 
 const DEFAULT_LOOKBACK = 5
@@ -19,25 +18,6 @@ export interface VisionPanelFacts extends PanelFactsLike {
   isMeaningful: boolean
   extractionFailed: boolean
   skipReason: string | null
-}
-
-function truncate(text: string, maxLen = 200): string {
-  const t = (text || '').trim().replace(/\n/g, ' ')
-  return t.length <= maxLen ? t : t.slice(0, maxLen - 3) + '...'
-}
-
-/** Compact snapshot for vision rolling context between batches. */
-export function formatPanelSnapshot(pf: PanelFactsLike): string {
-  const parts = [`Panel ${pf.panelId}`]
-  const scene = truncate(pf.scene || '', 160)
-  if (scene) parts.push(`Scene: ${scene}`)
-  const continuity = truncate(pf.continuity || '', 120)
-  if (continuity) parts.push(`Continuity: ${continuity}`)
-  const environment = truncate(pf.environment || '', 80)
-  if (environment) parts.push(`Environment: ${environment}`)
-  const dialogue = truncate(pf.characterDialogue || '', 80)
-  if (dialogue) parts.push(`Dialogue: ${dialogue}`)
-  return parts.join(' | ')
 }
 
 function priorPanelFacts(

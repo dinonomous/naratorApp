@@ -10,6 +10,7 @@ import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
 import { LLMService } from '~/shared/llm/llmService'
+import { withUsageScope } from '~/shared/llm/usageTracker'
 import { getApiKey, getModelChoice } from '~/shared/settings'
 import log from '~/core/logger'
 import { panelCropFile } from '~/shared/media/panelImage'
@@ -143,7 +144,12 @@ export interface GenerateThumbnailInput {
 
 export type GenerateThumbnailResult = ThumbnailGraphResult
 
-export async function generateThumbnailImage(input: GenerateThumbnailInput): Promise<GenerateThumbnailResult> {
+/** A thumbnail spans chapters, so its model calls are booked to the series. */
+export function generateThumbnailImage(input: GenerateThumbnailInput): Promise<GenerateThumbnailResult> {
+  return withUsageScope({ seriesSlug: input.seriesSlug, stage: 'thumbnail' }, () => renderThumbnail(input))
+}
+
+async function renderThumbnail(input: GenerateThumbnailInput): Promise<GenerateThumbnailResult> {
   const { seriesSlug, chapterIds, titleText, signal } = input
 
   const chapters = chapterIds

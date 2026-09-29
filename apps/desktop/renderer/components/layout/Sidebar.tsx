@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { Activity, Compass, FolderOpen, Library, Settings, type LucideIcon } from 'lucide-react'
+import { Activity, BarChart3, Compass, FolderOpen, Library, Settings, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useActiveRuns } from '@/hooks/useActiveRuns'
 import { BrandMark } from './BrandMark'
@@ -18,6 +18,7 @@ const PRIMARY: NavItem[] = [
   { href: '/browse', label: 'Browse', icon: Compass, match: ['/browse'] },
   { href: '/assets', label: 'Assets', icon: FolderOpen, match: ['/assets'] },
   { href: '/activity', label: 'Activity', icon: Activity, match: ['/activity'] },
+  { href: '/usage', label: 'Usage', icon: BarChart3, match: ['/usage'] },
 ]
 
 const SECONDARY: NavItem[] = [{ href: '/settings', label: 'Settings', icon: Settings, match: ['/settings'] }]

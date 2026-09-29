@@ -88,7 +88,11 @@ main/
                       # `new LLMService({ slot })` — provider, model, thinking and key all
                       # come from that slot's Settings row (shared/settings)
       imageEncoding.ts# image -> downscaled base64 data URL for vision calls
-      usageTracker.ts # token-usage callback handler
+      usageTracker.ts # THE model-call interceptor: every LangChain model gets its handler;
+                      # a raw-fetch provider (openrouterImage) calls recordUsage() itself.
+                      # Writes the `llm_calls` ledger. Chapter attribution comes from
+                      # withUsageScope() (set in pipeline/run.ts + one-off tRPC paths), never
+                      # from call sites. Cost is only what the provider bills back (OpenRouter).
     settings/         # keys + per-stage model choice, stored in `app_settings` (DB, not .env)
       slots.ts        # THE slot table: vision, general, narrate, thumbnailImage — split by
                       # what a model must DO; several stages share `general`. Plus
@@ -104,7 +108,13 @@ main/
       panelGeometry.ts# pure geometry: letterbox/NMS/gap split + normalized-box mapping
   features/           # one folder per pipeline stage / domain
     chunking/         # chunk.ts — panel detection stage
-    vision/           # vision.ts + panelVision.ts (prompt)
+    vision/           # vision.ts + panelVision.ts (prompt) + graph.ts: a chapter's batches fan out
+                      #   concurrently (LangGraph Send, VISION_CONCURRENCY). Batches never see
+                      #   each other's OUTPUT — batch k gets batch k-1's last panel as a CONTEXT
+                      #   image instead; names come from castId's tags. A failed batch is held and
+                      #   retried once after the fan-out (retryFailed), so a 429 burst costs a
+                      #   wait, not panels. 429s share one cooldown per LLMService
+                      #   (shared/llm/cooldown.ts) with their own RATE_LIMIT_RETRIES budget.
     narration/        # narration.ts, graph.ts, pacing.ts + pacing.config.ts, storyMemory.ts,
                       # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
                       # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot)
@@ -188,6 +198,7 @@ main/
                       # `thumbnail_prompt` on chapter_ranges/series: the creator's saved direction,
                       #   read by shortlist, hook pick and prompt writer; safety limits still win.
                       # openrouterImage.ts, router.ts
+    usage/            # router.ts — usage.* read side of the llm_calls ledger (Usage page)
     settings/         # router.ts (settings.*) + modelCatalog.ts: each provider's model list,
                       # one cached fetch per session; catalogParse.ts is the pure half
     library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
@@ -214,7 +225,7 @@ main/
     system.ts         # system/demo router (no domain of its own)
 renderer/             # Next.js UI
   pages/              # _app (fonts), _document (theme boot script), home, browse, library,
-                      # activity, settings. Series tabs: library/series/{index,chapters,cast,
+                      # activity, usage (model-call analytics), settings. Series tabs: library/series/{index,chapters,cast,
                       # narration,videos,settings}.
                       # assets.tsx — the asset manager: every stored file, its size, and what
                       #   still points at it (usage from repository/assetUsage.ts).
@@ -249,7 +260,7 @@ tsconfig.json         # main-process TS config + the `~/*` path alias; renderer 
   features never import `pipeline/` except for the `StageRunContext` type. Features should not
   import each other, but several do today, and each is a known edge rather than an accident:
   narration's helpers (`cleanNarrationText`, `applyChunkPacing`, `EMOTIONS`, `LANGUAGE_BLOCK`,
-  `formatPanelSnapshot`, `resolveChapterGroups`) are read by tts, music, video, vision and cast;
+  `resolveChapterGroups`, the `VisionPanelFacts` type) are read by tts, music, video, vision and cast;
   tts ↔ narration (`synthesizePanelAudio` for refresh); video → tts (`ensurePanelAudio`);
   music → video (`planClips`); library → video/sources/tts (recap rebuild, scraping, a wav path);
   chunking → library (`clearPanelResults`). Add to this list deliberately or not at all. When a

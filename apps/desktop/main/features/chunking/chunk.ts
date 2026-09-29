@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 import { getYoloPool } from '~/ml/workerPool'
 import { chunkerConfig } from '~/core/config'
-import { globalNms, findGaps, type Box, type RawBox, type ScoredBox } from '~/shared/media/panelGeometry'
+import { pickPanels, type Box, type RawBox, type ScoredBox } from '~/shared/media/panelGeometry'
 import { decodeImage } from '~/shared/media/rawImage'
 import { clearPanelResults } from '~/features/library/chapterMaintenance'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
@@ -78,86 +78,11 @@ async function slidingWindowDetect(
   return rawBoxes
 }
 
-/** Per-row grayscale stddev of an image strip — `numpy.std(gray, axis=1)`'s equivalent via sharp raw pixel access. */
-async function computeRowStd(imagePath: string, imgWidth: number, yStart: number, yEnd: number): Promise<Float64Array> {
-  const stripH = yEnd - yStart
-  const { data } = await sharp(imagePath)
-    .extract({ left: 0, top: yStart, width: imgWidth, height: stripH })
-    .greyscale()
-    .raw()
-    .toBuffer({ resolveWithObject: true })
-
-  const rowStd = new Float64Array(stripH)
-  for (let y = 0; y < stripH; y++) {
-    let sum = 0
-    for (let x = 0; x < imgWidth; x++) sum += data[y * imgWidth + x]
-    const mean = sum / imgWidth
-    let sqSum = 0
-    for (let x = 0; x < imgWidth; x++) {
-      const d = data[y * imgWidth + x] - mean
-      sqSum += d * d
-    }
-    rowStd[y] = Math.sqrt(sqSum / imgWidth)
-  }
-  return rowStd
-}
-
-/** */
-async function gapSplitRegion(imagePath: string, imgWidth: number, yStart: number, yEnd: number): Promise<Box[]> {
-  const rowStd = await computeRowStd(imagePath, imgWidth, yStart, yEnd)
-  const gaps = findGaps(rowStd, chunkerConfig.gapRowStdThresh, chunkerConfig.minGapHeight)
-
-  if (gaps.length === 0) return [{ x1: 0, y1: yStart, x2: imgWidth, y2: yEnd }]
-
-  const panels: Box[] = []
-  let prevEnd = 0
-  for (const [gapStart, gapEnd] of gaps) {
-    if (gapStart > prevEnd) {
-      const y1 = yStart + prevEnd
-      const y2 = yStart + gapStart
-      if (y2 - y1 >= chunkerConfig.minPanelHeight) panels.push({ x1: 0, y1, x2: imgWidth, y2 })
-    }
-    prevEnd = gapEnd
-  }
-  const stripH = yEnd - yStart
-  if (stripH > prevEnd) {
-    const y1 = yStart + prevEnd
-    const y2 = yEnd
-    if (y2 - y1 >= chunkerConfig.minPanelHeight) panels.push({ x1: 0, y1, x2: imgWidth, y2 })
-  }
-  return panels
-}
-
-/** */
-async function fillUncoveredRegions(
-  imagePath: string,
-  imgWidth: number,
-  imgHeight: number,
-  panels: Box[],
-): Promise<Box[]> {
-  if (panels.length === 0) {
-    return gapSplitRegion(imagePath, imgWidth, 0, imgHeight)
-  }
-
-  const sorted = [...panels].sort((a, b) => a.y1 - b.y1)
-  const uncovered: [number, number][] = []
-  let prevY2 = 0
-  for (const p of sorted) {
-    if (p.y1 > prevY2 + chunkerConfig.minUncoveredHeight) uncovered.push([prevY2, p.y1])
-    prevY2 = Math.max(prevY2, p.y2)
-  }
-  if (imgHeight > prevY2 + chunkerConfig.minUncoveredHeight) uncovered.push([prevY2, imgHeight])
-
-  if (uncovered.length === 0) return panels
-
-  const extraPanels: Box[] = []
-  for (const [yStart, yEnd] of uncovered) {
-    extraPanels.push(...(await gapSplitRegion(imagePath, imgWidth, yStart, yEnd)))
-  }
-  return [...panels, ...extraPanels]
-}
-
-/** Sliding window → global NMS → gap fallback → reading order. */
+/**
+ * Sliding window → one detection per panel → reading order. Nothing is invented
+ * where the model saw no panel: the old row-stddev gap fallback turned gradients,
+ * transition art and credits into panels (7 of 8 deleted by hand on a reviewed chapter).
+ */
 export async function detectPanels(
   imagePath: string,
   options: { signal?: AbortSignal; onProgress?: (current: number, total: number, message?: string) => void } = {},
@@ -166,13 +91,8 @@ export async function detectPanels(
   const width = meta.width ?? 0
   const height = meta.height ?? 0
 
-  const rawBoxes = await slidingWindowDetect(imagePath, width, height, options)
-  let panels = globalNms(rawBoxes, chunkerConfig.yoloIosThresh, chunkerConfig.yoloIouThresh)
-  panels = await fillUncoveredRegions(imagePath, width, height, panels)
-
+  const panels = pickPanels(await slidingWindowDetect(imagePath, width, height, options))
   if (panels.length === 0) throw new Error('No panels detected.')
-
-  panels.sort((a, b) => a.y1 - b.y1)
   return { panels, width, height }
 }
 

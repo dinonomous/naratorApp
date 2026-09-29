@@ -1,7 +1,9 @@
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base'
 import type { LLMResult } from '@langchain/core/outputs'
 import type { AIMessage } from '@langchain/core/messages'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import log from '~/core/logger'
+import { insertLlmCall } from '../db/repository/llmCalls'
 
 /**
  * Attached once per `ChatGoogleGenerativeAI` instance (see LLMService), not
@@ -14,13 +16,31 @@ import log from '~/core/logger'
  * call site. Chat models fire `handleChatModelStart` (not `handleLLMStart`)
  * but share the same `handleLLMEnd`/`handleLLMError` as plain LLMs.
  *
- * `record()` just logs today ("no DB storing yet" — see chat). It's the one
- * seam a future persistence/billing/dashboard layer replaces or extends;
- * nothing else in this file, or any call site, should need to change when
- * that happens.
+ * `recordUsage()` is the one sink: it logs and writes the `llm_calls` ledger
+ * the Usage page reads. A LangChain model gets this handler and is covered; a
+ * call LangChain can't make (openrouterImage's raw fetch) calls `recordUsage()`
+ * itself. That is the whole contract for a new provider.
+ *
+ * Which chapter a call belongs to is never passed by a call site: whoever
+ * starts the work wraps it in `withUsageScope()` once (pipeline/run.ts for
+ * every stage, the tRPC handlers for one-off calls).
  */
+export interface UsageScope {
+  seriesSlug?: string
+  chapterNumber?: number
+  stage?: string
+}
+
+const scopeStore = new AsyncLocalStorage<UsageScope>()
+
+export function withUsageScope<T>(scope: UsageScope, fn: () => T): T {
+  return scopeStore.run(scope, fn)
+}
+
 export interface LlmUsageEvent {
   label: string
+  /** The Settings provider (`openrouter`, `gemini`, `sarvam`). */
+  provider: string
   model: string
   ok: boolean
   inputTokens: number
@@ -47,18 +67,45 @@ export interface LlmUsageEvent {
    * (naming the bad host in OPENROUTER_DENY_PROVIDERS) is unreachable.
    * Absent for Gemini, which has no such fan-out.
    */
-  provider?: string
+  servedBy?: string
+  /** Billed USD, when the provider says so in its response. Never estimated. */
+  costUsd?: number
   latencyMs: number
   error?: string
+  /** Defaults to the scope the call is running in. */
+  scope?: UsageScope
 }
 
-function record(event: LlmUsageEvent): void {
-  const { label, model, ok, inputTokens, outputTokens, totalTokens, cachedTokens, provider, latencyMs, error } = event
+export function recordUsage(event: LlmUsageEvent): void {
+  const { label, model, ok, inputTokens, outputTokens, totalTokens, cachedTokens, servedBy, latencyMs, error } = event
   const status = ok ? 'ok' : `FAILED: ${error}`
-  const via = provider ? ` via=${provider}` : ''
+  const via = servedBy ? ` via=${servedBy}` : ''
   log.info(
     `[llm-usage] ${label} model=${model}${via} in=${inputTokens} cached=${cachedTokens} out=${outputTokens} total=${totalTokens} ${latencyMs}ms ${status}`,
   )
+  const scope = event.scope ?? scopeStore.getStore() ?? {}
+  try {
+    insertLlmCall({
+      label,
+      provider: event.provider,
+      model,
+      servedBy: servedBy ?? null,
+      seriesSlug: scope.seriesSlug ?? null,
+      chapterNumber: scope.chapterNumber ?? null,
+      stage: scope.stage ?? null,
+      inputTokens,
+      outputTokens,
+      cachedTokens,
+      totalTokens,
+      costUsd: event.costUsd ?? null,
+      latencyMs,
+      ok,
+      error: error ?? null,
+    })
+  } catch (err) {
+    // Bookkeeping must never fail the generation it describes.
+    log.warn(`[llm-usage] could not record call: ${err}`)
+  }
 }
 
 /**
@@ -72,12 +119,28 @@ function servingProvider(message: AIMessage | undefined): string | undefined {
   return typeof provider === 'string' && provider ? provider : undefined
 }
 
+/**
+ * OpenRouter's billed cost. @langchain/openai copies the raw `usage` object
+ * into `response_metadata.usage` whole, so its non-standard `cost` survives.
+ */
+function billedCost(message: AIMessage | undefined): number | undefined {
+  const usage = (message?.response_metadata as { usage?: { cost?: unknown } } | undefined)?.usage
+  return typeof usage?.cost === 'number' ? usage.cost : undefined
+}
+
 export class TokenUsageCallbackHandler extends BaseCallbackHandler {
   name = 'TokenUsageCallbackHandler'
   private startedAt = new Map<string, number>()
+  /**
+   * Captured here, not per call: LangChain may run handlers from a background
+   * queue that has lost the caller's async context. LLMService is constructed
+   * inside the work it serves, so this is the scope every call belongs to.
+   */
+  private scope = scopeStore.getStore()
 
   constructor(
     private label: string,
+    private provider: string,
     private model: string,
   ) {
     super()
@@ -97,8 +160,9 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
     // ChatGoogleGenerativeAI's `_generate()` (google-genai/dist/chat_models.cjs).
     const generation = output.generations[0]?.[0] as { message?: AIMessage } | undefined
     const usage = generation?.message?.usage_metadata
-    record({
+    recordUsage({
       label: this.label,
+      provider: this.provider,
       model: this.model,
       ok: true,
       inputTokens: usage?.input_tokens ?? 0,
@@ -108,14 +172,17 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
       // input_token_details.cache_read; absent entirely when nothing was
       // cached, which reads the same as 0 here.
       cachedTokens: usage?.input_token_details?.cache_read ?? 0,
-      provider: servingProvider(generation?.message),
+      servedBy: servingProvider(generation?.message),
+      costUsd: billedCost(generation?.message),
       latencyMs: this.takeLatency(runId),
+      scope: this.scope,
     })
   }
 
   handleLLMError(err: Error, runId: string): void {
-    record({
+    recordUsage({
       label: this.label,
+      provider: this.provider,
       model: this.model,
       ok: false,
       inputTokens: 0,
@@ -124,6 +191,7 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
       cachedTokens: 0,
       latencyMs: this.takeLatency(runId),
       error: err instanceof Error ? err.message : String(err),
+      scope: this.scope,
     })
   }
 

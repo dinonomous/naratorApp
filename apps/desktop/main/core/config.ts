@@ -129,6 +129,10 @@ export const config = {
 
   // Panel vision (Gemini)
   panelVisionBatchSize: num('PANEL_VISION_BATCH_SIZE', 6),
+  // Vision batches of one chapter in flight at once. Batches are independent
+  // (each gets the previous batch's last panel as a CONTEXT image, not its
+  // output), so this only trades speed against the provider's rate limit.
+  visionConcurrency: num('VISION_CONCURRENCY', 4),
   // Panel WIDTH sent to vision (not a square box — see encodePanelImage). Width
   // is what makes speech-bubble text and tails legible; at the old 512-square
   // fit, tall panels reached the model as little as 110px wide.
@@ -203,6 +207,10 @@ export const config = {
   // fuller telling; lower it for a tighter cut.
   narrationWordsPerPanel: num('NARRATION_WORDS_PER_PANEL', 13),
   pipelineMaxRetries: 3, // general pipeline stage retries (LLM calls, TTS, video stitch)
+  // 429s get their own budget, separate from pipelineMaxRetries: with several
+  // calls in flight a rate-limit window is expected, and waiting it out works,
+  // whereas spending transport retries on it turns one window into lost batches.
+  rateLimitRetries: num('RATE_LIMIT_RETRIES', 6),
   // How many times a structured call may come back schema-invalid before giving
   // up on native enforcement and switching to schema-in-prompt. Deliberately
   // lower than pipelineMaxRetries: those retries exist for TRANSPORT failures,
@@ -282,15 +290,11 @@ export const chunkerConfig = {
   yoloWindowHeight: 4000,
   yoloStride: 2000,
   yoloImgsz: 512,
-  yoloConf: 0.6,
-  yoloIouThresh: 0.3,
-  yoloIosThresh: 0.6,
+  yoloConf: 0.5,
   minPanelHeight: 100,
-  edgeClipMargin: 15,
-  // gap-detector fallback, for regions YOLO misses
-  gapRowStdThresh: 15,
-  minGapHeight: 10,
-  minUncoveredHeight: 200,
+  // A box within this many px of a window edge is a piece of a panel that window cut.
+  // One model pixel is ~8 image px here (4000 → 512), and truncated boxes landed 15–27px in.
+  edgeClipMargin: 24,
 } as const
 
 /**

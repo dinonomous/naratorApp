@@ -33,6 +33,7 @@ export function chapterClipPlan(chapterId: number): {
       audioDurationSeconds: audio.get(panel.id)?.durationSeconds ?? null,
       appliedPause: audio.get(panel.id)?.appliedPause ?? null,
       hasBbox: panel.bboxX1 !== null && panel.bboxY1 !== null && panel.bboxX2 !== null && panel.bboxY2 !== null,
+      effect: panel.videoEffect,
     })),
   )
   return { plan, narration }

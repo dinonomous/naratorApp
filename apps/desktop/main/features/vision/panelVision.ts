@@ -26,6 +26,11 @@ fit everything in, the earlier item wins:
   3. what CHANGED since the previous panel
   4. where this is, and how it should feel
 
+━━ THE CONTEXT PANEL ━━
+A panel labelled CONTEXT is the one immediately before this batch, shown only so you know what led
+into it. It is described in another request. Never return an entry for it, and never attribute its
+dialogue to this batch's panels.
+
 ━━ 1. TEXT — THE ONE THING THE VIEWER CANNOT GET FROM THE ART ━━
 The viewer never reads a bubble themselves; the panel is on screen only as long as your line takes
 to speak. A line you drop is gone from the story for good.
@@ -52,8 +57,7 @@ WHO IS SPEAKING — take the first of these that resolves, then stop:
      nearest, which is how two speakers in one exchange get swapped.
   3. A name spoken aloud in this batch. When a line addresses someone ("Get up, Rhea"), the person
      addressed carries that name from then on — including on panels whose own art never names them.
-  4. A name that ## Prior panels already established for this figure.
-  5. Nothing resolves it: write  Off-panel:  when no one in the frame can be the source. When a
+  4. Nothing resolves it: write  Off-panel:  when no one in the frame can be the source. When a
      figure on the page is clearly speaking but nothing names them, use the one short label from
      EXPRESSION IS A FACT below ("the man with the scar") and reuse it every time.
      That label must SEPARATE them from everyone else on the page — "the man with the scar", "the
@@ -148,7 +152,8 @@ themselves really is sweating). Where symbol and scene disagree, report both.
 
 ━━ 3. CONTINUITY — THE ONLY FIELD THAT REASONS ACROSS PANELS ━━
 What changed since the previous panel, and how this frame continues that beat (cause -> reaction).
-You have this batch and ## Prior panels, so you see a sequence, not a stack of stills: if earlier
+You have this batch and, except at a chapter's opening, the CONTEXT panel immediately before it, so
+you see a sequence, not a stack of stills: if earlier
 frames set up a throw, a blow or an arrival, say whether this frame is the windup, the contact or
 the aftermath.
 Resolve identity ACROSS THE WHOLE BATCH before you write. If panel 12 names someone panel 3 never
@@ -199,12 +204,13 @@ export interface BatchInfoItem {
   dataUrl: string | null
 }
 
-function buildPreamble(batchInfo: BatchInfoItem[], previousContext: string, isChapterOpen: boolean): string {
+function buildPreamble(batchInfo: BatchInfoItem[], hasContext: boolean, isChapterOpen: boolean): string {
   const blocks: string[] = [
     `You are processing ${batchInfo.length} panel(s) in sequence ` +
       `(panels ${batchInfo[0]?.panelId ?? 0}–${batchInfo[batchInfo.length - 1]?.panelId ?? 0}). ` +
       'Each panel image is labelled immediately before it — use that label as its panel_id. ' +
-      'Maintain continuity across all panels in this batch.',
+      'Maintain continuity across all panels in this batch.' +
+      (hasContext ? ' The CONTEXT panel comes first and gets no entry.' : ''),
   ]
 
   if (isChapterOpen) {
@@ -217,21 +223,18 @@ function buildPreamble(batchInfo: BatchInfoItem[], previousContext: string, isCh
         'chapter left off.',
     )
   }
-  if (previousContext.trim()) {
-    blocks.push(`## Prior panels (resolve ambiguity against these)\n${previousContext.trim()}`)
-  }
   blocks.push('Process each panel below.')
   return blocks.join('\n\n')
 }
 
 /** `--- Panel N (WxHpx) ---` plus the cues that depend on the panel's position. */
-function panelLabel(item: BatchInfoItem, idx: number, hasPriorContext: boolean): string {
+function panelLabel(item: BatchInfoItem, idx: number, hasContext: boolean): string {
   const { panelId, sentWidth: w, sentHeight: h } = item
   const lines = [w && h ? `--- Panel ${panelId} (${w}x${h}px) ---` : `--- Panel ${panelId} ---`]
-  if (idx === 0 && hasPriorContext) {
-    lines.push(`Previous panel: see ## Prior panels above (immediately before panel ${panelId}).`)
+  if (idx === 0 && hasContext) {
+    lines.push(`Previous panel: the CONTEXT panel above (immediately before panel ${panelId}).`)
   }
-  if (idx > 0) lines.push('Before writing scene: what changed from the previous panel?')
+  if (idx > 0 || hasContext) lines.push('Before writing scene: what changed from the previous panel?')
   return lines.join('\n')
 }
 
@@ -243,15 +246,23 @@ function panelLabel(item: BatchInfoItem, idx: number, hasPriorContext: boolean):
  */
 export function buildBatchParts(
   batchInfo: BatchInfoItem[],
-  previousContext: string,
+  context: BatchInfoItem | null,
   isChapterOpen: boolean,
 ): PromptPart[] {
+  const hasContext = !!context?.dataUrl
   const parts: PromptPart[] = [
-    { type: 'text', text: buildPreamble(batchInfo, previousContext, isChapterOpen) },
+    { type: 'text', text: buildPreamble(batchInfo, hasContext, isChapterOpen) },
   ]
 
+  // The previous batch's last panel, as an IMAGE rather than that batch's output,
+  // so batches don't wait on each other and the seam panel still sees what led in.
+  if (context?.dataUrl) {
+    parts.push({ type: 'text', text: `--- CONTEXT: Panel ${context.panelId} (do not return) ---` })
+    parts.push({ type: 'image_url', image_url: { url: context.dataUrl } })
+  }
+
   batchInfo.forEach((item, idx) => {
-    parts.push({ type: 'text', text: panelLabel(item, idx, !!previousContext.trim()) })
+    parts.push({ type: 'text', text: panelLabel(item, idx, hasContext) })
     // The image goes DIRECTLY after its own label — that adjacency is the whole point.
     if (item.dataUrl) parts.push({ type: 'image_url', image_url: { url: item.dataUrl } })
   })
@@ -261,7 +272,9 @@ export function buildBatchParts(
     // Ends on the OBJECT shape on purpose. A tail that reads as a list ("one entry per
     // panel", a run of example lines) primes a bare array — minimax returned `[]` after
     // 1,487 reasoning tokens when this was the last thing it read.
-    text: 'Return ONE JSON object with a "panels" array inside it, holding one entry per panel. Not a bare array.',
+    text:
+      'Return ONE JSON object with a "panels" array inside it, holding one entry per labelled panel ' +
+      '(none for the CONTEXT panel). Not a bare array.',
   })
   return parts
 }

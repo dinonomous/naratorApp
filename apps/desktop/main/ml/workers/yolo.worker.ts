@@ -14,7 +14,7 @@ import { letterboxTensor, type RawImage } from '~/shared/media/rawImage'
  * this runs off the main thread; decode + NMS are its natural tail, they are
  * pure (main/shared/media/panelGeometry.ts), and keeping them here means ~2
  * small objects cross the thread boundary per call instead of the 170,000-float
- * `[1,5,34000]` tensor a 1280² face pass produces. Cross-window `globalNms` is
+ * `[1,5,34000]` tensor a 1280² face pass produces. Cross-window `pickPanels` is
  * still the caller's job — only the chunk stage has windows.
  */
 

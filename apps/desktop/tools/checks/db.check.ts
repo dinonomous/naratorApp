@@ -39,6 +39,7 @@ import * as musicAnalysisRepo from '../../main/shared/db/repository/musicAnalysi
 import * as faceGroupsRepo from '../../main/shared/db/repository/faceGroups'
 import { listAssetUsage } from '../../main/shared/db/repository/assetUsage'
 import * as appSettingsRepo from '../../main/shared/db/repository/appSettings'
+import * as llmCallsRepo from '../../main/shared/db/repository/llmCalls'
 
 /**
  * Walks up from the compiled location to find `drizzle/`. Resolved rather than
@@ -582,6 +583,44 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   appSettingsRepo.deleteSetting('model.vision')
   assert.equal(appSettingsRepo.getSetting('model.vision'), undefined)
   assert.equal(appSettingsRepo.getSetting('apiKey.gemini'), '{"value":"x"}', 'delete is per key')
+}
+
+// --- llm_calls: the Usage page's aggregates ---------------------------------
+{
+  const call = (over: Partial<schema.NewLlmCall>): schema.NewLlmCall => ({
+    label: 'narrate', provider: 'openrouter', model: 'm/a', ok: true,
+    inputTokens: 100, outputTokens: 10, totalTokens: 110, ...over,
+  })
+  llmCallsRepo.insertLlmCall(call({ seriesSlug: 's', chapterNumber: 1, costUsd: 0.5 }))
+  llmCallsRepo.insertLlmCall(call({ seriesSlug: 's', chapterNumber: 1, model: 'm/b', provider: 'gemini' }))
+  llmCallsRepo.insertLlmCall(call({ seriesSlug: 's', chapterNumber: 2, ok: false, totalTokens: 0 }))
+  llmCallsRepo.insertLlmCall(call({ label: 'outro', seriesSlug: 's' })) // series-level
+  llmCallsRepo.insertLlmCall(call({ label: 'stray' })) // outside any scope
+  llmCallsRepo.insertLlmCall(call({ seriesSlug: 's', chapterNumber: 1, createdAt: '2000-01-01 00:00:00' }))
+
+  const all = llmCallsRepo.usageSummary()
+  assert.equal(all.totals.calls, 6)
+  assert.equal(all.totals.failed, 1)
+  assert.equal(all.totals.totalTokens, 550)
+  assert.equal(all.totals.costUsd, 0.5)
+  const ch1 = all.byChapter.find((r) => r.seriesSlug === 's' && r.chapterNumber === 1)!
+  assert.equal(ch1.calls, 3)
+  assert.equal(ch1.totalTokens, 330)
+  assert.equal(all.byChapter.length, 4, 'ch1, ch2, series-level, unattributed')
+  assert.equal(all.byChapter.find((r) => r.chapterNumber === 2)!.costUsd, null, 'unknown cost is null, not 0')
+  assert.equal(all.byModel.find((r) => r.model === 'm/b')!.calls, 1)
+  assert.equal(all.byTask[0].label, 'narrate', 'sorted by tokens')
+
+  assert.equal(llmCallsRepo.usageSummary(7).totals.calls, 5, 'the year-2000 row is outside 7 days')
+
+  const page = llmCallsRepo.listLlmCalls({ chapter: { seriesSlug: 's', chapterNumber: 1 }, limit: 2, offset: 0 })
+  assert.equal(page.total, 3)
+  assert.equal(page.rows.length, 2)
+  assert.ok(page.rows[0].id > page.rows[1].id, 'newest first')
+  const seriesLevel = llmCallsRepo.listLlmCalls({ chapter: { seriesSlug: 's', chapterNumber: null }, limit: 10, offset: 0 })
+  assert.deepEqual(seriesLevel.rows.map((r) => r.label), ['outro'])
+  const stray = llmCallsRepo.listLlmCalls({ chapter: { seriesSlug: null, chapterNumber: null }, limit: 10, offset: 0 })
+  assert.deepEqual(stray.rows.map((r) => r.label), ['stray'])
 }
 
 console.log('db.check.ts: all assertions passed')

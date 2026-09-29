@@ -173,6 +173,11 @@ export const panels = sqliteTable(
     trimBbox: text('trim_bbox'),
     width: integer('width'),
     height: integer('height'),
+    // The VideoEffect (main/features/video/effects.ts) assigned to this panel's clip —
+    // empty means 'auto', the pre-Effects-dialog default (alternating pan + per-emotion
+    // Ken Burns zoom). Set in bulk by video.effects.apply, one row at a time by nothing
+    // else today.
+    videoEffect: text('video_effect').notNull().default(''),
     ...timestamps,
   },
   (t) => [
@@ -795,3 +800,45 @@ export const appSettings = sqliteTable('app_settings', {
 })
 
 export type AppSetting = typeof appSettings.$inferSelect
+
+// --- Model-call ledger -------------------------------------------------------
+
+/**
+ * One row per model call, written by shared/llm/usageTracker.ts — the Usage
+ * page reads nothing else. A ledger, so no FKs: deleting a chapter must not
+ * erase what it cost. `(series_slug, chapter_number)` names a chapter as
+ * uniquely as its id and still reads after the chapter is gone. Both are null
+ * for a call made outside any usage scope.
+ */
+export const llmCalls = sqliteTable(
+  'llm_calls',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** The caller's task label (`narrate`, `tag`, `thumbnail:hook`, …). */
+    label: text('label').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    /** OpenRouter's serving host; null elsewhere. */
+    servedBy: text('served_by'),
+    seriesSlug: text('series_slug'),
+    chapterNumber: integer('chapter_number'),
+    stage: text('stage'),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    cachedTokens: integer('cached_tokens').notNull().default(0),
+    totalTokens: integer('total_tokens').notNull().default(0),
+    /** Billed USD, only when the provider reports it (OpenRouter). Never estimated. */
+    costUsd: real('cost_usd'),
+    latencyMs: integer('latency_ms').notNull().default(0),
+    ok: integer('ok', { mode: 'boolean' }).notNull(),
+    error: text('error'),
+    ...timestamps,
+  },
+  (t) => [
+    index('llm_calls_created_at_idx').on(t.createdAt),
+    index('llm_calls_chapter_idx').on(t.seriesSlug, t.chapterNumber),
+  ],
+)
+
+export type LlmCall = typeof llmCalls.$inferSelect
+export type NewLlmCall = typeof llmCalls.$inferInsert

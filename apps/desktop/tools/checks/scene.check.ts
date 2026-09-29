@@ -22,6 +22,7 @@ import {
   type SceneClip,
 } from '../../main/features/video/scene'
 import { planClips, estimateSpeechSeconds, type ClipInput } from '../../main/features/video/clipPlan'
+import { VIDEO_EFFECTS, type VideoEffect } from '../../main/features/video/effects'
 
 /** ffmpeg's expression evaluator, for the subset these expressions use. */
 const evalExpr = (expr: string, t: number): number =>
@@ -33,11 +34,12 @@ const clip = (over: Partial<SceneClip> = {}): SceneClip => ({
   direction: 'left-right',
   zoomDirection: 'in',
   crossfadeDur: 0,
+  effect: 'auto',
   ...over,
 })
 
 // ── The animation primitive: one Track, two evaluators ─────────────────────
-for (const tr of [track(10, 90), track(90, 10), track(5, 5), track(0, 100, 'linear')]) {
+for (const tr of [track(10, 90), track(90, 10), track(5, 5), track(0, 100, 'linear'), track(0, 100, 'ease-out')]) {
   for (const duration of [0.05, 2.5, 6.4]) {
     for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
       const t = duration * frac
@@ -66,30 +68,34 @@ const CASES: Array<[string, 'in' | 'out']> = [
   ['warmth', 'in'],
 ]
 
+const EFFECTS: VideoEffect[] = ['auto', ...VIDEO_EFFECTS]
+
 let compared = 0
 for (const [imgW, imgH, shape] of SHAPES) {
   for (const [emotion, zoomDirection] of CASES) {
     for (const direction of ['left-right', 'right-left'] as const) {
-      for (const duration of [0.05, 2.5, 6.4]) {
-        const scene = buildScene(imgW, imgH, clip({ emotion, zoomDirection, direction, duration }))
-        const expr = sceneExpr(scene)
-        for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
-          const t = duration * frac
-          const { layer } = sampleScene(scene, t)
-          const label = `${shape}/${emotion}/${direction}/d=${duration}/t=${t}`
-          const pairs: Array<[string, number, string]> = [
-            ['w', layer.width, expr.w],
-            ['h', layer.height, expr.h],
-            ['x', layer.x, expr.x],
-            ['y', layer.y, expr.y],
-          ]
-          for (const [axis, sampled, e] of pairs) {
-            const fromFfmpeg = evalExpr(e, t)
-            assert.ok(
-              Math.abs(sampled - fromFfmpeg) < 1e-9,
-              `${label}: monitor ${axis}=${sampled} but ffmpeg evaluates ${fromFfmpeg}`,
-            )
-            compared++
+      for (const effect of EFFECTS) {
+        for (const duration of [0.05, 2.5, 6.4]) {
+          const scene = buildScene(imgW, imgH, clip({ emotion, zoomDirection, direction, duration, effect }))
+          const expr = sceneExpr(scene)
+          for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
+            const t = duration * frac
+            const { layer } = sampleScene(scene, t)
+            const label = `${shape}/${emotion}/${direction}/${effect}/d=${duration}/t=${t}`
+            const pairs: Array<[string, number, string]> = [
+              ['w', layer.width, expr.w],
+              ['h', layer.height, expr.h],
+              ['x', layer.x, expr.x],
+              ['y', layer.y, expr.y],
+            ]
+            for (const [axis, sampled, e] of pairs) {
+              const fromFfmpeg = evalExpr(e, t)
+              assert.ok(
+                Math.abs(sampled - fromFfmpeg) < 1e-9,
+                `${label}: monitor ${axis}=${sampled} but ffmpeg evaluates ${fromFfmpeg}`,
+              )
+              compared++
+            }
           }
         }
       }
@@ -179,6 +185,33 @@ for (const [imgW, imgH, c, golden] of GOLDEN) {
   }
 }
 
+// ── Explicit effects: each touches only the axis its name promises ─────────
+{
+  const none = buildScene(1200, 700, clip({ effect: 'none' })).panel
+  assert.deepEqual(none.zoom, { from: 1, to: 1, ease: 'linear' })
+  assert.equal(none.x.from, none.x.to, 'no effect must not pan')
+  assert.equal(none.y.from, none.y.to, 'no effect must not pan')
+
+  const pushIn = buildScene(1200, 700, clip({ effect: 'push-in' })).panel
+  assert.ok(pushIn.zoom.to > pushIn.zoom.from, 'push-in must grow')
+  assert.equal(pushIn.x.from, pushIn.x.to, 'push-in must not pan')
+
+  const pullBack = buildScene(1200, 700, clip({ effect: 'pull-back' })).panel
+  assert.ok(pullBack.zoom.to < pullBack.zoom.from, 'pull-back must shrink')
+
+  const fastSlow = buildScene(1200, 700, clip({ effect: 'fast-slow-pullback' })).panel
+  assert.equal(fastSlow.zoom.ease, 'ease-out')
+  assert.ok(fastSlow.zoom.to < fastSlow.zoom.from, 'fast-slow-pullback must shrink')
+
+  const sweep = buildScene(1200, 700, clip({ effect: 'sweep' })).panel
+  assert.equal(sweep.zoom.from, sweep.zoom.to, 'sweep must not zoom')
+  assert.notEqual(sweep.x.from, sweep.x.to, 'sweep must pan')
+
+  const verticalPan = buildScene(800, 1600, clip({ effect: 'vertical-pan' })).panel
+  assert.equal(verticalPan.zoom.from, verticalPan.zoom.to, 'vertical-pan must not zoom')
+  assert.equal(verticalPan.x.from, verticalPan.x.to, 'vertical-pan must not pan horizontally')
+}
+
 // The background parameters both backends read must survive the refactor too.
 {
   const bg = buildScene(800, 1600, clip()).background
@@ -201,6 +234,7 @@ const panel = (over: Partial<ClipInput> & { panelIndex: number }): ClipInput => 
   audioDurationSeconds: 2,
   appliedPause: 0.5,
   hasBbox: true,
+  effect: '',
   ...over,
 })
 

@@ -76,18 +76,6 @@ export function iou(a: Box, b: Box): number {
   return union > 0 ? inter / union : 0
 }
 
-/** Intersection-over-smaller — used (unlike IoU) to catch a small box fully inside a big one. */
-export function ios(a: Box, b: Box): number {
-  const ix1 = Math.max(a.x1, b.x1)
-  const iy1 = Math.max(a.y1, b.y1)
-  const ix2 = Math.min(a.x2, b.x2)
-  const iy2 = Math.min(a.y2, b.y2)
-  const inter = Math.max(0, ix2 - ix1) * Math.max(0, iy2 - iy1)
-  if (inter === 0) return 0
-  const smaller = Math.min(boxArea(a), boxArea(b))
-  return smaller > 0 ? inter / smaller : 0
-}
-
 /**
  * Decodes a raw ultralytics ONNX detection-head output (`[1, 5, N]` — 4 box
  * coords + 1 confidence per anchor, already in the letterboxed input's pixel
@@ -136,98 +124,40 @@ export function standardNms<T extends ScoredBox>(boxes: T[], iouThresh: number):
 }
 
 /**
- * Cross-window dedup + merge.
- * Two passes: (1) for heavily-overlapping pairs (IoS ≥ `iosThresh`), prefer
- * keeping the non-edge-clipped box (or the larger/higher-confidence one when
- * clip status ties) — dedupes the same real panel detected from adjacent
- * windows; (2) among survivors, sorted by confidence, greedily union any box
- * whose IoU with the accumulating box exceeds `iouThresh` — merges an
- * edge-clipped fragment back into the full panel it belongs to.
+ * Cross-window combine: one detection per panel, never a union of several — a
+ * union takes the widest box's width, which is how panels ended up wider than
+ * their frame.
+ *
+ * A window that holds a panel whole draws all of it; a window that cuts it can
+ * only draw it shorter. So among overlapping boxes the tallest wins (not the
+ * most confident — a truncated box won that way by 0.01). Pieces clipped by a
+ * window edge only count where no window saw the panel whole (a panel taller
+ * than a window), and there they are joined end to end.
  */
-export function globalNms(boxes: RawBox[], iosThresh: number, iouThresh: number): Box[] {
-  if (boxes.length === 0) return []
+export function pickPanels(boxes: RawBox[]): Box[] {
+  const h = (b: Box) => b.y2 - b.y1
+  const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))
 
-  const sorted = [...boxes].sort((a, b) => {
-    if (a.edgeClipped !== b.edgeClipped) return a.edgeClipped ? 1 : -1
-    return boxArea(b) - boxArea(a)
-  })
-
-  const suppressed = new Array(sorted.length).fill(false)
-  for (let i = 0; i < sorted.length; i++) {
-    if (suppressed[i]) continue
-    for (let j = i + 1; j < sorted.length; j++) {
-      if (suppressed[j]) continue
-      if (ios(sorted[i], sorted[j]) < iosThresh) continue
-
-      const aClipped = sorted[i].edgeClipped
-      const bClipped = sorted[j].edgeClipped
-      if (aClipped && !bClipped) {
-        suppressed[i] = true
-        break
-      } else if (bClipped && !aClipped) {
-        suppressed[j] = true
-      } else if (aClipped && bClipped) {
-        if (boxArea(sorted[i]) < boxArea(sorted[j])) {
-          suppressed[i] = true
-          break
-        } else {
-          suppressed[j] = true
-        }
-      } else if (sorted[i].conf < sorted[j].conf) {
-        suppressed[i] = true
-        break
-      } else {
-        suppressed[j] = true
-      }
-    }
+  const whole = boxes.filter((b) => !b.edgeClipped)
+  const joined: Box[] = []
+  for (const p of boxes
+    .filter((b) => b.edgeClipped && whole.every((w) => overlap(b, w) < 0.3 * h(b)))
+    .sort((a, b) => a.y1 - b.y1)) {
+    const last = joined.at(-1)
+    if (last && p.y1 < last.y2) last.y2 = Math.max(last.y2, p.y2)
+    else joined.push({ x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 })
   }
 
-  const surviving = sorted.filter((_, idx) => !suppressed[idx]).sort((a, b) => b.conf - a.conf)
-  const used = new Array(surviving.length).fill(false)
-  const merged: Box[] = []
-  for (let i = 0; i < surviving.length; i++) {
-    if (used[i]) continue
-    let gx1 = surviving[i].x1
-    let gy1 = surviving[i].y1
-    let gx2 = surviving[i].x2
-    let gy2 = surviving[i].y2
-    for (let j = i + 1; j < surviving.length; j++) {
-      if (used[j]) continue
-      if (iou({ x1: gx1, y1: gy1, x2: gx2, y2: gy2 }, surviving[j]) > iouThresh) {
-        gx1 = Math.min(gx1, surviving[j].x1)
-        gy1 = Math.min(gy1, surviving[j].y1)
-        gx2 = Math.max(gx2, surviving[j].x2)
-        gy2 = Math.max(gy2, surviving[j].y2)
-        used[j] = true
-      }
-    }
-    merged.push({ x1: gx1, y1: gy1, x2: gx2, y2: gy2 })
-    used[i] = true
+  const kept: Box[] = []
+  for (const b of [...whole, ...joined].sort((a, b) => h(b) - h(a))) {
+    if (kept.every((k) => overlap(b, k) < 0.5 * Math.min(h(b), h(k)))) kept.push({ x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })
   }
-  return merged
-}
-
-/** gutter runs in a per-row stddev signal. */
-export function findGaps(rowStd: ArrayLike<number>, rowStdThresh: number, minGapHeight: number): [number, number][] {
-  const gaps: [number, number][] = []
-  let inGap = false
-  let gapStart = 0
-  for (let y = 0; y < rowStd.length; y++) {
-    const isGutter = rowStd[y] < rowStdThresh
-    if (isGutter && !inGap) {
-      gapStart = y
-      inGap = true
-    } else if (!isGutter && inGap) {
-      const gapLen = y - gapStart
-      if (gapLen >= minGapHeight) gaps.push([gapStart, y])
-      inGap = false
-    }
+  kept.sort((a, b) => a.y1 - b.y1)
+  // Neighbours that still overlap share the difference.
+  for (let i = 0; i + 1 < kept.length; i++) {
+    if (kept[i].y2 > kept[i + 1].y1) kept[i].y2 = kept[i + 1].y1 = Math.round((kept[i].y2 + kept[i + 1].y1) / 2)
   }
-  if (inGap) {
-    const gapLen = rowStd.length - gapStart
-    if (gapLen >= minGapHeight) gaps.push([gapStart, rowStd.length])
-  }
-  return gaps
+  return kept
 }
 
 /**

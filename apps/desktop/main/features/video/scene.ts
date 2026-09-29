@@ -17,11 +17,12 @@
  * `switch (background.kind)`. Animated properties are `Track`s, which work in
  * both backends for free — that is the point of the primitive.
  */
-import { FPS, OUT_H, OUT_W, computeKenBurnsGeometry } from './kenBurnsGeometry'
+import { FPS, OUT_H, OUT_W, ZOOM_RANGES, computeKenBurnsGeometry } from './kenBurnsGeometry'
+import type { VideoEffect } from './effects'
 
 // ── The animation primitive ────────────────────────────────────────────────
 
-type Easing = 'ease-in-out' | 'linear'
+type Easing = 'ease-in-out' | 'linear' | 'ease-out'
 
 /** One scalar moving across a clip's whole duration. */
 export interface Track {
@@ -45,7 +46,9 @@ function progressAt(duration: number, t: number): number {
 }
 
 function easeAt(ease: Easing, p: number): number {
-  return ease === 'linear' ? p : p * p * (3 - 2 * p)
+  if (ease === 'linear') return p
+  if (ease === 'ease-out') return 1 - (1 - p) * (1 - p)
+  return p * p * (3 - 2 * p)
 }
 
 export function sampleTrack(tr: Track, duration: number, t: number): number {
@@ -59,7 +62,9 @@ export function sampleTrack(tr: Track, duration: number, t: number): number {
 function easeExpr(ease: Easing, duration: number): string {
   if (duration <= 0) return '0'
   const p = `(t/${duration})`
-  return ease === 'linear' ? p : `((${p})*(${p})*(3-2*(${p})))`
+  if (ease === 'linear') return p
+  if (ease === 'ease-out') return `(1-(1-${p})*(1-${p}))`
+  return `((${p})*(${p})*(3-2*(${p})))`
 }
 
 export function trackExpr(tr: Track, duration: number): string {
@@ -133,6 +138,37 @@ export interface SceneClip {
   direction: 'left-right' | 'right-left'
   zoomDirection: 'in' | 'out'
   crossfadeDur: number
+  effect: VideoEffect
+}
+
+/** Emotion-independent zoom magnitude the explicit effects reuse — already tuned. */
+const [, EFFECT_ZOOM_END] = ZOOM_RANGES.neutral
+
+/** Panel/zoom tracks for every effect but 'auto', which keeps kenBurnsGeometry's own numbers. */
+function effectTracks(
+  effect: Exclude<VideoEffect, 'auto'>,
+  geo: ReturnType<typeof computeKenBurnsGeometry>,
+  direction: SceneClip['direction'],
+): { zoom: Track; x: Track; y: Track } {
+  const half = geo.panRange / 2
+  const sweepX =
+    direction === 'right-left' ? track(geo.baseX + half, geo.baseX - half) : track(geo.baseX - half, geo.baseX + half)
+  const verticalY = geo.useVerticalPan ? track(0, OUT_H - geo.fgH) : still(geo.baseY)
+
+  switch (effect) {
+    case 'none':
+      return { zoom: still(1), x: still(geo.baseX), y: still(geo.baseY) }
+    case 'push-in':
+      return { zoom: track(1, EFFECT_ZOOM_END), x: still(geo.baseX), y: still(geo.baseY) }
+    case 'pull-back':
+      return { zoom: track(EFFECT_ZOOM_END, 1), x: still(geo.baseX), y: still(geo.baseY) }
+    case 'fast-slow-pullback':
+      return { zoom: track(EFFECT_ZOOM_END, 1, 'ease-out'), x: still(geo.baseX), y: still(geo.baseY) }
+    case 'sweep':
+      return { zoom: still(1), x: sweepX, y: still(geo.baseY) }
+    case 'vertical-pan':
+      return { zoom: still(1), x: still(geo.baseX), y: verticalY }
+  }
 }
 
 /**
@@ -142,11 +178,21 @@ export interface SceneClip {
 export function buildScene(imgW: number, imgH: number, clip: SceneClip): SceneSpec {
   const geo = computeKenBurnsGeometry(imgW, imgH, clip.emotion, clip.zoomDirection)
 
-  const half = geo.panRange / 2
-  const x =
-    clip.direction === 'right-left'
-      ? track(geo.baseX + half, geo.baseX - half)
-      : track(geo.baseX - half, geo.baseX + half)
+  let zoom: Track
+  let x: Track
+  let y: Track
+  if (clip.effect === 'auto') {
+    const half = geo.panRange / 2
+    x =
+      clip.direction === 'right-left'
+        ? track(geo.baseX + half, geo.baseX - half)
+        : track(geo.baseX - half, geo.baseX + half)
+    // A panel too tall for the frame rides down it; anything else is centred.
+    y = geo.useVerticalPan ? track(0, OUT_H - geo.fgH) : still(geo.baseY)
+    zoom = track(geo.zoomStart, geo.zoomEnd)
+  } else {
+    ;({ zoom, x, y } = effectTracks(clip.effect, geo, clip.direction))
+  }
 
   return {
     frame: { width: OUT_W, height: OUT_H, fps: FPS },
@@ -170,10 +216,9 @@ export function buildScene(imgW: number, imgH: number, clip: SceneClip): SceneSp
         offsetY: geo.shadowOffsetY,
         alpha: geo.shadowAlpha,
       },
-      zoom: track(geo.zoomStart, geo.zoomEnd),
+      zoom,
       x,
-      // A panel too tall for the frame rides down it; anything else is centred.
-      y: geo.useVerticalPan ? track(0, OUT_H - geo.fgH) : still(geo.baseY),
+      y,
     },
     transition: clip.crossfadeDur > 0 ? { kind: 'fade-from-black', duration: clip.crossfadeDur } : null,
   }

@@ -5,6 +5,7 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
+import { withUsageScope } from '~/shared/llm/usageTracker'
 import { resolvePath } from '~/shared/storage'
 import { resolveChapterGroups } from '~/features/narration/enrollment/resolveGroups'
 import type { StageRunContext } from '~/pipeline/types'
@@ -125,7 +126,10 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
   const chapter = chaptersRepo.getChapter(chapterId)
   if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
 
-  const decisions = await resolveChapterGroups(chapterId, chapter.seriesSlug, signal)
+  const decisions = await withUsageScope(
+    { seriesSlug: chapter.seriesSlug, chapterNumber: chapter.chapterNumber, stage: 'castResolve' },
+    () => resolveChapterGroups(chapterId, chapter.seriesSlug, signal),
+  )
   // People, not groups: several groups of one person collapse onto one
   // member, so counting decisions would report "8 Morganas".
   const members = new Map<number, { name: string; groups: number }>()

@@ -2,8 +2,8 @@ import fsp from 'fs/promises'
 import { config } from '~/core/config'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
 import { LLMService, type ContentPart } from '~/shared/llm/llmService'
-import { PANEL_VISION_SYSTEM, PanelVisionBatchSchema, buildBatchParts, type BatchInfoItem, type PanelVisionOut } from './panelVision'
-import { formatPanelSnapshot, type VisionPanelFacts } from '~/features/narration/prompts/continuity'
+import { PANEL_VISION_SYSTEM, PanelVisionBatchSchema, buildBatchParts, type PanelVisionOut } from './panelVision'
+import { createVisionGraph, placeholderFacts, planBatches, type EncodedPanel, type VisionFacts } from './graph'
 import { panelCropFile } from '~/shared/media/panelImage'
 import { panelFacesToTags } from '~/shared/media/panelAnnotate'
 import * as panelsRepo from '~/shared/db/repository/panels'
@@ -12,29 +12,11 @@ import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import type { Panel } from '~/shared/db/schema'
 import type { StageRunContext } from '~/pipeline/types'
 
-interface VisionFacts extends VisionPanelFacts {
-  panelDbId: number
-}
-
 /** Above this share of unusable panels the chapter is not worth narrating. */
 const MAX_FAILED_PANEL_SHARE = 0.25
 
-function placeholderFacts(panelDbId: number, panelIndex: number, reason: string): VisionFacts {
-  return {
-    panelDbId,
-    panelId: panelIndex,
-    scene: '[Analysis Failed]',
-    continuity: '',
-    environment: '',
-    characterDialogue: '',
-    isMeaningful: false,
-    extractionFailed: true,
-    skipReason: reason,
-  }
-}
-
-/** Crop, tag with castId's named faces, and encode one panel for the batch. Null on crop failure. */
-async function encodePanelForBatch(panel: Panel): Promise<(BatchInfoItem & { panelDbId: number }) | null> {
+/** Crop, tag with castId's named faces, and encode one panel. Null on crop failure. */
+async function encodePanel(panel: Panel): Promise<EncodedPanel | null> {
   const imagePath = await panelCropFile(panel)
   if (!imagePath) return null
 
@@ -53,7 +35,7 @@ async function encodePanelForBatch(panel: Panel): Promise<(BatchInfoItem & { pan
   }
 }
 
-function toVisionFacts(info: BatchInfoItem & { panelDbId: number }, out: PanelVisionOut): VisionFacts {
+function toVisionFacts(info: EncodedPanel, out: PanelVisionOut): VisionFacts {
   return {
     panelDbId: info.panelDbId,
     panelId: info.panelId,
@@ -67,53 +49,30 @@ function toVisionFacts(info: BatchInfoItem & { panelDbId: number }, out: PanelVi
   }
 }
 
-/** One vision call for one batch. Never throws — a failed batch degrades to placeholder facts. */
+/** One vision call for one batch. Throws when the batch fails outright; the graph decides what that costs. */
 async function analyzeBatch(
   llm: LLMService,
-  batchInfo: (BatchInfoItem & { panelDbId: number })[],
-  previousContext: string,
+  items: EncodedPanel[],
+  context: EncodedPanel | null,
   isChapterOpen: boolean,
 ): Promise<VisionFacts[]> {
-  try {
-    console.log(`[Vision Stage] Sending Vision request for ${batchInfo.length} panels...`)
-    const contentParts: ContentPart[] = [
-      { type: 'text', text: PANEL_VISION_SYSTEM },
-      ...buildBatchParts(batchInfo, previousContext, isChapterOpen),
-    ]
+  const contentParts: ContentPart[] = [
+    { type: 'text', text: PANEL_VISION_SYSTEM },
+    ...buildBatchParts(items, context, isChapterOpen),
+  ]
 
-    // Require the WHOLE batch back — a schema-valid `{"panels": []}` or a
-    // 1-of-8 repair both look like success otherwise, and the rest silently
-    // become placeholders without ever really trying.
-    const result = await llm.generateParsedWithContent(contentParts, PanelVisionBatchSchema, {
-      accept: (value) => (value.panels?.length ?? 0) >= batchInfo.length,
-    })
-    console.log(`[Vision Stage] Received Vision response for ${result.panels.length} panels`)
+  // Require every panel of the batch back BY ID. A count check is not enough
+  // once a CONTEXT panel rides along: an entry for it plus a dropped real panel
+  // would pass. A schema-valid `{"panels": []}` fails here too.
+  const expected = items.map((i) => i.panelId)
+  const result = await llm.generateParsedWithContent(contentParts, PanelVisionBatchSchema, {
+    accept: (value) => expected.every((id) => value.panels?.some((p) => p.panel_id === id)),
+  })
 
-    const parsed = new Map(result.panels.map((p) => [p.panel_id, p]))
-    return batchInfo.map((info) => {
-      const out = parsed.get(info.panelId)
-      return out
-        ? toVisionFacts(info, out)
-        : placeholderFacts(info.panelDbId, info.panelId, 'LLM omitted panel')
-    })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    console.error(`[Vision Stage] Vision LLM request failed: ${message}`)
-    return batchInfo.map((info) => placeholderFacts(info.panelDbId, info.panelId, message))
-  }
-}
-
-function writeVisionResult(pf: VisionFacts, model: string): void {
-  visionResultsRepo.insertVisionResult({
-    panelId: pf.panelDbId,
-    model,
-    scene: pf.scene,
-    continuity: pf.continuity,
-    environment: pf.environment,
-    characterDialogue: pf.characterDialogue,
-    isMeaningful: pf.isMeaningful,
-    extractionFailed: pf.extractionFailed,
-    skipReason: pf.skipReason,
+  const parsed = new Map(result.panels.map((p) => [p.panel_id, p]))
+  return items.map((info) => {
+    const out = parsed.get(info.panelId)
+    return out ? toVisionFacts(info, out) : placeholderFacts(info.panelDbId, info.panelId, 'LLM omitted panel')
   })
 }
 
@@ -125,53 +84,49 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     return
   }
 
-  console.log(`[Vision Stage] Found ${panels.length} panels to analyze`)
+  const batches = planBatches(panels, config.panelVisionBatchSize)
+  console.log(
+    `[Vision Stage] ${panels.length} panels in ${batches.length} batches, ${config.visionConcurrency} at a time`,
+  )
   ctx.onProgress?.(0, panels.length, `0/${panels.length} panels`)
 
   const llm = new LLMService({ slot: 'vision', signal: ctx.signal })
-
-  const batchSize = config.panelVisionBatchSize
-  let prevSnapshots: string[] = []
-  let failedPanels = 0
-
-  for (let i = 0; i < panels.length; i += batchSize) {
-    if (ctx.signal.aborted) throw new Error('cancelled')
-    const batch = panels.slice(i, i + batchSize)
-    const batchNo = Math.floor(i / batchSize) + 1
-    console.log(
-      `[Vision Stage] Processing batch ${batchNo}/${Math.ceil(panels.length / batchSize)} ` +
-        `(panels ${batch[0].panelIndex} to ${batch[batch.length - 1].panelIndex})`,
-    )
-
-    const batchInfo: (BatchInfoItem & { panelDbId: number })[] = []
-    for (const panel of batch) {
-      const info = await encodePanelForBatch(panel)
-      if (info) {
-        batchInfo.push(info)
-        continue
+  let done = 0
+  const graph = createVisionGraph<Panel>({
+    encode: encodePanel,
+    analyze: (items, context, isChapterOpen) => analyzeBatch(llm, items, context, isChapterOpen),
+    persist: (facts) => {
+      for (const pf of facts) {
+        visionResultsRepo.insertVisionResult({
+          panelId: pf.panelDbId,
+          model: llm.model,
+          scene: pf.scene,
+          continuity: pf.continuity,
+          environment: pf.environment,
+          characterDialogue: pf.characterDialogue,
+          isMeaningful: pf.isMeaningful,
+          extractionFailed: pf.extractionFailed,
+          skipReason: pf.skipReason,
+        })
       }
-      console.warn(`[Vision Stage] Could not crop panel #${panel.panelIndex} from the raw image`)
-      writeVisionResult(placeholderFacts(panel.id, panel.panelIndex, 'Image file not found'), llm.model)
-    }
-    batchInfo.sort((a, b) => a.panelId - b.panelId)
-    if (batchInfo.length === 0) continue
+    },
+    onBatchDone: (count) => {
+      done += count
+      ctx.onProgress?.(done, panels.length, `${done}/${panels.length} panels`)
+    },
+    onRetry: (count) => ctx.onProgress?.(done, panels.length, `retrying ${count} failed batch(es)`),
+    logger: console,
+    concurrency: config.visionConcurrency,
+    signal: ctx.signal,
+  })
 
-    const facts = await analyzeBatch(
-      llm,
-      batchInfo,
-      prevSnapshots.join('\n'),
-      batchInfo[0].panelId === 1,
-    )
-    for (const pf of facts) {
-      writeVisionResult(pf, llm.model)
-      if (pf.extractionFailed) failedPanels++
-    }
-
-    // Rolling context for the next batch: one snapshot per panel, one batch deep.
-    prevSnapshots = [...prevSnapshots, ...facts.map(formatPanelSnapshot)].slice(-batchSize)
-
-    const processedCount = Math.min(i + batchSize, panels.length)
-    ctx.onProgress?.(processedCount, panels.length, `${processedCount}/${panels.length} panels`)
+  let failedPanels: number
+  try {
+    ;({ failedPanels } = await graph.run(batches))
+  } catch (err) {
+    // LangGraph's own abort surfaces as "Abort"; run.ts expects "cancelled".
+    if (ctx.signal.aborted) throw new Error('cancelled')
+    throw err
   }
 
   // A failed panel is not a gap, it is a LIE the narrator is handed: its facts

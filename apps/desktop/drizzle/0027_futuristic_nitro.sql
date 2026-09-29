@@ -1,0 +1,1 @@
+ALTER TABLE `series` ADD `transition_style` text DEFAULT '' NOT NULL;

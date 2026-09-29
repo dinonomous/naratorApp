@@ -73,6 +73,7 @@ export const panelsRouter = router({
         bboxY1: panel.bboxY1,
         bboxX2: panel.bboxX2,
         bboxY2: panel.bboxY2,
+        videoEffect: panel.videoEffect,
         scene: vision?.scene ?? null,
         environment: vision?.environment ?? null,
         characterDialogue: vision?.characterDialogue ?? null,

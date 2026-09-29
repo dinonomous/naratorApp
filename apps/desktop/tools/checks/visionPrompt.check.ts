@@ -50,10 +50,18 @@ for (const live of [
   'STYLIZATION IS CONTENT', // don't rely on one model's prior
   'AGAINST THE SCENE', // a symbol reads differently by running mood
   'THIS FRAME, THIS INSTANT', // 2 of 119 panels narrated an action the frame cannot show
-  'ONLY FIELD THAT REASONS ACROSS PANELS', // reasoning belongs in the field that has ## Prior panels
+  'ONLY FIELD THAT REASONS ACROSS PANELS', // cross-panel reasoning lives in the continuity field
   'ACROSS THE WHOLE BATCH', // a name revealed in panel 12 applies to panel 3
+  // batches run concurrently; the seam panel sees the previous batch's last panel as an image
+  'labelled CONTEXT',
+  'Never return an entry for it',
+  'never attribute its\ndialogue', // its bubbles must not leak onto this batch's first panel
 ])
   assert.ok(PANEL_VISION_SYSTEM.includes(live), `live rule lost: "${live}"`)
+
+// Batches no longer see each other's OUTPUT (that forced them to run in order),
+// so a rule pointing at it would send the model looking for a block that is never there.
+assert.ok(!PANEL_VISION_SYSTEM.includes('Prior panels'), 'dead rule reinstated: "## Prior panels"')
 
 // The dialogue-format block must never read as the reply's shape. When it ended
 // the prompt as a run of bare example lines, minimax returned `[]` after 1,487

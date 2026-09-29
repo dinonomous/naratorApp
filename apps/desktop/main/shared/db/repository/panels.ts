@@ -37,6 +37,25 @@ export function updatePanelTrimBbox(id: number, trimBbox: string | null): Panel 
   return getDb().update(panels).set({ trimBbox }).where(eq(panels.id, id)).returning().get()
 }
 
+export function updatePanelVideoEffect(id: number, videoEffect: string): Panel | undefined {
+  return getDb().update(panels).set({ videoEffect }).where(eq(panels.id, id)).returning().get()
+}
+
+/** Bulk-assigns and returns what each panel had before, for the caller's Undo. */
+export function setPanelVideoEffects(
+  assignments: Array<{ panelId: number; effect: string }>,
+): Array<{ panelId: number; previous: string }> {
+  return getDb().transaction((tx) => {
+    const previous: Array<{ panelId: number; previous: string }> = []
+    for (const { panelId, effect } of assignments) {
+      const before = tx.select({ videoEffect: panels.videoEffect }).from(panels).where(eq(panels.id, panelId)).get()
+      previous.push({ panelId, previous: before?.videoEffect ?? '' })
+      tx.update(panels).set({ videoEffect: effect }).where(eq(panels.id, panelId)).run()
+    }
+    return previous
+  })
+}
+
 /**
  * Deletes only the panel row. The caller is responsible for any dependent
  * vision/narration/audio result rows — this stays a bare row delete so it

@@ -10,6 +10,7 @@
  *
  * This decides ordering and timing only. Pixel geometry is kenBurnsGeometry.ts.
  */
+import { resolveEffect, type VideoEffect } from './effects'
 
 /** Fade-in duration for a transition into `emotion` — how abrupt the cut feels. */
 export function getTransition(emotion: string): number {
@@ -42,6 +43,8 @@ export interface ClipInput {
   audioDurationSeconds: number | null
   appliedPause: number | null
   hasBbox: boolean
+  /** The panel's raw `videoEffect` column — '' means 'auto'. */
+  effect: string
 }
 
 export type SkipReason = 'no-narration' | 'no-bbox'
@@ -62,6 +65,7 @@ export interface PlannedClip {
   zoomDirection: 'in' | 'out'
   /** Fade-in from black at the head of the clip. 0 for the first one. */
   crossfadeDur: number
+  effect: VideoEffect
 }
 
 export interface ExcludedPanel {
@@ -137,6 +141,7 @@ export function planClips(inputs: ClipInput[]): ClipPlan {
       direction: i % 2 === 0 ? 'left-right' : 'right-left',
       zoomDirection: emotion === 'sadness' ? 'out' : 'in',
       crossfadeDur: i === 0 ? 0 : getTransition(emotion),
+      effect: resolveEffect(input.effect),
     })
     start += duration
   }

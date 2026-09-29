@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { Clapperboard, X } from 'lucide-react'
+import { Clapperboard, Wand2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { EmptyState, Skeleton } from '@/components/ui/empty-state'
@@ -13,6 +13,7 @@ import { StagePane } from '@/components/chapter/StagePane'
 import { ChunkView } from '@/components/chapter/ChunkView'
 import { FaceGroupsSection } from '@/components/chapter/FaceGroupsSection'
 import { NarrationView } from '@/components/chapter/NarrationView'
+import { EffectsDialog } from '@/components/chapter/EffectsDialog'
 import { useChapter } from '@/hooks/useChapter'
 import { useChapters } from '@/hooks/useChapters'
 import { usePanels } from '@/hooks/usePanels'
@@ -62,6 +63,7 @@ export default function ChapterWorkspacePage() {
   const [pulling, setPulling] = useState(false)
   /** The panel a face group's link points at, shown beside the groups. */
   const [previewPanelId, setPreviewPanelId] = useState<number | null>(null)
+  const [effectsOpen, setEffectsOpen] = useState(false)
 
   // Prev/next chapter keeps this page mounted, so what belongs to one chapter
   // has to be dropped by hand — or chapter 36's notices follow you to 37.
@@ -270,7 +272,16 @@ export default function ChapterWorkspacePage() {
         )
       case 'video':
         return (
-          <StagePane stage="video" onClose={close}>
+          <StagePane
+            stage="video"
+            onClose={close}
+            toolbar={
+              <Button size="sm" variant="secondary" onClick={() => setEffectsOpen(true)}>
+                <Wand2 />
+                Effects
+              </Button>
+            }
+          >
             {chapter?.videoUrl ? (
               <div className="flex min-h-0 flex-1 items-center justify-center p-4">
                 <video
@@ -286,6 +297,15 @@ export default function ChapterWorkspacePage() {
                 title="No video yet"
                 description="The chapter video is rendered once every line has been voiced."
                 className="m-3 flex-1"
+              />
+            )}
+            {chapter && (
+              <EffectsDialog
+                open={effectsOpen}
+                onOpenChange={setEffectsOpen}
+                chapter={chapter}
+                panels={panels}
+                onApplied={refetchPanels}
               />
             )}
           </StagePane>
