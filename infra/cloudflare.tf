@@ -62,6 +62,8 @@ resource "cloudflare_dns_record" "dmarc" {
 resource "cloudflare_d1_database" "narator" {
   account_id = var.cloudflare_account_id
   name       = "narator"
+  # Stated explicitly: the API reports it back, and leaving it unset shows a diff on every plan.
+  read_replication = { mode = "disabled" }
 }
 
 resource "cloudflare_turnstile_widget" "narrator" {

@@ -15,7 +15,9 @@ resource "vercel_project" "web" {
 
   # `git diff --quiet` exits 0 (skip build) when neither path changed, non-zero
   # (build) otherwise — Vercel's documented Ignored Build Step convention.
-  ignore_command = "git diff --quiet HEAD^ HEAD -- apps/web pnpm-lock.yaml"
+  # Vercel runs it INSIDE root_directory, so paths are relative to apps/web:
+  # repo-root paths match nothing there and every build gets skipped.
+  ignore_command = "git diff --quiet HEAD^ HEAD -- . ../../pnpm-lock.yaml"
 }
 
 resource "vercel_project_domain" "narrator_web" {

@@ -51,11 +51,15 @@ export async function waitForCaptchaReady(page: Page, buttonName: string) {
 // makes more than one verify attempt (a deliberate wrong code, then the
 // real one) wait for enough headroom, not just "not already at the cap".
 export async function waitOutSignInRateLimit(slotsNeeded = 1) {
-  const key = "127.0.0.1|/sign-in/email-otp";
+  // Both buckets (sending a code AND verifying it) cap at 3 per 60s, and the key's IP part is
+  // whatever the runner connected from (127.0.0.1 locally, ::1 on GitHub's runners), so match any.
+  const where = `key like '%|/sign-in/email-otp' or key like '%|/email-otp/send-verification-otp'`;
   for (let i = 0; i < 130; i++) {
-    const rows = dbExec(`select count, last_request from rate_limit where key = '${key}'`);
-    const row = rows[0] as { count: number; last_request: number } | undefined;
-    if (!row || row.count + slotsNeeded <= 3 || Date.now() - row.last_request > 60_000) return;
+    const rows = dbExec(`select count, last_request from rate_limit where ${where}`) as {
+      count: number;
+      last_request: number;
+    }[];
+    if (rows.every((r) => r.count + slotsNeeded <= 3 || Date.now() - r.last_request > 60_000)) return;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
