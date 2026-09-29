@@ -1,9 +1,19 @@
-import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, isNull, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { llmCalls, type LlmCall, type NewLlmCall } from '../schema'
 
 export function insertLlmCall(values: NewLlmCall): void {
   getDb().insert(llmCalls).values(values).run()
+}
+
+/** Rows newer than the telemetry watermark, oldest first — see features/account/telemetry.ts. */
+export function listLlmCallsAfter(id: number, limit: number): LlmCall[] {
+  return getDb().select().from(llmCalls).where(gt(llmCalls.id, id)).orderBy(asc(llmCalls.id)).limit(limit).all()
+}
+
+/** The current watermark ceiling: what "everything so far" means when telemetry is re-enabled. */
+export function maxLlmCallId(): number {
+  return getDb().select({ max: sql<number>`coalesce(max(${llmCalls.id}), 0)` }).from(llmCalls).get()!.max
 }
 
 /** `created_at` is SQLite's UTC `current_timestamp` text, so compare it to SQLite's own clock. */

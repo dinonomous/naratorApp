@@ -1,6 +1,13 @@
 # Accounts, licensing and model delivery
 
-**Status:** design, not implemented. Written 2026-09-27; nothing here exists in code yet.
+**Status**
+- Written 2026-09-27.
+- **Built on 2026-09-29:** auth and licensing, and analytics (§6.3, §6.4, §7.1, §9), as `apps/api`, `apps/web`,
+  `apps/desktop/main/features/account` and `infra/`.
+  - Deploy steps: `docs/INFRA.md`.
+  - The API contract: `apps/api/README.md`.
+- **Still design only:** model protection and delivery (§5, §6.2 `/v1/models`, §7.2 to §7.5), billing (§6.5 plans)
+  and packaging hardening (§8).
 
 This covers four pieces of work that share one backend:
 
@@ -159,9 +166,11 @@ Plain files (Kokoro, CLIP's preprocessor config) take steps 3 to 6 with no key.
 
 ### 6.1 Stack
 
-- Node + TypeScript, with a small HTTP framework (Hono or Fastify).
-- Postgres with Drizzle ORM (already known from the desktop app; the dialect changes, the style doesn't).
-- Hosting: any Node host (Fly.io, Railway, Render). **Open decision.**
+**Built** (this replaces the original Node + Postgres sketch):
+- **Cloudflare Worker** (Hono) at `narrator-api.dineshwar.me`.
+- **D1** (SQLite), with the same Drizzle style and dialect as the desktop app.
+- **Better Auth 1.7** for identity and OAuth.
+- The Worker's code is deployed by wrangler (`deploy-api.yml`); everything else is provisioned by Terraform (`infra/`).
 
 ### 6.2 Endpoints
 
@@ -206,35 +215,48 @@ Plain files (Kokoro, CLIP's preprocessor config) take steps 3 to 6 with no key.
 
 Rate-limit `GET /v1/models` per device (for example 30 per hour). A client that normally calls it once per launch has no reason to hammer it. An abnormal rate is a signal worth logging.
 
-### 6.3 Auth
+### 6.3 Auth (built)
 
-Access and refresh tokens, with access tokens verified against a **JWKS** in the API middleware:
+**Better Auth, self-hosted on the Worker.** We write no password, verification or reset code: login is Google or a
+6-digit email code (Resend, sent from `narrator.dineshwar.me`), behind Cloudflare Turnstile. There are no passwords.
 
-- **Hosted provider (recommended):** Supabase Auth, Clerk or similar. The provider issues the tokens and publishes the JWKS; the middleware only verifies signature, issuer, audience and expiry. We write no password, email-verification or reset code.
-- **Self-hosted (e.g. Better Auth):** same shape, but we sign tokens ourselves with an Ed25519 key and serve `/.well-known/jwks.json`. More control, more to operate. **Open decision.**
+**Tokens**
+- The access token is a **JWT** (EdDSA), valid for **15 min**. It's verified against the jwt plugin's **JWKS**.
+  - Asymmetric signing is what lets the future LLM router verify tokens without being able to mint them.
+  - Keys rotate every 90 days, with a 30-day grace period.
+  - The middleware refetches the JWKS once on an unknown `kid`, throttled to one refetch per minute.
+- The refresh token is valid for **30 days** and rotates on every use.
+  - A replay outside the 30 s grace window revokes the whole token family.
+  - Banning a user (admin plugin) also deletes their OAuth tokens.
 
-Token lifetimes: access about 15 minutes, refresh about 30 days, rotated on use.
+**Desktop login flow** (RFC 8252):
+- Authorization Code + PKCE, with a **loopback** redirect (`http://127.0.0.1:<random port>/callback`; the server
+  matches loopback redirects on any port).
+- `resource=<API_ORIGIN>` is sent on authorize and token; it's what makes the access token a JWT.
+- **No custom URL scheme:** registration is unreliable on Linux, and another app can claim the scheme.
+- **No token ever travels in a URL.** Only a one-time code does, and it's useless without the verifier, which
+  never leaves the main process.
 
-**Desktop login flow:** the standard OAuth flow for native apps (RFC 8252: system browser plus PKCE):
+The sign-in page lives on the web app (`narrator.dineshwar.me/sign-in`); its client resumes the authorize step
+after sign-in. The web app itself uses a host-only cookie session on the API, with an Origin check on
+cookie-authenticated writes (Hono's `csrf()` ignores JSON).
 
-1. Main process generates a PKCE verifier and challenge and opens the system browser to the provider's login page.
-2. The provider redirects to `narator://auth/callback?code=…`. The app registers that URL scheme with `app.setAsDefaultProtocolClient('narator')`.
-3. Main process exchanges the code and verifier for tokens.
-
-This is an OS-level link handler. It is **not** the rejected `media://` idea in CLAUDE.md; that was about loading media into the page and doesn't apply here.
-
-### 6.4 Data model (Postgres)
+### 6.4 Data model (D1; built unless marked)
 
 ```
-users            id, email, created_at                (or the provider's user id)
-subscriptions    user_id, plan, status, current_period_end, provider_ref
-plans            id, device_limit, entitled_models[], quotas jsonb
-devices          id (client-generated uuid), user_id, name, platform, app_version,
-                 first_seen, last_seen, revoked_at
-model_versions   name, version, file, url, sha256, size, encrypted,
-                 key_ciphertext (null if plain), min_app_version, active, created_at
-events           id, user_id, device_id, name, props jsonb, client_ts, received_at
+Better Auth      user (+role/banned), account, session, verification, jwks,
+                 oauth_client, oauth_refresh_token, oauth_access_token, oauth_consent, oauth_resource
+devices          id (client uuid), user_id, name, platform, arch, app_version,
+                 first_seen, last_seen, last_ip, last_country, revoked_at
+audit_log        user_id, device_id, kind (login/logout/device_added/device_removed/
+                 device_limit_hit/country_jump), ip, country, at, meta
+events           id (client uuid → retries dedupe), user_id, device_id, name, props, client_ts, received_at
+subscriptions, plans, model_versions      NOT BUILT (billing / model delivery)
 ```
+
+The device rules are built: at most **2** active devices, and at most **3** removals per rolling 30 days.
+Beyond that the API returns 409 or 429. A `country_jump` (two countries within an hour) is flagged
+in `audit_log` but never blocked.
 
 ### 6.5 Entitlements
 
@@ -250,12 +272,18 @@ A plan decides three things:
 
 ## 7. Desktop changes: `apps/desktop`
 
-### 7.1 Session and tokens
+### 7.1 Session and tokens (built: `main/features/account/`)
 
-- New `main/features/account/` (router plus a session module; the feature-first layout from CLAUDE.md).
-- The refresh token is stored with `safeStorage`, following the existing pattern in `main/shared/settings/secrets.ts`. That file already detects Linux's unencrypted `basic_text` backend; apply the same warning.
-- The access token stays in memory only. Refresh it early, when less than 2 minutes remain.
-- **Device id:** a random UUID generated on first run and saved in `userData`. Not a hardware fingerprint (see non-goals).
+- **The refresh token** is sealed with `safeStorage` via `sealSecret` into `app_settings`. Settings warns when the
+  Linux `basic_text` backend means it isn't really encrypted.
+- **The access token** stays in memory only. It refreshes single-flight when less than 2 min remain, and the
+  rotated token is stored before use.
+- **Device id:** a random UUID in `app_settings`, not a hardware fingerprint.
+- **Two gates.** Auth is on when packaged, and off in dev unless `NARATOR_AUTH=on`.
+  - **Starting a pipeline run** requires `signed_in`.
+  - **Every paid API key read** (`getApiKey()`, which all paid calls go through) requires `signed_in`, or `offline`
+    after this launch already verified the session. A network blip therefore never kills a running stage, but
+    offline-since-launch still blocks.
 
 ### 7.2 Model store: `main/ml/modelStore.ts`
 
@@ -380,7 +408,7 @@ electronFuses:
 ### 9.1 Rules
 
 1. **Never collect content:** no prompts, narration text, images, file paths or series titles. Only counts, durations, ids, model names and error classes.
-2. **Disclosed, with a switch in Settings.** EU users bring GDPR into play; decide opt-in or opt-out with that in mind. Opt-in is the safe default.
+2. **Disclosed, with a switch in Settings.** **Decided: on by default (opt-out)**, disclosed on `narrator.dineshwar.me/privacy`. Re-enabling never uploads what happened while it was off.
 3. **Pseudonymous:** events carry `user_id` and `device_id` and nothing personal.
 4. **Batched and offline-safe:** through the outbox in section 7.7.
 
@@ -405,7 +433,11 @@ The pages themselves are third-party copyrighted works: box and label correction
 
 ### 9.4 Where events are stored
 
-Start with the `events` table in our own Postgres: one endpoint, no vendor. If we need dashboards and funnels quickly, a product-analytics service (e.g. PostHog) can take the same event names. **Open decision.**
+**Built:** the `events` table in D1, fed by `POST /v1/events`.
+- **Desktop side:** an `analytics_outbox` plus the `llm_calls` ledger, synced by id watermark (§7.7).
+- **Event names:** `app_started`, `stage_completed`, `stage_failed` and `llm_call`. `telemetryEvents.ts` is the
+  single allowlist of what's sent.
+- **Querying:** with `wrangler d1 execute --remote`. PostHog can take the same event names later if dashboards are needed.
 
 ---
 
@@ -456,14 +488,14 @@ Each phase ships on its own and ends with a check that proves it works. For anyt
 
 | # | Decision | Options | Leaning |
 |---|---|---|---|
-| 1 | Auth provider | Supabase Auth / Clerk / self-hosted Better Auth | hosted |
-| 2 | API hosting and Postgres | Fly / Railway / Render; Neon / Supabase Postgres | none yet |
+| 1 | Auth provider | Supabase Auth / Clerk / self-hosted Better Auth | **Decided: Better Auth, self-hosted** |
+| 2 | API hosting and database | Fly / Railway / Render; Postgres | **Decided: Cloudflare Workers + D1; web on Vercel; Terraform in HCP** |
 | 3 | Model CDN | Cloudflare R2 / Backblaze B2 / S3 + CloudFront | R2 (free downloads) |
 | 4 | Payments | Stripe / Lemon Squeezy / Paddle (the latter two handle sales tax) | none yet |
-| 5 | Analytics store | own `events` table / PostHog | own table first |
-| 6 | Plans | device limit, which models per tier, quotas | none yet |
-| 7 | Analytics consent | opt-in / opt-out with disclosure | opt-in |
-| 8 | Behaviour when offline at launch | hard block (current decision) / short grace | hard block |
+| 5 | Analytics store | own `events` table / PostHog | **Decided: own D1 table** |
+| 6 | Plans | device limit, which models per tier, quotas | 2 devices / 3 swaps per 30 days built; tiers not yet |
+| 7 | Analytics consent | opt-in / opt-out with disclosure | **Decided: opt-out, disclosed** |
+| 8 | Behaviour when offline at launch | hard block (current decision) / short grace | **Built: hard block at launch; running work survives a blip** |
 
 ---
 

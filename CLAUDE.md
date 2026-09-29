@@ -13,6 +13,19 @@ New backends go in `apps/<name>/`; code shared between apps goes in `packages/<n
 
 - Root scripts (`pnpm dev|build|typecheck|lint|check|db:generate`) delegate to
   `apps/desktop`; run other apps with `pnpm -C apps/<name> <script>`.
+- The other apps: accounts and auth for the desktop app. Plan and rationale: `docs/LICENSING.md` §6;
+  setup and deploy: `docs/INFRA.md`.
+
+  | Path | What | Check with |
+  |---|---|---|
+  | `apps/api/` | Cloudflare Worker (Hono + Better Auth + D1): OAuth 2.1 for the desktop, `/v1` me/devices/events | `pnpm -C apps/api typecheck && pnpm -C apps/api test` (vitest, pool-workers, real local D1) |
+  | `apps/web/` | Next 16 on Vercel (`narrator.dineshwar.me`): sign-in, account, privacy | `pnpm -C apps/web typecheck && lint && test:e2e` (Playwright; boots api + web itself) |
+  | `infra/` | Terraform (HCP): only `narrator.*` DNS records on `dineshwar.me`, D1, Turnstile, the Vercel project. **Never zone-wide settings** — the zone hosts other sites | `terraform -chdir=infra fmt -check && validate` |
+
+  **`apps/api/README.md` "Facts the other apps depend on"** is the contract that `apps/web`
+  and `features/account` code against. Read it before touching either side.
+  The root `.env` (gitignored) is the credentials notebook for deploys. **Read single keys by
+  name** (`grep -E '^(DOMAIN|API_ORIGIN)=' .env`), never the whole file — it holds secrets.
 - `pnpm.onlyBuiltDependencies`/`overrides` live in the ROOT `package.json` — pnpm ignores
   them in a workspace package. One lockfile, at the root.
 - Default pnpm layout (no hoisting): an app can only import what its own `package.json`
@@ -199,6 +212,19 @@ main/
                       #   read by shortlist, hook pick and prompt writer; safety limits still win.
                       # openrouterImage.ts, router.ts
     usage/            # router.ts — usage.* read side of the llm_calls ledger (Usage page)
+    account/          # sign-in to apps/api + usage telemetry. oauth.ts and telemetryEvents.ts are
+                      #   ELECTRON-FREE on purpose: tools/checks and apps/web's Playwright suite import
+                      #   them. oauth.ts is RFC 8252 PKCE with a 127.0.0.1 loopback redirect — no token
+                      #   ever travels in a URL.
+                      # session.ts — state machine; access token in memory only, refresh token sealed
+                      #   in app_settings; single-flight refresh. Two gates: requireSignedIn (starting a
+                      #   pipeline run) and requireAccountForPaidCall, injected into shared/settings'
+                      #   getApiKey() by background.ts — every paid call reads a key, so that one
+                      #   line covers every paid path. Auth is ON when packaged, and OFF in dev unless
+                      #   NARATOR_AUTH=on.
+                      # telemetry.ts — analytics_outbox + llm_calls id-watermark sync to /v1/events.
+                      #   telemetryEvents.ts toLlmCallEvent() is THE allowlist of what leaves the
+                      #   machine: counts, models and durations, never content, slugs or paths.
     settings/         # router.ts (settings.*) + modelCatalog.ts: each provider's model list,
                       # one cached fetch per session; catalogParse.ts is the pure half
     library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
@@ -489,16 +515,20 @@ All committed, so the whole tree comes with the repo.
 | Skill | For |
 | ----- | --- |
 | `add-pipeline-stage` | New `features/<name>/` folder, its router, its `STAGE_ORDER` entry. Encodes the feature-first rules and the `~/`-vs-relative import direction. |
-| `add-check-script`   | Writing a `tools/checks/*.check.ts`. There is no test framework here on purpose — this is the convention and its constraints (no `~/`, no electron, no live DB). |
+| `add-check-script`   | Writing a `tools/checks/*.check.ts`. The desktop has no test framework, on purpose; this skill is the convention and its constraints (no `~/`, no electron, no live DB). `apps/api` (vitest) and `apps/web` (Playwright) do use real frameworks. |
+| `delegate-stage`     | Big multi-part work: split it into stages, have the `stage-implementer` agent (Sonnet) build each stage, then verify every stage yourself before starting the next. Covers the brief template, the verify checklist, and the traps found building auth. |
+
+**Agents** (`.claude/agents/`):
+- `stage-implementer` runs on Sonnet and has the hard rules built in: no deploy or `--remote`, no commit, no paid pipeline runs, stop if `pnpm dev` is running, additive edits in a dirty tree, and `.env` read by key. Its briefs therefore only need the scope and the checks.
 
 **Hooks** — `.claude/settings.json`:
 
-- `PreToolUse` on Write/Edit **blocks** edits to `app/`, `dist/`, `renderer/.next/`, and
-  `drizzle/` migrations. Turns the "don't hand-edit generated files" rule into an enforced one.
-- `PostToolUse` on Write/Edit runs `pnpm typecheck` in the background after any `.ts`/`.tsx`
-  edit under `main/` or `renderer/`, and interrupts only on failure. This exists because
-  `pnpm build` does **not** typecheck main (esbuild strips types) — nothing else catches a
-  main-process type error before runtime. ~9s, async, so it never blocks an edit.
+- `PreToolUse` on Write/Edit **blocks** edits to generated files: `apps/desktop/{app,dist,renderer/.next,drizzle}` and `apps/api/drizzle`.
+- `PreToolUse` on Read **blocks** reading the root `.env` in full. Agents grep single keys instead.
+- `PostToolUse` on Write/Edit typechecks the app you touched, in the background, and interrupts only on failure:
+  - `apps/desktop/{main,renderer}` → `pnpm typecheck`;
+  - `apps/api` and `apps/web` → their own typecheck.
+- The desktop hook exists because `pnpm build` does **not** typecheck main (esbuild strips types), so nothing else catches a main-process type error before runtime. It takes about 9 s and never blocks an edit.
 
 **MCP** — `.mcp.json` registers [context7](https://context7.com) (live library docs). The
 Gotchas section above is largely a list of version-pinning traps (tRPC v10, `@langchain/core`

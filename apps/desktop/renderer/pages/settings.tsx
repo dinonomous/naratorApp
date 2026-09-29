@@ -9,6 +9,7 @@ import { LoadingState } from '@/components/ui/empty-state'
 import { PageBody, PageHeader, Section } from '@/components/layout/Page'
 import { ModelsCard } from '@/components/settings/ModelsCard'
 import { ProvidersCard } from '@/components/settings/ProvidersCard'
+import { AccountCard } from '@/components/settings/AccountCard'
 import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
 import { cn, formatBytes } from '@/lib/utils'
@@ -112,6 +113,10 @@ export default function SettingsPage() {
           <div className="space-y-7">
             <Section title="Appearance" description="Follows your system unless you pick one.">
               <AppearanceControl />
+            </Section>
+
+            <Section title="Account" description="Your Narator sign-in and the devices linked to it.">
+              <AccountCard />
             </Section>
 
             {!settings && settingsError !== null && (

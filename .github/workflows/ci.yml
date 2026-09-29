@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Full install (not --filter): better-sqlite3/sharp need the desktop
+      # postinstall's electron-rebuild, which only runs for the whole workspace.
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm -C apps/desktop typecheck
+      - run: pnpm -C apps/desktop check
+      - run: pnpm -C apps/desktop lint
+
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Filtered install skips the desktop postinstall (no electron-rebuild).
+      - run: pnpm install --frozen-lockfile --filter ./apps/api...
+
+      - run: pnpm -C apps/api typecheck
+      - run: pnpm -C apps/api test
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # e2e boots the API with `wrangler dev`, so it needs the api's deps and dev vars too.
+      - run: pnpm install --frozen-lockfile --filter ./apps/web... --filter ./apps/api...
+      - run: cp apps/api/.dev.vars.example apps/api/.dev.vars
+
+      - run: pnpm -C apps/web typecheck
+      - run: pnpm -C apps/web lint
+      - run: pnpm -C apps/web exec playwright install --with-deps chromium
+      - run: pnpm -C apps/web test:e2e
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - run: terraform fmt -check -recursive infra
+
+      # No credentials here — HCP Terraform runs the real plan from git.
+      - run: terraform -chdir=infra init -backend=false
+      - run: terraform -chdir=infra validate

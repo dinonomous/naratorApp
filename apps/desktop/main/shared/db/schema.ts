@@ -842,3 +842,26 @@ export const llmCalls = sqliteTable(
 
 export type LlmCall = typeof llmCalls.$inferSelect
 export type NewLlmCall = typeof llmCalls.$inferInsert
+
+// --- Analytics outbox ---------------------------------------------------------
+
+/**
+ * Queued events for `POST /v1/events` (features/account/telemetry.ts). The
+ * `llm_calls` ledger above syncs separately, by an id watermark, instead of
+ * being duplicated in here. Capped at the newest 10,000 rows by
+ * `analyticsOutbox.enqueue` — an offline stretch degrades to losing the
+ * oldest events, not an unbounded app.db.
+ */
+export const analyticsOutbox = sqliteTable(
+  'analytics_outbox',
+  {
+    id: text('id').primaryKey(), // client-generated UUID; also the server's dedupe key
+    name: text('name').notNull(),
+    props: text('props'), // JSON, or null
+    clientTs: integer('client_ts').notNull(),
+  },
+  (t) => [index('analytics_outbox_client_ts_idx').on(t.clientTs)],
+)
+
+export type AnalyticsOutboxRow = typeof analyticsOutbox.$inferSelect
+export type NewAnalyticsOutboxRow = typeof analyticsOutbox.$inferInsert

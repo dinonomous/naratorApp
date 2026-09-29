@@ -11,6 +11,9 @@ import { initStorage } from '~/shared/storage/lifecycle'
 import { startMediaServer } from '~/shared/storage/server'
 import { shutdownWorkerPools } from '~/ml/workerPool'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
+import { requireAccountForPaidCall, restoreSession, onAccountChange } from '~/features/account/session'
+import { flush as flushTelemetry, track } from '~/features/account/telemetry'
+import { setAccountGate } from '~/shared/settings'
 import { appRouter } from '~/trpc/router'
 
 const isProd = process.env.NODE_ENV === 'production'
@@ -59,6 +62,16 @@ function patchWebtoonsCdnReferer(): void {
     if (reclaimed > 0) log.info(`[startup] reclaimed ${reclaimed} interrupted job(s)`)
     await initStorage()
     await startMediaServer({ panelAudio: (panelId) => ensurePanelAudio(panelId) })
+    setAccountGate(requireAccountForPaidCall)
+    track('app_started', { appVersion: app.getVersion(), platform: process.platform, arch: process.arch })
+    // Flush on every sign-in (including the restore below) and every 5 minutes; unref so it never holds the app open on its own.
+    onAccountChange((status) => {
+      if (status.state === 'signed_in') void flushTelemetry()
+    })
+    setInterval(() => void flushTelemetry(), 5 * 60 * 1000).unref()
+    // Not awaited: the window must not wait on the network. Failure leaves
+    // the account in `signed_out`/`offline`, which the renderer already shows.
+    void restoreSession().catch((err) => log.error('[startup] account session restore failed:', err))
   } catch (err) {
     // Don't die silently — a native-module / migration failure is fatal to the
     // backend, so log it clearly. The window still opens so the failure is visible.
@@ -89,7 +102,17 @@ app.on('window-all-closed', () => {
   app.quit()
 })
 
-// Make sure no worker thread (and its loaded ONNX session) outlives the app.
-app.on('before-quit', () => {
-  shutdownWorkerPools().catch((err) => log.error('[shutdown] worker pool teardown failed:', err))
+// One quit pass: best-effort telemetry flush (capped so a slow network never hangs
+// quit) alongside worker-pool teardown, so no ONNX worker outlives the app. The
+// guard matters: app.quit() below re-fires before-quit, which must not tear down twice.
+let quitting = false
+app.on('before-quit', (event) => {
+  if (quitting) return
+  quitting = true
+  event.preventDefault()
+  const flushCapped = Promise.race([flushTelemetry(), new Promise((resolve) => setTimeout(resolve, 3000))])
+  Promise.allSettled([
+    flushCapped.catch((err) => log.warn('[shutdown] telemetry flush failed:', err)),
+    shutdownWorkerPools().catch((err) => log.error('[shutdown] worker pool teardown failed:', err)),
+  ]).finally(() => app.quit())
 })

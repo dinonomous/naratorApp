@@ -15,6 +15,7 @@ import { scrapersRouter } from '~/features/sources/router'
 import { jobsRouter } from '~/pipeline/routers/jobs'
 import { settingsRouter } from '~/features/settings/router'
 import { usageRouter } from '~/features/usage/router'
+import { accountRouter } from '~/features/account/router'
 
 /**
  * Root tRPC router — the single typed contract between renderer and main.
@@ -37,6 +38,7 @@ export const appRouter = router({
   jobs: jobsRouter,
   settings: settingsRouter,
   usage: usageRouter,
+  account: accountRouter,
 })
 
 export type AppRouter = typeof appRouter

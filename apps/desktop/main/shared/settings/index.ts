@@ -56,8 +56,16 @@ function readStoredKey(provider: Provider): StoredSecret | null {
   return raw ? (JSON.parse(raw) as StoredSecret) : null
 }
 
+// Every paid call reads a key here, so this is the one place a signed-out app is
+// stopped. Injected by background.ts: shared/ can't import the account feature.
+let accountGate: () => void = () => {}
+export function setAccountGate(gate: () => void): void {
+  accountGate = gate
+}
+
 /** The provider's API key in plain text. Throws, naming where to fix it, when unusable. */
 export function getApiKey(provider: Provider): string {
+  accountGate()
   const stored = readStoredKey(provider)
   const label = PROVIDER_LABELS[provider]
   if (!stored) throw new SettingsError(`No ${label} API key — add it in Settings → Providers.`)

@@ -2,6 +2,7 @@ import { observable } from '@trpc/server/observable'
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 import { router, publicProcedure } from '~/trpc/trpc'
+import { requireSignedIn } from '~/features/account/session'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { clearDownstreamOutputs } from '~/features/library/chapterMaintenance'
@@ -51,6 +52,7 @@ export const pipelineRouter = router({
       }),
     )
     .mutation(({ input }) => {
+      requireSignedIn()
       const chapter = chaptersRepo.getChapterByNumber(input.seriesSlug, input.chapterNumber)
       if (!chapter) {
         throw new TRPCError({
@@ -68,7 +70,10 @@ export const pipelineRouter = router({
   // every panel, so it is never resumed into automatically.
   runChunk: publicProcedure
     .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
-    .mutation(({ input }) => ({ runId: startChunkRun(input.seriesSlug, input.chapterNumber) })),
+    .mutation(({ input }) => {
+      requireSignedIn()
+      return { runId: startChunkRun(input.seriesSlug, input.chapterNumber) }
+    }),
 
   /**
    * Clears vision→video outputs, keeps panels/chunk stage. Every clear goes

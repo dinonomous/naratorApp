@@ -50,6 +50,20 @@ function bool(name: string, fallback: boolean): boolean {
  */
 const narrationLanguage = str('NARRATION_LANGUAGE', 'en').toLowerCase()
 
+/**
+ * Account/auth endpoints and gate (stage 3 of the auth plan). Packaged builds
+ * point at the real API/web origins; dev talks to the local `wrangler dev` /
+ * `next dev` pair. AUTH_REQUIRED defaults OFF in dev so the everyday dev loop
+ * doesn't need the API running — NARATOR_AUTH=on opts a dev run into the gate
+ * for testing it.
+ */
+export const API_URL = app.isPackaged
+  ? 'https://narrator-api.dineshwar.me'
+  : str('NARATOR_API_URL', 'http://localhost:8787')
+export const WEB_URL = app.isPackaged ? 'https://narrator.dineshwar.me' : str('NARATOR_WEB_URL', 'http://localhost:3000')
+export const OAUTH_CLIENT_ID = 'narator-desktop'
+export const AUTH_REQUIRED = app.isPackaged || str('NARATOR_AUTH').toLowerCase() === 'on'
+
 export const config = {
   narrationLanguage,
   // Sarvam chat (the provider picked per stage in Settings → Models).

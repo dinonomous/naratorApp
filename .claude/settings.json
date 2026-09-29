@@ -8,8 +8,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"${f#$PWD/}\" in apps/desktop/app/*|apps/desktop/dist/*|apps/desktop/renderer/.next/*|apps/desktop/drizzle/0*|apps/desktop/drizzle/meta/*) echo \"$f is generated — do not hand-edit (see CLAUDE.md Gotchas). For drizzle/, edit apps/desktop/main/shared/db/schema.ts and run pnpm db:generate.\" >&2; exit 2;; esac",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"${f#$PWD/}\" in apps/desktop/app/*|apps/desktop/dist/*|apps/desktop/renderer/.next/*|apps/desktop/drizzle/0*|apps/desktop/drizzle/meta/*|apps/api/drizzle/*) echo \"$f is generated — do not hand-edit (see CLAUDE.md Gotchas). For drizzle/, edit the app's schema.ts and run its db:generate.\" >&2; exit 2;; esac",
             "statusMessage": "Checking for generated paths"
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"${f#$PWD/}\" in .env) echo \"The root .env holds secrets — read single keys by name instead: grep -E '^(KEY1|KEY2)=' .env\" >&2; exit 2;; esac",
+            "statusMessage": "Guarding .env"
           }
         ]
       }
@@ -20,11 +30,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"$f\" in *.ts|*.tsx) case \"${f#$PWD/}\" in apps/desktop/main/*|apps/desktop/renderer/*) pnpm typecheck 2>&1 || exit 2;; esac;; esac",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"$f\" in *.ts|*.tsx) case \"${f#$PWD/}\" in apps/desktop/main/*|apps/desktop/renderer/*) pnpm typecheck 2>&1 || exit 2;; apps/api/*) pnpm -C apps/api typecheck 2>&1 || exit 2;; apps/web/*) pnpm -C apps/web typecheck 2>&1 || exit 2;; esac;; esac",
             "asyncRewake": true,
             "timeout": 180,
-            "rewakeSummary": "pnpm typecheck failed",
-            "rewakeMessage": "pnpm typecheck failed after your edit. `pnpm build` does NOT typecheck main (esbuild strips types), so this is the only thing that catches main-process type errors. Fix before continuing:"
+            "rewakeSummary": "typecheck failed",
+            "rewakeMessage": "typecheck failed after your edit (for the desktop, `pnpm build` does NOT typecheck main — this is the only thing that catches main-process type errors). Fix before continuing:"
           }
         ]
       }

@@ -1,0 +1,8 @@
+# Copy to .dev.vars for `wrangler dev` (gitignored). Never commit real secrets.
+
+BETTER_AUTH_SECRET=dev-secret-change-me-32-bytes-min
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+RESEND_API_KEY=
+# Cloudflare's Turnstile "always passes" test secret key, for dev only.
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA

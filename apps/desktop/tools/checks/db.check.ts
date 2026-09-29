@@ -40,6 +40,7 @@ import * as faceGroupsRepo from '../../main/shared/db/repository/faceGroups'
 import { listAssetUsage } from '../../main/shared/db/repository/assetUsage'
 import * as appSettingsRepo from '../../main/shared/db/repository/appSettings'
 import * as llmCallsRepo from '../../main/shared/db/repository/llmCalls'
+import * as outboxRepo from '../../main/shared/db/repository/analyticsOutbox'
 
 /**
  * Walks up from the compiled location to find `drizzle/`. Resolved rather than
@@ -621,6 +622,54 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   assert.deepEqual(seriesLevel.rows.map((r) => r.label), ['outro'])
   const stray = llmCallsRepo.listLlmCalls({ chapter: { seriesSlug: null, chapterNumber: null }, limit: 10, offset: 0 })
   assert.deepEqual(stray.rows.map((r) => r.label), ['stray'])
+}
+
+// --- analytics_outbox: ordering, targeted delete, the 10,000-row cap -------
+{
+  // takeBatch is oldest-client_ts-first; seeded directly so ordering doesn't
+  // depend on Date.now() ties within enqueue()'s own millisecond.
+  sqlite.exec(`
+    INSERT INTO analytics_outbox (id,name,props,client_ts) VALUES
+      ('e-b','b','{"x":1}',200),('e-a','a',NULL,100),('e-c','c',NULL,300);
+  `)
+  const batch = outboxRepo.takeBatch(2)
+  assert.deepEqual(batch.map((r) => r.name), ['a', 'b'], 'oldest client_ts first, respects limit')
+  assert.deepEqual(JSON.parse(batch.find((r) => r.name === 'b')!.props!), { x: 1 })
+
+  outboxRepo.deleteIds(['e-a'])
+  assert.deepEqual(outboxRepo.takeBatch(10).map((r) => r.name), ['b', 'c'], 'deleteIds removes exactly those rows')
+  outboxRepo.deleteIds([])
+  assert.equal(outboxRepo.takeBatch(10).length, 2, 'deleteIds([]) is a no-op')
+  sqlite.exec('DELETE FROM analytics_outbox')
+
+  // enqueue() serializes props and stamps clientTs.
+  outboxRepo.enqueue('app_started', { appVersion: '1.0.0' })
+  const [row] = outboxRepo.takeBatch(10)
+  assert.equal(row!.name, 'app_started')
+  assert.deepEqual(JSON.parse(row!.props!), { appVersion: '1.0.0' })
+  assert.ok(row!.clientTs > 0)
+  sqlite.exec('DELETE FROM analytics_outbox')
+
+  // Cap: bulk-seed 10,000 rows, then one more enqueue() must drop exactly the single oldest one.
+  const seeded = Array.from({ length: 10_000 }, (_, i) => `('seed-${i}','seed',NULL,${1_000_000 + i})`).join(',')
+  sqlite.exec(`INSERT INTO analytics_outbox (id,name,props,client_ts) VALUES ${seeded}`)
+  outboxRepo.enqueue('newest', undefined) // clientTs = Date.now(), far newer than every seeded row
+  assert.equal(
+    (sqlite.prepare('SELECT count(*) n FROM analytics_outbox').get() as { n: number }).n,
+    10_000,
+    'capped at the newest 10,000 rows',
+  )
+  assert.equal(
+    (sqlite.prepare(`SELECT count(*) n FROM analytics_outbox WHERE id='seed-0'`).get() as { n: number }).n,
+    0,
+    'the single oldest row was dropped',
+  )
+  assert.equal(
+    (sqlite.prepare(`SELECT count(*) n FROM analytics_outbox WHERE id='seed-1'`).get() as { n: number }).n,
+    1,
+    'the next-oldest row survives',
+  )
+  sqlite.exec('DELETE FROM analytics_outbox')
 }
 
 console.log('db.check.ts: all assertions passed')

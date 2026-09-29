@@ -204,6 +204,13 @@
       "when": 1790636688974,
       "tag": "0028_perfect_marrow",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1790672228082,
+      "tag": "0029_loose_jubilee",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,8 @@
 import { getChapterByNumber } from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { withUsageScope } from '~/shared/llm/usageTracker'
+import { track } from '~/features/account/telemetry'
+import { classifyError } from '~/features/account/telemetryEvents'
 import { REVIEW_AFTER, STAGE_ORDER, type ChapterStage, type Stage, type StageHandler, type StageRunContext } from './types'
 import log from '~/core/logger'
 import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
@@ -95,6 +97,7 @@ export async function runChapterPipeline(
       await withUsageScope({ seriesSlug, chapterNumber, stage }, () => handlers[stage](ctx))
     }
 
+    const stageStartedAt = Date.now()
     try {
       await (queueKey ? runInOrder(queueKey, runStage) : runStage())
     } catch (err) {
@@ -105,6 +108,7 @@ export async function runChapterPipeline(
       const message = err instanceof Error ? err.message : String(err)
       jobsRepo.markFailed(job.id, message)
       options.onStageEvent?.(stage, 'failed', message)
+      track('stage_failed', { stage, errorClass: classifyError(message) })
       return { status: 'failed', ranStages, failedStage: stage, error: message }
     }
 
@@ -115,6 +119,7 @@ export async function runChapterPipeline(
 
     jobsRepo.markDone(job.id)
     options.onStageEvent?.(stage, 'done')
+    track('stage_completed', { stage, seconds: Math.round((Date.now() - stageStartedAt) / 100) / 10 })
     ranStages.push(stage)
 
     const isLast = stage === STAGE_ORDER[STAGE_ORDER.length - 1]

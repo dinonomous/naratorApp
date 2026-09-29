@@ -1,6 +1,6 @@
 ---
 name: add-check-script
-description: Write a tools/checks/*.check.ts assert script — this repo's test convention. Use when adding or fixing a test, when logic needs pinning, or when about to reach for Jest/Vitest (there is none here).
+description: Write an apps/desktop tools/checks/*.check.ts assert script — the desktop's test convention. Use when adding or fixing a desktop test, when logic needs pinning, or when about to reach for Jest/Vitest in apps/desktop (it has none; apps/api uses vitest and apps/web uses Playwright).
 ---
 
 > Paths below are relative to `apps/desktop/` (see the Monorepo section of CLAUDE.md).
