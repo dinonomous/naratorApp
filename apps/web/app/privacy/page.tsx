@@ -22,6 +22,12 @@ export default function Privacy() {
         Turn off the analytics switch in the desktop app&apos;s Settings page at any time.
       </p>
 
+      <h2 className="mt-8 text-lg font-medium text-foreground">Beta applications</h2>
+      <p className="mt-2 text-muted-foreground">
+        If you apply for the closed beta, we store your answers and your verified email to pick testers. Deleting
+        your account deletes your application with it.
+      </p>
+
       <h2 className="mt-8 text-lg font-medium text-foreground">Deleting your account</h2>
       <p className="mt-2 text-muted-foreground">
         Delete your account, and everything tied to it, from the{" "}

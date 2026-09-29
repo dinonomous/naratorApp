@@ -18,7 +18,7 @@ New backends go in `apps/<name>/`; code shared between apps goes in `packages/<n
 
   | Path | What | Check with |
   |---|---|---|
-  | `apps/api/` | Cloudflare Worker (Hono + Better Auth + D1): OAuth 2.1 for the desktop, `/v1` me/devices/events | `pnpm -C apps/api typecheck && pnpm -C apps/api test` (vitest, pool-workers, real local D1) |
+  | `apps/api/` | Cloudflare Worker (Hono + Better Auth + D1): OAuth 2.1 for the desktop, `/v1` me/devices/events/models (+ R2 model blobs) | `pnpm -C apps/api typecheck && pnpm -C apps/api test` (vitest, pool-workers, real local D1) |
   | `apps/web/` | Next 16 on Vercel (`narrator.dineshwar.me`): sign-in, account, privacy | `pnpm -C apps/web typecheck && lint && test:e2e` (Playwright; boots api + web itself) |
   | `infra/` | Terraform (HCP): only `narrator.*` DNS records on `dineshwar.me`, D1, Turnstile, the Vercel project. **Never zone-wide settings** — the zone hosts other sites | `terraform -chdir=infra fmt -check && validate` |
 
@@ -223,8 +223,19 @@ main/
                       #   line covers every paid path. Auth is ON when packaged, and OFF in dev unless
                       #   NARATOR_AUTH=on.
                       # telemetry.ts — analytics_outbox + llm_calls id-watermark sync to /v1/events.
+                      #   (see features/models for model downloads)
                       #   telemetryEvents.ts toLlmCallEvent() is THE allowlist of what leaves the
                       #   machine: counts, models and durations, never content, slugs or paths.
+    models/           # model DELIVERY (docs/LICENSING.md §5, docs/INFRA.md "Publishing models"). store.ts:
+                      #   on sign-in, GET /v1/models (X-App-Version) → download what's missing into
+                      #   userData/models/<name>/<version>/ (.part + Range resume, sha256, rename), keys in
+                      #   a Map in memory ONLY (the renderer status type has no key field). Injected into
+                      #   ml/workerPool via setModelSource, like setAccountGate. Active when packaged or
+                      #   NARATOR_MODELS=remote; otherwise pools read resources/models/ as before. A model
+                      #   missing from a DEV manifest falls back to the plain file. The server hands out the
+                      #   newest key only, so after an update that model waits for its download.
+                      #   layout.ts is the pure half (tools/checks/models.check.ts). Renderer:
+                      #   components/models/ModelDownloadDialog (auto-opens on first real download).
     settings/         # router.ts (settings.*) + modelCatalog.ts: each provider's model list,
                       # one cached fetch per session; catalogParse.ts is the pure half
     library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
@@ -243,7 +254,12 @@ main/
                       # chapterRanges.ts — recap videos stitch video+tts+thumbnail+outro,
                       # which makes it orchestration, so it lives here, not in library/
   ml/                 # local ONNX inference — deliberately NOT under features/
-    workerPool.ts     # lazy piscina pools (yolo / kokoro)
+    workerPool.ts     # lazy piscina pools (yolo / kokoro); each gets its model as a ModelSource
+                      #   {path, key?, aad?} from the injected resolver (features/models)
+    modelFormat.ts    # .enc format: AES-256-GCM, NRM1 header, AAD name@version; key wrapping. Import-free:
+                      #   workers decrypt with it, apps/api/scripts/publish-model.ts encrypts with it
+    session.ts        # ONNX sessions open from a byte source, never a held plaintext (the CPU reopen
+                      #   decrypts again)
     workers/          # separate webpack entries; must never import core/config.ts
   trpc/
     trpc.ts           # initTRPC (router, publicProcedure)
@@ -292,7 +308,9 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   `resolveChapterGroups`, the `VisionPanelFacts` type) are read by tts, music, video, vision and cast;
   tts ↔ narration (`synthesizePanelAudio` for refresh); video → tts (`ensurePanelAudio`);
   music → video (`planClips`); library → video/sources/tts (recap rebuild, scraping, a wav path);
-  chunking → library (`clearPanelResults`). Add to this list deliberately or not at all. When a
+  chunking → library (`clearPanelResults`); models → account (`apiFetch`, `onAccountChange` — the
+  model download store needs a signed-in session the same way telemetry does). Add to this list
+  deliberately or not at all. When a
   helper gains its THIRD feature consumer, move it into `shared/`.
 - Anything that starts, resets or refuses a chapter RUN is a `pipeline/` procedure, even when
   the data it touches belongs to a feature: `library` must not import `pipeline/`, so library's

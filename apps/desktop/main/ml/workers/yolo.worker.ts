@@ -1,6 +1,8 @@
 import { workerData } from 'piscina'
 import { Tensor } from 'onnxruntime-node'
-import { ManagedSession, type SessionTuning } from '../session'
+import { ManagedSession, type ByteSource, type SessionTuning } from '../session'
+import type { ModelSource } from '../modelSource'
+import { decryptModel } from '../modelFormat'
 import { computeLetterbox, decodeYoloOutput, standardNms, type ScoredBox } from '~/shared/media/panelGeometry'
 import { letterboxTensor, type RawImage } from '~/shared/media/rawImage'
 
@@ -18,11 +20,17 @@ import { letterboxTensor, type RawImage } from '~/shared/media/rawImage'
  * still the caller's job — only the chunk stage has windows.
  */
 
-const { modelPath, label, tuning } = workerData as { modelPath: string; label: string; tuning?: SessionTuning }
+const { model, label, tuning } = workerData as { model: ModelSource; label: string; tuning?: SessionTuning }
+
+// Encrypted (remote, key present) decrypts fresh on every open/reopen; plain
+// (dev, or a not-yet-encrypted row) is just the path — see ml/session.ts ByteSource.
+const modelSource: ByteSource = model.key
+  ? () => decryptModel(model.path, Buffer.from(model.key!), model.aad!)
+  : () => Promise.resolve(model.path)
 
 let sessionPromise: Promise<ManagedSession> | undefined
 function getSession(): Promise<ManagedSession> {
-  if (!sessionPromise) sessionPromise = ManagedSession.open(modelPath, label, tuning)
+  if (!sessionPromise) sessionPromise = ManagedSession.open(modelSource, label, tuning)
   return sessionPromise
 }
 

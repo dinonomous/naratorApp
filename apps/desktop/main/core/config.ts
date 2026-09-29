@@ -63,6 +63,8 @@ export const API_URL = app.isPackaged
 export const WEB_URL = app.isPackaged ? 'https://narrator.dineshwar.me' : str('NARATOR_WEB_URL', 'http://localhost:3000')
 export const OAUTH_CLIENT_ID = 'narator-desktop'
 export const AUTH_REQUIRED = app.isPackaged || str('NARATOR_AUTH').toLowerCase() === 'on'
+// Separate flag from AUTH_REQUIRED: testing auth in dev shouldn't require publishing models too.
+export const MODELS_REMOTE = app.isPackaged || str('NARATOR_MODELS').toLowerCase() === 'remote'
 
 export const config = {
   narrationLanguage,

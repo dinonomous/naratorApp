@@ -12,7 +12,7 @@ import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { upsertCharacterFace } from './castRegistry'
 import { autoResolveChapter, nameGroup } from './castResolve'
-import { EMBEDDING_MODEL, refreshSeriesEmbeddings } from './faceEmbedding'
+import { embeddingModel, refreshSeriesEmbeddings } from './faceEmbedding'
 import { exportChapterVectors } from './exportVectors'
 
 import { identifyPanel } from './faceMatch'
@@ -164,7 +164,7 @@ const groupsRouter = router({
         margins: z.array(z.number()).min(1).default([0.15, 0.28, 0.45]),
       }),
     )
-    .mutation(({ input }) => exportChapterVectors(input.chapterId, input.margins, EMBEDDING_MODEL)),
+    .mutation(({ input }) => exportChapterVectors(input.chapterId, input.margins, embeddingModel())),
 
   /** Undo for an ignore — puts the group back in the unresolved queue. */
   reopen: publicProcedure.input(z.number()).mutation(({ input: groupId }) => {

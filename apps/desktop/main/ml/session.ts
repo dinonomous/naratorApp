@@ -1,6 +1,15 @@
 import { InferenceSession } from 'onnxruntime-node'
 
 /**
+ * How a session gets its bytes: a plain file path (dev, or a model that's
+ * never encrypted), or a function that decrypts one on demand. Always a
+ * function — even the plain-path case — so callers never hold a path/plaintext
+ * choice themselves, and so ManagedSession can call it again on a CPU reopen
+ * without ever storing the plaintext as a field.
+ */
+export type ByteSource = () => Promise<string | Uint8Array>
+
+/**
  * Opens an ONNX session on the fastest execution provider the machine actually
  * has, falling back down the list.
  *
@@ -63,24 +72,36 @@ export interface SessionTuning {
  * on the Electron main thread, however small the model looks.
  */
 export async function createSession(
-  modelPath: string,
+  source: ByteSource,
   label: string,
   tuning: SessionTuning = {},
 ): Promise<InferenceSession> {
-  return (await openSession(modelPath, label, tuning)).session
+  return (await openSession(source, label, tuning)).session
+}
+
+// bytes is either a path (create(uri, opts)) or the plaintext (create(buffer,
+// opts)) — onnxruntime-node's factory has a separate overload per type, so this
+// picks the one TS can check rather than a single ambiguous call.
+function createFrom(bytes: string | Uint8Array, options: InferenceSession.SessionOptions): Promise<InferenceSession> {
+  return typeof bytes === 'string' ? InferenceSession.create(bytes, options) : InferenceSession.create(bytes, options)
 }
 
 async function openSession(
-  modelPath: string,
+  source: ByteSource,
   label: string,
   tuning: SessionTuning,
 ): Promise<{ session: InferenceSession; provider: string }> {
   const providers = providerList(tuning.providers)
   const failures: string[] = []
+  // Fetched/decrypted once and reused across the provider cascade below — not
+  // once per provider tried. The local `bytes` binding is the only place the
+  // plaintext lives; it drops out of scope (and is GC-eligible) once this
+  // function returns, matching modelFormat.ts's own "never store it" rule.
+  const bytes = await source()
 
   for (const ep of providers) {
     try {
-      const session = await InferenceSession.create(modelPath, {
+      const session = await createFrom(bytes, {
         executionProviders: [ep],
         ...(tuning.intraOpNumThreads ? { intraOpNumThreads: tuning.intraOpNumThreads } : {}),
       })
@@ -112,14 +133,14 @@ export class ManagedSession {
   private constructor(
     private session: InferenceSession,
     private provider: string,
-    private readonly modelPath: string,
+    private readonly source: ByteSource,
     private readonly label: string,
     private readonly tuning: SessionTuning,
   ) {}
 
-  static async open(modelPath: string, label: string, tuning: SessionTuning = {}): Promise<ManagedSession> {
-    const { session, provider } = await openSession(modelPath, label, tuning)
-    return new ManagedSession(session, provider, modelPath, label, tuning)
+  static async open(source: ByteSource, label: string, tuning: SessionTuning = {}): Promise<ManagedSession> {
+    const { session, provider } = await openSession(source, label, tuning)
+    return new ManagedSession(session, provider, source, label, tuning)
   }
 
   get inputNames(): readonly string[] {
@@ -138,7 +159,7 @@ export class ManagedSession {
       console.warn(
         `[ONNX] ${this.label} failed on "${this.provider}" (${(err as Error).message.split('\n')[0]}) — reopening on cpu for the rest of this run`,
       )
-      const reopened = await openSession(this.modelPath, this.label, { ...this.tuning, providers: ['cpu'] })
+      const reopened = await openSession(this.source, this.label, { ...this.tuning, providers: ['cpu'] })
       this.session = reopened.session
       this.provider = reopened.provider
       return this.session.run(feeds)

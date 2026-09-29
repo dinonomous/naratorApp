@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 import { router, publicProcedure } from '~/trpc/trpc'
 import { requireSignedIn } from '~/features/account/session'
+import { requireModelsReady } from '~/features/models/store'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { clearDownstreamOutputs } from '~/features/library/chapterMaintenance'
@@ -53,6 +54,7 @@ export const pipelineRouter = router({
     )
     .mutation(({ input }) => {
       requireSignedIn()
+      requireModelsReady()
       const chapter = chaptersRepo.getChapterByNumber(input.seriesSlug, input.chapterNumber)
       if (!chapter) {
         throw new TRPCError({
@@ -72,6 +74,7 @@ export const pipelineRouter = router({
     .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
     .mutation(({ input }) => {
       requireSignedIn()
+      requireModelsReady()
       return { runId: startChunkRun(input.seriesSlug, input.chapterNumber) }
     }),
 

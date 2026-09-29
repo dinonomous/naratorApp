@@ -18,6 +18,9 @@ export default defineConfig({
           GOOGLE_CLIENT_SECRET: "test-google-client-secret",
           RESEND_API_KEY: "",
           TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+          BETA_NOTIFY_TO: "notify-test@example.com",
+          // Fixed 32-byte key, base64 — only used to wrap/unwrap test fixtures.
+          MODEL_KEY_MASTER: "dGVzdC1tb2RlbC1rZXktbWFzdGVyLTMyLWJ5dGVzISE=",
         },
       },
     }),

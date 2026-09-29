@@ -70,3 +70,11 @@ resource "cloudflare_turnstile_widget" "narrator" {
   domains    = ["narrator.${var.domain}", "localhost"]
   mode       = "managed"
 }
+
+# Encrypted model files. Private — no public access and no custom domain: the
+# Worker's MODELS binding serves every byte through /v1/models/:name/:version/blob,
+# behind sign-in + a registered device. apps/api/scripts/publish-model.ts uploads.
+resource "cloudflare_r2_bucket" "models" {
+  account_id = var.cloudflare_account_id
+  name       = "narator-models"
+}

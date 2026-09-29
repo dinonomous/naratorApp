@@ -1,4 +1,4 @@
-import { getFaceEmbedPool, runCastInference } from '~/ml/workerPool'
+import { getFaceEmbedPool, modelVersion, runCastInference } from '~/ml/workerPool'
 import { resolvePath } from '~/shared/storage'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import { centroidOf, fromBlob, l2Normalize, meanVector, toBlob } from './faceVector'
@@ -14,11 +14,18 @@ import type { EmbedSource } from '~/ml/workers/clip.worker'
 
 /**
  * Tags every vector written. A different encoder produces incomparable numbers,
- * and without this the failure is silent: plausible cosines, wrong names. Bump
- * it whenever the model file or the worker's preprocessing changes, which forces
- * a re-embed instead of quietly mixing two vector spaces.
+ * and without this the failure is silent: plausible cosines, wrong names. The
+ * remote model's OWN version does this job now — `face-embed@<version>` bumps
+ * itself the moment a new file is published, no manual constant to remember to
+ * change. `modelVersion()` throws while that model is still downloading rather
+ * than falling back here, since a fallback would tag fresh vectors as the OLD
+ * space and mark every one of them silently stale the moment the download
+ * finishes. Only a dev machine with no remote model ever sees the fixed string.
  */
-export const EMBEDDING_MODEL = 'clip-vit-base-patch32/vision'
+export function embeddingModel(): string {
+  const version = modelVersion('face-embed')
+  return version ? `face-embed@${version}` : 'clip-vit-base-patch32/vision'
+}
 
 /**
  * L2-normalized `image_embeds` (512-d) per input, in order. Sources may be a
@@ -102,11 +109,12 @@ export async function refreshSeriesEmbeddings(
     byMember.get(ref.castMemberId)!.push(v)
   }
 
+  const tag = embeddingModel()
   for (const [castMemberId, memberRefs] of byMember) {
     castRepo.updateCastMember(castMemberId, {
       centroid: toBlob(centroidOf(memberRefs, mean)),
       centroidMean: meanBlob,
-      embeddingModel: EMBEDDING_MODEL,
+      embeddingModel: tag,
     })
   }
 

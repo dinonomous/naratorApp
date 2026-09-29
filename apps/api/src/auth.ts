@@ -85,7 +85,7 @@ export function createAuth(env: Env) {
           await resend.emails.send({
             from: env.EMAIL_FROM,
             to: email,
-            subject: "Your sign-in code",
+            subject: "Your Narrator code",
             text: `Your code is ${otp}. It expires in 5 minutes.`,
           });
         },

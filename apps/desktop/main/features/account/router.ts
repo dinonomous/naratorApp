@@ -35,6 +35,8 @@ export const accountRouter = router({
 
   retry: publicProcedure.mutation(() => session.retry()),
 
+  openBetaPage: publicProcedure.mutation(() => shell.openExternal(`${WEB_URL}/beta`)),
+
   devices: publicProcedure.query(() => session.listDevices()),
 
   removeDevice: publicProcedure

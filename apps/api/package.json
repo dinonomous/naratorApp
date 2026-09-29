@@ -9,7 +9,8 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply narator --local",
-    "seed:client": "node scripts/seed-client.ts"
+    "seed:client": "node scripts/seed-client.ts",
+    "publish:model": "node scripts/publish-model.ts"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.6",
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.22.0",
     "@cloudflare/workers-types": "^5.20260928.1",
+    "aws4fetch": "^1.0.20",
     "drizzle-kit": "^0.31.10",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11",

@@ -9,10 +9,11 @@ import { initDatabase } from '~/shared/db'
 import { reclaimOrphanedRunningJobs } from '~/shared/db/repository/jobs'
 import { initStorage } from '~/shared/storage/lifecycle'
 import { startMediaServer } from '~/shared/storage/server'
-import { shutdownWorkerPools } from '~/ml/workerPool'
+import { setModelSource, shutdownWorkerPools } from '~/ml/workerPool'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
 import { requireAccountForPaidCall, restoreSession, onAccountChange } from '~/features/account/session'
 import { flush as flushTelemetry, track } from '~/features/account/telemetry'
+import { initModelStore, resolveModelSource } from '~/features/models/store'
 import { setAccountGate } from '~/shared/settings'
 import { appRouter } from '~/trpc/router'
 
@@ -63,6 +64,8 @@ function patchWebtoonsCdnReferer(): void {
     await initStorage()
     await startMediaServer({ panelAudio: (panelId) => ensurePanelAudio(panelId) })
     setAccountGate(requireAccountForPaidCall)
+    setModelSource(resolveModelSource)
+    initModelStore()
     track('app_started', { appVersion: app.getVersion(), platform: process.platform, arch: process.arch })
     // Flush on every sign-in (including the restore below) and every 5 minutes; unref so it never holds the app open on its own.
     onAccountChange((status) => {

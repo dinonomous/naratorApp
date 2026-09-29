@@ -35,6 +35,10 @@ devicesRoute.get("/devices", requireUser, async (c) => {
 devicesRoute.post("/devices", requireUser, async (c) => {
   const parsed = registerDeviceSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+  // Closed beta: only invited accounts may register a device, and /v1/models needs one.
+  if (c.env.BETA_CLOSED === "true" && !["beta", "admin"].includes(c.get("role") ?? "")) {
+    return c.json({ error: "beta_invite_required" }, 403);
+  }
   const { id, name, platform, arch, appVersion } = parsed.data;
   const db = c.get("db");
   const userId = c.get("userId");

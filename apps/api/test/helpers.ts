@@ -45,11 +45,12 @@ export async function signAccessToken(opts: {
   sub: string;
   expiresInSeconds?: number;
   issuedAtSecondsAgo?: number;
+  role?: string;
 }) {
   const key = keys.at(-1);
   if (!key) throw new Error("call installTestJwks() first");
   const now = Math.floor(Date.now() / 1000) - (opts.issuedAtSecondsAgo ?? 0);
-  return new SignJWT({})
+  return new SignJWT(opts.role ? { [`${API_ORIGIN}/role`]: opts.role } : {})
     .setProtectedHeader({ alg: "EdDSA", kid: key.kid })
     .setSubject(opts.sub)
     .setIssuer(ISSUER)

@@ -35,7 +35,7 @@ variables.
 2. **HCP workspace variables** — only the four Terraform can't default:
    | Variable | Sensitive | Source |
    |---|---|---|
-   | `cloudflare_api_token` | yes | Cloudflare token: Zone:Read, DNS:Edit, D1:Edit, Turnstile:Edit — scoped to the `dineshwar.me` zone, not account-wide |
+   | `cloudflare_api_token` | yes | Cloudflare token: Zone:Read, DNS:Edit, D1:Edit, Turnstile:Edit, Workers R2 Storage:Edit (the `narator-models` bucket) — scoped to the `dineshwar.me` zone, not account-wide |
    | `cloudflare_account_id` | no | Cloudflare dashboard, right sidebar |
    | `vercel_api_token` | yes | Vercel account settings → Tokens |
    | `resend_dkim` | no | `.env` `RESEND_DKIM` (step 4). Set it BEFORE the first apply: a VCS-driven HCP run can't prompt, it fails on a missing variable |
@@ -66,6 +66,8 @@ variables.
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | from step 7 |
    | `RESEND_API_KEY` | Resend dashboard |
    | `TURNSTILE_SECRET_KEY` | `terraform output -raw turnstile_secret` (from HCP, after step 5) |
+   | `MODEL_KEY_MASTER` | `.env`'s `MODEL_KEY_MASTER`. Wraps every model key in D1. **Never change it once a model is published**: every stored key becomes unreadable |
+   | `BETA_NOTIFY_TO` | Your own email address — where beta application notifications go. Personal, so it's a secret, not a `[vars]` entry |
 9. **First deploy**: push to `main` touching `apps/api/**`. `deploy-api.yml`
    applies migrations and deploys the Worker to `narrator-api.dineshwar.me`.
 10. **Seed the OAuth client** once, against production:
@@ -88,8 +90,67 @@ variables.
   new Worker code is live, so the old code (still serving traffic) has to
   keep working against the new schema. Drop or rename a column in a later
   release, never the one that adds it.
+- **Beta testers:** approve them at `/admin/beta` (your account needs role `admin`; see
+  `apps/api/README.md`). At public launch, set `BETA_CLOSED = "false"` in `apps/api/wrangler.toml`
+  `[env.production.vars]` and merge.
 - **Web changes** (`apps/web/**`): Vercel's git integration builds previews
   per PR and production on merge to `main`; nothing in this repo's CI does.
+
+## Publishing models
+
+The installer ships no models. After sign-in the app downloads them from `/v1/models`: our three are
+AES-256-GCM encrypted in the private `narator-models` R2 bucket, and Kokoro comes straight from its
+GitHub release. One script does it all: `pnpm -C apps/api publish:model`. Contract:
+`apps/api/README.md`; design: `docs/LICENSING.md` §5.
+
+**How the app picks a version:** for each model, the newest active version whose `--min-app` is at or
+below the app's own version. Older apps keep the version they have. Apps below `MIN_APP_VERSION`
+(`wrangler.toml`) get "update required" and no keys.
+
+**Local (testing against `wrangler dev`)**
+1. Put `MODEL_KEY_MASTER=<openssl rand -base64 32>` in `apps/api/.dev.vars`. The Worker and the script
+   both read it there.
+2. Run `pnpm -C apps/api dev`, then:
+   ```bash
+   pnpm -C apps/api publish:model panel-detector 2026.10.1 ../desktop/resources/models/best.onnx --local
+   pnpm -C apps/api publish:model kokoro 1.0 ../desktop/resources/models/kokoro-v1.0.onnx \
+     --url https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx --local
+   ```
+3. Local uploads are capped at 300 MB (wrangler's limit), so only the panel detector goes local. In dev,
+   a model missing from the manifest falls back to the plain file in `apps/desktop/resources/models/`.
+4. Desktop: `NARATOR_AUTH=on` and `NARATOR_MODELS=remote` in `apps/desktop/.env`.
+5. `rm -rf apps/api/.wrangler` resets local R2 and D1 (then `db:migrate:local` and `seed:client` again).
+
+**Remote (production)**
+- **Needs,** exported from the root `.env`:
+  - `MODEL_KEY_MASTER` (the same value as the GitHub secret);
+  - `R2_ACCESS_KEY_ID` + `R2_SECRET_ACCESS_KEY` (an R2 API token with Object Read & Write on `narator-models` only);
+  - `CLOUDFLARE_ACCOUNT_ID`, plus `CLOUDFLARE_API_TOKEN` = the deploy token, for the D1 write.
+- **First time,** in order:
+  1. apply Terraform (it creates the bucket);
+  2. deploy the Worker (it needs the `MODELS` binding and the secret);
+  3. publish all five, each with `--min-app <current app version> --remote`:
+     ```bash
+     K=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+     pnpm -C apps/api publish:model panel-detector 2026.10.1 ../desktop/resources/models/best.onnx --min-app 1.0.0 --remote
+     pnpm -C apps/api publish:model face-detector 2026.10.1 ../desktop/resources/models/anime-face-detector.onnx --min-app 1.0.0 --remote
+     pnpm -C apps/api publish:model face-embed 2026.10.1 ../desktop/resources/models/vision_model.onnx --min-app 1.0.0 --remote
+     pnpm -C apps/api publish:model kokoro 1.0 ../desktop/resources/models/kokoro-v1.0.onnx --url $K/kokoro-v1.0.onnx --min-app 1.0.0 --remote
+     pnpm -C apps/api publish:model kokoro-voices 1.0 ../desktop/resources/models/voices-v1.0.bin --url $K/voices-v1.0.bin --min-app 1.0.0 --remote
+     ```
+- **A new model version:**
+  1. Publish it with `--min-app` set to the first app version that should get it.
+  2. That's all. Those apps download it at their next launch. Until it finishes, only stages using that
+     model wait: the old file can't be decrypted, because the server hands out the newest key only.
+- **Versions** are numbers only (`2026.10.1`). A `name@version` is published once; the unique index
+  refuses a repeat, so bump the version instead.
+- **A bad model:** publish a fixed version. In an emergency, `--deactivate <name>@<version> --remote`
+  withdraws it: no key, no download.
+- **Retiring old versions:** raise `MIN_APP_VERSION` in `wrangler.toml` and deploy. Optionally delete old
+  R2 objects in the dashboard, but only for versions that no app at or above the floor can receive.
+- **Watching for abuse** (`wrangler d1 execute narator --remote --env production`):
+  - `SELECT * FROM audit_log WHERE kind IN ('model_download_flag','models_rate_limited') ORDER BY at DESC;`
+  - Revoke the device or ban the user. The ban kills their tokens.
 
 ## Rollback
 

@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"${f#$PWD/}\" in apps/desktop/app/*|apps/desktop/dist/*|apps/desktop/renderer/.next/*|apps/desktop/drizzle/0*|apps/desktop/drizzle/meta/*|apps/api/drizzle/*) echo \"$f is generated — do not hand-edit (see CLAUDE.md Gotchas). For drizzle/, edit the app's schema.ts and run its db:generate.\" >&2; exit 2;; esac",
+            "statusMessage": "Checking for generated paths"
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r \".tool_input.file_path // empty\"); case \"${f#$PWD/}\" in .env) echo \"The root .env holds secrets — read single keys by name instead: grep -E '^(KEY1|KEY2)=' .env\" >&2; exit 2;; esac",
+            "statusMessage": "Guarding .env"
+          }
+        ]
+      }
+    ]
+  }
+}

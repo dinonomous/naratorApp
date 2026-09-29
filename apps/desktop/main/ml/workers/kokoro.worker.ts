@@ -1,6 +1,7 @@
 import { workerData } from 'piscina'
 import { Tensor, type InferenceSession } from 'onnxruntime-node'
 import { createSession, type SessionTuning } from '../session'
+import type { ModelSource } from '../modelSource'
 import { phonemize as rawPhonemize } from 'phonemizer'
 import { readNpz, type NpyArray } from '../npz'
 import vocab from '../kokoroVocab.json'
@@ -24,9 +25,12 @@ import vocab from '../kokoroVocab.json'
  *    manga narration should essentially never hit it.
  */
 
-const { modelPath, voicesPath, tuning } = workerData as {
-  modelPath: string
-  voicesPath: string
+// Kokoro is always plain (never encrypted — see the plan's model registry), so
+// this stays path-based: no decrypt, just the {model, voices} shape the other
+// two workers now share.
+const { model, voices: voicesSource, tuning } = workerData as {
+  model: ModelSource
+  voices: ModelSource
   tuning: SessionTuning
 }
 
@@ -41,13 +45,13 @@ const CHUNK_GAP_SAMPLES = Math.round(0.2 * SAMPLE_RATE) // 200ms between long-te
 
 let sessionPromise: Promise<InferenceSession> | undefined
 function getSession(): Promise<InferenceSession> {
-  if (!sessionPromise) sessionPromise = createSession(modelPath, 'kokoro', tuning)
+  if (!sessionPromise) sessionPromise = createSession(() => Promise.resolve(model.path), 'kokoro', tuning)
   return sessionPromise
 }
 
 let voicesPromise: Promise<Map<string, NpyArray>> | undefined
 function getVoices(): Promise<Map<string, NpyArray>> {
-  if (!voicesPromise) voicesPromise = readNpz(voicesPath)
+  if (!voicesPromise) voicesPromise = readNpz(voicesSource.path)
   return voicesPromise
 }
 

@@ -125,6 +125,15 @@ export function AccountCard() {
           </div>
         )}
 
+        {status.state === 'not_invited' && (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[13px] text-muted-foreground">Waiting for your beta invite.</p>
+            <Button size="sm" disabled={busy} onClick={() => run(() => getTrpc().account.retry.mutate(), 'Not invited yet')}>
+              Check again
+            </Button>
+          </div>
+        )}
+
         {status.state === 'device_limit' && (
           <div className="space-y-2">
             <p className="text-[13px] text-muted-foreground">Remove a device to finish signing in.</p>

@@ -8,6 +8,8 @@ files:
     filter:
       - package.json
       - app
+      # Source maps stay in the local app/ (to decode a stack trace from this build) but never ship.
+      - "!app/**/*.map"
 # Native modules (better-sqlite3) are rebuilt for Electron by the `postinstall`
 # (@electron/rebuild), so electron-builder must not rebuild them again.
 npmRebuild: false
@@ -20,10 +22,19 @@ asarUnpack:
 extraResources:
   - from: drizzle
     to: drizzle
-  # ONNX models for local inference (YOLO panel detection, Kokoro TTS) — see main/ml/.
-  - from: resources/models
-    to: models
+# No models here: the app downloads them after sign-in (main/features/models).
 publish: null
+
+# Switches baked into the Electron binary (packaged app only; `pnpm dev` keeps --inspect and CDP).
+# They stop anyone attaching a debugger or plain-node mode to read model keys from memory
+# (docs/LICENSING.md §8.2). Nothing in main/ runs the app as a separate Node process.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
 
 # No Apple Developer account, so nothing is signed or notarized. Left explicit
 # rather than implicit: electron-builder will otherwise pick up any signing

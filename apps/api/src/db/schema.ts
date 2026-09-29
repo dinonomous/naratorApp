@@ -260,6 +260,38 @@ export const auditLog = sqliteTable("audit_log", {
   index("audit_log_user_kind_at").on(t.userId, t.kind, t.at),
 ]);
 
+export const betaApplications = sqliteTable("beta_applications", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => user.id, { onDelete: "cascade" }),
+  answers: text("answers", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  status: text("status").notNull().default("pending"), // "pending" | "invited" | "declined"
+  createdAt: timestamp("created_at").notNull(),
+  updatedAt: timestamp("updated_at").notNull(),
+});
+
+export const modelVersions = sqliteTable(
+  "model_versions",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    version: text("version").notNull(),
+    file: text("file").notNull(),
+    r2Key: text("r2_key"), // null for an externally-hosted model (e.g. Kokoro on GitHub)
+    url: text("url"), // external URL; null for an R2-hosted model (route builds it from r2Key)
+    sha256: text("sha256").notNull(),
+    size: integer("size").notNull(),
+    encrypted: integer("encrypted", { mode: "boolean" }).notNull(),
+    wrappedKey: text("wrapped_key"), // base64 iv‖ciphertext‖tag under MODEL_KEY_MASTER; null when unencrypted
+    minAppVersion: text("min_app_version").notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("model_versions_name_version").on(t.name, t.version), index("model_versions_name").on(t.name)],
+);
+
 export const events = sqliteTable("events", {
   id: text("id").primaryKey(), // client-generated UUID; retries dedupe on this
   userId: text("user_id")

@@ -16,11 +16,18 @@ name = "API_LIMIT"
 namespace_id = "1001"
 simple = { limit = 120, period = 60 }
 
+[[r2_buckets]]
+binding = "MODELS"
+bucket_name = "narator-models"
+
 [vars]
 WEB_ORIGIN = "http://localhost:3000"
 API_ORIGIN = "http://localhost:8787"
 COOKIE_DOMAIN = ""
 EMAIL_FROM = "Narator <noreply@narator.app.example>"
+BETA_DOWNLOAD_URL = ""
+BETA_CLOSED = "false"
+MIN_APP_VERSION = "0.0.0"
 
 # --- production (deploy-api.yml passes --env production) ---------------
 
@@ -32,16 +39,23 @@ WEB_ORIGIN = "https://narrator.dineshwar.me"
 API_ORIGIN = "https://narrator-api.dineshwar.me"
 COOKIE_DOMAIN = ""
 EMAIL_FROM = "Narrator <login@narrator.dineshwar.me>"
+BETA_DOWNLOAD_URL = ""
+# Closed beta: POST /v1/devices needs role beta|admin. Set "false" at public launch.
+BETA_CLOSED = "true"
+MIN_APP_VERSION = "0.0.0"
 
 # Bindings are non-inheritable — must be redeclared under [env.production].
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "narator"
-# TODO: paste `terraform output -raw d1_database_id` here after the first apply.
-database_id = "FILL_FROM_TERRAFORM_OUTPUT"
+database_id = "0dbd471c-c2c7-4ece-9524-14c7b3b32166"
 migrations_dir = "drizzle"
 
 [[env.production.ratelimits]]
 name = "API_LIMIT"
 namespace_id = "1001"
 simple = { limit = 120, period = 60 }
+
+[[env.production.r2_buckets]]
+binding = "MODELS"
+bucket_name = "narator-models"

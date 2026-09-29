@@ -3,6 +3,9 @@ import Piscina from 'piscina'
 import { modelPath } from './onnx'
 import { runSerialized } from './inferenceQueue'
 import { config, castConfig } from '~/core/config'
+import type { ModelSource } from './modelSource'
+
+export type { ModelSource }
 
 let yoloPool: Piscina | undefined
 let faceDetectorPool: Piscina | undefined
@@ -11,6 +14,32 @@ let kokoroPool: Piscina | undefined
 
 function workerFile(name: string): string {
   return path.join(__dirname, 'ml', 'workers', name)
+}
+
+/** name -> file, for every model in the registry (docs/LICENSING.md, the plan's Model registry table). */
+export const MODEL_FILES = {
+  'panel-detector': 'best.onnx',
+  'face-detector': 'anime-face-detector.onnx',
+  'face-embed': 'vision_model.onnx',
+  kokoro: 'kokoro-v1.0.onnx',
+  'kokoro-voices': 'voices-v1.0.bin',
+} as const
+export type ModelName = keyof typeof MODEL_FILES
+
+/**
+ * Where a pool gets a model's bytes from. Default is the plain dev file —
+ * `resources/models/<file>` — so dev without `MODELS_REMOTE` is unchanged.
+ * Injected by background.ts, like `setAccountGate` (shared/settings/index.ts):
+ * ml/ must not import features/models itself.
+ */
+let resolveModel: (name: ModelName) => ModelSource = (name) => ({ path: modelPath(MODEL_FILES[name]) })
+export function setModelSource(fn: (name: ModelName) => ModelSource): void {
+  resolveModel = fn
+}
+
+/** The version a name currently resolves to (remote) or undefined (dev plain file) — the CLIP embedding tag reads this. */
+export function modelVersion(name: ModelName): string | undefined {
+  return resolveModel(name).version
 }
 
 /**
@@ -23,7 +52,7 @@ export function getYoloPool(): Piscina {
   if (!yoloPool) {
     yoloPool = new Piscina({
       filename: workerFile('yolo.worker.js'),
-      workerData: { modelPath: modelPath('best.onnx'), label: 'panel-detector' },
+      workerData: { model: resolveModel('panel-detector'), label: 'panel-detector' },
       maxThreads: 1,
     })
   }
@@ -51,7 +80,7 @@ export function getFaceDetectorPool(): Piscina {
     faceDetectorPool = new Piscina({
       filename: workerFile('yolo.worker.js'),
       workerData: {
-        modelPath: modelPath('anime-face-detector.onnx'),
+        model: resolveModel('face-detector'),
         label: 'face-detector',
         tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
       },
@@ -67,7 +96,7 @@ export function getFaceEmbedPool(): Piscina {
     faceEmbedPool = new Piscina({
       filename: workerFile('clip.worker.js'),
       workerData: {
-        modelPath: modelPath('vision_model.onnx'),
+        model: resolveModel('face-embed'),
         tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
       },
       maxThreads: 1,
@@ -88,8 +117,8 @@ export function getKokoroPool(): Piscina {
     kokoroPool = new Piscina({
       filename: workerFile('kokoro.worker.js'),
       workerData: {
-        modelPath: modelPath('kokoro-v1.0.onnx'),
-        voicesPath: modelPath('voices-v1.0.bin'),
+        model: resolveModel('kokoro'),
+        voices: resolveModel('kokoro-voices'),
         tuning: { providers: config.ttsExecutionProviders, intraOpNumThreads: 1 },
       },
       maxThreads: config.ttsParallelWorkers,

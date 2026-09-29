@@ -6,7 +6,7 @@ import { panelCropRaw } from '~/shared/media/panelImage'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
-import { EMBEDDING_MODEL, embedFaces } from './faceEmbedding'
+import { embeddingModel, embedFaces } from './faceEmbedding'
 import { fromBlob, matchAgainstGallery, type GalleryEntry, type Match } from './faceVector'
 
 /**
@@ -70,7 +70,8 @@ export interface Gallery {
  */
 export function loadGallery(seriesSlug: string): Gallery | null {
   const members = castRepo.listCastMembersBySeries(seriesSlug)
-  const usable = members.filter((m) => m.centroid && m.centroidMean && m.embeddingModel === EMBEDDING_MODEL)
+  const tag = embeddingModel()
+  const usable = members.filter((m) => m.centroid && m.centroidMean && m.embeddingModel === tag)
   if (usable.length < 2) return null
 
   const mean = fromBlob(usable[0].centroidMean as Buffer)
@@ -151,7 +152,7 @@ export async function identifyPanel(panelId: number): Promise<FaceMatch[]> {
   const gallery = loadGallery(seriesSlug)
   if (!gallery) {
     throw new Error(
-      `No usable face gallery for "${seriesSlug}" — needs 2+ members with centroids from ${EMBEDDING_MODEL}. Run characters.refreshEmbeddings.`,
+      `No usable face gallery for "${seriesSlug}" — needs 2+ members with centroids from ${embeddingModel()}. Run characters.refreshEmbeddings.`,
     )
   }
 

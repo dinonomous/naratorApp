@@ -10,7 +10,10 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "noEmit": true
+    "noEmit": true,
+    // scripts/publish-model.ts imports apps/desktop/main/ml/modelFormat.ts by its
+    // literal .ts extension — Node's own module resolution requires it (no bundler).
+    "allowImportingTsExtensions": true
   },
   "include": ["src", "test", "scripts", "drizzle.config.ts", "vitest.config.ts", "worker-configuration.d.ts"]
 }

@@ -6,8 +6,21 @@
   `apps/desktop/main/features/account` and `infra/`.
   - Deploy steps: `docs/INFRA.md`.
   - The API contract: `apps/api/README.md`.
-- **Still design only:** model protection and delivery (§5, §6.2 `/v1/models`, §7.2 to §7.5), billing (§6.5 plans)
-  and packaging hardening (§8).
+- **Built on 2026-09-30:** model protection and delivery (§5, §6.2 `/v1/models`, §7.2 to §7.5) and packaging
+  hardening (§8). Publishing steps: `docs/INFRA.md` "Publishing models". Differences from the design below:
+  - **No `packages/model-format`.** A workspace dependency becomes a nextron webpack external, so the packaged app
+    would `require` raw `.ts`. The format is one import-free file, `apps/desktop/main/ml/modelFormat.ts`, which the
+    publisher imports by relative path. The Worker only unwraps keys, with its own ten lines of WebCrypto.
+  - **No public URLs** (D5 changed). Model files sit in a private R2 bucket and the Worker streams them, behind
+    sign-in plus a registered device. Every download is audited.
+  - **Kokoro comes from its GitHub release** (`thewh1teagle/kokoro-onnx` `model-files-v1.0`), verified against our
+    sha256. `preprocessor_config.json` isn't delivered: `clip.worker.ts` hardcodes its values.
+  - **Versions follow the app:** for each model, the newest version whose `min_app_version` the app meets
+    (`X-App-Version`). `MIN_APP_VERSION` is the floor below which an app must update.
+  - **Model updates can't be silent.** The server only hands out the newest version's key, so the old file stops
+    decrypting. A model is therefore unavailable until its new version finishes downloading. Only the stages using it
+    wait, not the whole pipeline.
+- **Still design only:** billing (§6.5 plans), app updates and signing (§10).
 
 This covers four pieces of work that share one backend:
 

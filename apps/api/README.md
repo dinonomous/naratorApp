@@ -43,6 +43,49 @@ guess.
 - The ban hook (`src/auth.ts` `databaseHooks.user.update.after`) revokes
   OAuth tokens — `admin.banUser` alone does not.
 - The email-OTP plugin rate-limits sign-in at 3 attempts per 60s per IP.
+- **`GET /v1/models`** (`src/routes/models.ts`), `requireUser` + `requireDevice`:
+  - **Bearer only** — a cookie session gets `403 {error:"bearer_required"}` before any other
+    logic runs, so a model decryption key can never reach the web app.
+  - Requires an `X-App-Version` header (semantic-version-shaped, e.g. `1.2.0`); `400` if missing
+    or unparseable.
+  - Response: `{ minAppVersion, models: [{ name, version, file, url, sha256, size, encrypted,
+    key? }] }`. Per model `name`, the newest `active` row whose `minAppVersion` the caller's
+    `X-App-Version` clears — compared numerically dot-by-dot, never as strings. If the caller is
+    below `env.MIN_APP_VERSION`, the response is `{ minAppVersion, updateRequired: true }` with no
+    `models`.
+  - `url` is `${API_ORIGIN}/v1/models/:name/:version/blob` for an R2-hosted row (`r2Key` set), or
+    the row's own external `url` otherwise (e.g. Kokoro on GitHub).
+  - `key` (base64, 32 bytes) is present only for an `encrypted` row, unwrapped from `wrappedKey`
+    with `env.MODEL_KEY_MASTER` via WebCrypto AES-256-GCM (base64 `iv‖ciphertext‖tag`, the same
+    layout `apps/desktop/main/ml/modelFormat.ts`'s `wrapKey`/`unwrapKey` use).
+  - Writes a `models_fetched` audit row per call; more than 30 for one device in the last hour
+    gets `429 {error:"rate_limited"}` plus one `models_rate_limited` audit row instead.
+- **`GET /v1/models/:name/:version/blob`**, same auth (bearer + registered device; no
+  `X-App-Version` needed): streams the row's R2 object (`404` if the row or its `r2Key` is
+  missing). Supports HTTP `Range` — `206` with `Content-Range`/`Content-Length` for a ranged
+  request, `200` otherwise; always sets `ETag: "<sha256>"` and `Accept-Ranges: bytes`. Writes a
+  `model_download` audit row per call; past 10 downloads of one model by one device in 24h also
+  writes `model_download_flag` (flagged, never blocked).
+- **Beta application routes** (`src/routes/beta.ts`), all under `requireUser`:
+  - `POST /v1/beta/applications` — body validated against the Answer contract
+    in `docs/HOMEPAGE.md` §7 (unknown keys rejected). Upserts by the signed-in
+    user's id; the applicant's email is always the user row's, never the body.
+    Response: `{ ok: true, status: "pending" | "invited" | "declined" }`
+    (the row's status *before* this submit, since submitting never changes it).
+  - `GET /v1/admin/beta` — admin role only (403 otherwise). Response:
+    `{ applications: { userId, email, answers, status, createdAt, updatedAt }[] }`,
+    newest first.
+  - `POST /v1/admin/beta/:userId/invite` — admin role only. Sets that
+    application's status to `invited` and the user's role to `beta` (never
+    downgrades an existing `admin`). Idempotent. 404 if there is no
+    application for that `userId`. Response: `{ ok: true }`.
+  - To make yourself admin once you have an account:
+    `wrangler d1 execute narator --remote --env production --command "UPDATE user SET role='admin' WHERE email='…'"`
+- **Closed-beta gate.** While the `BETA_CLOSED` var is `"true"` (production), `POST /v1/devices`
+  answers `403 { error: "beta_invite_required" }` unless the caller's role is `beta` or `admin`.
+  With no device there are no model keys. The desktop maps this to the `not_invited` account state,
+  and its "Check again" force-refreshes the access token, because the role rides in the token.
+  An invite takes effect on the tester's next refresh, so within 15 minutes.
 
 ## CSRF on `/v1`
 

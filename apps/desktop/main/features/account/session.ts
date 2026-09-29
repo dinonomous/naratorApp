@@ -13,7 +13,7 @@ import * as oauth from './oauth'
  * (not `oauth.ts`) owns everything that touches `app_settings` or electron.
  */
 
-export type AccountState = 'signed_out' | 'signing_in' | 'signed_in' | 'offline' | 'device_limit'
+export type AccountState = 'signed_out' | 'signing_in' | 'signed_in' | 'offline' | 'device_limit' | 'not_invited'
 
 export interface DeviceInfo {
   id: string
@@ -151,6 +151,16 @@ async function registerDeviceAndLoadMe(): Promise<void> {
     setState({ state: 'device_limit', devices: body.devices, error: null })
     return
   }
+  // Closed beta: the API refuses devices for accounts without the beta role.
+  if (devRes.status === 403) {
+    const body = (await devRes.clone().json().catch(() => null)) as { error?: string } | null
+    if (body?.error === 'beta_invite_required') {
+      const meRes = await authedFetch('/v1/me')
+      const me = meRes.ok ? ((await meRes.json()) as { email: string; name: string | null }) : null
+      setState({ state: 'not_invited', email: me?.email ?? null, name: me?.name ?? null, devices: [], error: null })
+      return
+    }
+  }
   if (await checkDeviceRevoked(devRes)) return
   if (!devRes.ok) throw new Error(`POST /v1/devices failed: ${devRes.status}`)
 
@@ -249,8 +259,11 @@ export async function restoreSession(): Promise<void> {
 }
 
 export async function retry(): Promise<void> {
-  if (current.state !== 'offline') return
-  await restoreSession()
+  if (current.state === 'offline') return restoreSession()
+  if (current.state !== 'not_invited') return
+  // The role rides in the access token, so a fresh invite needs a fresh token.
+  await forceRefresh()
+  await registerDeviceAndLoadMe()
 }
 
 export async function login(open: (url: string) => void | Promise<void>): Promise<void> {

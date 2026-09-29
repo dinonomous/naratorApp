@@ -4,6 +4,7 @@ import { useRouter } from 'next/router'
 import { Activity, BarChart3, Compass, FolderOpen, Library, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useActiveRuns } from '@/hooks/useActiveRuns'
+import { ModelDownloadIndicator } from '@/components/models/ModelDownloadIndicator'
 import { BrandMark } from './BrandMark'
 import { NavUser } from './NavUser'
 
@@ -92,6 +93,7 @@ export function Sidebar() {
         </nav>
 
         <div className="whitespace-nowrap p-2">
+          <ModelDownloadIndicator />
           <NavUser onOpenChange={setMenuOpen} />
         </div>
       </aside>

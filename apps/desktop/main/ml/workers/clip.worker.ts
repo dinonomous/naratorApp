@@ -1,7 +1,9 @@
 import { workerData } from 'piscina'
 import { Tensor } from 'onnxruntime-node'
 import sharp from 'sharp'
-import { ManagedSession, type SessionTuning } from '../session'
+import { ManagedSession, type ByteSource, type SessionTuning } from '../session'
+import type { ModelSource } from '../modelSource'
+import { decryptModel } from '../modelFormat'
 import { packCHW, rawInput, type RawImage } from '~/shared/media/rawImage'
 
 /**
@@ -18,7 +20,11 @@ import { packCHW, rawInput, type RawImage } from '~/shared/media/rawImage'
  * pass cost 85ms against 8x32ms one at a time.
  */
 
-const { modelPath, tuning } = workerData as { modelPath: string; tuning?: SessionTuning }
+const { model, tuning } = workerData as { model: ModelSource; tuning?: SessionTuning }
+
+const modelSource: ByteSource = model.key
+  ? () => decryptModel(model.path, Buffer.from(model.key!), model.aad!)
+  : () => Promise.resolve(model.path)
 
 // CLIP's own preprocessing, from resources/models/preprocessor_config.json.
 // NOT the YOLO letterbox used elsewhere in this app: CLIP trained on
@@ -30,7 +36,7 @@ const STD = [0.26862954, 0.26130258, 0.27577711]
 
 let sessionPromise: Promise<ManagedSession> | undefined
 function getSession(): Promise<ManagedSession> {
-  if (!sessionPromise) sessionPromise = ManagedSession.open(modelPath, 'clip-vision', tuning)
+  if (!sessionPromise) sessionPromise = ManagedSession.open(modelSource, 'clip-vision', tuning)
   return sessionPromise
 }
 

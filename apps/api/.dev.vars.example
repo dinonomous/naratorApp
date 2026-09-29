@@ -6,3 +6,8 @@ GOOGLE_CLIENT_SECRET=
 RESEND_API_KEY=
 # Cloudflare's Turnstile "always passes" test secret key, for dev only.
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+# Where beta application notify emails go. A personal address, so it's a secret, not a [vars] entry.
+BETA_NOTIFY_TO=
+# Wraps model decryption keys (AES-256-GCM). Generate once with `openssl rand -base64 32` —
+# never change it in production, that would break every stored wrapped key.
+MODEL_KEY_MASTER=

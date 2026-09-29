@@ -15,6 +15,20 @@
       "when": 1790635145289,
       "tag": "0001_curved_shiva",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1790695648900,
+      "tag": "0002_typical_sunfire",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1790695685905,
+      "tag": "0003_complete_brother_voodoo",
+      "breakpoints": true
     }
   ]
 }

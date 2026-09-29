@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Monitor, ShieldAlert, WifiOff } from 'lucide-react'
+import { Loader2, Monitor, ShieldAlert, Ticket, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { BrandMark } from '@/components/layout/BrandMark'
@@ -100,6 +100,29 @@ function SignInScreen({ status }: { status: AccountStatus }) {
             <DeviceRow key={device.id} device={device} busy={busy} setBusy={setBusy} />
           ))}
         </ul>
+      </Shell>
+    )
+  }
+
+  if (status.state === 'not_invited') {
+    return (
+      <Shell>
+        <span className="mx-auto mb-2 grid size-9 place-items-center rounded-full border bg-card text-muted-foreground">
+          <Ticket className="size-4" aria-hidden="true" />
+        </span>
+        <h1 className="title-serif text-[18px]">You&apos;re on the list</h1>
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          Narrator is in closed beta. {status.email ? <>We&apos;ll email {status.email} when your invite is ready.</> : null}
+        </p>
+        <Button ref={primaryRef} className="mt-5 w-full" disabled={busy} onClick={() => run(() => getTrpc().account.retry.mutate(), 'Not invited yet')}>
+          Check again
+        </Button>
+        <Button variant="secondary" className="mt-2 w-full" disabled={busy} onClick={() => run(() => getTrpc().account.openBetaPage.mutate(), 'Could not open the browser')}>
+          Apply for the beta
+        </Button>
+        <Button variant="ghost" className="mt-2 w-full" disabled={busy} onClick={() => run(() => getTrpc().account.logout.mutate(), 'Could not sign out')}>
+          Use a different account
+        </Button>
       </Shell>
     )
   }

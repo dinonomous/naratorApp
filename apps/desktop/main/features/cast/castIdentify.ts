@@ -2,7 +2,7 @@ import { castConfig } from '~/core/config'
 import { openChapter, type ChapterImage } from '~/shared/media/panelImage'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
-import { EMBEDDING_MODEL, refreshSeriesEmbeddings } from './faceEmbedding'
+import { embeddingModel, refreshSeriesEmbeddings } from './faceEmbedding'
 import { groupFaces } from './faceGroups'
 import { detectAndEmbedFaces, loadGallery, nameFace, type DetectedFace, type FaceMatch } from './faceMatch'
 import { fromBlob, meanVector, toBlob } from './faceVector'
@@ -135,10 +135,11 @@ export function groupChapterFaces(
     for (const rows of panelFacesRepo.listByPanelIds(panelIds).values()) {
       for (const face of rows) if (face.name === null && face.embedding) unnamed.push(face)
     }
+    const tag = embeddingModel()
     if (unnamed.length === 0) {
       faceGroupsRepo.replaceForChapter(chapterId, [], {
         simThreshold: castConfig.groupSim,
-        embeddingModel: EMBEDDING_MODEL,
+        embeddingModel: tag,
       })
       return
     }
@@ -149,7 +150,7 @@ export function groupChapterFaces(
     faceGroupsRepo.replaceForChapter(
       chapterId,
       groups.map((g) => g.members.map((f) => f.id)),
-      { simThreshold: castConfig.groupSim, embeddingModel: EMBEDDING_MODEL },
+      { simThreshold: castConfig.groupSim, embeddingModel: tag },
     )
     console.log(
       `[Cast ID] ${seriesSlug} #${chapterNumber}: ${unnamed.length} unnamed faces -> ${groups.length} groups ` +
@@ -181,7 +182,7 @@ async function detectPanelFaces(chapter: ChapterImage, panel: Panel): Promise<De
  */
 function reusableFaces(rows: PanelFace[] | undefined): DetectedFace[] | null {
   if (!rows || rows.length === 0) return null
-  if (rows.some((r) => r.embeddingModel !== EMBEDDING_MODEL)) return null
+  if (rows.some((r) => r.embeddingModel !== embeddingModel())) return null
   return rows.map((r) => ({
     box: { x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2 },
     detectConf: r.detectConf,
@@ -200,7 +201,7 @@ function toRow(match: FaceMatch, face: DetectedFace): Omit<NewPanelFace, 'panelI
     gap: match.gap ?? 0,
     detectConf: match.detectConf,
     embedding: face.embedding ? toBlob(face.embedding) : null,
-    embeddingModel: EMBEDDING_MODEL,
+    embeddingModel: embeddingModel(),
   }
 }
 

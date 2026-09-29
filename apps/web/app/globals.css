@@ -38,6 +38,28 @@
   --secondary: #f0eeea;
   --secondary-foreground: var(--primary);
   --ring: var(--brand);
+
+  /* Homepage design tokens (docs/HOMEPAGE.md §3/§5), ported from Main.dc.html.
+     Reuses --brand/--table/--muted-foreground/--faint/--border above where
+     the value is an exact match; the rest (--home-ink differs from
+     --foreground, cap/tone/stage colors) are new because the design's hex
+     values don't line up with the app's ink & paper tokens. */
+  --home-ink: #141414;
+  --home-cap: #fbf7ec;
+  --home-cap-border: #e6d9b6;
+  --home-tone: rgba(20, 20, 20, 0.16);
+  --stage-chunk: #4e7a2a;
+  --stage-chunk-bg: #e6efdc;
+  --stage-cast: #b8601c;
+  --stage-cast-bg: #fbe6d4;
+  --stage-vision: #4659b8;
+  --stage-vision-bg: #e2e7fa;
+  --stage-narr: #a93a6e;
+  --stage-narr-bg: #f8e0ea;
+  --stage-tts: #7449b8;
+  --stage-tts-bg: #ece3f9;
+  --stage-video: #1d746a;
+  --stage-video-bg: #dcefec;
 }
 
 .dark {

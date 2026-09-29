@@ -56,9 +56,13 @@ jobs:
             GOOGLE_CLIENT_SECRET
             RESEND_API_KEY
             TURNSTILE_SECRET_KEY
+            BETA_NOTIFY_TO
+            MODEL_KEY_MASTER
         env:
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          BETA_NOTIFY_TO: ${{ secrets.BETA_NOTIFY_TO }}
+          MODEL_KEY_MASTER: ${{ secrets.MODEL_KEY_MASTER }}
