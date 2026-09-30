@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-Guidance for working in this repo. This is a **Nextron** desktop app: Next.js + Electron,
+Guidance for working in this repo. **Detailed per-service docs (desktop, API, web) are in
+`docs/README.md`**; this file is the map and the rules. This is a **Nextron** desktop app: Next.js + Electron,
 with a Node backend that lives in the **Electron main process** (intended to host agents /
 LangChain and other logic). SQLite persistence via better-sqlite3 + Drizzle ORM.
 
@@ -96,7 +97,8 @@ main/
     storage/
       paths.ts        # storage-root layout (userData/storage): media/ cache/ tmp/; id-sharded
       index.ts        # StorageService: importFile / resolvePath / listAssets / deleteAsset / tmpFile
-      server.ts       # localhost http server: /media/<assetId>, /panel/<id>, /audio/<panelId>
+      server.ts       # localhost http server: /media/<assetId>, /thumb/<assetId>, /panel/<id>,
+                      # /preview/<chapterId>, /audio/<panelId>
                       # /audio needs tts's ensurePanelAudio — INJECTED by background.ts via
                       # startMediaServer({ panelAudio }), never imported (shared/ ↛ features/)
       httpRange.ts    # Range header parsing, import-free (tools/checks/httpRange.check.ts)
@@ -135,8 +137,11 @@ main/
                       #   (shared/llm/cooldown.ts) with their own RATE_LIMIT_RETRIES budget.
     narration/        # narration.ts, graph.ts, pacing.ts + pacing.config.ts, storyMemory.ts,
                       # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
-                      # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot)
-    cast/             # castEnroll.ts, castRegistry.ts, characterRef.ts, prompts.ts, router.ts
+                      # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot),
+                      # enrollment/ (the castResolve stage's prompt, state and group resolution)
+    cast/             # castIdentify.ts (castId stage), castResolve.ts, faceMatch/faceGroups/faceVector/
+                      # faceEmbedding.ts (CLIP), castRegistry.ts, castMaintenance.ts, exportVectors.ts,
+                      # prompts.ts, router.ts
     tts/              # tts.ts, ttsSynth.ts, ttsText.ts, sarvamTts.ts
                       # TWO backends behind one `synthesizeWaveform`, picked by TTS_PROVIDER:
                       #   kokoro — local ONNX via the piscina pool, free, voice BLENDING.
@@ -199,9 +204,10 @@ main/
                       #   every run at once, and nothing downstream of it changes.
                       # musicStage.ts — scoreChapter(): the ONE path both the stage and the
                       #   editor's Score button take. Replaces its own beds (`music_emotion` set)
-                      #   and never touches a hand-placed sound. The stage sits AFTER tts in
-                      #   STAGE_ORDER because a cue is placed in absolute chapter seconds, and
-                      #   those only exist once the panels have been voiced.
+                      #   and never touches a hand-placed sound. **The stage is currently DISABLED**:
+                      #   it's not in STAGE_ORDER and its run.ts handler is commented out, so only
+                      #   the editor's Score button scores. When re-enabled it belongs AFTER tts:
+                      #   a cue is placed in absolute chapter seconds, which only exist once voiced.
                       # router.ts   — music.* : the library (tag/untag), score, clear.
     thumbnail/        # graph.ts — the generator as a LangGraph: scope → shortlist (loop) → digest →
                       #   pickHook → gatherRefs → writePrompt → render. A range over
@@ -244,10 +250,13 @@ main/
     settings/         # router.ts (settings.*) + modelCatalog.ts: each provider's model list,
                       # one cached fetch per session; catalogParse.ts is the pure half
     library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
-    sources/          # scraper adapters (webtoons, mangadex) + puppeteer/shared helpers + router.ts
+    sources/          # scraper adapters (webtoons, mangadex, asura — asura needs no puppeteer) +
+                      # puppeteer/shared helpers + registry.ts + router.ts
   pipeline/           # orchestration ONLY — knows every feature, no feature knows it
     run.ts            # runChapterPipeline: STAGE_ORDER, resume, progress events
     jobRunner.ts      # job lifecycle + cancellation
+    stageQueue.ts     # serializes the stages that read what an EARLIER chapter wrote, since chapters
+                      #   start independently (chapter 27 must not run ahead of 26 there)
     types.ts          # StageRunContext, STAGE_ORDER, REVIEW_AFTER — import-free, so the
                       # renderer reads the real stage order (renderer/lib/stages.ts).
                       # REVIEW_AFTER: stages a run STOPS after for a person to check
@@ -406,8 +415,9 @@ loads media by **URL, never over IPC** (no serializing big files).
   character refs. Intermediates are derived on demand instead, because the
   video already contains them:
   - *Panel images*: `panels.bbox*` + the chapter raw image are the panel.
-    `main/shared/media/panelImage.ts` cuts it live — `panelCropBuffer()` for the
-    http route (`/panel/<panelId>`, cached by bbox in the query string),
+    `main/shared/media/panelImage.ts` cuts it on demand. The http route (`/panel/<panelId>`)
+    serves `panelCropCachedFile()`, a JPEG cached under `storage/cache/panels/` keyed by bbox (so a
+    bbox edit is a new file; nothing sweeps old ones yet),
     `panelCropFile()` for consumers needing a real path (ffmpeg),
     which delete it right after. A bbox edit needs no re-crop or invalidation.
   - *Panel audio*: `audio_results` holds only metadata (duration/pause drive

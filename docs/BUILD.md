@@ -17,27 +17,21 @@ cross-compiles; that is what the matrix is for.
 
 ## Things that will bite
 
-### Git LFS is load-bearing
+### Installers contain no models
 
-The ONNX models in `apps/desktop/resources/models` are LFS objects. `actions/checkout` must
-have `lfs: true` or the build packages **133-byte pointer files** as the models.
-Nothing fails at build time — the app installs, launches, and then dies on the
-first inference with a model-parse error.
+Since model delivery shipped (2026-09-30), `electron-builder.yml` packages no ONNX files. A packaged app
+downloads every model after sign-in from `/v1/models` (see `docs/desktop/ml-and-models.md` and
+`docs/INFRA.md` "Publishing models"). CI therefore needs no model files. A build is only useful once the
+models are published to production, or its model-using stages fail with "Models are still downloading" or
+"not available for this app version".
 
-Worth knowing this happens locally too: a clone without LFS smudge leaves the
-same pointers on disk. Check with `head -c 40 apps/desktop/resources/models/best.onnx` — if
-it says `version https://git-lfs...`, run `git lfs pull`.
+The files in `apps/desktop/resources/models` still matter in two places:
+- **Dev** reads them directly unless `NARATOR_MODELS=remote`.
+- **The publisher** encrypts from them.
 
-### Two models are not in the repo at all
-
-`.gitignore` excludes `vision_model.onnx` (352 MB, CLIP) and
-`anime-face-detector.onnx` (390 MB). CI cannot obtain them, so a CI build ships
-without them and the **castId stage will fail** — face detection and character
-identification specifically. Every other stage is unaffected.
-
-If you need castId in a distributed build, the models have to go somewhere the
-workflow can fetch them (LFS like the others, a release asset, or object
-storage) and a download step added before `pnpm build`.
+`best.onnx`, `kokoro-v1.0.onnx` and `voices-v1.0.bin` are Git LFS objects. If
+`head -c 40 apps/desktop/resources/models/best.onnx` prints `version https://git-lfs...`, run
+`git lfs pull`. `vision_model.onnx` and `anime-face-detector.onnx` are gitignored, so copy them in by hand.
 
 ### ffmpeg is expected on the user's machine
 

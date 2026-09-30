@@ -194,7 +194,7 @@ Plain files (Kokoro, CLIP's preprocessor config) take steps 3 to 6 with no key.
 | DELETE | `/v1/devices/:id` | access token | free a slot (from Settings, or a web account page later) |
 | GET | `/v1/models` | access token + registered device | model list; **keys only for models the plan includes** |
 | POST | `/v1/events` | access token | analytics batch (section 9) |
-| POST | `/v1/billing/webhook` | provider signature | subscription created, renewed or cancelled → `subscriptions` |
+| POST | `/v1/billing/webhook` | provider signature | **not built** (billing): subscription created, renewed or cancelled → `subscriptions` |
 | DELETE | `/v1/me` | access token | account deletion (GDPR): user, devices, events |
 
 `GET /v1/models` response:
@@ -264,7 +264,8 @@ devices          id (client uuid), user_id, name, platform, arch, app_version,
 audit_log        user_id, device_id, kind (login/logout/device_added/device_removed/
                  device_limit_hit/country_jump), ip, country, at, meta
 events           id (client uuid → retries dedupe), user_id, device_id, name, props, client_ts, received_at
-subscriptions, plans, model_versions      NOT BUILT (billing / model delivery)
+model_versions   BUILT (migration 0003; see docs/api/model-delivery.md)
+subscriptions, plans      NOT BUILT (billing)
 ```
 
 The device rules are built: at most **2** active devices, and at most **3** removals per rolling 30 days.
@@ -298,7 +299,7 @@ A plan decides three things:
     after this launch already verified the session. A network blip therefore never kills a running stage, but
     offline-since-launch still blocks.
 
-### 7.2 Model store: `main/ml/modelStore.ts`
+### 7.2 Model store: `main/features/models/store.ts` (built; planned as `main/ml/modelStore.ts`)
 
 1. After login, fetch `/v1/models`. If `minAppVersion` is newer than the app, block and send the user to update (section 10).
 2. For each entry, check whether `userData/models/<name>/<version>/<file>[.enc]` exists with a matching sha256.
