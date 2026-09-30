@@ -1,70 +1,56 @@
-# Nextron + shadcn/ui Starter
+# Narrator
 
-A clean desktop-app base built with **Nextron (Next.js + Electron)**, **TypeScript**,
-**Tailwind CSS v4**, and **shadcn/ui**.
+Turns manhwa / webtoon chapters into narrated recap videos. A desktop app does the work locally
+(panel detection, vision, narration, TTS, music, video). A small backend handles accounts, the
+closed beta, usage analytics and encrypted model delivery.
 
-## Stack
+**Live:** web at https://narrator.dineshwar.me, API at https://narrator-api.dineshwar.me.
+Closed beta: people apply at `/beta`, and an admin approves them at `/admin/beta`.
 
-| Layer      | Tech                                   |
-| ---------- | -------------------------------------- |
-| Shell      | Electron 35 (via Nextron 9)            |
-| Renderer   | Next.js 14 (Pages Router) + React 18   |
-| Language   | TypeScript                             |
-| Styling    | Tailwind CSS v4 (CSS-first)            |
-| Components | shadcn/ui (new-york, neutral base)     |
-| IPC        | Preloaded `contextBridge` (`window.ipc`) |
+## Apps
 
-## Getting started
+| Path | What | Stack | Deploys to |
+|---|---|---|---|
+| `apps/desktop/` | The product: the chapter pipeline and editor | Nextron (Electron 35 + Next 14), TypeScript, tRPC, SQLite (better-sqlite3 + Drizzle), local ONNX (onnxruntime-node), LangChain, ffmpeg, Tailwind v4 + shadcn/ui | electron-builder installers (not published yet) |
+| `apps/api/` | Accounts, devices, beta gate, events, model manifest and downloads | Cloudflare Worker, Hono, Better Auth 1.7 (OAuth 2.1 + PKCE, EdDSA JWT), D1 + Drizzle, R2 | `deploy-api.yml` (GitHub Actions, wrangler) on push to `main` |
+| `apps/web/` | Homepage, sign-in, account, beta apply/admin, privacy | Next 16, Better Auth client, Turnstile | Vercel, git integration, on push to `main` |
+| `infra/` | DNS (`narrator*` names only), D1, R2, Turnstile, the Vercel project | Terraform, state in HCP Terraform | `terraform apply` by hand (see docs/INFRA.md) |
 
-```bash
-pnpm install   # runs Electron's post-install (allowed via pnpm.onlyBuiltDependencies)
-pnpm dev       # start renderer + Electron with hot reload
-```
+A pnpm workspace with one lockfile at the root. CI (`.github/workflows/ci.yml`) runs every app's checks on
+each push and PR.
 
-Other scripts:
+## Run locally
 
 ```bash
-pnpm build      # package the app with electron-builder (output in apps/desktop/dist/)
-pnpm typecheck  # type-check both the main process and the renderer
+pnpm install
+pnpm dev                      # desktop app (renderer :8888, CDP :5858)
+pnpm -C apps/api dev          # API on :8787 (wrangler dev, local D1 and R2 in apps/api/.wrangler)
+pnpm -C apps/web dev          # web on :3000
 ```
 
-## Project structure
+- The desktop runs without the API by default.
+  - `NARATOR_AUTH=on` in `apps/desktop/.env` turns on sign-in.
+  - `NARATOR_MODELS=remote` turns on model downloads.
+- Local API secrets go in `apps/api/.dev.vars` (copy `.dev.vars.example`).
+- Local web settings go in `apps/web/.env.local`.
+- Sign-in codes print in the wrangler terminal while `RESEND_API_KEY` is empty.
 
-```
-main/                    # Electron main process (TypeScript, bundled by Nextron -> app/)
-  background.ts          # app lifecycle, window creation, IPC handlers
-  preload.ts             # contextBridge API exposed to the renderer as window.ipc
-  helpers/create-window.ts  # BrowserWindow factory with persisted window state
-renderer/                # Next.js app (the UI)
-  pages/                 # _app, _document, and routes (home, next)
-  components/ui/         # shadcn/ui components (button, ...)
-  lib/utils.ts           # cn() class-name helper
-  styles/globals.css     # Tailwind v4 + shadcn theme tokens
-  components.json        # shadcn/ui config
-  next.config.js         # static export -> ../app for production
-electron-builder.yml     # packaging config
-tsconfig.json            # main-process TS config (renderer has its own)
-```
-
-## Adding shadcn/ui components
-
-The renderer is a configured shadcn/ui project. From the `renderer` directory:
+## Checks
 
 ```bash
-cd renderer
-pnpm dlx shadcn@latest add dialog input card
+pnpm typecheck && pnpm check && pnpm lint                          # desktop
+pnpm -C apps/api typecheck && pnpm -C apps/api test                # api (vitest, real local D1)
+pnpm -C apps/web typecheck && pnpm -C apps/web lint && pnpm -C apps/web test:e2e   # web (Playwright)
+terraform -chdir=infra fmt -check -recursive                       # infra
 ```
 
-Components land in `renderer/components/ui` and import via the `@/` alias.
+## Docs
 
-## Main ⇄ renderer IPC
-
-The preload script exposes a typed `window.ipc` bridge. Example round-trip lives on
-the home page: the renderer sends `message`, and `main/background.ts` replies. Extend it
-by adding `ipcMain` handlers in `background.ts` and using `window.ipc.send/on` in the UI.
-
-## Notes
-
-- This is a **pnpm** project. `pnpm.onlyBuiltDependencies` in `package.json` permits
-  Electron's install script to download its binary (pnpm 10 blocks build scripts by default).
-- The app defaults to dark mode (`<Html className="dark">` in `_document.tsx`).
+| Doc | Covers |
+|---|---|
+| `CLAUDE.md` | How the code is laid out and the rules for changing it (also read by AI agents; `AGENTS.md` links to it) |
+| `docs/INFRA.md` | Production: what's live, how to deploy each part, credentials, publishing models, rollback |
+| `docs/LICENSING.md` | The design of accounts, licensing, model encryption and analytics |
+| `docs/BUILD.md` | Packaging the desktop app |
+| `docs/HOMEPAGE.md` | The homepage and closed beta |
+| `apps/api/README.md` | The API contract the desktop and web apps code against |

@@ -25,8 +25,13 @@ and reruns every check, so **never claim a check you didn't run**, and report fa
 - **The working tree usually holds the user's uncommitted work.** In files you didn't create, make
   ADDITIONS only. Never revert, reformat or "fix" code you didn't write. Record the baseline
   (`pnpm -C apps/desktop typecheck` etc.) BEFORE editing and add zero new errors.
-- **The root `.env` holds secrets.** Read only named keys (`grep -E '^(KEY1|KEY2)=' .env`), never
-  the whole file. Never print secret values.
+- **The root `.env` holds secrets.** Never Read or print the whole file, or any secret value.
+  - Its lines carry inline comments (`KEY="v"  # note`), so never extract a value with `grep | cut`.
+  - Use `bash -c 'set -a; . ./.env; set +a; …$KEY…'` so bash strips the quotes and comments.
+- **Another Claude session may be editing the same tree.** Re-read a shared file right before each edit, and
+  never revert or reformat lines you didn't write.
+- **apps/api Env types:** regenerate with `wrangler types --include-runtime=false` (the flag keeps the file at
+  about 50 lines instead of 16k).
 - **shadcn components (desktop):** add them with `pnpm dlx shadcn@latest add <name>` run from `apps/desktop`,
   where `components.json` lives. NEVER hand-write or hand-copy one. See CLAUDE.md Conventions.
 - **Library APIs:** check the INSTALLED version (read `node_modules` source, or context7), never memory.

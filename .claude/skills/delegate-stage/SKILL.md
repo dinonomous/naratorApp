@@ -41,11 +41,31 @@ The agent already knows the hard rules. The brief only adds:
    - **Config that works locally and fails in CI or prod.** Gitignored `.dev.vars`, a missing
      `--env production`, an HCP variable that can't prompt.
    - **Infra scope on a shared zone.** Nothing zone-wide on `dineshwar.me`, ever.
+   - **Tools run from a different directory than you assume.** Vercel's Ignored Build Step runs inside
+     `root_directory`, so repo-root paths matched nothing and every build was skipped. HCP's CLI upload with a
+     `working-directory` packs the whole repo (models, node_modules) and got OOM-killed.
+   - **Local vs CI state.** The e2e rate-limit wait keyed on `127.0.0.1`, but CI connects as `::1`. Local D1
+     also keeps rate-limit rows between runs. So "passes here" and "passes in CI" failed for opposite reasons.
+   - **A dependency check can't tell you a deploy worked.** Hit the live URLs (`/health`, the JWKS, a 401 on a
+     guarded route, every web page) after each deploy.
 4. Fix small things yourself. Send bigger ones back to the SAME agent with `SendMessage` (it keeps
    its context), each with a test that fails before the fix.
 5. Run `ponytail:ponytail-review` on the stage and apply the cuts before moving on.
 6. Tell the user in a few lines what passed, what you changed, and what's left. Update the project
    memory file for the work stream.
+
+## Working alongside other sessions
+The user often runs several Claude sessions on this repo at once (for example the homepage work next to the
+backend work).
+- **Find them** with `ListAgents` and message them with `SendMessage`: say which files you're about to touch,
+  and ask before committing their work.
+- **Commit by feature only where the files allow it.** When two features share files (schema.ts,
+  wrangler.toml, INFRA.md), one combined commit is honest. Leave out whatever the other session marks
+  unfinished, and run the checks on exactly the tree you commit (a `git worktree` of HEAD) before pushing.
+
+## What the agent can't do in auto mode
+`gh secret set`, GitHub environment rules and `terraform apply` are blocked for the agent. Hand the user the
+exact command (the bash-parse `.env` form) and verify the result afterwards.
 
 ## Resuming
 - An agent cut off by a session end can be resumed with `SendMessage` to its id. First check the

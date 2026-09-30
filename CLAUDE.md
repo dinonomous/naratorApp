@@ -13,19 +13,24 @@ New backends go in `apps/<name>/`; code shared between apps goes in `packages/<n
 
 - Root scripts (`pnpm dev|build|typecheck|lint|check|db:generate`) delegate to
   `apps/desktop`; run other apps with `pnpm -C apps/<name> <script>`.
-- The other apps: accounts and auth for the desktop app. Plan and rationale: `docs/LICENSING.md` §6;
-  setup and deploy: `docs/INFRA.md`.
+- The other apps: accounts, closed beta, analytics and model delivery for the desktop app. **Production is
+  live** (web `narrator.dineshwar.me`, API `narrator-api.dineshwar.me`): what runs where, how each part deploys,
+  and the credential rules are in `docs/INFRA.md`. The design and rationale: `docs/LICENSING.md`.
 
   | Path | What | Check with |
   |---|---|---|
   | `apps/api/` | Cloudflare Worker (Hono + Better Auth + D1): OAuth 2.1 for the desktop, `/v1` me/devices/events/models (+ R2 model blobs) | `pnpm -C apps/api typecheck && pnpm -C apps/api test` (vitest, pool-workers, real local D1) |
   | `apps/web/` | Next 16 on Vercel (`narrator.dineshwar.me`): sign-in, account, privacy | `pnpm -C apps/web typecheck && lint && test:e2e` (Playwright; boots api + web itself) |
-  | `infra/` | Terraform (HCP): only `narrator.*` DNS records on `dineshwar.me`, D1, Turnstile, the Vercel project. **Never zone-wide settings** — the zone hosts other sites | `terraform -chdir=infra fmt -check && validate` |
+  | `infra/` | Terraform (HCP, CLI-driven: run `plan`/`apply` from `infra/`): only `narrator*` DNS records on `dineshwar.me`, D1, the R2 model bucket, Turnstile, the Vercel project. **Never zone-wide settings** — the zone hosts other sites | `terraform -chdir=infra fmt -check && validate` |
 
   **`apps/api/README.md` "Facts the other apps depend on"** is the contract that `apps/web`
   and `features/account` code against. Read it before touching either side.
-  The root `.env` (gitignored) is the credentials notebook for deploys. **Read single keys by
-  name** (`grep -E '^(DOMAIN|API_ORIGIN)=' .env`), never the whole file — it holds secrets.
+  The root `.env` (gitignored) is the credentials notebook for deploys. It holds secrets, so never
+  print or Read the whole file. Its lines carry inline comments (`KEY="v"  # note`), so **never extract
+  a value with `grep | cut`** (that keeps the quotes and comment). Let bash parse it inside the command:
+  `bash -c 'set -a; . ./.env; set +a; …use $KEY…'`.
+  - **Auto mode blocks some actions for the agent,** so the user runs them: `gh secret set`, GitHub
+    environment rules and `terraform apply`. Give them the exact command.
 - `pnpm.onlyBuiltDependencies`/`overrides` live in the ROOT `package.json` — pnpm ignores
   them in a workspace package. One lockfile, at the root.
 - Default pnpm layout (no hoisting): an app can only import what its own `package.json`
