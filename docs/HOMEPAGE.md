@@ -358,6 +358,17 @@ Started 2026-09-29. Sonnet `stage-implementer` builds each stage; Opus verifies 
 - Web: 12 Playwright tests.
 - Desktop: typecheck, lint and `pnpm check` green.
 
+**Homepage rebuilt 2026-09-30 on real app output**, after the user rejected the placeholder art. Every image, clip, caption and number now comes from the desktop app's own database and storage. Assets are in `apps/web/public/home/` (8 MB):
+
+- **Hero:** the rendered Return of the Mad Demon ch. 1 video, with captions timed like `video/srt.ts`. Beside it, the raw strip with the chunk stage's real boxes, stepping in sync with the voice.
+- **Narrators:** three real narrator clips with sound.
+- **Screen recordings:** chunk review, narration and editor, captured over CDP.
+- **Screenshots:** browse, cast, models and usage.
+- **Memory:** real cast faces and the stored story memory.
+- **Long recaps:** five generated recap thumbnails.
+
+**Publishing blocker:** the panels, faces and thumbnails are from commercial webtoons. Get the user's rights decision before this goes public.
+
 Brand is **Narrator** (two r's) in all user-visible copy. The package names and folders stay `narator`.
 
 Stage 4 changed from the table below. The gate is **server-side**: `POST /v1/devices` returns 403 `beta_invite_required` while `BETA_CLOSED="true"` (production), unless the role is `beta` or `admin`. The desktop shows a `not_invited` screen with "Check again", which force-refreshes the token.
