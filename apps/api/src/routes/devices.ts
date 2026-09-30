@@ -45,14 +45,16 @@ devicesRoute.post("/devices", requireUser, async (c) => {
   const now = new Date();
 
   const [existing] = await db.select().from(schema.devices).where(eq(schema.devices.id, id)).limit(1);
-  if (existing) {
-    if (existing.userId !== userId) return c.json({ error: "device_id_taken" }, 409);
+  if (existing && existing.userId !== userId) return c.json({ error: "device_id_taken" }, 409);
+  if (existing && !existing.revokedAt) {
     await db
       .update(schema.devices)
       .set({ name, platform, arch, appVersion, lastSeen: now })
       .where(eq(schema.devices.id, id));
     return c.json({ ok: true });
   }
+  // From here: a new device, or this user's own REVOKED one signing in again. The desktop keeps its
+  // device id forever, so returning ok while leaving it revoked would lock that install out for good.
 
   const devices = await unrevokedDevices(db, userId);
   if (devices.length >= MAX_UNREVOKED_DEVICES) {
@@ -66,16 +68,23 @@ devicesRoute.post("/devices", requireUser, async (c) => {
     return c.json({ error: "device_limit", devices }, 409);
   }
 
-  await db.insert(schema.devices).values({
-    id,
-    userId,
-    name,
-    platform,
-    arch,
-    appVersion,
-    firstSeen: now,
-    lastSeen: now,
-  });
+  if (existing) {
+    await db
+      .update(schema.devices)
+      .set({ name, platform, arch, appVersion, lastSeen: now, revokedAt: null })
+      .where(eq(schema.devices.id, id));
+  } else {
+    await db.insert(schema.devices).values({
+      id,
+      userId,
+      name,
+      platform,
+      arch,
+      appVersion,
+      firstSeen: now,
+      lastSeen: now,
+    });
+  }
   await db.insert(schema.auditLog).values({
     id: crypto.randomUUID(),
     userId,

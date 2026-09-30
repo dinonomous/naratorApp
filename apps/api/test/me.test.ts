@@ -132,6 +132,53 @@ describe("requireDevice", () => {
   });
 });
 
+describe("re-registering a revoked device", () => {
+  it("un-revokes the user's own device, so a removed install can sign in again", async () => {
+    const userId = rid();
+    const deviceId = rid();
+    await seedUser(userId, `${userId}@example.com`);
+    await seedDevice({ id: deviceId, userId, revoked: true });
+    const token = await signAccessToken({ sub: userId });
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+    const res = await SELF.fetch(`${API_ORIGIN}/v1/devices`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ id: deviceId, name: "back", platform: "linux", arch: "x64", appVersion: "1.0.0" }),
+    });
+    expect(res.status).toBe(201);
+    const [row] = await db.select().from(schema.devices).where(eq(schema.devices.id, deviceId));
+    expect(row.revokedAt).toBeNull();
+
+    // And the next device-checked call is accepted, where before it was device_revoked forever.
+    const events = await SELF.fetch(`${API_ORIGIN}/v1/events`, {
+      method: "POST",
+      headers: { ...headers, "x-device-id": deviceId },
+      body: JSON.stringify([]),
+    });
+    expect(events.status).not.toBe(403);
+  });
+
+  it("still counts against the device limit", async () => {
+    const userId = rid();
+    const revokedId = rid();
+    await seedUser(userId, `${userId}@example.com`);
+    await seedDevice({ id: rid(), userId });
+    await seedDevice({ id: rid(), userId });
+    await seedDevice({ id: revokedId, userId, revoked: true });
+    const token = await signAccessToken({ sub: userId });
+
+    const res = await SELF.fetch(`${API_ORIGIN}/v1/devices`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ id: revokedId, name: "back", platform: "linux", arch: "x64", appVersion: "1.0.0" }),
+    });
+    expect(res.status).toBe(409);
+    const [row] = await db.select().from(schema.devices).where(eq(schema.devices.id, revokedId));
+    expect(row.revokedAt).not.toBeNull();
+  });
+});
+
 describe("device limit and swap limit", () => {
   it("409s registering a third unrevoked device", async () => {
     const userId = rid();
