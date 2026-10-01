@@ -39,6 +39,7 @@ The API and web fixes from the audit (O-4, O-5, O-6 server side, A-3, A-4, S-1, 
 | 07 | [Known bugs and maintainability](07-bugs-and-maintainability.md) | known-bug list, D-7..D-13 | S bugs, M refactors | Stage B1 before release |
 | 08 | [Face recognition: per-member score scale](08-face-recognition.md) | davina abstains / Yakovlevna over-fires | S fixes 1-5, M encoder trial | No — after gallery cleanup |
 | 09 | [Own the detector models: licence + retraining runbook](09-model-ownership.md) | O-1 (ownership side), NC-8 | L (labelling + counsel) | Yes, with 04 |
+| 10 | [Face + bubble detector: teacher → student on Kaggle](10-facebubble-detector.md) | O-1 (face model), framing | L (implementation + ~12 GPU-h) | Yes, replaces the AGPL face model |
 
 ## Order
 
