@@ -19,6 +19,16 @@ Both files' own ONNX metadata says `author: Ultralytics`, `license: AGPL-3.0`.
 | `anime-face-detector.onnx` (390 MB) | `yolov8x6_animeface`, third-party, 1280² input | https://huggingface.co/Fuyucchi/yolov8_animeface (code: https://github.com/Fuyucch1/yolov8_animeface). Trained on 10k safebooru images that were never published | **No.** Someone else's weights under AGPL. Replace it |
 | `best.onnx` (80 MB) | YOLO11m, fine-tuned by us on our panels, 512² input | Ultralytics code + Ultralytics' COCO-pretrained YOLO11m weights | **No, not this file.** Every weight descends from Ultralytics' pretrained checkpoint, and it was trained with their code. Fine-tuning doesn't remove that lineage |
 
+**Its dataset (checked 2026-10-01): not published anywhere.**
+- Model card and README: "10 000 images manually annotated from safebooru", 70/20/10 split.
+- `Train.ipynb`: "Dataset is made on roboflow … Dataset not provided".
+- None in the HF repo, no HF datasets under the author, no public Roboflow Universe project found.
+- GitHub issue #1 (2025-07) asked for it. The author replied that it was "made for my own usage", offered smaller
+  models instead, and never shared the data.
+- The author (GitHub `Fuyucch1`) is responsive, so asking is the only route. The annotations are the author's to
+  license separately from the AGPL repo. The safebooru images remain third-party art (NC-8).
+- A licence for the model itself can't fix O-1: it is fine-tuned from Ultralytics' AGPL `yolov8x6.pt`.
+
 **Not to be confused with `hysts/anime-face-detector`** (https://github.com/hysts/anime-face-detector). Our file
 borrowed that project's name, but the Aug 25 prototype (commit `daaab55`) only listed hysts as a *candidate*: it
 exported `~/Downloads/yolov8x6_animeface.pt` instead. Checked 2026-10-01:
