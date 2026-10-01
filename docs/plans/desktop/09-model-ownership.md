@@ -27,9 +27,21 @@ exported `~/Downloads/yolov8x6_animeface.pt` instead. Checked 2026-10-01:
 - Its training data is unstated, and the card explicitly gives no warranty on the data's provenance.
 - It ships PyTorch safetensors with no ONNX export, so it can't drop straight into `onnxruntime-node`.
 
-So hysts is no copyleft risk. It can serve as the face pre-labeller (section 4), or as a stopgap detector if its
-YOLOv3 can be exported to ONNX. It would still not be *ours* (MIT needs a credit notice), and the data question
+So hysts is no copyleft risk. It would still not be *ours* (MIT needs a credit notice), and the data question
 stays open.
+
+**Measured 2026-10-01: hysts can't replace the current model.** Same 400 panels from all 4 series, CPU, conf ≥ 0.5
+on both sides:
+- the current model found 412 faces; hysts YOLOv3 found 322, Faster R-CNN 331;
+- about 105 faces were found only by the current model. Contact sheets show most are real: profiles, faces behind
+  hair, small or dark background faces, lying-down and chibi faces. hysts' card says it targets near-frontal faces,
+  and this is where that shows;
+- hysts' own extras were mostly false: speech bubbles, fur, a statue;
+- where both find a face, the boxes agree (mean IoU 0.73);
+- hysts is faster (0.18 s/panel YOLOv3 vs 2.3 s), which doesn't matter if it drops a quarter of the faces.
+
+It's still usable as a first-draft pre-labeller (section 4), on the understanding that a quarter of the boxes,
+mostly profiles, will have to be added by hand.
 
 **What *is* ours and carries over:** the labels (the panel boxes you corrected), `export_panels.py`, the eval
 scorer and golden set, and the tuning knowledge (no mosaic, scale 0.1, labelling whole panels). A model trained
