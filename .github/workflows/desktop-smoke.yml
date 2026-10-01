@@ -1,0 +1,66 @@
+name: Desktop smoke
+
+# Builds the unpacked Linux app and boots it with --smoke whenever something that decides
+# whether a PACKAGED build can launch changes. A green `pnpm build` proves nothing on its own
+# (nextron ships a missing dependency silently; see CLAUDE.md). Release builds for mac and
+# win run the same smoke in build.yml.
+on:
+  pull_request:
+    paths:
+      - pnpm-lock.yaml
+      - package.json
+      - apps/desktop/package.json
+      - apps/desktop/electron-builder.yml
+      - apps/desktop/nextron.config.js
+      - apps/desktop/tsconfig.json
+      - apps/desktop/main/main.ts
+      - apps/desktop/main/preload.ts
+      - apps/desktop/main/core/**
+      - apps/desktop/main/ml/**
+      - apps/desktop/drizzle/**
+      - apps/desktop/tools/scripts/smoke.mjs
+      - .github/workflows/desktop-smoke.yml
+  push:
+    branches: [main]
+    paths:
+      - pnpm-lock.yaml
+      - package.json
+      - apps/desktop/package.json
+      - apps/desktop/electron-builder.yml
+      - apps/desktop/nextron.config.js
+      - apps/desktop/tsconfig.json
+      - apps/desktop/main/main.ts
+      - apps/desktop/main/preload.ts
+      - apps/desktop/main/core/**
+      - apps/desktop/main/ml/**
+      - apps/desktop/drizzle/**
+      - apps/desktop/tools/scripts/smoke.mjs
+      - .github/workflows/desktop-smoke.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-smoke-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # xvfb: the smoke opens a (hidden) BrowserWindow, which still needs a display server.
+      - run: xvfb-run -a pnpm -C apps/desktop smoke

@@ -1,17 +1,15 @@
 appId: com.narator.app
 productName: Narator
+copyright: Copyright © 2026 Dineshwar
 directories:
   output: dist
   buildResources: resources
-files:
-  - from: .
-    filter:
-      - package.json
-      - app
-      # Source maps stay in the local app/ (to decode a stack trace from this build) but never ship.
-      - "!app/**/*.map"
-# Native modules (better-sqlite3) are rebuilt for Electron by the `postinstall`
-# (@electron/rebuild), so electron-builder must not rebuild them again.
+# `files` lives per platform, not here: electron-builder merges a platform's string patterns into
+# the app-file matcher, and exclusions alone there mean "everything else" (a 10 GB AppImage with
+# resources/models and the training data). So each platform states its whole file set.
+# The native modules are N-API prebuilds that load in Electron as installed, so
+# electron-builder must not recompile them (its install-app-deps also hits a
+# node-gyp symlink bug on this machine).
 npmRebuild: false
 # sharp dlopen()s libvips from @img/sharp-libvips-*, and dlopen cannot read
 # inside an asar (sharp's documented Electron setup).
@@ -23,7 +21,14 @@ extraResources:
   - from: drizzle
     to: drizzle
 # No models here: the app downloads them after sign-in (main/features/models).
-publish: null
+# Installers and the update feed live on the public R2 bucket `narator-releases` (infra/cloudflare.tf).
+# electron-updater reads <url>/latest.yml (win) and latest-mac.yml. CI builds with `--publish never`
+# and a separate job uploads (.github/workflows/build.yml); a `test` channel build rewrites /stable/ to /test/.
+publish:
+  provider: generic
+  url: https://narrator-dl.dineshwar.me/stable/
+# Predictable, per-platform names: the download page links stable copies of these.
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
 # Switches baked into the Electron binary (packaged app only; `pnpm dev` keeps --inspect and CDP).
 # They stop anyone attaching a debugger or plain-node mode to read model keys from memory
@@ -42,11 +47,50 @@ electronFuses:
 # that fails more confusingly than an unsigned one.
 mac:
   identity: null
+  files:
+    - from: .
+      filter:
+        - package.json
+        - app
+        # Source maps stay in the local app/ (to decode a stack trace from this build) but never ship.
+        - "!app/**/*.map"
+        # better-sqlite3 loads prebuilds/<os>-<arch>.node; its bundled SQLite C source is build-only.
+        - "!**/node_modules/better-sqlite3/{deps,src}/**"
+        # Only this OS's native binaries: onnxruntime-node and better-sqlite3 ship every platform's
+        # (~300 MB of Linux CUDA libs alone), and a foreign-OS binary can never load.
+        - "!**/node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**"
+        - "!**/node_modules/better-sqlite3/prebuilds/{linux,linuxmusl,win32}-*.node"
 # Single-click installer. `oneClick: false` would add a directory chooser, which
 # is the kind of thing this build deliberately does not have.
 win:
   target: nsis
+  files:
+    - from: .
+      filter:
+        - package.json
+        - app
+        # Source maps stay in the local app/ (to decode a stack trace from this build) but never ship.
+        - "!app/**/*.map"
+        # better-sqlite3 loads prebuilds/<os>-<arch>.node; its bundled SQLite C source is build-only.
+        - "!**/node_modules/better-sqlite3/{deps,src}/**"
+        # Only this OS's native binaries: onnxruntime-node and better-sqlite3 ship every platform's
+        # (~300 MB of Linux CUDA libs alone), and a foreign-OS binary can never load.
+        - "!**/node_modules/onnxruntime-node/bin/napi-v6/{linux,darwin}/**"
+        - "!**/node_modules/better-sqlite3/prebuilds/{linux,linuxmusl,darwin}-*.node"
 # icon.icns holds only legacy bitmaps (no PNG frame), which electron-builder 26
 # can't convert for Linux. icon.png is the 256px frame of icon.ico.
 linux:
   icon: resources/icon.png
+  files:
+    - from: .
+      filter:
+        - package.json
+        - app
+        # Source maps stay in the local app/ (to decode a stack trace from this build) but never ship.
+        - "!app/**/*.map"
+        # better-sqlite3 loads prebuilds/<os>-<arch>.node; its bundled SQLite C source is build-only.
+        - "!**/node_modules/better-sqlite3/{deps,src}/**"
+        # Only this OS's native binaries: onnxruntime-node and better-sqlite3 ship every platform's
+        # (~300 MB of Linux CUDA libs alone), and a foreign-OS binary can never load.
+        - "!**/node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**"
+        - "!**/node_modules/better-sqlite3/prebuilds/{darwin,win32}-*.node"

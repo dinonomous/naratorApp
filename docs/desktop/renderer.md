@@ -38,7 +38,7 @@ const sub = getTrpc().pipeline.events.subscribe({ runId }, { onData })
 
 ## Routes
 
-Static export with `trailingSlash`. Series and chapter pages read `?slug=`, `?chapter=`, `?stage=` from the query (see `useQueryParam`). The app loads `/home` first (`main/background.ts`).
+Static export with `trailingSlash`. Series and chapter pages read `?slug=`, `?chapter=`, `?stage=` from the query (see `useQueryParam`). The app loads `/home` first (`main/main.ts`).
 
 | Route (`pages/`) | Purpose |
 |---|---|
@@ -139,7 +139,7 @@ Preference `light | dark | system` in `localStorage['narator.theme']` (per machi
 
 - **Stale `renderer/.next`:** if the UI does not match the code, `rm -rf renderer/.next` and restart. Running `next build renderer` by hand poisons `.next` (dist dir is chosen by `NODE_ENV`); use `pnpm typecheck` instead.
 - Under static export `router.query` is empty until hydration; always go through `useQueryParam` and build URLs from `window.location.search` when preserving params.
-- The window needs `sandbox: false` for the preload bridge; the client must never be created at module scope.
+- The window is sandboxed (`sandbox: true`); the preload bridge works there because the built preload requires only `electron`. The client must never be created at module scope.
 - Keep pure modules the renderer imports free of Node/Electron/DB imports; adding a value import from `~/` of anything else breaks the renderer bundle at build time, not in `pnpm typecheck` of main.
 - `SeriesMedia.tsx`'s header comment still says the cover is the base layer for every range's part-badge thumbnail; ranges now generate their own image ([thumbnail](./stages/thumbnail.md)).
 - `NavUser.tsx` carries a commented-out user label block.

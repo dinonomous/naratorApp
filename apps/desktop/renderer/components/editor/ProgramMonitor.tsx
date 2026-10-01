@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { reportError } from '@/lib/report'
 import { Film, Loader2, MonitorPlay } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -96,7 +97,10 @@ export function ProgramMonitor({
           evict(bitmaps.current, BITMAP_CACHE_MAX, (b) => b.close())
           setLoadedTick((n) => n + 1)
         })
-        .catch(() => pending.current.delete(url))
+        .catch((err) => {
+          reportError('Monitor could not load a panel image', err, { toast: false })
+          pending.current.delete(url)
+        })
     }
 
     return () => {

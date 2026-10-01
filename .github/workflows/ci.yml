@@ -29,8 +29,7 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # Full install (not --filter): better-sqlite3/sharp need the desktop
-      # postinstall's electron-rebuild, which only runs for the whole workspace.
+      # Full install (not --filter): the desktop checks import the workspace's shared deps.
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm -C apps/desktop typecheck
@@ -51,7 +50,7 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # Filtered install skips the desktop postinstall (no electron-rebuild).
+      # Filtered install: only what the api needs.
       - run: pnpm install --frozen-lockfile --filter ./apps/api...
 
       - run: pnpm -C apps/api typecheck

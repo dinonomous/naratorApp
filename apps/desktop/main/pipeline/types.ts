@@ -12,7 +12,10 @@
 // narration's text, but it is LAST rather than straight after narration: its
 // only reader is the next chapter's castId, so a failed resolver call must not
 // hold back this chapter's tts and video.
-export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video', 'castResolve'] as const
+// castResolve is not a stage of its own: it runs as a side step at the end of
+// narration (pipeline/run.ts), because all it needs is the narration and all it
+// feeds is the NEXT chapter's castId — tts and video have nothing to do with it.
+export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video'] as const
 
 export type Stage = (typeof STAGE_ORDER)[number]
 
@@ -42,6 +45,13 @@ export interface StageRunContext {
   chapterNumber: number
   signal: AbortSignal
   onProgress?: (current: number, total: number, message?: string) => void
+  /** Something a person should hear about now (a toast), not just a progress tick. */
+  onNotice?: (notices: StageNotice[]) => void
+}
+
+export interface StageNotice {
+  title: string
+  description?: string
 }
 
 export type StageHandler = (ctx: StageRunContext) => Promise<void>

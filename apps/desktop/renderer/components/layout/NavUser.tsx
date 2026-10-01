@@ -15,7 +15,7 @@ import { getTrpc } from '@/lib/trpc'
 
 /** Shows only while the rail is open: hovered, focused, or holding this menu open. */
 const RAIL_OPEN_ONLY =
-  'opacity-0 transition-opacity duration-200 group-hover/side:opacity-100 group-focus-within/side:opacity-100 group-data-[menu-open]/side:opacity-100'
+  'opacity-0 transition-opacity duration-200 group-hover/side:opacity-100 group-has-[:focus-visible]/side:opacity-100 group-data-[menu-open]/side:opacity-100'
 
 function initials(text: string): string {
   const words = text.split(/[\s@._-]+/).filter(Boolean)

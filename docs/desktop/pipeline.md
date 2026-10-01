@@ -20,7 +20,7 @@ How the desktop app runs a chapter through its stages: the stage list, review st
 ## The stage list
 
 ```ts
-STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video', 'castResolve']
+STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video']
 CHAPTER_STAGES = ['chunk', ...STAGE_ORDER]   // what the UI timeline shows
 REVIEW_AFTER = { 'castId' }                  // a run stops here
 ```
@@ -33,7 +33,6 @@ REVIEW_AFTER = { 'castId' }                  // a run stops here
 | `narration` | [narration](./stages/narration.md) | `vision_results`, cast, story memory | `narration_results`, `chapter_summaries`, `story_state` |
 | `tts` | [tts](./stages/tts.md) | `narration_results` | `audio_results` + scratch wav in `storage/tmp` |
 | `video` | [video](./stages/video.md) | panels, narration, audio, `audio_layers` | chapter video asset, `artifacts`, `chapters.videoAssetId/status='complete'`, series `full_recap` |
-| `castResolve` | [cast](./stages/cast.md) | face groups, narration, vision | `cast_members`, `cast_member_refs`, `panel_faces.name`, `face_groups` |
 
 Not in the list, by design:
 
@@ -42,7 +41,7 @@ Not in the list, by design:
 - **`castEnroll`** is gone entirely (only a leftover value in the `jobs.type` enum and a Activity label remain). The registry now grows from face groups.
 - **Thumbnail** and **outro** are standalone on-demand generators, not stages ([thumbnail](./stages/thumbnail.md)).
 
-`castResolve` is last on purpose: its only consumer is the *next* chapter's `castId`, so a flaky resolver call must not hold back this chapter's tts and video.
+`castResolve` is not a stage: it is narration's side step (`pipeline/run.ts`). It needs only the narration and its only consumer is the *next* chapter's `castId`, so it finishes inside the stage that feeds it, never fails it, and never waits behind tts and video. Stage events also carry a `notice` type — toasts for what it named.
 
 ## Journey of a chapter
 
@@ -53,10 +52,10 @@ flowchart TD
   C -->|panel_faces, face_groups| P{{pause: review faces}}
   P -->|user presses Continue| D[vision]
   D -->|vision_results| E[narration]
+  E -.side step, same stage.-> H[castResolve]
+  H -->|cast_members, refs<br/>panel_faces.name| I((next chapter's castId))
   E -->|narration_results<br/>chapter_summaries, story_state| F[tts]
   F -->|audio_results + tmp wav| G[video]
-  G -->|chapter video asset<br/>artifacts, full_recap| H[castResolve]
-  H -->|cast_members, refs<br/>panel_faces.name| I((next chapter's castId))
   G -.editor.-> M[music.score<br/>audio_layers]
 ```
 
@@ -80,7 +79,7 @@ flowchart TD
 
 ### Per-series continuity queue
 
-Chapters are started independently (one run each), so chapter 27's vision would otherwise overlap chapter 26's. `CONTINUITY_STAGES = {vision, narration, castResolve}` are serialized per series with a promise chain keyed `"<slug>:<stage>"` (`runInOrder`):
+Chapters are started independently (one run each), so chapter 27's vision would otherwise overlap chapter 26's. `CONTINUITY_STAGES = {vision, narration}` (castResolve runs inside narration's turn) are serialized per series with a promise chain keyed `"<slug>:<stage>"` (`runInOrder`):
 
 - narration reads story memory and writes it back at the end; concurrent chapters would both read the pre-26 state and the later write wins.
 - vision's names come from the cast gallery earlier chapters grow.
@@ -97,7 +96,7 @@ The queue is FIFO in the order the user pressed Run, *not* lowest chapter number
 - State lives in the in-memory `activeRuns: Map<runId, ActiveRun>` (`AbortController`, status, `lastStage`, and the last `current/total/message`). This is the **only** place the within-stage counter exists; the `jobs` table records only pending/running/done/failed/cancelled. That is why a remounted renderer reads `activeRuns` / `activeRunForChapter` instead of the jobs log.
 - Finished runs stay queryable for 10 minutes; pruning happens on each start, no timer.
 - `cancelRun(runId)` calls `controller.abort()` (returns false if unknown or finished). Stages notice the signal; `runChapterPipeline` then marks the current job `cancelled`.
-- Runs die with the process. At startup `reclaimOrphanedRunningJobs()` (`main/background.ts`, after migrations, before anything reads stage status) marks every leftover `running` job `failed` with "Interrupted — the app stopped while this stage was running."; resume already treats any non-`done` latest status as needing a rerun.
+- Runs die with the process. At startup `reclaimOrphanedRunningJobs()` (`main/main.ts`, after migrations, before anything reads stage status) marks every leftover `running` job `failed` with "Interrupted — the app stopped while this stage was running."; resume already treats any non-`done` latest status as needing a rerun.
 
 ### Events
 

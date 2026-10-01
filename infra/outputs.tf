@@ -13,3 +13,8 @@ output "turnstile_secret" {
   value       = cloudflare_turnstile_widget.narrator.secret
   sensitive   = true
 }
+
+output "releases_url" {
+  description = "Public base URL of the desktop release feed (electron-builder.yml publish.url is <this>/stable/)."
+  value       = "https://${cloudflare_r2_custom_domain.releases.domain}"
+}

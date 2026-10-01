@@ -1,8 +1,13 @@
+import { AuthShell } from "@/components/AuthShell";
+
 export default function DesktopSignedIn() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-2 px-4 text-center">
-      <h1 className="font-serif text-2xl font-medium text-foreground">You&apos;re signed in.</h1>
-      <p className="text-muted-foreground">Return to Narrator.</p>
-    </main>
+    <AuthShell
+      title="You're signed in."
+      accent="Back to the app."
+      caption="The browser has done its part. You may close this tab, quietly, and return to your chapters."
+    >
+      <p className="text-muted-foreground">Return to Narrator on your computer to keep going.</p>
+    </AuthShell>
   );
 }

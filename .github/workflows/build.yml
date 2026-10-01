@@ -1,12 +1,30 @@
 name: Build desktop app
 
-# Unsigned macOS + Windows builds, downloadable from the run's Artifacts.
-# Manual trigger, or on a v* tag. Not wired to Releases — `publish: null` in
-# electron-builder.yml keeps it that way.
+# Unsigned macOS (Apple Silicon) + Windows builds. Every build is booted with --smoke before it
+# counts. A `v*` tag publishes to the `stable` channel on narrator-dl.dineshwar.me (R2); a manual
+# run publishes nowhere, or to `test`/`stable` if chosen. Runbook: docs/INFRA.md "Releasing the
+# desktop app".
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Publish to
+        type: choice
+        options: [none, test, stable]
+        default: none
   push:
     tags: ['v*']
+
+permissions:
+  contents: read
+
+# Never two publishes at once, and never cancel one halfway through an upload.
+concurrency:
+  group: build-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CHANNEL: ${{ github.event_name == 'push' && 'stable' || inputs.channel }}
 
 jobs:
   build:
@@ -23,15 +41,14 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
 
     steps:
-      # lfs:true is NOT optional. The ONNX models in resources/models are Git
-      # LFS objects; without it the checkout gets 133-byte pointer files,
-      # electron-builder happily packages those as the models, and the app
-      # installs fine and then fails at the first inference with a parse error.
+      # No LFS: installers ship no models (the app downloads them after sign-in), so
+      # resources/models is never packaged and pulling ~1 GB of LFS objects buys nothing.
       - uses: actions/checkout@v4
-        with:
-          lfs: true
 
       - uses: pnpm/action-setup@v4
         with:
@@ -39,23 +56,36 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
-      # postinstall runs `electron-rebuild -f -o better-sqlite3,sharp`, which
-      # compiles them against Electron's ABI on THIS runner — which is exactly
-      # why mac and windows each build on their own OS and nothing is
-      # cross-compiled here.
+      # The native modules (better-sqlite3, sharp, onnxruntime-node) are N-API
+      # prebuilds picked per OS at install time, so each platform still builds
+      # on its own runner and nothing is cross-compiled here.
       - run: pnpm install --frozen-lockfile
 
+      # The app reports package.json's version to the API (model targeting, MIN_APP_VERSION),
+      # so a tag that disagrees with it would ship a build that lies about what it is.
+      - name: Tag matches package.json version
+        if: github.event_name == 'push'
+        run: |
+          version="v$(node -p "require('./apps/desktop/package.json').version")"
+          [ "$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but package.json is $version"; exit 1; }
+
       - run: pnpm typecheck
-
       - run: pnpm check
-
       - run: pnpm lint
 
+      # The feed URL is baked into the app (resources/app-update.yml), so a test build
+      # must point at /test/: it may never update from stable, nor stable from it.
+      - name: Point the update feed at the test channel
+        if: env.CHANNEL == 'test'
+        run: sed -i.bak 's#narrator-dl.dineshwar.me/stable/#narrator-dl.dineshwar.me/test/#' apps/desktop/electron-builder.yml && grep -n "narrator-dl" apps/desktop/electron-builder.yml
+
       - name: Build
-        run: pnpm build
+        # --publish never: electron-builder writes latest*.yml but uploads nothing; the
+        # publish job does that, so the build jobs never hold the R2 credential.
+        run: pnpm -C apps/desktop exec nextron build --publish never
         env:
           # No Apple Developer certificate — skip signing instead of failing.
           # The cost is on the user, not the build: see the Gatekeeper note in
@@ -65,9 +95,11 @@ jobs:
           # unauthenticated it gets rate-limited on busy runners.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # dist/ also holds unpacked build trees (mac/, win-unpacked/) that are far
-      # larger than the installer and not useful to download — hence the
-      # explicit extensions rather than uploading the whole directory.
+      # Boots the unpacked app with --smoke (main/core/smoke.ts): DB migrations, media server,
+      # native modules, workers, renderer. A green build that can't launch stops here.
+      - name: Smoke test the packaged app
+        run: node apps/desktop/tools/scripts/smoke.mjs
+
       - uses: actions/upload-artifact@v4
         with:
           name: narator-${{ matrix.artifact }}
@@ -76,5 +108,70 @@ jobs:
             apps/desktop/dist/*.zip
             apps/desktop/dist/*.exe
             apps/desktop/dist/*.blockmap
+            apps/desktop/dist/latest*.yml
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' || inputs.channel != 'none'
+    runs-on: ubuntu-latest
+    # Only `v*` tags may deploy to this environment (its deployment rule); it alone holds the
+    # R2 token, which can push code to every installed app.
+    environment: release
+    timeout-minutes: 30
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.RELEASES_R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.RELEASES_R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      # Newer aws CLI v2 sends CRC checksum headers R2 has rejected; only send them when required.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      BUCKET: narator-releases
+      PUBLIC: https://narrator-dl.dineshwar.me
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Refuse a version that is not newer
+        run: |
+          new=$(sed -n 's/^version: //p' out/latest.yml)
+          current=$(curl -fsS "$PUBLIC/$CHANNEL/latest.yml" | sed -n 's/^version: //p' || true)
+          echo "channel=$CHANNEL current=${current:-none} new=$new"
+          [ "$new" = "$(sed -n 's/^version: //p' out/latest-mac.yml)" ] || { echo "mac and win versions differ"; exit 1; }
+          if [ -n "$current" ]; then
+            # The test channel may be republished at the same version; stable never goes sideways or back
+            # (electron-updater never downgrades, so a rollback is a NEWER patch).
+            if [ "$CHANNEL" = test ] && [ "$new" = "$current" ]; then exit 0; fi
+            [ "$(printf '%s\n%s\n' "$current" "$new" | sort -V | tail -1)" = "$new" ] && [ "$new" != "$current" ] \
+              || { echo "refusing: $new is not newer than $current on $CHANNEL"; exit 1; }
+          fi
+
+      - name: Upload installers, then stable names, then the feed last
+        run: |
+          set -euo pipefail
+          s3() { aws s3 cp --endpoint-url "$ENDPOINT" --only-show-errors "$@"; }
+          ls -la out
+          # 1. Versioned files. Immutable, so they may be cached.
+          for f in out/*.dmg out/*.zip out/*.exe out/*.blockmap; do
+            s3 "$f" "s3://$BUCKET/$CHANNEL/$(basename "$f")" --cache-control "public, max-age=31536000, immutable"
+          done
+          # 2. Stable names for the download page. They change every release, so never cache.
+          s3 out/*-mac-arm64.dmg "s3://$BUCKET/$CHANNEL/Narator-mac-arm64.dmg" --cache-control no-cache
+          s3 out/*-win-x64.exe "s3://$BUCKET/$CHANNEL/Narator-win-x64.exe" --cache-control no-cache
+          # 3. The feed LAST, so no app is ever told about a file that isn't there yet.
+          for f in out/latest.yml out/latest-mac.yml; do
+            s3 "$f" "s3://$BUCKET/$CHANNEL/$(basename "$f")" --cache-control no-cache --content-type text/yaml
+          done
+
+      - name: Verify what users will fetch
+        run: |
+          set -euo pipefail
+          for f in latest.yml latest-mac.yml Narator-mac-arm64.dmg Narator-win-x64.exe; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I "$PUBLIC/$CHANNEL/$f")
+            echo "$f $code"; [ "$code" = 200 ] || exit 1
+          done
+          curl -fsS "$PUBLIC/$CHANNEL/latest.yml" | head -3

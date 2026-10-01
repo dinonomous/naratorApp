@@ -1,10 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pipeline as streamPipeline } from 'node:stream/promises'
-import { Readable } from 'node:stream'
 import { app } from 'electron'
 import { API_URL, MODELS_REMOTE, WEB_URL } from '~/core/config'
 import log from '~/core/logger'
@@ -14,6 +10,7 @@ import { MODEL_FILES, type ModelName, type ModelSource } from '~/ml/workerPool'
 import { apiFetch } from '../account/api'
 import { onAccountChange } from '../account/session'
 import { track } from '../account/telemetry'
+import { fetchModelFile } from './download'
 import { compareVersions, foldersToPrune, modelDir, modelFilePath, type VersionDir } from './layout'
 
 /**
@@ -184,26 +181,6 @@ function mergeManifest(models: ManifestModel[]): void {
   for (const name of [...entries.keys()]) if (!seen.has(name)) entries.delete(name)
 }
 
-async function statSafe(path: string) {
-  try {
-    return await stat(path)
-  } catch {
-    return null
-  }
-}
-
-async function sha256File(path: string): Promise<string> {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
-  return hash.digest('hex')
-}
-
-async function fileMatches(path: string, size: number, sha256: string): Promise<boolean> {
-  const st = await statSafe(path)
-  if (!st || st.size !== size) return false
-  return (await sha256File(path)) === sha256
-}
-
 async function listVersionDirs(root: string): Promise<VersionDir[]> {
   const out: VersionDir[] = []
   let names: string[]
@@ -246,56 +223,27 @@ async function downloadOne(name: string): Promise<void> {
 
   const root = modelsRoot()
   const target = modelFilePath(root, entry.name, entry.version, entry.file, entry.encrypted)
-  const partPath = `${target}.part`
+  const startedAt = Date.now()
 
   try {
     await mkdir(modelDir(root, entry.name, entry.version), { recursive: true })
-
-    // Re-verify a completed file once per process before trusting it — cheap
-    // next to the download itself, and catches disk corruption / tampering.
-    if (await fileMatches(target, entry.size, entry.sha256)) {
-      updateEntry(name, { status: 'ready', received: entry.size })
-      return
-    }
-    await rm(target, { force: true })
-    fetchingBytes = true
-    updateEntry(name, { status: 'downloading' })
-
-    const partStat = await statSafe(partPath)
-    // A .part at or past the full size can't be resumed (the server answers 416 forever) — start over.
-    if (partStat && partStat.size >= entry.size) await rm(partPath, { force: true })
-    const resumeFrom = partStat && partStat.size < entry.size ? partStat.size : 0
-    const startedAt = Date.now()
-
     const isOurs = entry.url.startsWith(API_URL)
-    const init: RequestInit = resumeFrom > 0 ? { headers: { Range: `bytes=${resumeFrom}-` } } : {}
-    const res = isOurs ? await apiFetch(entry.url.slice(API_URL.length), init) : await fetch(entry.url, init)
-    if (res.status === 416) await rm(partPath, { force: true }) // stale .part; the retry starts clean
-    if (!res.ok && res.status !== 206) throw new Error(`download failed: ${res.status}`)
-    if (!res.body) throw new Error('empty response body')
-
-    const resumed = res.status === 206
-    const out = createWriteStream(partPath, { flags: resumed ? 'a' : 'w' })
-    let received = resumed ? resumeFrom : 0
-    let lastEmit = 0
-    const nodeStream = Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream)
-    nodeStream.on('data', (chunk: Buffer) => {
-      received += chunk.length
-      const now = Date.now()
-      if (now - lastEmit > 250) {
-        lastEmit = now
-        updateEntry(name, { received })
-      }
-    })
-    await streamPipeline(nodeStream, out)
-    updateEntry(name, { received, status: 'verifying' })
-
-    if (!(await sha256File(partPath).then((h) => h === entry.sha256))) {
-      await rm(partPath, { force: true })
-      throw new Error('downloaded file failed verification (checksum mismatch)')
-    }
-    await rename(partPath, target)
+    const { skipped, resumed } = await fetchModelFile(
+      { target, size: entry.size, sha256: entry.sha256 },
+      (init) => (isOurs ? apiFetch(entry.url.slice(API_URL.length), init) : fetch(entry.url, init)),
+      {
+        onStart: (resumeFrom) => {
+          fetchingBytes = true
+          updateEntry(name, { status: 'downloading' })
+          log.info(`[models] downloading ${entry.name}@${entry.version} (${entry.size} bytes${resumeFrom > 0 ? `, resuming at ${resumeFrom}` : ''})`)
+        },
+        onProgress: (received) => updateEntry(name, { received }),
+        onVerifying: (received) => updateEntry(name, { received, status: 'verifying' }),
+      },
+    )
     updateEntry(name, { status: 'ready', received: entry.size })
+    if (skipped) return
+    log.info(`[models] ${entry.name}@${entry.version} ready in ${Math.round((Date.now() - startedAt) / 100) / 10}s`)
     track('model_download_completed', {
       name: entry.name,
       version: entry.version,
@@ -362,7 +310,7 @@ function syncManifest(): Promise<void> {
   return syncing
 }
 
-/** Wire-up, called once from background.ts. No-op entirely when !MODELS_REMOTE. */
+/** Wire-up, called once from main.ts. No-op entirely when !MODELS_REMOTE. */
 export function initModelStore(): void {
   if (initialized || !MODELS_REMOTE) return
   initialized = true
@@ -389,7 +337,7 @@ export async function retryModels(): Promise<void> {
 export function requireModelsReady(): void {
   if (!MODELS_REMOTE) return
   if (overallState === 'signed_out') throw new Error('Sign in to download models.')
-  if (overallState === 'update_required') throw new Error(`This version of Narator is no longer supported — update at ${WEB_URL}.`)
+  if (overallState === 'update_required') throw new Error(`This version of Narator is no longer supported — download the new version at ${WEB_URL}/download.`)
 }
 
 /**
@@ -400,7 +348,7 @@ export function requireModelsReady(): void {
  */
 export function resolveModelSource(name: ModelName): ModelSource {
   if (!MODELS_REMOTE) return { path: modelPath(MODEL_FILES[name]) }
-  if (overallState === 'update_required') throw new Error(`This version of Narator is no longer supported — update at ${WEB_URL}.`)
+  if (overallState === 'update_required') throw new Error(`This version of Narator is no longer supported — download the new version at ${WEB_URL}/download.`)
   if (overallState === 'signed_out') throw new Error('Sign in to download models.')
 
   const entry = entries.get(name)

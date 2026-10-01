@@ -1,4 +1,5 @@
 import { Annotation, END, Send, START, StateGraph } from '@langchain/langgraph'
+import { isCancelled } from '../../shared/cancel'
 import type { VisionPanelFacts } from '../narration/prompts/continuity'
 import type { BatchInfoItem } from './panelVision'
 
@@ -83,10 +84,6 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-function isCancelled(err: unknown): boolean {
-  return err instanceof Error && err.message === 'cancelled'
-}
-
 function isRateLimit(message: string): boolean {
   return message.includes('429') || message.includes('RESOURCE_EXHAUSTED')
 }
@@ -107,7 +104,7 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
   const { logger, signal } = deps
 
   function checkCancelled(): void {
-    if (signal.aborted) throw new Error('cancelled')
+    signal.throwIfAborted()
   }
 
   /** Writes the facts on success and returns how many are placeholders; null on whole-batch failure. */

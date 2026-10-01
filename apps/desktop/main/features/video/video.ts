@@ -1,4 +1,5 @@
 import fsp from 'fs/promises'
+import { isCancelled } from '~/shared/cancel'
 import { config, videoConfig } from '~/core/config'
 import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
@@ -12,7 +13,8 @@ import { planClips, type PlannedClip } from './clipPlan'
 import { buildScene } from './scene'
 import { panelCropRaw } from '~/shared/media/panelImage'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
-import { ffmpegConcat, mixAudioLayers, rebuildFullRecapVideo, renderPanelClip } from './videoRender'
+import { mixAudioLayers, renderPanelClip } from './videoRender'
+import { ffmpegConcat, rebuildFullRecapVideo } from './videoConcat'
 import { mixFilterGraph, type AudioLayerClip } from './audioMix'
 import type { StageRunContext } from '~/pipeline/types'
 import type { Panel } from '~/shared/db/schema'
@@ -135,7 +137,7 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
  * per-clip renders, each its own ffmpeg invocation, cannot express. A layer
  * whose asset has gone missing is skipped rather than failing the render.
  */
-async function applyAudioLayers(chapterId: number, videoPath: string): Promise<void> {
+async function applyAudioLayers(chapterId: number, videoPath: string, signal?: AbortSignal): Promise<void> {
   const rows = audioLayersRepo.listByChapter(chapterId)
   const resolved = rows
     .map((row) => ({ row, path: resolvePath(row.assetId) }))
@@ -162,7 +164,7 @@ async function applyAudioLayers(chapterId: number, videoPath: string): Promise<v
 
   const mixed = tmpFile('.mp4')
   try {
-    await mixAudioLayers(videoPath, resolved.map((r) => r.path), graph, mixed)
+    await mixAudioLayers(videoPath, resolved.map((r) => r.path), graph, mixed, signal)
     await fsp.rename(mixed, videoPath)
     console.info(`[video] mixed ${layers.length} audio layer(s) into the chapter`)
   } catch (err) {
@@ -175,6 +177,7 @@ async function renderChapterVideo(
   chapterId: number,
   valid: ValidPanel[],
   outputPath: string,
+  signal: AbortSignal,
   onProgress?: (current: number, total: number) => void,
 ): Promise<void> {
   const clipPaths: string[] = new Array(valid.length)
@@ -200,14 +203,15 @@ async function renderChapterVideo(
         audioFadeInS,
         audioFadeOutS,
         outputPath: clipPath,
+        signal,
       })
 
       completed++
       onProgress?.(completed, valid.length)
     })
 
-    await ffmpegConcat(clipPaths, outputPath)
-    await applyAudioLayers(chapterId, outputPath)
+    await ffmpegConcat(clipPaths, outputPath, signal)
+    await applyAudioLayers(chapterId, outputPath, signal)
   } finally {
     for (const p of clipPaths) {
       if (p) await fsp.rm(p, { force: true }).catch(() => {})
@@ -218,17 +222,17 @@ async function renderChapterVideo(
 export async function videoStage(ctx: StageRunContext): Promise<void> {
   const valid = await collectValidPanels(ctx.chapterId, ctx.signal)
   if (valid.length === 0) return
-  if (ctx.signal.aborted) throw new Error('cancelled')
+  ctx.signal.throwIfAborted()
 
   ctx.onProgress?.(0, valid.length, `0/${valid.length} clips`)
 
   let lastError: unknown
   let succeeded = false
   for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
-    if (ctx.signal.aborted) throw new Error('cancelled')
+    ctx.signal.throwIfAborted()
     const tmpChapterVideo = tmpFile('.mp4')
     try {
-      await renderChapterVideo(ctx.chapterId, valid, tmpChapterVideo, (current, total) => {
+      await renderChapterVideo(ctx.chapterId, valid, tmpChapterVideo, ctx.signal, (current, total) => {
         ctx.onProgress?.(current, total, `${current}/${total} clips`)
       })
 
@@ -240,7 +244,7 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
       succeeded = true
       break
     } catch (err) {
-      if (err instanceof Error && err.message === 'cancelled') throw err
+      if (isCancelled(err)) throw err
       lastError = err
       if (attempt === config.pipelineMaxRetries) {
         console.warn(`[video] Failed to stitch video after ${attempt} attempts:`, err)
@@ -259,14 +263,14 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
   if (!succeeded) {
     throw new Error(`Video stitch failed after ${config.pipelineMaxRetries} attempts: ${String(lastError)}`)
   }
-  await rebuildFullRecap(ctx.seriesSlug)
+  await rebuildFullRecap(ctx.seriesSlug, ctx.signal)
 }
 
 /**
  * "Every chapter that currently has a rendered video" is the `chapters` table's
  * `videoAssetId` column, already ordered by chapter number.
  */
-export async function rebuildFullRecap(seriesSlug: string): Promise<void> {
+export async function rebuildFullRecap(seriesSlug: string, signal?: AbortSignal): Promise<void> {
   const chaptersWithVideo = chaptersRepo
     .listChaptersBySeries(seriesSlug)
     .filter((c) => c.videoAssetId)
@@ -280,7 +284,7 @@ export async function rebuildFullRecap(seriesSlug: string): Promise<void> {
 
   const tmpPath = tmpFile('.mp4')
   try {
-    await rebuildFullRecapVideo(paths, tmpPath)
+    await rebuildFullRecapVideo(paths, tmpPath, signal)
 
     const oldFullRecap = artifactsRepo.getLatestArtifact('series', seriesSlug, 'full_recap')
     await replaceAsset(oldFullRecap?.assetId, tmpPath, (newAssetId) => {

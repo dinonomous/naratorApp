@@ -1,4 +1,6 @@
-import { spawn } from 'child_process'
+import { spawn, type ChildProcess } from 'child_process'
+import path from 'path'
+import { CancelledError } from '../cancel'
 
 /**
  * System ffmpeg, same call as relying on system Chrome for puppeteer. No
@@ -10,6 +12,93 @@ function resolveFfmpegPath(): string {
 
 function resolveFfprobePath(): string {
   return process.env.FFPROBE_PATH?.trim() || 'ffprobe'
+}
+
+export interface RunOptions {
+  /** Abort kills the child (SIGKILL) and rejects with the signal's reason, a CancelledError for Stop. */
+  signal?: AbortSignal
+  /** Kills a hung child. Not a CancelledError: a timeout is a failure, not a Stop. */
+  timeoutMs?: number
+}
+
+// ponytail: one flat cap per call — a render legitimately running longer than this needs a per-call value.
+const FFMPEG_TIMEOUT_MS = 60 * 60_000
+const FFPROBE_TIMEOUT_MS = 30_000
+
+const live = new Set<ChildProcess>()
+
+/** Quit path: no ffmpeg may outlive the app and keep writing into storage/tmp. */
+export function killAllFfmpeg(): void {
+  for (const proc of live) proc.kill('SIGKILL')
+}
+
+/** A probe that can't run (ffprobe missing, timed out) reads as "no info", but loudly and never as a swallowed Stop. */
+async function probeExec(args: string[], signal?: AbortSignal): Promise<Finished | null> {
+  try {
+    return await exec(resolveFfprobePath(), args, { signal }, FFPROBE_TIMEOUT_MS)
+  } catch (err) {
+    if (signal?.aborted) throw err
+    console.warn(`[ffmpeg] ffprobe failed: ${(err as Error).message}`)
+    return null
+  }
+}
+
+interface Finished {
+  code: number | null
+  stdout: string
+  stderr: string
+}
+
+/** Spawns, tracks and collects one child. Rejects on spawn failure, abort or timeout; resolves on any exit. */
+function exec(bin: string, args: string[], { signal, timeoutMs }: RunOptions, limitMs: number): Promise<Finished> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason ?? new CancelledError())
+    const proc = spawn(bin, args)
+    live.add(proc)
+    const started = Date.now()
+    // The output file (last arg) is what identifies the job; the filter graphs would drown the log.
+    const what = `${path.basename(bin)} ${args.length} args -> ${path.basename(args[args.length - 1] ?? '')}`
+    let stdout = ''
+    let stderr = ''
+    proc.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString()
+    })
+    proc.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString()
+    })
+    const onAbort = () => {
+      proc.kill('SIGKILL')
+      console.info(`[ffmpeg] killed on cancel after ${Date.now() - started}ms: ${what}`)
+      finish(() => reject(signal!.reason ?? new CancelledError()))
+    }
+    const timer = setTimeout(() => {
+      proc.kill('SIGKILL')
+      console.error(`[ffmpeg] TIMED OUT after ${Date.now() - started}ms: ${what}`)
+      finish(() => reject(new Error(`${bin} timed out after ${Math.round((timeoutMs ?? limitMs) / 1000)}s`)))
+    }, timeoutMs ?? limitMs)
+    let done = false
+    function finish(settle: () => void) {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      live.delete(proc)
+      settle()
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    proc.on('error', (err) => {
+      console.error(`[ffmpeg] could not start ${bin}: ${err.message}`)
+      finish(() => reject(new Error(`${bin} not found or failed to start: ${err.message}`)))
+    })
+    proc.on('close', (code, sig) => {
+      // A kill is already logged above; everything else gets one line, with the tail of stderr on failure.
+      if (!done) {
+        const tail = code === 0 ? '' : ` | ${stderr.trim().split('\n').slice(-3).join(' / ')}`
+        console.info(`[ffmpeg] exit=${code ?? sig} ${Date.now() - started}ms: ${what}${tail}`)
+      }
+      finish(() => resolve({ code, stdout, stderr }))
+    })
+  })
 }
 
 export interface StreamInfo {
@@ -31,58 +120,38 @@ export interface StreamInfo {
  * far the common case here — chapters share one render pipeline, so geometry
  * matches while audio follows whatever the source used.
  */
-export function probeStreams(filePath: string): Promise<StreamInfo | null> {
-  return new Promise((resolve) => {
-    const proc = spawn(resolveFfprobePath(), [
-      '-v', 'error',
-      '-show_entries', 'stream=codec_type,codec_name,width,height,sample_rate,channels',
-      '-of', 'json',
-      filePath,
-    ])
-    let stdout = ''
-    proc.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString()
-    })
-    proc.on('error', () => resolve(null))
-    proc.on('close', (code) => {
-      if (code !== 0) return resolve(null)
-      try {
-        const streams = (JSON.parse(stdout).streams ?? []) as Array<Record<string, unknown>>
-        const video = streams.find((s) => s.codec_type === 'video')
-        const audio = streams.find((s) => s.codec_type === 'audio')
-        if (!video || !audio) return resolve(null)
-        resolve({
-          video: `${video.codec_name},${video.width},${video.height}`,
-          audio: `${audio.codec_name},${audio.sample_rate},${audio.channels}`,
-          sampleRate: String(audio.sample_rate),
-          channels: String(audio.channels),
-        })
-      } catch {
-        resolve(null)
-      }
-    })
-  })
+export async function probeStreams(filePath: string, signal?: AbortSignal): Promise<StreamInfo | null> {
+  const args = [
+    '-v', 'error',
+    '-show_entries', 'stream=codec_type,codec_name,width,height,sample_rate,channels',
+    '-of', 'json',
+    filePath,
+  ]
+  const res = await probeExec(args, signal)
+  if (!res || res.code !== 0) return null
+  const { stdout } = res
+  try {
+    const streams = (JSON.parse(stdout).streams ?? []) as Array<Record<string, unknown>>
+    const video = streams.find((s) => s.codec_type === 'video')
+    const audio = streams.find((s) => s.codec_type === 'audio')
+    if (!video || !audio) return null
+    return {
+      video: `${video.codec_name},${video.width},${video.height}`,
+      audio: `${audio.codec_name},${audio.sample_rate},${audio.channels}`,
+      sampleRate: String(audio.sample_rate),
+      channels: String(audio.channels),
+    }
+  } catch {
+    return null
+  }
 }
 
 /** Duration in seconds, or null when ffprobe can't read the file. */
-export function probeDuration(filePath: string): Promise<number | null> {
-  return new Promise((resolve) => {
-    const proc = spawn(resolveFfprobePath(), [
-      '-v', 'error',
-      '-show_entries', 'format=duration',
-      '-of', 'default=noprint_wrappers=1:nokey=1',
-      filePath,
-    ])
-    let stdout = ''
-    proc.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString()
-    })
-    proc.on('error', () => resolve(null))
-    proc.on('close', (code) => {
-      const seconds = Number.parseFloat(stdout.trim())
-      resolve(code === 0 && Number.isFinite(seconds) ? seconds : null)
-    })
-  })
+export async function probeDuration(filePath: string, signal?: AbortSignal): Promise<number | null> {
+  const args = ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath]
+  const res = await probeExec(args, signal)
+  const seconds = Number.parseFloat(res?.stdout.trim() ?? '')
+  return res?.code === 0 && Number.isFinite(seconds) ? seconds : null
 }
 
 /**
@@ -108,37 +177,13 @@ export const CONCURRENT_FFMPEG_FLAGS = [
  * Runs ffmpeg and resolves with its STDERR, where the analysis filters report.
  * `runFfmpeg` throws stderr away on success; here it IS the result.
  */
-export function runFfmpegCapture(args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn(resolveFfmpegPath(), args)
-    let stderr = ''
-    proc.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString()
-    })
-    proc.on('error', (err) => {
-      reject(new Error(`ffmpeg not found or failed to start: ${err.message}`))
-    })
-    proc.on('close', (code) => {
-      if (code === 0) resolve(stderr)
-      else reject(new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-4000)}`))
-    })
-  })
+export async function runFfmpegCapture(args: string[], opts: RunOptions = {}): Promise<string> {
+  const { code, stderr } = await exec(resolveFfmpegPath(), args, opts, FFMPEG_TIMEOUT_MS)
+  if (code !== 0) throw new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-4000)}`)
+  return stderr
 }
 
 /** Runs ffmpeg with the given args; resolves on exit 0, rejects with captured stderr otherwise. */
-export function runFfmpeg(args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn(resolveFfmpegPath(), args)
-    let stderr = ''
-    proc.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString()
-    })
-    proc.on('error', (err) => {
-      reject(new Error(`ffmpeg not found or failed to start: ${err.message}`))
-    })
-    proc.on('close', (code) => {
-      if (code === 0) resolve()
-      else reject(new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-4000)}`))
-    })
-  })
+export async function runFfmpeg(args: string[], opts: RunOptions = {}): Promise<void> {
+  await runFfmpegCapture(args, opts)
 }

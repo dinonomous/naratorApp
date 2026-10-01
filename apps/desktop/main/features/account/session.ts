@@ -5,6 +5,7 @@ import { app } from 'electron'
 import * as settingsRepo from '~/shared/db/repository/appSettings'
 import { openSecret, sealSecret, type StoredSecret } from '~/shared/settings/secrets'
 import { API_URL, AUTH_REQUIRED, OAUTH_CLIENT_ID, WEB_URL } from '~/core/config'
+import log from '~/core/logger'
 import * as oauth from './oauth'
 
 /**
@@ -13,7 +14,8 @@ import * as oauth from './oauth'
  * (not `oauth.ts`) owns everything that touches `app_settings` or electron.
  */
 
-export type AccountState = 'signed_out' | 'signing_in' | 'signed_in' | 'offline' | 'device_limit' | 'not_invited'
+/** `checking`: launched with a stored token that has not been verified yet. Not `signed_out`, or the sign-in screen flashes for everyone already signed in. */
+export type AccountState = 'checking' | 'signed_out' | 'signing_in' | 'signed_in' | 'offline' | 'device_limit' | 'not_invited'
 
 export interface DeviceInfo {
   id: string
@@ -44,6 +46,8 @@ export interface AccountStatus {
 const REFRESH_TOKEN_KEY = 'account.refreshToken'
 const DEVICE_ID_KEY = 'account.deviceId'
 const REFRESH_MARGIN_MS = 2 * 60 * 1000
+// A blackholed network must end in the offline screen, not an endless "checking".
+const REQUEST_TIMEOUT_MS = 15_000
 
 const bus = new EventEmitter()
 
@@ -52,10 +56,12 @@ let accessToken: string | null = null
 let accessTokenExpiresAt = 0
 let refreshing: Promise<string> | null = null
 let loginController: AbortController | null = null
+// The authorize URL of the sign-in in flight, so a closed browser tab can be reopened.
+let loginUrl: string | null = null
 let verifiedThisLaunch = false
 
 let current: Omit<AccountStatus, 'deviceId' | 'refreshTokenEncrypted'> = {
-  state: 'signed_out',
+  state: AUTH_REQUIRED ? 'checking' : 'signed_out',
   email: null,
   name: null,
   image: null,
@@ -98,7 +104,10 @@ function clearStoredRefreshToken(): void {
 }
 
 function setState(patch: Partial<typeof current>): void {
+  const before = current.state
   current = { ...current, ...patch }
+  // The state name and the error, never the email or any token.
+  if (current.state !== before || patch.error) log.info(`[account] ${before} -> ${current.state}${patch.error ? `: ${patch.error}` : ''}`)
   bus.emit('change', getStatus())
 }
 
@@ -117,6 +126,7 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
   const token = await getAccessToken()
   return fetch(`${API_URL}${path}`, {
     ...init,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: { ...(init.headers as Record<string, string> | undefined), authorization: `Bearer ${token}`, 'x-device-id': ensureDeviceId() },
   })
 }
@@ -253,8 +263,10 @@ export async function restoreSession(): Promise<void> {
   try {
     await getAccessToken()
     await registerDeviceAndLoadMe()
-  } catch {
-    // performRefresh/registerDeviceAndLoadMe already set the right state (offline/signed_out).
+  } catch (err) {
+    // performRefresh/registerDeviceAndLoadMe already set the right state (offline/signed_out) in most
+    // paths; whatever they missed must not leave the app on the loading screen.
+    if (current.state === 'checking') setState({ state: 'offline', error: err instanceof Error ? err.message : String(err) })
   }
 }
 
@@ -275,7 +287,10 @@ export async function login(open: (url: string) => void | Promise<void>): Promis
       apiUrl: API_URL,
       webUrl: WEB_URL,
       clientId: OAUTH_CLIENT_ID,
-      open,
+      open: (url) => {
+        loginUrl = url
+        return open(url)
+      },
       signal: loginController.signal,
     })
     storeRefreshToken(tokens.refresh_token)
@@ -287,7 +302,13 @@ export async function login(open: (url: string) => void | Promise<void>): Promis
     setState({ state: 'signed_out', error: err instanceof Error ? err.message : String(err) })
   } finally {
     loginController = null
+    loginUrl = null
   }
+}
+
+/** Opens the in-flight sign-in page again, for someone who closed the browser tab. */
+export async function reopenLogin(open: (url: string) => void | Promise<void>): Promise<void> {
+  if (loginUrl) await open(loginUrl)
 }
 
 export function cancelLogin(): void {

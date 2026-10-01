@@ -62,6 +62,11 @@ export async function upsertCharacterFace(input: {
   /** Provenance for the reference — art drifts across a long series. */
   chapterNumber?: number
   label?: string
+  /**
+   * The `panel_faces.id` this crop came from, so un-tagging that face can take
+   * the reference back out — see `cast_member_refs.sourceFaceId`.
+   */
+  sourceFaceId?: number
 }): Promise<CastMember> {
   const { bbox } = input
   const cropPath = tmpFile('.jpg')
@@ -106,6 +111,7 @@ export async function upsertCharacterFace(input: {
     member = castRepo.updateCastMember(member.id, {
       centroid: null,
       centroidMean: null,
+      centroidScale: null,
       embeddingModel: null,
     })!
   } else {
@@ -122,6 +128,7 @@ export async function upsertCharacterFace(input: {
     assetId: asset.id,
     label: input.label ?? 'face',
     chapterNumber: input.chapterNumber ?? input.firstSeenChapter ?? 0,
+    sourceFaceId: input.sourceFaceId,
   })
 
   // Best-effort: the ONNX encoder is a large local file that isn't in the repo,

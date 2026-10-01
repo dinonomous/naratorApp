@@ -50,7 +50,12 @@ const LOGIN_TIMEOUT_MS = 5 * 60 * 1000
 async function postForm(url: string, body: URLSearchParams): Promise<unknown> {
   let res: Response
   try {
-    res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body })
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+      signal: AbortSignal.timeout(15_000),
+    })
   } catch (err) {
     throw new OAuthError('network', `Can't reach ${url}: ${err instanceof Error ? err.message : String(err)}`)
   }

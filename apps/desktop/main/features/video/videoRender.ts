@@ -1,8 +1,7 @@
 import fsp from 'fs/promises'
-import path from 'path'
 import { videoEncodeSettings } from '~/core/config'
 import { tmpFile } from '~/shared/storage'
-import { CONCURRENT_FFMPEG_FLAGS, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
+import { CONCURRENT_FFMPEG_FLAGS, runFfmpeg } from '~/shared/media/ffmpeg'
 import type { RawImage } from '~/shared/media/rawImage'
 import { FPS, OUT_H, OUT_W } from './kenBurnsGeometry'
 import { sceneExpr, transitionFilter, type SceneSpec } from './scene'
@@ -44,6 +43,7 @@ export interface PanelClipSpec {
   audioFadeInS: number
   audioFadeOutS: number
   outputPath: string
+  signal?: AbortSignal
 }
 
 /** Renders one panel clip to `spec.outputPath` via a single ffmpeg invocation. */
@@ -117,7 +117,7 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
       spec.outputPath,
     )
 
-    await runFfmpeg(args)
+    await runFfmpeg(args, { signal: spec.signal })
   } finally {
     await fsp.rm(bgPath, { force: true })
     await fsp.rm(fgPath, { force: true })
@@ -139,6 +139,7 @@ export async function mixAudioLayers(
   layerPaths: string[],
   filterGraph: string,
   outputPath: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   await runFfmpeg([
     '-y',
@@ -165,7 +166,7 @@ export async function mixAudioLayers(
     '-movflags',
     '+faststart',
     outputPath,
-  ])
+  ], { signal })
 }
 
 /**
@@ -220,247 +221,4 @@ export async function renderEndCredits(
     'aac',
     outputPath,
   ])
-}
-
-/** True when every input shares one video codec/geometry — required to stream-copy video. */
-async function sameVideoParams(filePaths: string[]): Promise<boolean> {
-  const infos = await Promise.all(filePaths.map(probeStreams))
-  if (infos.some((i) => i === null)) return false
-  return new Set(infos.map((i) => i!.video)).size === 1
-}
-
-/**
- * Makes a set of chapter videos demuxer-compatible by fixing ONLY their audio.
- *
- * The demuxer is ~14x faster than the filter graph because it never touches the
- * video, but it applies the first input's stream parameters to every packet, so
- * it needs uniform inputs. When the mismatch is audio-only — the normal case,
- * since chapters share a render pipeline but their audio follows whatever the
- * source used (Kokoro mono 24kHz vs a stereo 44.1kHz outro) — re-encoding the
- * whole set is enormous overkill: `-c:v copy` repairs the audio in seconds and
- * leaves every video frame bit-identical.
- *
- * Converts the MINORITY to match the majority, so a run of 14 mono chapters
- * next to 3 stereo ones rewrites 3 files, not 14. The final concat re-encodes
- * audio to 44.1k stereo anyway, so the intermediate target only has to be
- * internally consistent, not the shipping format.
- *
- * Returns the original array unchanged when nothing needs doing (so callers can
- * compare by identity), plus any temp files for the caller to delete.
- */
-async function alignAudioForConcat(
-  filePaths: string[],
-): Promise<{ paths: string[]; temps: string[] }> {
-  const infos = await Promise.all(filePaths.map(probeStreams))
-  // Unreadable, or the video itself differs — neither is repairable by
-  // re-encoding audio, so leave it to the caller's filter-path fallback.
-  if (infos.some((i) => i === null)) return { paths: filePaths, temps: [] }
-  const known = infos as NonNullable<(typeof infos)[number]>[]
-  if (new Set(known.map((i) => i.video)).size !== 1) return { paths: filePaths, temps: [] }
-  if (new Set(known.map((i) => i.audio)).size === 1) return { paths: filePaths, temps: [] }
-
-  const counts = new Map<string, number>()
-  for (const info of known) counts.set(info.audio, (counts.get(info.audio) ?? 0) + 1)
-  const target = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
-  const targetInfo = known.find((i) => i.audio === target)!
-  const recodes = known.filter((i) => i.audio !== target).length
-
-  console.info(
-    `[videoRender] aligning audio on ${recodes}/${filePaths.length} chapter video(s) to ` +
-      `${targetInfo.sampleRate}Hz/${targetInfo.channels}ch (video stream-copied), then fast concat.`,
-  )
-
-  const paths: string[] = []
-  const temps: string[] = []
-  for (let i = 0; i < filePaths.length; i++) {
-    if (known[i].audio === target) {
-      paths.push(filePaths[i])
-      continue
-    }
-    const fixed = tmpFile('.mp4')
-    await runFfmpeg([
-      '-y', '-hide_banner', '-v', 'error',
-      '-i', filePaths[i],
-      '-c:v', 'copy', // the whole point: not one video frame is re-encoded
-      '-c:a', 'aac', '-b:a', '192k',
-      '-ar', targetInfo.sampleRate,
-      '-ac', targetInfo.channels,
-      '-movflags', '+faststart',
-      fixed,
-    ])
-    paths.push(fixed)
-    temps.push(fixed)
-  }
-  return { paths, temps }
-}
-
-/** Shared by `ffmpegConcat`/`rebuildFullRecapVideo` — the concat demuxer's `file '...'` list format. */
-async function writeConcatList(paths: string[]): Promise<string> {
-  const listPath = tmpFile('.ffconcat.txt')
-  const listContent = paths.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n') + '\n'
-  await fsp.writeFile(listPath, listContent, 'utf-8')
-  return listPath
-}
-
-/** copy-concat first, re-encode fallback on failure. */
-export async function ffmpegConcat(tempPaths: string[], outputPath: string): Promise<void> {
-  if (tempPaths.length === 1) {
-    await fsp.copyFile(tempPaths[0], outputPath)
-    return
-  }
-
-  const listPath = await writeConcatList(tempPaths)
-
-  try {
-    try {
-      await runFfmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', outputPath])
-      return
-    } catch {
-      const { preset, crf } = videoEncodeSettings()
-      await runFfmpeg([
-        '-y',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        listPath,
-        '-c:v',
-        'libx264',
-        '-preset',
-        preset,
-        '-crf',
-        String(crf),
-        '-c:a',
-        'aac',
-        '-threads',
-        '0',
-        outputPath,
-      ])
-    }
-  } finally {
-    await fsp.rm(listPath, { force: true })
-  }
-}
-
-/**
- * Has a fast path on top of the plain concat. The hazard here is AUDIO:
- * stream-copying AAC across segment boundaries
- * produces malformed audio (encoder-priming samples that don't splice at the
- * packet level) that YouTube rejects. That's a property of copying compressed
- * AAC packets across a splice, not of the video stream, and it's fixed by
- * decoding+re-encoding audio through the splice — copying video alongside
- * that fix is unaffected, since H.264 access units concatenate cleanly at a
- * keyframe boundary (which every clip this app renders starts with, being
- * each its own independent `runFfmpeg` invocation).
- *
- * So: try `-c:v copy -c:a aac` via the concat DEMUXER first — full audio
- * re-encode (fixing the real bug), but the video stream is repackaged, not
- * recompressed, which skips the expensive part entirely. Verified against
- * three real 60s/1080p clips at this app's actual encode settings: 14x
- * faster (2.3s vs 31.8s), byte-identical output duration, zero silencedetect
- * gaps at either splice point, keyframes landing exactly on both boundaries.
- * Falls back to the original filter-based full re-encode on any failure —
- * same resilience shape as `ffmpegConcat`'s copy-then-reencode fallback —
- * so a future clip that genuinely doesn't match (different resolution,
- * codec) still produces a correct file, just not the fast way.
- */
-export async function rebuildFullRecapVideo(chapterVideoPaths: string[], outputPath: string): Promise<void> {
-  if (chapterVideoPaths.length === 1) {
-    await fsp.copyFile(chapterVideoPaths[0], outputPath)
-    return
-  }
-
-  // Get the inputs into a state the demuxer can actually read, instead of
-  // discovering it can't and re-encoding everything (see alignAudioForConcat).
-  const { paths: concatPaths, temps } = await alignAudioForConcat(chapterVideoPaths)
-  const listPath = await writeConcatList(concatPaths)
-  try {
-    if (concatPaths !== chapterVideoPaths || (await sameVideoParams(chapterVideoPaths))) {
-      await runFfmpeg([
-        '-y',
-        '-hide_banner',
-        '-v',
-        'error',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        listPath,
-        '-c:v',
-        'copy',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        '-ar',
-        '44100',
-        '-ac',
-        '2',
-        '-movflags',
-        '+faststart',
-        outputPath,
-      ])
-      return
-    }
-    console.info(
-      '[videoRender] chapter videos differ in VIDEO format — the filter path is the only ' +
-        'option here (full re-encode). This is expected, not an error.',
-    )
-
-    const inputs = chapterVideoPaths.flatMap((p) => ['-i', p])
-    const n = chapterVideoPaths.length
-    // Chapters render at whatever sample rate/channel layout their audio source used
-    // (Kokoro TTS is mono 24kHz; a chapter with an end-credits/outro segment carries
-    // its uploaded loop video's own stereo 44.1kHz track). The concat FILTER (unlike
-    // the demuxer path above) decodes every input itself, and its auto-inserted
-    // resampler cannot reliably renegotiate mono<->stereo / 24k<->44.1k mid-graph —
-    // that failure is what corrupts the AAC encoder output. Normalizing each audio
-    // input to the final output format before concat avoids the renegotiation entirely.
-    const audioNorm = Array.from(
-      { length: n },
-      (_, i) => `[${i}:a:0]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`,
-    ).join(';')
-    const concatSrc = Array.from({ length: n }, (_, i) => `[${i}:v:0][a${i}]`).join('')
-    const filtergraph = `${audioNorm};${concatSrc}concat=n=${n}:v=1:a=1[v][a]`
-
-    await runFfmpeg([
-      '-y',
-      '-hide_banner',
-      '-v',
-      'error',
-      ...inputs,
-      '-filter_complex',
-      filtergraph,
-      '-map',
-      '[v]',
-      '-map',
-      '[a]',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'veryfast',
-      '-crf',
-      '20',
-      '-pix_fmt',
-      'yuv420p',
-      '-r',
-      '24',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '192k',
-      '-ar',
-      '44100',
-      '-ac',
-      '2',
-      '-movflags',
-      '+faststart',
-      outputPath,
-    ])
-  } finally {
-    await fsp.rm(listPath, { force: true })
-    await Promise.all(temps.map((p) => fsp.rm(p, { force: true }).catch(() => {})))
-  }
 }

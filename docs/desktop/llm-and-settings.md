@@ -56,7 +56,7 @@ Keys go **in** through `settings.setApiKey` and never come back out: `settingsFo
 
 ### `getApiKey` and the account gate
 
-`getApiKey(provider)` calls `accountGate()` first. `background.ts` injects `requireAccountForPaidCall` via `setAccountGate` (`shared/` cannot import `features/account`). Because every paid call reads a key, this one line gates every paid path (LangChain models, thumbnail image, Sarvam TTS, even the Gemini model-list fetch). Details of what the gate allows are in [Account and telemetry](account-and-telemetry.md).
+`getApiKey(provider)` calls `accountGate()` first. `main.ts` injects `requireAccountForPaidCall` via `setAccountGate` (`shared/` cannot import `features/account`). Because every paid call reads a key, this one line gates every paid path (LangChain models, thumbnail image, Sarvam TTS, even the Gemini model-list fetch). Details of what the gate allows are in [Account and telemetry](account-and-telemetry.md).
 
 ## `LLMService`
 

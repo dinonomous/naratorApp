@@ -557,6 +557,67 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   assert.deepEqual(faceGroupsRepo.listByChapter(1), [], 'chapter delete clears its groups')
 }
 
+// ── re-identifying a chapter keeps what people decided ─────────────────────
+// castId re-runs on a grown gallery. It used to delete and re-insert every face
+// and every group, so each run gave faces new ids and re-clustered faces a
+// person had marked as scenery — paid for again by castResolve — and put back
+// names a person had removed. These pin the three halves of the fix.
+{
+  sqlite.exec(`
+    INSERT INTO scenes (id,chapter_id,scene_index) VALUES (3,3,1);
+    INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (30,3,3,1),(31,3,3,2);
+    INSERT INTO panel_faces (id,panel_id,x1,y1,x2,y2,name) VALUES
+      (30,30,0,0,1,1,NULL),(31,30,0,0,1,1,NULL),(32,31,0,0,1,1,NULL),(33,31,0,0,1,1,NULL);
+  `)
+  const meta = { simThreshold: 0.45, embeddingModel: 'clip-test' }
+  const groupOf = (faceId: number) => facesRepo.getById(faceId)!.groupId!
+
+  faceGroupsRepo.replaceForChapter(3, [[30, 31], [32], [33]], meta)
+  const scenery = groupOf(30)
+  const decidedNamed = groupOf(32)
+  const pending = groupOf(33)
+  faceGroupsRepo.markIgnored(scenery, 'human')
+  faceGroupsRepo.resolveAsNamed(decidedNamed, 1, 'human')
+
+  // A re-run regroups only the faces nobody has decided about.
+  faceGroupsRepo.replaceForChapter(3, [[33]], meta)
+  assert.equal(faceGroupsRepo.getGroup(scenery)?.status, 'ignored', 'an ignored group survives a re-run')
+  assert.deepEqual(
+    faceGroupsRepo.listFaces(scenery).map((f) => f.id).sort(),
+    [30, 31],
+    'and keeps its faces, so they are not re-clustered as unresolved',
+  )
+  assert.equal(faceGroupsRepo.getGroup(decidedNamed)?.resolvedBy, 'human', 'a named group keeps its provenance')
+  assert.equal(faceGroupsRepo.getGroup(pending), undefined, 'the undecided group IS replaced')
+  assert.notEqual(groupOf(33), pending, 'its face now sits in the new group')
+
+  // A decided group whose faces were re-detected away is not left behind empty.
+  sqlite.exec(`DELETE FROM panel_faces WHERE id = 32`)
+  faceGroupsRepo.replaceForChapter(3, [[33]], meta)
+  assert.equal(faceGroupsRepo.getGroup(decidedNamed), undefined, 'an emptied decided group is dropped')
+  assert.equal(faceGroupsRepo.getGroup(scenery)?.status, 'ignored', 'an occupied one still is not')
+
+  // Re-identification writes onto the SAME row: the id, and the group keyed on
+  // it, survive a new verdict.
+  const group33 = groupOf(33)
+  facesRepo.updateVerdicts([{ id: 33, name: 'Rose', best: 'Rose', gap: 0.4 }])
+  const after = facesRepo.getById(33)!
+  assert.equal(after.name, 'Rose')
+  assert.equal(after.gap, 0.4)
+  assert.equal(after.groupId, group33, 'group membership is untouched by a verdict')
+
+  // A rejection clears the name and remembers it, case-insensitively.
+  facesRepo.rejectName(33, 'Rose')
+  const rejected = facesRepo.getById(33)!
+  assert.equal(rejected.name, null)
+  assert.ok(facesRepo.isRejected(rejected, 'rose'), 'the removed name is remembered')
+  assert.ok(!facesRepo.isRejected(rejected, 'Kaito'), 'other names are still open')
+  assert.ok(!facesRepo.isRejected(facesRepo.getById(30)!, 'Rose'), 'a face nobody corrected rejects nothing')
+
+  faceGroupsRepo.deleteForChapter(3)
+  assert.deepEqual(faceGroupsRepo.listByChapter(3), [], 'chapter delete still clears DECIDED groups too')
+}
+
 // Latest job per (entity, type) across entities: newest row wins, entities stay apart.
 {
   const a = jobsRepo.createJob({ type: 'vision', entityType: 'chapter', entityId: '7001' })

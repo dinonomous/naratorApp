@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { reportError } from '@/lib/report'
 import {
   ArrowLeftRight,
   ArrowUpDown,
@@ -72,7 +73,10 @@ function EffectPreviewCanvas({ clip, playhead }: { clip: MonitorClip | null; pla
         setLoading(false)
         setTick((n) => n + 1)
       })
-      .catch(() => setLoading(false))
+      .catch((err) => {
+        reportError('Could not load the panel image for the preview', err)
+        setLoading(false)
+      })
     return () => {
       cancelled = true
     }
@@ -202,7 +206,7 @@ export function EffectsDialog({
   // switching cards always shows the effect from its start.
   useEffect(() => {
     seek(0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seek is re-created whenever the clips change; depending on it would rewind a playing preview
   }, [previewEffect, previewPlanned?.panelId])
 
   // Re-open clean each time, rather than remembering the last session's pool.

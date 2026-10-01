@@ -5,6 +5,8 @@ import {
   Rectangle,
 } from 'electron'
 import Store from 'electron-store'
+import path from 'path'
+import log from './logger'
 
 interface WindowState {
   x?: number
@@ -87,24 +89,39 @@ export const createWindow = (
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      // electron-trpc's preload bridge needs a non-sandboxed preload. The
-      // renderer stays isolated (contextIsolation) and without Node access.
-      sandbox: false,
+      // The preload is bundled down to `require('electron')` alone (electron-trpc
+      // included), so it runs sandboxed. Never import a Node builtin into main/preload.ts:
+      // nextron keeps builtins external, and a sandboxed preload cannot load them.
+      sandbox: true,
       ...options.webPreferences,
     },
   })
 
   win.on('close', saveState)
 
+  // Beta audit trail: what the page itself reports (a packaged build has no DevTools console), and the
+  // ways a window dies without any code of ours running.
+  const wc = win.webContents
+  wc.on('console-message', ({ level, message, lineNumber, sourceId }) => {
+    if (level !== 'error' && level !== 'warning') return
+    log[level === 'error' ? 'error' : 'warn'](`[renderer console] ${message.slice(0, 2000)} (${path.basename(sourceId)}:${lineNumber})`)
+  })
+  wc.on('render-process-gone', (_e, d) => log.error(`[window] renderer process gone: ${d.reason} (exit ${d.exitCode})`))
+  wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+    if (isMainFrame && code !== -3) log.error(`[window] page failed to load: ${desc} (${code}) ${url}`) // -3 = aborted by a newer navigation
+  })
+  win.on('unresponsive', () => log.warn('[window] unresponsive'))
+  win.on('responsive', () => log.info('[window] responsive again'))
+
   // The preload hands every page in this window the whole tRPC surface (delete
   // files, import any path, open folders). So nothing but the app may load here:
   // no popups — a child window inherits the preload — and no navigation off
   // the app's own origin. In-app routing is pushState and never fires this.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (event, url) => {
+  win.webContents.on('will-navigate', (event) => {
     // Not `.origin`: it is "null" for every custom scheme, so app:// (the packaged
     // build) would compare equal to file:// or any other non-http URL.
-    const to = new URL(url)
+    const to = new URL(event.url)
     const from = new URL(win.webContents.getURL())
     if (to.protocol !== from.protocol || to.host !== from.host) event.preventDefault()
   })

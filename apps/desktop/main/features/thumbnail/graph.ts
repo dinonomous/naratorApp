@@ -6,6 +6,7 @@ import {
   buildImagePromptInstructions,
   buildShortlistPrompt,
   HookPickSchema,
+  imagePromptWithDirection,
   ShortlistSchema,
   spread,
   windows,
@@ -144,7 +145,7 @@ type State = typeof ThumbnailState.State
 type Update = Partial<State>
 
 function checkAborted(deps: ThumbnailDeps): void {
-  if (deps.signal?.aborted) throw new Error('cancelled')
+  deps.signal?.throwIfAborted()
 }
 
 const chapterList = (chapters: SpanChapter[]) => chapters.map((c) => c.chapterNumber).join(',')
@@ -351,7 +352,11 @@ async function renderNode(state: State, deps: ThumbnailDeps, opts: ThumbnailGrap
   // Said BEFORE the call: it is the longest step (~2 min observed), and it
   // used to be silent, so the run looked hung right where it was busiest.
   note(deps, 'render', `Painting with ${deps.imageModel ?? 'the image model'} — this usually takes 1–2 minutes`)
-  const bytes = await deps.renderImage(state.prompt, opts.sendReferences ? state.refDataUrls : undefined)
+  // The writer was given the direction too, but it writes its own prose and can
+  // compress the creator's ask out of it. This is the copy the image model reads.
+  const prompt = imagePromptWithDirection(state.prompt, state.userPrompt)
+  if (prompt !== state.prompt) note(deps, 'render', 'Your direction is attached to the image request verbatim')
+  const bytes = await deps.renderImage(prompt, opts.sendReferences ? state.refDataUrls : undefined)
   note(deps, 'render', 'Image ready', { headline: true })
   return { bytes }
 }

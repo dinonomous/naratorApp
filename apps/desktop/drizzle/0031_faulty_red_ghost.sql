@@ -1,0 +1,1 @@
+ALTER TABLE `chapter_ranges` ADD `outro_prompt` text DEFAULT '' NOT NULL;

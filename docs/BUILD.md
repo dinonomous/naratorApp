@@ -1,19 +1,32 @@
 # Building the desktop app
 
-`.github/workflows/build.yml` produces unsigned macOS and Windows builds.
-Run it from the Actions tab ("Build desktop app" → Run workflow), or push a `v*`
-tag. Artifacts land on the run page: `narator-mac` (`.dmg`) and
-`narator-windows` (`.exe`).
+`.github/workflows/build.yml` builds unsigned macOS (Apple Silicon) and Windows x64 installers, boots each one with
+`--smoke`, and publishes them to the R2 release feed.
+- A `v*` tag publishes to `stable`.
+- A manual run ("Build desktop app" → Run workflow) publishes to nothing, `test` or `stable`, as chosen.
+- Artifacts also land on the run page: `narator-mac` (`.dmg`, `.zip`) and `narator-windows` (`.exe`), plus
+  blockmaps and `latest*.yml`.
 
-There is no signing, no auto-update, and no Releases integration. That is
-deliberate — see "What this build does not do".
+The release steps and the rules (versions only go up; `MIN_APP_VERSION` follows a published build) are in
+[INFRA.md "Releasing the desktop app"](INFRA.md#releasing-the-desktop-app).
+
+## Checking a build locally
+
+`pnpm -C apps/desktop smoke` builds the unpacked app for this OS and boots it with `--smoke`
+(`main/core/smoke.ts`). It checks that the startup had no error, that the migrations applied, that the media server
+answers, that sharp and onnxruntime load, that the worker files are present, and that the renderer mounted with no
+console errors. It prints one JSON line and exits 0 or 1.
+- It uses a throwaway userData, so it never touches a real `app.db`.
+- CI runs the same script (`tools/scripts/smoke.mjs`) on every release build, and a Linux smoke
+  (`desktop-smoke.yml`) runs on changes to dependencies, the builder config or startup code.
+- **Stop `pnpm dev` first.** Dev writes its own dev-mode `app/main.js`, which the packager would pick up.
 
 ## Why each platform builds on its own runner
 
-`better-sqlite3`, `sharp` and `onnxruntime-node` are native. `postinstall` runs
-`electron-rebuild` against Electron's ABI on whatever machine it runs on, so a
-macOS `.dmg` can only be produced on a macOS runner. Nothing here
-cross-compiles; that is what the matrix is for.
+`better-sqlite3`, `sharp` and `onnxruntime-node` are native. They are N-API
+prebuilds, so nothing is rebuilt for Electron, but install picks each package's
+binary for the OS it runs on, so a macOS `.dmg` can only be produced on a macOS
+runner. Nothing here cross-compiles; that is what the matrix is for.
 
 ## Things that will bite
 
@@ -77,8 +90,8 @@ Intel Mac; that needs `macos-13` in the matrix, or a universal build.
 Unsigned, so Windows shows "Windows protected your PC" → More info → Run anyway.
 Expected, not a build failure.
 
-## What this build does not do
+## What this build does not do (yet)
 
-Auto-update, code signing, notarization, Releases, Linux targets, and a
-universal macOS binary. Each is a real piece of work with its own credentials;
-none is needed to get a runnable app onto a machine.
+- **Code signing and notarization** (plan 02 R7). Until then, macOS updates by download and Windows shows
+  SmartScreen once.
+- **Intel Macs and Linux.** Linux builds exist for local testing and the CI smoke only.

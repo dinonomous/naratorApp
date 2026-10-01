@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { reportError } from '@/lib/report'
 import { getTrpc } from '@/lib/trpc'
 
 // One fetch per series per session: the source's cover doesn't change while
@@ -30,7 +31,10 @@ export function useSourceCover(
       entry = getTrpc()
         .scrapers.getSeries.query({ sourceId, externalId })
         .then((d) => d.coverUrl || null)
-        .catch(() => null)
+        .catch((err) => {
+          reportError('Could not fetch a series cover', err, { toast: false })
+          return null
+        })
       covers.set(slug, entry)
     }
     let live = true

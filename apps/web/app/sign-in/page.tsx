@@ -1,9 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { authClient } from "@/lib/auth-client";
+import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -84,25 +86,30 @@ export default function SignIn() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center px-4">
-      <div className="w-full max-w-sm space-y-6">
-        <h1 className="text-center font-serif text-2xl font-medium text-foreground">Sign in</h1>
+    <AuthShell
+      title="Sign in"
+      accent={step === "email" ? "to Narrator." : "Check your inbox."}
+      caption={
+        step === "email"
+          ? "Beta testers only past this point. The narrator will pretend not to be watching."
+          : "Six digits are dispatched. Somewhere, an inbox trembles."
+      }
+    >
+      <div className="space-y-5">
+        {step === "email" && (
+          <>
+            <Button type="button" variant="outline" className={`${FIELD} gap-2.5 font-bold`} disabled={busy || !captchaToken} onClick={continueWithGoogle}>
+              <GoogleMark />
+              Continue with Google
+            </Button>
 
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full"
-          disabled={busy || !captchaToken}
-          onClick={continueWithGoogle}
-        >
-          Continue with Google
-        </Button>
-
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <div className="h-px flex-1 bg-border" />
-          or
-          <div className="h-px flex-1 bg-border" />
-        </div>
+            <div className="flex items-center gap-3 text-xs text-faint">
+              <div className="h-px flex-1 bg-border" />
+              or
+              <div className="h-px flex-1 bg-border" />
+            </div>
+          </>
+        )}
 
         {step === "email" ? (
           <form className="space-y-3" onSubmit={sendCode}>
@@ -113,38 +120,55 @@ export default function SignIn() {
               id="email"
               type="email"
               required
+              autoComplete="email"
               placeholder="you@example.com"
+              className={`${FIELD} px-4 text-base`}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-            <Button type="submit" className="w-full" disabled={busy || !captchaToken}>
+            <Button type="submit" className={PRIMARY} disabled={busy || !captchaToken}>
               Send code
             </Button>
           </form>
         ) : (
           <form className="space-y-3" onSubmit={verifyCode}>
-            <p className="text-sm text-muted-foreground">Enter the 6-digit code we sent to {email}.</p>
+            <p className="text-sm text-muted-foreground">
+              We sent a 6-digit code to <span className="font-semibold text-foreground">{email}</span>. It expires in 5 minutes.
+            </p>
             <label htmlFor="otp" className="sr-only">
               Code
             </label>
             <Input
               id="otp"
               inputMode="numeric"
+              autoComplete="one-time-code"
               pattern="[0-9]{6}"
               maxLength={6}
               required
               placeholder="123456"
+              className={`${FIELD} px-4 text-center font-mono text-2xl tracking-[0.4em]`}
               value={otp}
               onChange={(e) => setOtp(e.target.value)}
             />
-            <Button type="submit" className="w-full" disabled={busy || !captchaToken}>
+            <Button type="submit" className={PRIMARY} disabled={busy || !captchaToken}>
               Verify
             </Button>
+            <button
+              type="button"
+              className="w-full text-center text-sm font-semibold text-muted-foreground underline underline-offset-4 hover:text-foreground"
+              onClick={() => {
+                setStep("email");
+                setOtp("");
+                setError(null);
+              }}
+            >
+              Use a different email
+            </button>
           </form>
         )}
 
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm font-semibold text-destructive">
             {error}
           </p>
         )}
@@ -156,7 +180,29 @@ export default function SignIn() {
           onExpire={() => setCaptchaToken(null)}
           options={{ size: "flexible" }}
         />
+
+        <p className="text-center text-sm text-muted-foreground">
+          No invite yet?{" "}
+          <Link href="/beta" className="font-bold text-foreground underline underline-offset-4">
+            Join the beta
+          </Link>
+        </p>
       </div>
-    </main>
+    </AuthShell>
+  );
+}
+
+const FIELD = "h-12 w-full rounded-xl border-input text-[15px]";
+const PRIMARY =
+  "h-12 w-full border-[1.5px] border-[#141414] bg-brand text-[15px] font-extrabold text-white shadow-[3px_3px_0_#141414] transition hover:-translate-x-px hover:-translate-y-px hover:bg-brand hover:shadow-[4px_4px_0_#141414]";
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="!size-[18px]" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z" />
+      <path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z" />
+      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z" />
+    </svg>
   );
 }

@@ -1,0 +1,78 @@
+{
+  "summary": {
+    "chapter": "mafia-nanny-ch37-witness",
+    "label": "mimo-v2.6-pro",
+    "model": "xiaomi/mimo-v2.6-pro",
+    "thinking": "off",
+    "samplingUsed": {
+      "temperature": 0.87,
+      "topK": 65,
+      "topP": 0.95
+    },
+    "notes": [],
+    "batchesRun": 4,
+    "failed": 0,
+    "words": 1471,
+    "wordBudget": 897,
+    "inputTokens": 45177,
+    "cachedTokens": 22528,
+    "outputTokens": 1884,
+    "reasoningTokens": 0,
+    "billedUsd": 0.01157,
+    "seconds": 56.5
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 456,
+      "sec": 17.2,
+      "inputTokens": 11351,
+      "cachedTokens": 4096,
+      "outputTokens": 565,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0036622206,
+      "servedBy": null
+    },
+    {
+      "batch": 2,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 405,
+      "sec": 13.8,
+      "inputTokens": 11694,
+      "cachedTokens": 6144,
+      "outputTokens": 525,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0028931184,
+      "servedBy": null
+    },
+    {
+      "batch": 3,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 499,
+      "sec": 17.9,
+      "inputTokens": 11976,
+      "cachedTokens": 6144,
+      "outputTokens": 652,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0031262784,
+      "servedBy": null
+    },
+    {
+      "batch": 4,
+      "panels": 9,
+      "wordBudget": 117,
+      "words": 111,
+      "sec": 7.6,
+      "inputTokens": 10156,
+      "cachedTokens": 6144,
+      "outputTokens": 142,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0018908784,
+      "servedBy": null
+    }
+  ]
+}

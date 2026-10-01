@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { EventEmitter } from 'events'
 import fsp from 'fs/promises'
 import { thumbnailConfig } from '~/core/config'
@@ -9,6 +10,7 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
+import { resolvePath } from '~/shared/storage'
 import { LLMService } from '~/shared/llm/llmService'
 import { withUsageScope } from '~/shared/llm/usageTracker'
 import { getApiKey, getModelChoice } from '~/shared/settings'
@@ -16,8 +18,8 @@ import log from '~/core/logger'
 import { panelCropFile } from '~/shared/media/panelImage'
 import { createThumbnailGraph, type SpanChapter, type ThumbnailGraphResult } from './graph'
 import { generateImage } from './openrouterImage'
-import { parsePanelRef, type ChapterSummaryText, type ThumbnailPanelFacts } from './prompts'
-import type { ThumbnailEvent } from './steps'
+import { buildImageEditPrompt, parsePanelRef, type ChapterSummaryText, type ThumbnailPanelFacts } from './prompts'
+import type { ThumbnailEvent, ThumbnailProgress } from './steps'
 import type { Panel } from '~/shared/db/schema'
 
 /**
@@ -197,6 +199,71 @@ async function renderThumbnail(input: GenerateThumbnailInput): Promise<GenerateT
   )
 
   return graph.run({ seriesSlug, chapters, titleText, userPrompt: input.userPrompt ?? '' })
+}
+
+/**
+ * The base image for an edit, as a data URL.
+ *
+ * Not `encodePanelImage`: that exists to make a tall webtoon strip cheap for a
+ * vision model and returns a 768px JPEG. Here the image IS the thing being
+ * edited, so it goes up as a PNG at the size the output will be — a re-encoded
+ * thumbnail of a thumbnail loses a generation of detail every pass.
+ */
+async function encodeBaseImage(assetId: string): Promise<string> {
+  const path = resolvePath(assetId)
+  if (!path) throw new Error('That image is no longer on disk.')
+  const png = await sharp(path)
+    .resize(thumbnailConfig.width, thumbnailConfig.height, { fit: 'cover' })
+    .png()
+    .toBuffer()
+  return `data:image/png;base64,${png.toString('base64')}`
+}
+
+export interface EditThumbnailInput {
+  /** Booked to this series, like a generate. */
+  seriesSlug: string
+  /** The image to change — the asset the card is showing, uploaded or generated. */
+  baseAssetId: string
+  instruction: string
+  /** Streams under the same key a generate uses, as a `render` step only. */
+  progressKey?: string
+  signal?: AbortSignal
+}
+
+/**
+ * Changes an image the creator already has, instead of generating a new one.
+ *
+ * One paid call and no graph: an upload the user wants altered has no hook to
+ * pick and no reference panels to cut — they said what they want, and the base
+ * image already carries the characters. It reports as the `render` step alone,
+ * so the same progress view serves both paths.
+ */
+export function editThumbnailImage(input: EditThumbnailInput): Promise<Buffer> {
+  return withUsageScope({ seriesSlug: input.seriesSlug, stage: 'thumbnail' }, () => runEdit(input))
+}
+
+async function runEdit(input: EditThumbnailInput): Promise<Buffer> {
+  const { progressKey } = input
+  const report = (progress: ThumbnailProgress) => {
+    if (progressKey) progressBus.emit('event', { ...progress, key: progressKey, at: Date.now() } satisfies ThumbnailEvent)
+  }
+  // Resolved before the base image is read, so a missing key fails instantly.
+  const model = getModelChoice('thumbnailImage').model
+  getApiKey('openrouter')
+  const prompt = buildImageEditPrompt(input.instruction)
+
+  report({ step: 'render', kind: 'start', text: '' })
+  try {
+    const base = await encodeBaseImage(input.baseAssetId)
+    report({ step: 'render', kind: 'note', text: `Editing with ${model} — this usually takes 1–2 minutes` })
+    const bytes = await generateImage(prompt, { references: [base], signal: input.signal })
+    report({ step: 'render', kind: 'note', text: 'Image ready', headline: true })
+    report({ step: 'render', kind: 'done', text: '' })
+    return bytes
+  } catch (err) {
+    report({ step: 'render', kind: 'failed', text: err instanceof Error ? err.message : String(err) })
+    throw err
+  }
 }
 
 /** Newest chapter of a series that actually has panels — the series card's span. */

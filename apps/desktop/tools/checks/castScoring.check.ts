@@ -16,6 +16,15 @@ import {
   EXISTING_MIN_SCORE,
   NEW_MAX_SCORE,
   matchAgainstGallery,
+  matchCentred,
+  centroidWithScale,
+  leaningRefs,
+  knnVote,
+  KNN_MIN_SHARE,
+  type PoolFace,
+  centreVector,
+  meanVector,
+  cosineSim,
   triageFace,
   l2Normalize,
   admissibleRefs,
@@ -207,6 +216,207 @@ console.log('castScoring.check.ts OK')
     3,
     'with no rivals every face with a vector is admitted',
   )
+}
+
+// --- per-member score scale (cast_members.centroidScale) -------------------
+//
+// THE bug this feature had. Renormalizing a member's reference mean divides by
+// its own length, and that length is sqrt((1 + (k-1)·rho)/k) — reference COUNT
+// and spread, nothing about the face. So `cos(q, centroid)` is denominated in a
+// different unit for every member, and both the ranking and the runner-up gap
+// compare numbers that are not comparable.
+//
+// Measured on the live gallery: a perfect self-match was worth 0.865 to a
+// 2-reference member and 0.458 to a 23-reference one. The 23-reference
+// character ranked first on her own faces and abstained anyway; the
+// 2-reference one claimed strangers. Delete the `/ e.scale` in `matchCentred`
+// and this block fails.
+{
+  const dim = 64
+  const zero = new Float32Array(dim)
+  const basis = (i: number): Float32Array => {
+    const v = new Float32Array(dim)
+    v[i] = 1
+    return v
+  }
+  /** Weighted blend of two vectors, renormalized. */
+  const mixed = (a: Float32Array, b: Float32Array, weight: number): Float32Array => {
+    const out = new Float32Array(a.length)
+    for (let i = 0; i < a.length; i++) out[i] = a[i] + b[i] * weight
+    return l2Normalize(out)
+  }
+
+  // VARIED: eight references spread around one direction — a character enrolled
+  // from many angles, which is the GOOD gallery. TIGHT: two near-identical
+  // crops of a single shot, which is the thin one.
+  const varied = Array.from({ length: 8 }, (_, i) => mixed(basis(0), basis(4 + i), 1.5))
+  const tightDir = mixed(basis(1), basis(0), 2)
+  const tight = [mixed(tightDir, basis(40), 0.05), mixed(tightDir, basis(41), 0.05)]
+
+  const variedC = centroidWithScale(varied, zero)
+  const tightC = centroidWithScale(tight, zero)
+
+  // The closed form, asserted rather than only commented: scale IS the average
+  // similarity a member's own references have to their own centroid.
+  for (const [refs, built] of [
+    [varied, variedC],
+    [tight, tightC],
+  ] as const) {
+    const selfSim =
+      refs.reduce((sum, r) => sum + cosineSim(centreVector(r, zero), built.centroid), 0) / refs.length
+    assert.ok(
+      Math.abs(selfSim - built.scale) < 1e-5,
+      `scale must equal the mean own-reference similarity (${selfSim} vs ${built.scale})`,
+    )
+  }
+  assert.ok(
+    tightC.scale > variedC.scale + 0.3,
+    'the thin 2-reference member sits on a far higher scale than the well-enrolled one — ' +
+      'purely because it has fewer, more alike references. That is the whole problem.',
+  )
+
+  // A HELD-OUT ninth face of the varied member: same character, an angle no
+  // reference covers. This is the davina case.
+  const query = centreVector(mixed(basis(0), basis(12), 1.5), zero)
+  const entries: GalleryEntry[] = [
+    { name: 'varied', centroid: variedC.centroid, scale: variedC.scale },
+    { name: 'tight', centroid: tightC.centroid, scale: tightC.scale },
+  ]
+
+  const raw = matchCentred(query, entries.map((e) => ({ name: e.name, centroid: e.centroid })), MIN_GAP)
+  assert.equal(raw.best, 'tight', 'uncalibrated, the WRONG member outranks the one the face belongs to')
+  assert.equal(raw.name, null, 'and nothing is confident enough to name — the abstention that was reported')
+
+  const calibrated = matchCentred(query, entries, MIN_GAP)
+  assert.equal(calibrated.best, 'varied', 'calibrated, the member the face actually belongs to ranks first')
+  assert.equal(calibrated.name, 'varied', 'and wins by enough to be named')
+  assert.ok(
+    calibrated.gap > raw.gap,
+    'calibration widens the decision margin rather than just shifting every score',
+  )
+}
+
+// --- leaningRefs: auditing an already-enrolled gallery ---------------------
+//
+// Nothing re-checked a stored reference, so a wrong tag stayed in the gallery
+// forever — measured, 29 of 122 live references resemble a rival member more
+// than their own. The leave-one-out part is the bit worth pinning: included in
+// its own centroid, a poisoned reference pulls that centroid onto itself and
+// hides, and the FEWER references a member has the more it hides. So the thin
+// galleries that are easiest to poison would be the ones that report clean.
+{
+  const dim = 32
+  const zero = new Float32Array(dim)
+  const at = (i: number): Float32Array => {
+    const v = new Float32Array(dim)
+    v[i] = 1
+    return v
+  }
+  const near = (i: number, j: number): Float32Array => {
+    const v = new Float32Array(dim)
+    v[i] = 1
+    v[j] = 0.1
+    return l2Normalize(v)
+  }
+
+  // Alice is enrolled from two of her own faces plus ONE crop of Bob.
+  const aliceOwn = [near(0, 10), near(0, 11)]
+  const poison = near(5, 12) // squarely Bob's direction
+  const members = [
+    { name: 'alice', refs: [...aliceOwn, poison] },
+    { name: 'bob', refs: [near(5, 13), near(5, 14), near(5, 15)] },
+  ]
+
+  const flagged = leaningRefs(members, (r) => r, zero)
+  assert.equal(flagged.length, 1, 'exactly the planted reference is flagged')
+  assert.equal(flagged[0].ref, poison, 'and it is the crop of Bob filed under Alice')
+  assert.equal(flagged[0].member, 'alice')
+  assert.equal(flagged[0].rival, 'bob')
+  assert.ok(flagged[0].rivalScore > flagged[0].own, 'flagged means it leans to the rival, by score')
+
+  // The leave-one-out case: a member with only TWO references, one of them
+  // wrong. Half its centroid IS the poison, so a naive audit that left the
+  // reference inside its own centroid would call it a fine match for itself.
+  const thin = [
+    { name: 'thin', refs: [near(0, 10), poison] },
+    { name: 'bob', refs: [near(5, 13), near(5, 14), near(5, 15)] },
+  ]
+  const thinFlagged = leaningRefs(thin, (r) => r, zero)
+  assert.ok(
+    thinFlagged.some((f) => f.ref === poison),
+    'a 2-reference member is audited against the OTHER reference alone, so its poison still shows',
+  )
+
+  // A member with one reference has nothing to be compared against and is
+  // skipped rather than guessed at.
+  assert.equal(
+    leaningRefs([{ name: 'lonely', refs: [poison] }, { name: 'bob', refs: [near(5, 13)] }], (r) => r, zero)
+      .length,
+    0,
+    'a single-reference member cannot be audited',
+  )
+
+  // A clean gallery reports clean — the audit must not cry wolf on every
+  // member that happens to have varied references.
+  assert.equal(
+    leaningRefs(
+      [
+        { name: 'alice', refs: aliceOwn },
+        { name: 'bob', refs: [near(5, 13), near(5, 14)] },
+      ],
+      (r) => r,
+      zero,
+    ).length,
+    0,
+    'no false alarms on a clean gallery',
+  )
+}
+
+// --- knnVote: naming from the nearest already-named faces -------------------
+//
+// Replaced the centroid as the first decision: on 126 hand-labelled faces it
+// named 81% right against the centroid's 37%, at the same 0.8% wrong. These pin
+// the parts that make it safe rather than merely eager.
+{
+  const dim = 16
+  const at = (i: number, j = -1, w = 0): Float32Array => {
+    const v = new Float32Array(dim)
+    v[i] = 1
+    if (j >= 0) v[j] = w
+    return l2Normalize(v)
+  }
+  const many = (label: string | null, n: number, i: number): PoolFace[] =>
+    Array.from({ length: n }, (_, k) => ({ label, v: at(i, 8 + (k % 8), 0.2) }))
+
+  // A clear majority of near neighbours names the face.
+  const davinaPool = [...many('davina', 9, 0), ...many('mikey', 6, 3)]
+  const named = knnVote(at(0), davinaPool)!
+  assert.equal(named.name, 'davina')
+  assert.ok(named.share >= KNN_MIN_SHARE)
+
+  // "Nobody" can win, and winning is an ABSTENTION — never a name. This is how
+  // a person's "ignore this group" keeps strangers from being claimed.
+  const sceneryPool = [...many(null, 9, 5), ...many('davina', 6, 0)]
+  const scenery = knnVote(at(5), sceneryPool)!
+  assert.equal(scenery.best, null, 'the ignored faces win the vote')
+  assert.equal(scenery.name, null, 'and that names nobody')
+
+  // A split vote abstains but still reports its leaning, for the UI's "(davina)".
+  const split = [...many('davina', 5, 0), ...many('mikey', 5, 0)]
+  const torn = knnVote(at(0), split)!
+  assert.equal(torn.name, null, 'half and half is not a decision')
+  assert.ok(torn.best === 'davina' || torn.best === 'mikey', 'the leaning is still reported')
+
+  // Weighted by similarity: three faces that are nearly the query outvote seven
+  // that merely sit in the same neighbourhood. Unweighted, seven would win.
+  const close: PoolFace[] = Array.from({ length: 3 }, () => ({ label: 'mikey', v: at(0, 1, 0.01) }))
+  const far: PoolFace[] = Array.from({ length: 7 }, () => ({ label: 'davina', v: at(1, 0, 0.2) }))
+  const weighted = knnVote(at(0), [...close, ...far], 10, 0.5)!
+  assert.equal(weighted.best, 'mikey', 'close neighbours outweigh distant ones')
+
+  // A new series has no named faces: no vote at all, so the caller falls back
+  // to the centroid instead of treating "no evidence" as "nobody".
+  assert.equal(knnVote(at(0), []), null)
 }
 
 console.log('castScoring.check.ts: all assertions passed')

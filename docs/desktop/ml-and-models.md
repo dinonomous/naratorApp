@@ -43,7 +43,7 @@ In a dev checkout these are `apps/desktop/resources/models/*` (LFS objects, exce
 
 `session.run()` in onnxruntime-node is synchronous under its promise: it holds the calling thread for the whole forward pass (measured: zero timer ticks during a 3.3 s run). Called on the main thread it freezes IPC and the UI (a chapter's ~100 faces once froze the whole app). So every model call lives in a piscina worker.
 
-- Worker files must be real `.js` on disk (Node's `Worker` needs a path), so `nextron.config.js` compiles each as its own webpack entry to `app/ml/workers/<name>.js`; `workerFile()` resolves them from `__dirname` of the bundled `background.js`.
+- Worker files must be real `.js` on disk (Node's `Worker` needs a path), so `nextron.config.js` compiles each as its own webpack entry to `app/ml/workers/<name>.js`; `workerFile()` resolves them from `__dirname` of the bundled `main.js`.
 - Workers must never import `core/config.ts` (it imports electron). Tuning is resolved on the main thread and passed in `workerData` (`model`, `label`, `tuning`). The type-only `ModelSource` lives in its own leaf file for the same reason.
 - Pools are created lazily on first use and torn down in `before-quit` (`shutdownWorkerPools`) so no worker or session outlives the app.
 - Pool shapes are measured decisions: YOLO/face/CLIP are one thread each (a second thread would mean a second 390 MB session and two GPU clients contending for one device); Kokoro is a wide pool of single-threaded sessions (ORT memory-maps weights, so 8 sessions cost about the same RSS as 4, and 8 single-threaded sessions beat 4 default-threaded ones, 10.4 s vs 17.2 s over 24 synths).
@@ -77,7 +77,7 @@ Design and threat model: [LICENSING](../LICENSING.md) §5 and §7, publishing ru
 
 ### How the resolver is injected
 
-`ml/workerPool.ts` defaults `resolveModel` to the plain dev file. `background.ts` calls `setModelSource(resolveModelSource)` so pools ask the store instead. `ml/` therefore never imports `features/models` (dependency direction). The resolver runs when a pool is **created** (first use), and hands the worker a `ModelSource` in `workerData`.
+`ml/workerPool.ts` defaults `resolveModel` to the plain dev file. `main.ts` calls `setModelSource(resolveModelSource)` so pools ask the store instead. `ml/` therefore never imports `features/models` (dependency direction). The resolver runs when a pool is **created** (first use), and hands the worker a `ModelSource` in `workerData`.
 
 `resolveModelSource(name)` behaviour:
 

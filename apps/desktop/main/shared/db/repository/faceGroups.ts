@@ -8,8 +8,18 @@ import { faceGroups, panelFaces, panels, type FaceGroup, type PanelFace } from '
  */
 
 /**
- * Replaces the chapter's whole grouping. Transactional — a failed re-run must
- * not leave half a chapter pointing at deleted groups.
+ * Replaces the chapter's UNDECIDED grouping. Transactional — a failed re-run
+ * must not leave half a chapter pointing at deleted groups.
+ *
+ * Groups a person or the resolver has already decided (`named`, `ignored`) are
+ * kept with their faces. Wiping them was how re-running castId undid work: an
+ * ignored group's faces carry no name, so they were re-clustered as unresolved
+ * and castResolve paid to ask about scenery a person had already dismissed.
+ * A decided group with no faces left — its panel was re-detected — is dropped.
+ *
+ * Callers group only the faces that are not in a decided group (see
+ * `castIdentify.groupChapterFaces`); the two halves of that contract live here
+ * and there.
  */
 export function replaceForChapter(
   chapterId: number,
@@ -18,7 +28,7 @@ export function replaceForChapter(
 ): void {
   const db = getDb()
   db.transaction((tx) => {
-    clearChapter(tx, chapterId)
+    clearChapter(tx, chapterId, { keepDecided: true })
     for (const faceIds of groups) {
       if (faceIds.length === 0) continue
       const group = tx.insert(faceGroups).values({ chapterId, ...meta }).returning().get()
@@ -39,14 +49,28 @@ export function deleteForChapter(chapterId: number): void {
 
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0]
 
-function clearChapter(tx: Tx, chapterId: number): void {
-  const ids = tx.select({ id: faceGroups.id }).from(faceGroups).where(eq(faceGroups.chapterId, chapterId)).all()
-  if (ids.length === 0) return
-  tx.update(panelFaces)
-    .set({ groupId: null })
-    .where(inArray(panelFaces.groupId, ids.map((g) => g.id)))
-    .run()
-  tx.delete(faceGroups).where(eq(faceGroups.chapterId, chapterId)).run()
+function clearChapter(tx: Tx, chapterId: number, opts: { keepDecided?: boolean } = {}): void {
+  const all = tx
+    .select({ id: faceGroups.id, status: faceGroups.status })
+    .from(faceGroups)
+    .where(eq(faceGroups.chapterId, chapterId))
+    .all()
+  const occupied = new Set(
+    all.length === 0
+      ? []
+      : tx
+          .select({ groupId: panelFaces.groupId })
+          .from(panelFaces)
+          .where(inArray(panelFaces.groupId, all.map((g) => g.id)))
+          .all()
+          .map((f) => f.groupId),
+  )
+  const doomed = all
+    .filter((g) => !opts.keepDecided || g.status === 'unresolved' || !occupied.has(g.id))
+    .map((g) => g.id)
+  if (doomed.length === 0) return
+  tx.update(panelFaces).set({ groupId: null }).where(inArray(panelFaces.groupId, doomed)).run()
+  tx.delete(faceGroups).where(inArray(faceGroups.id, doomed)).run()
 }
 
 export function getGroup(id: number): FaceGroup | undefined {

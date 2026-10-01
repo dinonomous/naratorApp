@@ -29,7 +29,8 @@
  */
 
 /** Stages that must not overlap across chapters of the same series. */
-export const CONTINUITY_STAGES = new Set(['vision', 'narration', 'castResolve'])
+// castResolve has no entry: it runs inside narration's turn (pipeline/run.ts).
+export const CONTINUITY_STAGES = new Set(['vision', 'narration'])
 
 const chains = new Map<string, Promise<unknown>>()
 

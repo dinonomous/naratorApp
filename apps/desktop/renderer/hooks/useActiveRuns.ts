@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getTrpc } from '@/lib/trpc'
+import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import type { Stage } from './usePipelineRun'
 
 export interface ActiveRun {
@@ -39,8 +41,9 @@ export function useActiveRuns() {
           message: run.message,
         })),
       )
-    } catch {
-      /* main process may not be ready yet */
+    } catch (err) {
+      // The panel would otherwise sit empty beside runs that are very much alive.
+      reportError('Could not read the running jobs', err)
     } finally {
       setLoaded(true)
     }
@@ -48,11 +51,21 @@ export function useActiveRuns() {
 
   useEffect(() => {
     let cancelled = false
-    refresh().catch(() => {})
+    void refresh() // never rejects: it reports its own failure
 
     subRef.current = getTrpc().pipeline.events.subscribe(undefined, {
       onData: (event) => {
         if (cancelled) return
+
+        // News from a stage (castResolve naming faces): a toast, not run state.
+        // Keyed by run + index, because this hook is mounted more than once and
+        // sonner drops a second toast with the same id.
+        if (event.type === 'notice') {
+          event.notices?.forEach((n, i) =>
+            toast.success(n.title, { id: `notice:${event.runId}:${event.message}:${i}`, description: n.description, duration: 8000 }),
+          )
+          return
+        }
 
         // A run ending changes membership, not just a field — re-read the
         // snapshot so finished runs drop out and nothing lingers at 100%.
@@ -61,7 +74,14 @@ export function useActiveRuns() {
           event.type === 'run-failed' ||
           event.type === 'run-cancelled'
         ) {
-          refresh().catch(() => {})
+          // The chapter page toasts this too, but only while it is open; same id, so never twice.
+          if (event.type === 'run-failed') {
+            toast.error(`${event.seriesSlug} #${event.chapterNumber}: pipeline failed`, {
+              id: `run-failed:${event.runId}`,
+              description: event.error ?? event.message,
+            })
+          }
+          void refresh()
           return
         }
 
@@ -84,9 +104,7 @@ export function useActiveRuns() {
           return copy
         })
       },
-      onError: () => {
-        /* the panel just goes quiet; the run itself is unaffected */
-      },
+      onError: (err) => reportError('Lost live job updates (the jobs themselves are unaffected)', err),
     })
 
     return () => {

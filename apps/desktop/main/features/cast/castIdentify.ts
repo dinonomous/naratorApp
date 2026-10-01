@@ -2,9 +2,18 @@ import { castConfig } from '~/core/config'
 import { openChapter, type ChapterImage } from '~/shared/media/panelImage'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import { embeddingModel, refreshSeriesEmbeddings } from './faceEmbedding'
 import { groupFaces } from './faceGroups'
-import { detectAndEmbedFaces, loadGallery, nameFace, type DetectedFace, type FaceMatch } from './faceMatch'
+import {
+  detectAndEmbedFaces,
+  loadGallery,
+  matchGroup,
+  nameFace,
+  type DetectedFace,
+  type FaceMatch,
+  type Gallery,
+} from './faceMatch'
 import { fromBlob, meanVector, toBlob } from './faceVector'
 import type { NewPanelFace, Panel, PanelFace } from '~/shared/db/schema'
 import type { StageRunContext } from '~/pipeline/types'
@@ -33,7 +42,18 @@ import type { StageRunContext } from '~/pipeline/types'
  * that can't be identified should still narrate, and a missing ONNX model or an
  * empty gallery must not block the run.
  */
-export async function castIdStage(ctx: StageRunContext): Promise<void> {
+export async function castIdStage(
+  ctx: StageRunContext,
+  /**
+   * `detect: false` is RE-IDENTIFICATION: name the faces already detected,
+   * against the current gallery, and touch nothing else. A panel with no stored
+   * faces is skipped instead of re-detected — that re-detection was the whole
+   * of a re-run's cost (27s of GPU per chapter, for panels that had none), and
+   * after a matching change only the naming has anything new to say.
+   */
+  opts: { detect?: boolean } = {},
+): Promise<void> {
+  const detect = opts.detect ?? true
   // Enrolments from previous chapters may not have been embedded yet (the model
   // can be absent when a reference is written). Cheap when everything is
   // current — it only embeds what's missing.
@@ -60,6 +80,15 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
 
   const { panels } = chapter
   const cached = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
+  // Groups someone already decided. A face in an IGNORED group is scenery by a
+  // decision castId must not overrule face by face — and it sits in the kNN
+  // pool voting "nobody", so it would otherwise vote on itself.
+  const decidedGroups = new Set(
+    faceGroupsRepo
+      .listByChapter(ctx.chapterId)
+      .filter(({ group }) => group.status !== 'unresolved')
+      .map(({ group }) => group.id),
+  )
   let done = 0
   let named = 0
   let faces = 0
@@ -70,26 +99,45 @@ export async function castIdStage(ctx: StageRunContext): Promise<void> {
     try {
       const cachedRows = cached.get(panel.id)
       const previous = reusableFaces(cachedRows)
-      if (previous) reused++
-      const detected = previous ?? (await detectPanelFaces(chapter, panel))
-      // Without a gallery every face is a box with no verdict — the same shape
-      // nameFace returns for a face it cannot encode, so `toRow` writes
-      // name = NULL and grouping picks it up.
-      //
-      // A cached row that already carries a name is a decision castId must not
-      // re-litigate — a human's group naming (or a confident earlier match) —
-      // so it survives a re-run unchanged instead of being overwritten by a
-      // fresh (and possibly abstaining) gallery match. `previous` guarantees
-      // `cachedRows[i]` is the same face as `detected[i]`, in order.
-      const matches = detected.map((face, i) => {
-        const confirmed = previous ? cachedRows![i] : undefined
-        if (confirmed?.name) return { box: face.box, detectConf: face.detectConf, name: confirmed.name, best: confirmed.best, gap: confirmed.gap }
-        return gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf }
-      })
 
-      panelFacesRepo.replaceForPanel(panel.id, matches.map((match, i) => toRow(match, detected[i])))
-      faces += matches.length
-      named += matches.filter((m) => m.name).length
+      if (previous) {
+        // Same boxes as last run: RE-IDENTIFY in place. Only an unnamed face
+        // gets a new verdict — a named one is a decision castId must not
+        // re-litigate (a human's tag, a resolved group, a confident earlier
+        // match). Updating rather than replacing keeps every row's id, which
+        // its group, a tagged reference and a person's rejection are keyed on.
+        // `previous[i]` is `cachedRows[i]` as a DetectedFace, in order.
+        reused++
+        const rows = cachedRows!
+        const verdicts = gallery
+          ? rows.flatMap((row, i) => {
+              if (row.name || !previous[i].embedding) return []
+              if (row.groupId && decidedGroups.has(row.groupId)) return []
+              const match = nameFace(previous[i], gallery)
+              // A person said "not this one" — never put it back.
+              const name = match.name && !panelFacesRepo.isRejected(row, match.name) ? match.name : null
+              return [{ id: row.id, name, best: match.best ?? '', gap: match.gap ?? 0 }]
+            })
+          : []
+        panelFacesRepo.updateVerdicts(verdicts)
+        const renamed = new Map(verdicts.map((v) => [v.id, v.name]))
+        faces += rows.length
+        named += rows.filter((r) => r.name ?? renamed.get(r.id)).length
+      } else if (!detect) {
+        // Re-identification only: nothing reusable here to name.
+      } else {
+        // New boxes, so new rows: whatever was keyed on the old ones described
+        // faces that no longer exist. Without a gallery every face is a box
+        // with no verdict — the shape nameFace returns for a face it cannot
+        // encode, so `toRow` writes name = NULL and grouping picks it up.
+        const detected = await detectPanelFaces(chapter, panel)
+        const matches = detected.map((face) =>
+          gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf },
+        )
+        panelFacesRepo.replaceForPanel(panel.id, matches.map((match, i) => toRow(match, detected[i])))
+        faces += matches.length
+        named += matches.filter((m) => m.name).length
+      }
     } catch (err) {
       // One unreadable panel shouldn't cost the whole chapter's identifications.
       console.warn(`[Cast ID] panel ${panel.panelIndex}: ${(err as Error).message}`)
@@ -130,10 +178,22 @@ export function groupChapterFaces(
   panelIds: number[],
 ): void {
   try {
-    // Re-read: the `cached` map above is from BEFORE replaceForPanel ran.
+    // Re-read: the `cached` map above is from BEFORE this run's verdicts.
+    // A face already in a DECIDED group (named or ignored) is not re-clustered:
+    // that decision stands, and `replaceForChapter` keeps the group. Without
+    // this an ignored group's faces — unnamed by definition — came back as a
+    // fresh unresolved group on every re-run.
+    const decided = new Set(
+      faceGroupsRepo
+        .listByChapter(chapterId)
+        .filter(({ group }) => group.status !== 'unresolved')
+        .map(({ group }) => group.id),
+    )
     const unnamed: PanelFace[] = []
     for (const rows of panelFacesRepo.listByPanelIds(panelIds).values()) {
-      for (const face of rows) if (face.name === null && face.embedding) unnamed.push(face)
+      for (const face of rows) {
+        if (face.name === null && face.embedding && !(face.groupId && decided.has(face.groupId))) unnamed.push(face)
+      }
     }
     const tag = embeddingModel()
     if (unnamed.length === 0) {
@@ -145,20 +205,61 @@ export function groupChapterFaces(
     }
 
     const vectorOf = (face: PanelFace) => fromBlob(face.embedding as Buffer)
-    const mean = loadGallery(seriesSlug)?.mean ?? meanVector(unnamed.map(vectorOf))
+    const gallery = loadGallery(seriesSlug)
+    const mean = gallery?.mean ?? meanVector(unnamed.map(vectorOf))
     const groups = groupFaces(unnamed, vectorOf, mean, castConfig.groupSim)
     faceGroupsRepo.replaceForChapter(
       chapterId,
       groups.map((g) => g.members.map((f) => f.id)),
       { simThreshold: castConfig.groupSim, embeddingModel: tag },
     )
+    const namedGroups = gallery ? nameGroupsByVector(seriesSlug, chapterId, gallery) : 0
     console.log(
       `[Cast ID] ${seriesSlug} #${chapterNumber}: ${unnamed.length} unnamed faces -> ${groups.length} groups ` +
-        `(${groups.filter((g) => g.members.length > 1).length} with more than one face)`,
+        `(${groups.filter((g) => g.members.length > 1).length} with more than one face)` +
+        (namedGroups ? `, ${namedGroups} named from the gallery by group` : ''),
     )
   } catch (err) {
     console.warn(`[Cast ID] Face grouping failed (faces are still identified): ${(err as Error).message}`)
   }
+}
+
+/**
+ * Names whole groups against the gallery, after the per-face pass has taken
+ * what it could.
+ *
+ * The per-face pass asks "who is this one crop?" of a single 224px view, which
+ * may be a bad angle or half a speech bubble. A group is several views of one
+ * person, so its mean cancels that noise and asks the question the vectors can
+ * actually answer. Measured on 29 hand-labelled groups: rank-1 86.2% by group
+ * against 70.8% per face, and at `MIN_GAP` this names 52% of groups with no
+ * wrong names, where per-face naming reached 21%.
+ *
+ * It deliberately does NOT enrol references. A vector match that turns into new
+ * gallery references would compound its own errors — the failure mode this
+ * whole change exists to stop. References still come only from a human or from
+ * `castResolve`'s text decision.
+ *
+ * Only `unresolved` groups: a human's or the resolver's verdict is never
+ * re-litigated. An unknown name (a member deleted since) is left alone.
+ */
+function nameGroupsByVector(seriesSlug: string, chapterId: number, gallery: Gallery): number {
+  let named = 0
+  for (const { group, faces } of faceGroupsRepo.listByChapter(chapterId)) {
+    if (group.status !== 'unresolved') continue
+    const vectors = faces.filter((f) => f.embedding).map((f) => fromBlob(f.embedding as Buffer))
+    const match = matchGroup(vectors, gallery)
+    if (!match?.name) continue
+    const member = castRepo.findByNameOrAlias(seriesSlug, match.name)
+    if (!member) continue
+    // A person took this name off one of these faces: the group holds at least
+    // one face that is NOT them, so naming it whole would undo the correction.
+    if (faces.some((f) => panelFacesRepo.isRejected(f, member.name))) continue
+    for (const face of faces) panelFacesRepo.setName(face.id, member.name)
+    faceGroupsRepo.resolveAsNamed(group.id, member.id, 'model')
+    named++
+  }
+  return named
 }
 
 async function detectPanelFaces(chapter: ChapterImage, panel: Panel): Promise<DetectedFace[]> {

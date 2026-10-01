@@ -195,7 +195,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
 
   try {
     for (const [batchIndex, batchFacts] of batches.entries()) {
-      if (ctx.signal.aborted) throw new Error('cancelled')
+      ctx.signal.throwIfAborted()
       const meaningful = batchFacts.filter((pf) => pf.isMeaningful)
 
       console.log(

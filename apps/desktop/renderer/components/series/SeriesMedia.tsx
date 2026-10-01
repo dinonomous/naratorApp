@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import Link from 'next/link'
-import { Loader2, Sparkles, Upload, X } from 'lucide-react'
+import { Loader2, Sparkles, Upload, Wand2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -11,8 +12,8 @@ import { useAssets } from '@/hooks/useAssets'
 import { getTrpc } from '@/lib/trpc'
 import { cn } from '@/lib/utils'
 import { useThumbnailProgress } from '@/hooks/useThumbnailProgress'
-import { ThumbnailProgress, ThumbnailRunBadge } from '@/components/ThumbnailProgress'
-import { thumbnailProgressKey } from '~/features/thumbnail/steps'
+import { ThumbnailProgressDialog, ThumbnailRunBadge } from '@/components/ThumbnailProgress'
+import { EDIT_STEPS, MAX_EDIT_INSTRUCTION, thumbnailProgressKey } from '~/features/thumbnail/steps'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Series = RouterOutputs['series']['get']
@@ -32,9 +33,12 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
   const [generating, setGenerating] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [direction, setDirection] = useState(series.thumbnailPrompt)
+  const [edit, setEdit] = useState('')
+  const [editing, setEditing] = useState(false)
   const progress = useThumbnailProgress()
   const progressKey = thumbnailProgressKey.series(slug)
   const run = progress.run(progressKey)
+  const busy = generating || editing
 
   const generate = async () => {
     setGenerating(true)
@@ -48,6 +52,24 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
       toast.error('Failed to generate thumbnail', { description: String(err) })
     } finally {
       setGenerating(false)
+    }
+  }
+
+  // Changes the cover that is already there — uploaded or generated — rather
+  // than painting a new one from the chapters. One image call, no hook pick.
+  const applyEdit = async () => {
+    const instruction = edit.trim()
+    if (!instruction) return
+    setEditing(true)
+    try {
+      await progress.track(progressKey, () => getTrpc().thumbnail.edit.mutate({ seriesSlug: slug, instruction }))
+      setEdit('')
+      await onChanged()
+      toast.success('Cover updated')
+    } catch (err) {
+      toast.error('Failed to edit the cover', { description: String(err) })
+    } finally {
+      setEditing(false)
     }
   }
 
@@ -90,20 +112,20 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
               alt=""
               className={cn(
                 'aspect-video w-full rounded-lg border object-cover transition-opacity duration-500',
-                generating && 'opacity-50',
+                busy && 'opacity-50',
               )}
             />
           ) : (
             <div
               className={cn(
                 'screentone flex aspect-video w-full items-center justify-center rounded-lg border text-[12px] text-muted-foreground',
-                generating && 'animate-pulse',
+                busy && 'animate-pulse',
               )}
             >
-              {generating ? '' : 'No cover yet'}
+              {busy ? '' : 'No cover yet'}
             </div>
           )}
-          {generating && run && (
+          {busy && run && (
             <div className="absolute inset-x-2 bottom-2 flex">
               <ThumbnailRunBadge run={run} />
             </div>
@@ -111,11 +133,11 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
         </div>
 
         <div className="flex flex-col gap-2">
-          <Button variant="secondary" size="sm" onClick={generate} disabled={generating}>
+          <Button variant="secondary" size="sm" onClick={generate} disabled={busy}>
             {generating ? <Loader2 className="animate-spin" /> : <Sparkles />}
             Generate
           </Button>
-          <Button variant="secondary" size="sm" onClick={upload} disabled={uploading}>
+          <Button variant="secondary" size="sm" onClick={upload} disabled={busy || uploading}>
             {uploading ? <Loader2 className="animate-spin" /> : <Upload />}
             Upload image
           </Button>
@@ -141,11 +163,43 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
             placeholder="e.g. her alone in the burning hall, crown at her feet"
             maxLength={1000}
             rows={2}
-            disabled={generating}
+            disabled={busy}
           />
         </div>
 
-        {run && <ThumbnailProgress run={run} className="w-full" />}
+        {/* Upload an image, then change it in words. Only offered once there is
+            something to change — an edit needs a base image to send up. */}
+        {series.thumbnailUrl && (
+          <div className="flex w-full flex-col gap-1.5">
+            <Label htmlFor="cover-edit">Change this image</Label>
+            <div className="flex gap-1.5">
+              <Input
+                id="cover-edit"
+                value={edit}
+                onChange={(e) => setEdit(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void applyEdit()
+                }}
+                placeholder="e.g. make it night, add rain, remove the text"
+                maxLength={MAX_EDIT_INSTRUCTION}
+                disabled={busy}
+              />
+              <Button variant="secondary" onClick={applyEdit} disabled={busy || !edit.trim()}>
+                {editing ? <Loader2 className="animate-spin" /> : <Wand2 />}
+                Apply
+              </Button>
+            </div>
+            <p className="text-[12px] text-muted-foreground">
+              Keeps the picture and changes only what you ask for. Upload your own image first to work from that.
+            </p>
+          </div>
+        )}
+
+        <ThumbnailProgressDialog
+          run={run}
+          title={editing ? 'Editing the cover' : 'Generating the cover'}
+          steps={editing ? EDIT_STEPS : undefined}
+        />
       </CardContent>
     </Card>
   )

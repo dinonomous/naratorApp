@@ -17,9 +17,9 @@ export const modelsRouter = router({
 
   retry: publicProcedure.mutation(() => retryModels()),
 
-  // The `update_required` dialog's link. Fixed to WEB_URL rather than an
+  // The `update_required` dialog's link: the web download page. Fixed rather than an
   // arbitrary-URL opener — never called from a test/headless run (see account.login).
   openWebUrl: publicProcedure.mutation(() => {
-    shell.openExternal(WEB_URL)
+    shell.openExternal(`${WEB_URL}/download`)
   }),
 })

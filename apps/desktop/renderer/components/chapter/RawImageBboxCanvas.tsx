@@ -1,17 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { reportError } from '@/lib/report'
 import { toast } from 'sonner'
-import {
-  Eye,
-  EyeOff,
-  Frame,
-  Loader2,
-  MousePointer2,
-  ScanFace,
-  Trash2,
-  Undo2,
-} from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Loader2 } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,18 +17,10 @@ import { getTrpc } from '@/lib/trpc'
 import { FaceBoxOverlay, type Face } from '@/components/FaceBoxOverlay'
 import { FaceTagMenu } from './FaceTagMenu'
 import type { RouterOutputs } from '@/lib/trpcTypes'
-import {
-  clientToNat,
-  normalizeBox,
-  boxSize,
-  pct,
-  HANDLE_PX,
-  MIN_BOX_SIZE,
-  PALETTE,
-  type Box,
-  type HandleId,
-  type NatSize,
-} from './bboxGeometry'
+import { nudgeBox, normalizeBox, type Box, type NatSize } from './bboxGeometry'
+import { BboxToolbar, type Mode } from './BboxToolbar'
+import { DraftRect, PanelBox } from './BboxOverlays'
+import { useBboxDrag } from './useBboxDrag'
 
 export type BboxPanel = {
   id: number
@@ -54,79 +36,12 @@ export type RawFace = Face & { panelId: number; panelIndex: number }
 
 type CastMember = RouterOutputs['characters']['list'][number]
 
-type Mode = 'idle' | 'draw'
-
-type DragState =
-  | { kind: 'draft'; start: { x: number; y: number } }
-  | { kind: 'move' | 'resize'; panelId: number; handle?: HandleId; origBox: Box; startNat: { x: number; y: number } }
-
-function clamp(v: number, lo: number, hi: number) {
-  return Math.max(lo, Math.min(hi, v))
-}
-
 function putBbox(panelId: number, box: Box) {
   const n = normalizeBox(box)
   return getTrpc().panels.updateBbox.mutate({
     panelId,
     bbox: { x1: Math.round(n.x1), y1: Math.round(n.y1), x2: Math.round(n.x2), y2: Math.round(n.y2) },
   })
-}
-
-const HANDLES: { id: HandleId; cursor: string }[] = [
-  { id: 'tl', cursor: 'nwse-resize' },
-  { id: 'tr', cursor: 'nesw-resize' },
-  { id: 'bl', cursor: 'nesw-resize' },
-  { id: 'br', cursor: 'nwse-resize' },
-]
-
-const MODES = [
-  {
-    id: 'idle' as const,
-    label: 'Select',
-    shortcut: 'V',
-    icon: MousePointer2,
-    hint: 'Click a box to select · drag to move · corners to resize',
-  },
-  {
-    id: 'draw' as const,
-    label: 'Panel',
-    shortcut: 'B',
-    icon: Frame,
-    hint: 'Drag on the image to draw panel boxes · Esc when done',
-  },
-]
-
-/** Live w×h readout pinned under a box while it is being drawn or resized. */
-function SizeTag({ box, className }: { box: Box; className?: string }) {
-  const { w, h } = boxSize(normalizeBox(box))
-  return (
-    <span
-      className={cn(
-        'pointer-events-none absolute -bottom-6 left-0 rounded bg-background/90 px-1.5 py-0.5 font-mono text-[10px] leading-tight text-foreground shadow-sm ring-1 ring-border',
-        className,
-      )}
-    >
-      {Math.round(w)} × {Math.round(h)}
-    </span>
-  )
-}
-
-/** Live preview rectangle while a panel box is being dragged out. */
-function DraftRect({ box, natSize, showSize = false }: { box: Box; natSize: NatSize; showSize?: boolean }) {
-  const n = normalizeBox(box)
-  const style: React.CSSProperties = {
-    position: 'absolute',
-    left: pct(n.x1, natSize.w),
-    top: pct(n.y1, natSize.h),
-    width: pct(n.x2 - n.x1, natSize.w),
-    height: pct(n.y2 - n.y1, natSize.h),
-    pointerEvents: 'none',
-  }
-  return (
-    <div style={style} className="border-2 border-dashed border-amber-400 bg-amber-400/20">
-      {showSize && <SizeTag box={n} />}
-    </div>
-  )
 }
 
 /**
@@ -182,10 +97,6 @@ export function RawImageBboxCanvas({
   side?: boolean
 }) {
   const imgRef = useRef<HTMLImageElement>(null)
-  const dragRef = useRef<DragState | null>(null)
-  // Set while a pointer drag actually moves, so the click that ends the drag
-  // doesn't fall through to the canvas and clear the selection.
-  const draggedRef = useRef(false)
 
   const [natSize, setNatSize] = useState<NatSize>({ w: 0, h: 0 })
   const [imgLoaded, setImgLoaded] = useState(false)
@@ -217,8 +128,6 @@ export function RawImageBboxCanvas({
   const [selected, setSelected] = useState<number | null>(null)
   const [hovered, setHovered] = useState<number | null>(null)
   const [mode, setMode] = useState<Mode>('idle')
-  const [draft, setDraft] = useState<Box | null>(null)
-
   const [showBoxes, setShowBoxes] = useState(true)
   const [showFaces, setShowFaces] = useState(true)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -261,7 +170,6 @@ export function RawImageBboxCanvas({
       const next = new Set([...prev].filter((id) => ids.has(id)))
       return next.size === prev.size ? prev : next
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panels])
 
   /**
@@ -285,7 +193,7 @@ export function RawImageBboxCanvas({
           setNatSize({ w: p.width, h: p.height })
         }
       })
-      .catch(() => {})
+      .catch((err) => reportError('Could not load the chapter preview', err))
       .finally(() => {
         if (!cancelled) setPreviewSettled(true)
       })
@@ -302,71 +210,10 @@ export function RawImageBboxCanvas({
     setImgLoaded(true)
   }
 
-  const switchMode = (next: Mode) => {
-    setMode(next)
-    setDraft(null)
-    if (next !== 'idle') setSelected(null)
-  }
-
-  const beginDraft = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mode === 'idle' || !imgRef.current) return
-    const rect = imgRef.current.getBoundingClientRect()
-    const start = clientToNat(e.clientX, e.clientY, rect, natSize)
-    dragRef.current = { kind: 'draft', start }
-    draggedRef.current = false
-    setDraft({ x1: start.x, y1: start.y, x2: start.x, y2: start.y })
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }
-
-  const beginBoxDrag = (e: React.PointerEvent<HTMLDivElement>, panelId: number, handle?: HandleId) => {
-    e.stopPropagation()
-    if (mode !== 'idle' || !imgRef.current) return
-    const box = bboxes[panelId]
-    if (!box) return
-    setSelected(panelId)
-    onSelectPanel?.(panelId)
-    const rect = imgRef.current.getBoundingClientRect()
-    const startNat = clientToNat(e.clientX, e.clientY, rect, natSize)
-    dragRef.current = handle
-      ? { kind: 'resize', panelId, handle, origBox: box, startNat }
-      : { kind: 'move', panelId, origBox: box, startNat }
-    draggedRef.current = false
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }
-
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current
-    if (!drag || !imgRef.current) return
-    draggedRef.current = true
-    const rect = imgRef.current.getBoundingClientRect()
-    const cur = clientToNat(e.clientX, e.clientY, rect, natSize)
-
-    if (drag.kind === 'draft') {
-      setDraft({ x1: drag.start.x, y1: drag.start.y, x2: cur.x, y2: cur.y })
-      return
-    }
-
-    const dx = cur.x - drag.startNat.x
-    const dy = cur.y - drag.startNat.y
-    const o = drag.origBox
-    let next: Box
-    if (drag.kind === 'move') {
-      next = { x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy }
-    } else {
-      next = { ...o }
-      if (drag.handle === 'tl') { next.x1 = o.x1 + dx; next.y1 = o.y1 + dy }
-      if (drag.handle === 'tr') { next.x2 = o.x2 + dx; next.y1 = o.y1 + dy }
-      if (drag.handle === 'bl') { next.x1 = o.x1 + dx; next.y2 = o.y2 + dy }
-      if (drag.handle === 'br') { next.x2 = o.x2 + dx; next.y2 = o.y2 + dy }
-    }
-    next = {
-      x1: clamp(next.x1, 0, natSize.w),
-      y1: clamp(next.y1, 0, natSize.h),
-      x2: clamp(next.x2, 0, natSize.w),
-      y2: clamp(next.y2, 0, natSize.h),
-    }
-    setBboxes((prev) => ({ ...prev, [drag.panelId]: next }))
-    setDirty((prev) => (prev.has(drag.panelId) ? prev : new Set(prev).add(drag.panelId)))
+  /** A box moved, resized or nudged: keep it locally and mark it unsaved. */
+  const changeBox = (panelId: number, box: Box) => {
+    setBboxes((prev) => ({ ...prev, [panelId]: box }))
+    setDirty((prev) => (prev.has(panelId) ? prev : new Set(prev).add(panelId)))
   }
 
   const createPanel = async (box: Box) => {
@@ -383,37 +230,30 @@ export function RawImageBboxCanvas({
     }
   }
 
-  const onPointerUp = () => {
-    const drag = dragRef.current
-    dragRef.current = null
-    if (!drag) return
+  const { draft, setDraft, draggedRef, beginDraft, beginBoxDrag, onPointerMove, onPointerUp } = useBboxDrag({
+    imgRef,
+    drawing: mode !== 'idle',
+    natSize,
+    bboxes,
+    onBoxPicked: (panelId) => {
+      setSelected(panelId)
+      onSelectPanel?.(panelId)
+    },
+    onBoxChanged: changeBox,
+    onDrawn: (box) => void createPanel(box),
+  })
 
-    if (drag.kind === 'draft') {
-      const box = normalizeBox(draft ?? { x1: drag.start.x, y1: drag.start.y, x2: drag.start.x, y2: drag.start.y })
-      setDraft(null)
-      const { w, h } = boxSize(box)
-      if (w >= MIN_BOX_SIZE && h >= MIN_BOX_SIZE) {
-        // Draw mode stays armed so a whole chapter can be boxed without
-        // re-arming the tool between panels; Esc (or Select) exits.
-        if (mode === 'draw') void createPanel(box)
-      } else if (draggedRef.current) {
-        toast.info(`Box too small — needs at least ${MIN_BOX_SIZE}px on each side`)
-      }
-    }
+  const switchMode = (next: Mode) => {
+    setMode(next)
+    setDraft(null)
+    if (next !== 'idle') setSelected(null)
   }
 
   const nudgeSelected = (dx: number, dy: number) => {
     if (selected === null) return
     const box = bboxes[selected]
     if (!box) return
-    const next: Box = {
-      x1: clamp(box.x1 + dx, 0, natSize.w),
-      y1: clamp(box.y1 + dy, 0, natSize.h),
-      x2: clamp(box.x2 + dx, 0, natSize.w),
-      y2: clamp(box.y2 + dy, 0, natSize.h),
-    }
-    setBboxes((prev) => ({ ...prev, [selected]: next }))
-    setDirty((prev) => (prev.has(selected) ? prev : new Set(prev).add(selected)))
+    changeBox(selected, nudgeBox(box, dx, dy, natSize))
   }
 
   const saveBbox = async (panelId: number) => {
@@ -563,12 +403,11 @@ export function RawImageBboxCanvas({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, selected, dirty, bboxes, natSize, arrowNudge])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nudgeSelected/saveAllDirty are per-render closures over exactly the state listed
+  }, [mode, selected, dirty, saving, bboxes, natSize, arrowNudge])
 
   const dirtyCount = dirty.size
   const selectedPanel = selected !== null ? panels.find((p) => p.id === selected) : undefined
-  const activeMode = MODES.find((m) => m.id === mode)!
   const drawing = mode !== 'idle'
 
   return (
@@ -579,128 +418,26 @@ export function RawImageBboxCanvas({
         className,
       )}
     >
-      {/* ── Toolbar ─────────────────────────────────────────────────
-          One row: tools on the left, what's selected / unsaved on the right.
-          Wraps rather than overflows, since this pane is narrow. As a side
-          column the same pieces stack instead. */}
-      <div
-        className={cn(
-          'flex flex-col',
-          side ? 'order-last w-60 shrink-0 gap-3 p-3' : 'gap-1.5 border-b px-2 py-1.5',
-        )}
-      >
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Mode switcher — icon-only; the hint line below names the mode. */}
-          <div className="flex items-center gap-0.5 rounded-md border bg-background/60 p-0.5">
-            {MODES.map((m) => {
-              const Icon = m.icon
-              const active = mode === m.id
-              return (
-                <Button
-                  key={m.id}
-                  size="icon"
-                  variant="ghost"
-                  aria-pressed={active}
-                  title={`${m.label} (${m.shortcut})`}
-                  onClick={() => switchMode(m.id)}
-                  className={cn(
-                    'size-7 text-muted-foreground',
-                    active && 'bg-primary/15 text-foreground shadow-xs hover:bg-primary/15',
-                  )}
-                >
-                  <Icon className="size-3.5" />
-                </Button>
-              )
-            })}
-          </div>
-
-          {faces.length > 0 && (
-            <Button
-              size="icon"
-              variant="ghost"
-              className={cn('size-7 text-muted-foreground', showFaces && 'bg-accent text-foreground')}
-              title={`${faces.filter((f) => f.name).length}/${faces.length} faces identified — click to toggle`}
-              onClick={() => setShowFaces((v) => !v)}
-            >
-              <ScanFace className="size-3.5" />
-            </Button>
-          )}
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-7 text-muted-foreground"
-            title={showBoxes ? 'Hide boxes (see raw art)' : 'Show boxes'}
-            onClick={() => setShowBoxes((v) => !v)}
-          >
-            {showBoxes ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-          </Button>
-
-          {/* Status: what's selected, or what the chapter holds. */}
-          <div className={cn('flex items-center gap-1.5', side ? 'w-full flex-wrap pt-1' : 'ml-auto')}>
-            {selectedPanel ? (
-              <>
-                <Badge variant="secondary" className="font-mono">
-                  Panel {selectedPanel.panelIndex}
-                </Badge>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  title="Delete panel (Del)"
-                  disabled={deleting}
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  {deleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Badge variant="outline" className="font-mono">
-                  {panels.length} {panels.length === 1 ? 'panel' : 'panels'}
-                </Badge>
-                {characters.length > 0 && (
-                  <Badge variant="outline" className="font-mono">
-                    {characters.length} {characters.length === 1 ? 'character' : 'characters'}
-                  </Badge>
-                )}
-              </>
-            )}
-
-            {dirtyCount > 0 && (
-              <>
-                <span className="flex items-center gap-1.5 text-[11px] font-medium text-warning">
-                  <span className="size-1.5 rounded-full bg-warning" />
-                  {dirtyCount} unsaved
-                </span>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-7 text-muted-foreground"
-                  title="Discard unsaved bbox edits"
-                  onClick={revertDirty}
-                  disabled={saving}
-                >
-                  <Undo2 className="size-3.5" />
-                </Button>
-                <Button size="sm" className="h-7 px-2.5 text-xs" onClick={saveAllDirty} disabled={saving}>
-                  {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                  {saving ? 'Saving…' : 'Save'}
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <p className={cn('text-[11px] text-muted-foreground', side ? 'leading-relaxed' : 'leading-tight')}>
-          {[
-            `${activeMode.label}: ${activeMode.hint}`,
-            mode === 'idle' && arrowNudge ? '↑↓←→ to nudge' : null,
-            mode === 'idle' && faces.length > 0 ? 'click a face to name it' : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
-      </div>
+      <BboxToolbar
+        side={side}
+        mode={mode}
+        arrowNudge={arrowNudge}
+        faces={faces}
+        panelCount={panels.length}
+        characterCount={characters.length}
+        selectedPanelIndex={selectedPanel?.panelIndex}
+        showFaces={showFaces}
+        showBoxes={showBoxes}
+        deleting={deleting}
+        saving={saving}
+        dirtyCount={dirtyCount}
+        onMode={switchMode}
+        onToggleFaces={() => setShowFaces((v) => !v)}
+        onToggleBoxes={() => setShowBoxes((v) => !v)}
+        onDelete={() => setConfirmDelete(true)}
+        onRevert={revertDirty}
+        onSave={saveAllDirty}
+      />
 
       {/* ── Image + overlay ─────────────────────────────────────── */}
       <div
@@ -741,59 +478,21 @@ export function RawImageBboxCanvas({
             panels.map((panel, i) => {
               const box = bboxes[panel.id]
               if (!box) return null
-              const isSelected = selected === panel.id
-              const isHovered = hovered === panel.id
-              const isDirty = dirty.has(panel.id)
-              const color = PALETTE[i % PALETTE.length]
               return (
-                <div
+                <PanelBox
                   key={panel.id}
-                  onPointerDown={(e) => beginBoxDrag(e, panel.id)}
-                  onClick={(e) => e.stopPropagation()}
-                  onPointerEnter={() => setHovered(panel.id)}
-                  onPointerLeave={() => setHovered((h) => (h === panel.id ? null : h))}
-                  className="absolute transition-colors"
-                  style={{
-                    left: pct(box.x1, natSize.w),
-                    top: pct(box.y1, natSize.h),
-                    width: pct(box.x2 - box.x1, natSize.w),
-                    height: pct(box.y2 - box.y1, natSize.h),
-                    border: `2px ${isDirty ? 'dashed' : 'solid'} ${color}`,
-                    backgroundColor: isSelected ? `${color}26` : isHovered ? `${color}14` : 'transparent',
-                    boxShadow: isSelected ? `0 0 0 2px ${color}, 0 0 0 4px rgb(0 0 0 / 0.35)` : undefined,
-                    cursor: mode === 'idle' ? 'move' : 'crosshair',
-                    pointerEvents: drawing ? 'none' : 'auto',
-                  }}
-                >
-                  <span
-                    className="absolute left-0 top-0 rounded-br px-1 text-[10px] font-semibold leading-tight text-black/85"
-                    style={{ backgroundColor: color }}
-                  >
-                    {panel.panelIndex}
-                  </span>
-                  {isSelected && mode === 'idle' && (
-                    <>
-                      {HANDLES.map((h) => (
-                        <div
-                          key={h.id}
-                          onPointerDown={(e) => beginBoxDrag(e, panel.id, h.id)}
-                          className="absolute rounded-full border-2 bg-background shadow-sm"
-                          style={{
-                            width: HANDLE_PX,
-                            height: HANDLE_PX,
-                            borderColor: color,
-                            cursor: h.cursor,
-                            left: h.id === 'tl' || h.id === 'bl' ? -HANDLE_PX / 2 : undefined,
-                            right: h.id === 'tr' || h.id === 'br' ? -HANDLE_PX / 2 : undefined,
-                            top: h.id === 'tl' || h.id === 'tr' ? -HANDLE_PX / 2 : undefined,
-                            bottom: h.id === 'bl' || h.id === 'br' ? -HANDLE_PX / 2 : undefined,
-                          }}
-                        />
-                      ))}
-                      <SizeTag box={box} />
-                    </>
-                  )}
-                </div>
+                  index={i}
+                  panelIndex={panel.panelIndex}
+                  box={box}
+                  natSize={natSize}
+                  selected={selected === panel.id}
+                  hovered={hovered === panel.id}
+                  dirty={dirty.has(panel.id)}
+                  idle={mode === 'idle'}
+                  drawing={drawing}
+                  onPointerDown={(e, handle) => beginBoxDrag(e, panel.id, handle)}
+                  onHover={(over) => setHovered((h) => (over ? panel.id : h === panel.id ? null : h))}
+                />
               )
             })}
 

@@ -29,7 +29,7 @@ export type ModelName = keyof typeof MODEL_FILES
 /**
  * Where a pool gets a model's bytes from. Default is the plain dev file —
  * `resources/models/<file>` — so dev without `MODELS_REMOTE` is unchanged.
- * Injected by background.ts, like `setAccountGate` (shared/settings/index.ts):
+ * Injected by main.ts, like `setAccountGate` (shared/settings/index.ts):
  * ml/ must not import features/models itself.
  */
 let resolveModel: (name: ModelName) => ModelSource = (name) => ({ path: modelPath(MODEL_FILES[name]) })

@@ -6,6 +6,7 @@ import { SeriesLayout, type SeriesContext } from '@/components/series/SeriesLayo
 import { ChapterRangesSection } from '@/components/series/ChapterRangesSection'
 import { useChapters } from '@/hooks/useChapters'
 import { useChapterRanges } from '@/hooks/useChapterRanges'
+import { useRunRefresh } from '@/hooks/useRunRefresh'
 
 /**
  * What gets uploaded: chapter videos joined into upload-length videos, and the
@@ -16,8 +17,10 @@ export default function SeriesVideosPage() {
 }
 
 function Videos({ slug, series }: SeriesContext) {
-  const { chapters } = useChapters(slug)
+  const { chapters, refetch: refetchChapters } = useChapters(slug)
   const { ranges, loading, refetch } = useChapterRanges(slug)
+  // The video stage is what makes a chapter eligible for a range.
+  useRunRefresh(slug, refetch, refetchChapters)
   const [recapOpen, setRecapOpen] = useState(false)
   const rendered = chapters.filter((c) => c.videoUrl).length
 

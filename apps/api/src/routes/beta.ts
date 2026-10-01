@@ -4,6 +4,7 @@ import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { Resend } from "resend";
 import * as schema from "../db/schema";
+import { renderMail } from "../mail";
 import { requireUser } from "../middleware";
 import type { Env } from "../env.d.ts";
 import type { Variables } from "../middleware";
@@ -36,7 +37,7 @@ type Answers = z.infer<typeof answerSchema>;
 // Best-effort send: never throws, never fails the caller. Kept local — auth.ts's
 // OTP sender has different failure semantics (a failed OTP send should surface),
 // so sharing one helper would need a throw/swallow flag for two callers.
-async function sendOrLog(env: Env, opts: { to: string; subject: string; text: string }) {
+async function sendOrLog(env: Env, opts: { to: string; subject: string; html: string; text: string; replyTo?: string }) {
   if (!env.RESEND_API_KEY) {
     console.log(`[dev] email to ${opts.to}: ${opts.subject}\n${opts.text}`);
     return;
@@ -46,7 +47,10 @@ async function sendOrLog(env: Env, opts: { to: string; subject: string; text: st
       from: env.EMAIL_FROM,
       to: opts.to,
       subject: opts.subject,
+      html: opts.html,
       text: opts.text,
+      // A human-monitored Reply-To is a positive signal to spam filters (and lets an applicant answer).
+      replyTo: opts.replyTo,
     });
     if (error) console.error("[beta] resend error", error);
   } catch (err) {
@@ -54,20 +58,20 @@ async function sendOrLog(env: Env, opts: { to: string; subject: string; text: st
   }
 }
 
-function formatAnswers(answers: Answers, email: string): string {
+function answerRows(answers: Answers, email: string): [string, string][] {
   return [
-    `Name: ${answers.name}`,
-    `Email: ${email}`,
-    `Platforms: ${answers.platforms.length ? answers.platforms.join(", ") : "none"}`,
-    `Channel link: ${answers.link ?? "none"}`,
-    `Channel size: ${answers.size}`,
-    `Current method: ${answers.method}`,
-    `Genres: ${answers.genres.join(", ")}`,
-    `Chapters/week: ${answers.volume}`,
-    `Narration language: ${answers.lang}${answers.langOther ? ` (${answers.langOther})` : ""}`,
-    `Computer: ${answers.os}`,
-    `Notes: ${answers.notes ?? "none"}`,
-  ].join("\n");
+    ["Name", answers.name],
+    ["Email", email],
+    ["Platforms", answers.platforms.length ? answers.platforms.join(", ") : "none"],
+    ["Channel link", answers.link ?? "none"],
+    ["Channel size", answers.size],
+    ["Current method", answers.method],
+    ["Genres", answers.genres.join(", ")],
+    ["Chapters/week", answers.volume],
+    ["Narration language", `${answers.lang}${answers.langOther ? ` (${answers.langOther})` : ""}`],
+    ["Computer", answers.os],
+    ["Notes", answers.notes ?? "none"],
+  ];
 }
 
 const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
@@ -113,14 +117,32 @@ betaRoute.post("/beta/applications", requireUser, async (c) => {
     await sendOrLog(c.env, {
       to: c.env.BETA_NOTIFY_TO,
       subject: `${subjectVerb}: ${parsed.data.name}`,
-      text: formatAnswers(parsed.data, user.email),
+      ...renderMail({
+        preheader: `${parsed.data.name} (${user.email}) applied to the beta.`,
+        heading: isFirstSubmit ? "New application" : "Application updated",
+        accent: parsed.data.name,
+        rows: answerRows(parsed.data, user.email),
+        button: { label: "Review in admin", url: `${c.env.WEB_ORIGIN}/admin/beta` },
+        footer: "Sent by the Narrator API when someone submits the beta form.",
+      }),
     });
   }
   if (isFirstSubmit) {
     await sendOrLog(c.env, {
       to: user.email,
       subject: "You're on the list",
-      text: "Thanks for applying to the Narrator beta. We'll email you at this address if you're invited.",
+      replyTo: c.env.BETA_NOTIFY_TO || undefined,
+      ...renderMail({
+        preheader: "Your application is in. Invites go out in small batches.",
+        heading: "You're on",
+        accent: "the list.",
+        paragraphs: [
+          `Hi ${parsed.data.name}, thanks for applying to the Narrator closed beta.`,
+          "Invites go out in small batches. If you're in one, we'll email you at this address. Got a question meanwhile? Just reply to this message.",
+        ],
+        caption: "The form is in. The applicant waits, bravely, by the inbox.",
+        footer: "You're getting this because you applied to the Narrator beta at narrator.dineshwar.me.",
+      }),
     });
   }
 
@@ -166,13 +188,24 @@ betaRoute.post("/admin/beta/:userId/invite", requireUser, requireAdmin, async (c
     await db.update(schema.user).set({ role: "beta", updatedAt: now }).where(eq(schema.user.id, targetUserId));
   }
 
-  const downloadLine = c.env.BETA_DOWNLOAD_URL
-    ? `Download it here: ${c.env.BETA_DOWNLOAD_URL}`
-    : "The download link follows in a separate email.";
   await sendOrLog(c.env, {
     to: user.email,
     subject: "You're in the Narrator beta",
-    text: `You're in! ${downloadLine}`,
+    replyTo: c.env.BETA_NOTIFY_TO || undefined,
+    ...renderMail({
+      preheader: "Your invite is here. Three steps to your first recap video.",
+      heading: "You're in.",
+      accent: "Chapter in, recap out.",
+      paragraphs: ["Your application was accepted. Here's how to get going:"],
+      steps: [
+        c.env.BETA_DOWNLOAD_URL ? "Download and install the desktop app." : "The download link is coming shortly.",
+        "Sign in with this email address.",
+        "Add your own AI key in Settings, then drop in a chapter.",
+      ],
+      caption: "The gates open. Somewhere, a manhwa chapter gets very nervous.",
+      button: c.env.BETA_DOWNLOAD_URL ? { label: "Download Narrator", url: c.env.BETA_DOWNLOAD_URL } : undefined,
+      footer: "You're getting this because you applied to the Narrator beta at narrator.dineshwar.me.",
+    }),
   });
 
   return c.json({ ok: true });

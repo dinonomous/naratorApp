@@ -23,7 +23,7 @@ Every environment variable and tuning knob in `main/core/config.ts` (plus the fe
 | Dev | `apps/desktop/.env` (via `app.getAppPath()`). Real environment variables beat any file |
 | Packaged | `<userData>/.env` (next to `app.db`), then `app.getAppPath()/.env`, which is inside the read-only `app.asar` and so effectively absent |
 
-The dev branch deliberately skips the `userData` file: `config.ts` runs before `background.ts` moves `userData` to its `(development)` folder.
+The dev branch deliberately skips the `userData` file: `config.ts` runs before `main.ts` moves `userData` to its `(development)` folder.
 
 **Keys and models are not configuration.** Provider API keys and which provider/model/thinking each stage runs are set in the app and stored in `app_settings` ([LLM and settings](llm-and-settings.md)). `.env` is tuning only. (The header comment of `config.ts` still says "API keys, model names"; it is stale.)
 
@@ -34,7 +34,7 @@ Parsing helpers: `str` trims, `num` falls back to the default if unset or not fi
 | | Dev (`pnpm dev`) | Packaged |
 |---|---|---|
 | `userData` | `<default> (development)` | default (`my-nextron-app`) |
-| UI | `http://localhost:<port>/home` + DevTools | `app://./home` via electron-serve |
+| UI | `http://localhost:<port>/home` + DevTools | `app://./home` via `core/serve.ts` |
 | `API_URL` | `NARATOR_API_URL` or `http://localhost:8787` | `https://narrator-api.dineshwar.me` (fixed) |
 | `WEB_URL` | `NARATOR_WEB_URL` or `http://localhost:3000` | `https://narrator.dineshwar.me` (fixed) |
 | `AUTH_REQUIRED` | off unless `NARATOR_AUTH=on` | always on |
@@ -133,7 +133,7 @@ Bulbul has no voice blending, so the `TTS_VOICE_*` variables and `voice_tension`
 | `ONNX_EXECUTION_PROVIDERS` | unset | Comma list overriding the provider order for every model. Read from `process.env` inside workers |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe` on `PATH` | ffmpeg is not bundled; a packaged build can override without a code change |
 | `PUPPETEER_EXECUTABLE_PATH` | unset | System Chrome for the generic scraper |
-| `NODE_ENV` | set by nextron | `production` selects the packaged UI load path in `background.ts` |
+| `NODE_ENV` | set by nextron | `production` selects the packaged UI load path in `main.ts` |
 
 ## Constants that are not env-backed
 

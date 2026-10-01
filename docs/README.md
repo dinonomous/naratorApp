@@ -16,8 +16,10 @@ service you're changing; each folder has its own index.
 | [INFRA.md](INFRA.md) | Production: what's live, deploying each service, credentials, publishing models, rollback |
 | [LICENSING.md](LICENSING.md) | Design of accounts, licensing, model encryption and analytics, with what was built |
 | [BUILD.md](BUILD.md) | Building desktop installers in CI |
+| [MODEL-SELECTION.md](MODEL-SELECTION.md) | Measured vision and narration model comparison: cost, quality, provider quirks, and the ranking for routing |
 | [HOMEPAGE.md](HOMEPAGE.md) | Homepage and closed-beta design history |
 | [audit/](audit/README.md) | Production-readiness audit (2026-09-30): verdicts, ship blockers, fix order |
+| [plans/desktop/](plans/desktop/README.md) | Staged fix plans for the desktop audit findings (release channel, Electron upgrade, detector retrain, …) |
 | [jev.md](jev.md) | Notes on the Jev System One model |
 | [`apps/api/README.md`](../apps/api/README.md) | The API contract the desktop and web apps code against |
 | [`CLAUDE.md`](../CLAUDE.md) | Code layout and change rules (also what AI agents read) |

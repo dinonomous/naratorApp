@@ -3,7 +3,9 @@ import { EventEmitter } from 'events'
 import { TRPCError } from '@trpc/server'
 import { runChapterPipeline, type RunResult, type StageEventCallback } from './run'
 import { runChunkStage } from '~/features/chunking/chunk'
-import type { ChapterStage, Stage } from './types'
+import log from '~/core/logger'
+import { CancelledError } from '~/shared/cancel'
+import type { ChapterStage, Stage, StageNotice } from './types'
 
 export interface PipelineEvent {
   type:
@@ -14,6 +16,7 @@ export interface PipelineEvent {
     | 'run-complete'
     | 'run-cancelled'
     | 'run-failed'
+    | 'notice'
   runId: string
   seriesSlug: string
   chapterNumber: number
@@ -22,6 +25,8 @@ export interface PipelineEvent {
   error?: string
   current?: number
   total?: number
+  /** `notice` only: what to tell the person, one toast each. */
+  notices?: StageNotice[]
 }
 
 export type RunStatusValue = 'running' | 'done' | 'failed' | 'cancelled'
@@ -135,9 +140,18 @@ function startRun(
     startedAt: Date.now(),
   }
   activeRuns.set(runId, run)
+  log.info(`[run ${runId.slice(0, 8)}] ${seriesSlug} #${chapterNumber} started`)
 
-  exec(controller.signal, (stage, phase, error, progress) => {
+  exec(controller.signal, (stage, phase, error, progress, notices) => {
+    // A notice is news, not run state: it must not move lastStage or the counter.
+    if (phase === 'notice') {
+      emit({ type: 'notice', runId, seriesSlug, chapterNumber, stage, message: notices?.[0]?.title ?? '', notices })
+      return
+    }
     run.lastStage = stage
+    if (phase !== 'progress') {
+      log.info(`[run ${runId.slice(0, 8)}] ${seriesSlug} #${chapterNumber} ${stage} ${phase}${error ? `: ${error}` : ''}`)
+    }
     if (phase === 'start') {
       // New stage, new counter — carrying the previous stage's numbers over
       // would render a full bar the instant the next stage begins.
@@ -171,6 +185,11 @@ function startRun(
     .then((result: RunResult) => {
       run.status = result.status
       run.error = result.error
+      log.info(
+        `[run ${runId.slice(0, 8)}] ${seriesSlug} #${chapterNumber} ${result.status.toUpperCase()} ` +
+          `${Math.round((Date.now() - run.startedAt) / 100) / 10}s ran=[${result.ranStages.join(',')}]` +
+          `${result.pausedAfter ? ` paused-after=${result.pausedAfter}` : ''}${result.failedStage ? ` failed-at=${result.failedStage}` : ''}`,
+      )
       run.finishedAt = Date.now()
       run.current = undefined
       run.total = undefined
@@ -199,6 +218,7 @@ function startRun(
     })
     .catch((err) => {
       const message = err instanceof Error ? err.message : String(err)
+      log.error(`[run ${runId.slice(0, 8)}] ${seriesSlug} #${chapterNumber} crashed outside a stage:`, err)
       run.status = 'failed'
       run.error = message
       run.finishedAt = Date.now()
@@ -247,6 +267,7 @@ export function startChunkRun(seriesSlug: string, chapterNumber: number): string
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       if (signal.aborted) return { status: 'cancelled', ranStages: [] }
+      log.error(`[chunk] ${seriesSlug} #${chapterNumber} FAILED:`, err)
       onStageEvent('chunk', 'failed', message)
       return { status: 'failed', ranStages: [], error: message }
     }
@@ -259,7 +280,8 @@ export function startChunkRun(seriesSlug: string, chapterNumber: number): string
 export function cancelRun(runId: string): boolean {
   const run = activeRuns.get(runId)
   if (!run || run.status !== 'running') return false
-  run.controller.abort()
+  log.info(`[run ${runId.slice(0, 8)}] ${run.seriesSlug} #${run.chapterNumber} cancel requested`)
+  run.controller.abort(new CancelledError())
   return true
 }
 

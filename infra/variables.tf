@@ -38,12 +38,6 @@ variable "resend_dkim" {
   type        = string
 }
 
-variable "resend_region_mx" {
-  description = "Resend's inbound MX target for the send.narrator subdomain."
-  type        = string
-  default     = "feedback-smtp.ap-northeast-1.amazonses.com"
-}
-
 variable "dmarc_rua" {
   description = "Optional mailto: URI for DMARC aggregate reports."
   type        = string

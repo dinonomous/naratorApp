@@ -7,7 +7,6 @@ import {
   Feather,
   LayoutGrid,
   ScanFace,
-  UserRoundCheck,
   type LucideIcon,
 } from 'lucide-react'
 import { CHAPTER_STAGES, REVIEW_AFTER, STAGE_ORDER, type ChapterStage, type Stage } from '~/pipeline/types'
@@ -22,10 +21,9 @@ export const STAGE_INFO: Record<ChapterStage, { label: string; does: string; ico
   chunk: { label: 'Chunk', does: 'Cut the page into panels', icon: LayoutGrid },
   castId: { label: 'Cast ID', does: 'Match every face to the cast', icon: ScanFace },
   vision: { label: 'Vision', does: 'Read what happens in each panel', icon: Eye },
-  narration: { label: 'Narration', does: 'Write the narration', icon: Feather },
+  narration: { label: 'Narration', does: 'Write the narration, then name new faces for later chapters', icon: Feather },
   tts: { label: 'TTS', does: 'Voice each line', icon: AudioLines },
   video: { label: 'Video', does: 'Render the chapter video', icon: Clapperboard },
-  castResolve: { label: 'Cast names', does: 'Name new faces for the next chapter', icon: UserRoundCheck },
 }
 
 export function isChapterStage(type: string): type is ChapterStage {
@@ -92,7 +90,7 @@ export function chapterState(
   })
   if (lastDone === -1) return { label: 'Ready to chunk', tone: 'secondary' }
   const next = CHAPTER_STAGES.slice(lastDone + 1).find((s) => stages[s] !== 'done')
-  if (!next || next === 'castResolve') return { label: 'Done', tone: 'success' }
+  if (!next) return { label: 'Done', tone: 'success' }
   const review = reviewAfter(CHAPTER_STAGES[lastDone])
   if (review) return { label: review, tone: 'warning', needsYou: true }
   return { label: `Stopped before ${STAGE_INFO[next].label}`, tone: 'secondary' }

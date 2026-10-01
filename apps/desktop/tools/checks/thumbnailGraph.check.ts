@@ -15,6 +15,7 @@
  *    UI draws, and says something BEFORE the slow image call.
  */
 import assert from 'node:assert/strict'
+import { CancelledError, isCancelled } from '../../main/shared/cancel'
 import {
   createThumbnailGraph,
   routeCandidates,
@@ -239,11 +240,11 @@ async function main() {
   // --- cancellation ----------------------------------------------------------
   {
     const controller = new AbortController()
-    controller.abort()
+    controller.abort(new CancelledError())
     const { deps, trace } = stubDeps({ signal: controller.signal })
     await assert.rejects(
       createThumbnailGraph(deps, opts).run({ seriesSlug: 'demo', chapters: span(1, 50), titleText: '', userPrompt: '' }),
-      /cancelled/,
+      isCancelled,
     )
     assert.equal(trace.steps.length, 0, 'a cancelled run must make no calls')
   }

@@ -21,21 +21,39 @@ resource "cloudflare_dns_record" "narrator_web" {
   proxied = false
 }
 
-resource "cloudflare_dns_record" "resend_mx" {
-  zone_id  = data.cloudflare_zone.this.zone_id
-  name     = "send.narrator.${var.domain}"
-  type     = "MX"
-  content  = var.resend_region_mx
-  priority = 10
-  ttl      = 3600
-}
-
-resource "cloudflare_dns_record" "resend_spf" {
+# Resend's return path (bounces, SPF) is delegated to Resend by CNAME: they own the MX and SPF behind
+# forge.rmta.net, so this zone holds no MX/SPF of its own for Resend. These two are exactly what the Resend
+# dashboard lists (Domains → narrator.dineshwar.me → Enable Sending). They were created by Resend's Cloudflare
+# auto-configure before Terraform managed them, hence the import blocks below.
+# A CNAME may not share its name with any other record (RFC 1034), so never add an MX/TXT at send.narrator.
+resource "cloudflare_dns_record" "resend_send" {
   zone_id = data.cloudflare_zone.this.zone_id
   name    = "send.narrator.${var.domain}"
-  type    = "TXT"
-  content = "v=spf1 include:amazonses.com ~all"
+  type    = "CNAME"
+  content = "send.forge.rmta.net"
   ttl     = 3600
+  proxied = false
+}
+
+# apne1 = the Tokyo region the Resend domain lives in (its feedback MX is ap-northeast-1).
+resource "cloudflare_dns_record" "resend_rsend" {
+  zone_id = data.cloudflare_zone.this.zone_id
+  name    = "rsend.narrator.${var.domain}"
+  type    = "CNAME"
+  content = "rsend-apne1.forge.rmta.net"
+  ttl     = 3600
+  proxied = false
+}
+
+# One-time adoption of the records Resend's auto-configure created (2026-09-29). Safe to delete once applied.
+import {
+  to = cloudflare_dns_record.resend_send
+  id = "c43b68121fb5a1fcf2ff350cad6d0182/945bbac538e25020bbdb6993205c044d"
+}
+
+import {
+  to = cloudflare_dns_record.resend_rsend
+  id = "c43b68121fb5a1fcf2ff350cad6d0182/56d5aec33c076851ac1db42d96a59fd9"
 }
 
 resource "cloudflare_dns_record" "resend_dkim" {
@@ -79,4 +97,27 @@ resource "cloudflare_turnstile_widget" "narrator" {
 resource "cloudflare_r2_bucket" "models" {
   account_id = var.cloudflare_account_id
   name       = "narator-models"
+}
+
+# Desktop installers and the electron-updater feed (<channel>/latest*.yml), PUBLIC on purpose:
+# the app is useless without sign-in and models, which stay behind the API. Only CI's `release`
+# environment can write here (.github/workflows/build.yml), with a token scoped to this bucket.
+resource "cloudflare_r2_bucket" "releases" {
+  account_id = var.cloudflare_account_id
+  name       = "narator-releases"
+
+  # Losing it breaks every installed app's update check.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Adds one proxied DNS record, narrator-dl.<domain>, and nothing zone-wide.
+resource "cloudflare_r2_custom_domain" "releases" {
+  account_id  = var.cloudflare_account_id
+  bucket_name = cloudflare_r2_bucket.releases.name
+  domain      = "narrator-dl.${var.domain}"
+  zone_id     = data.cloudflare_zone.this.zone_id
+  enabled     = true
+  min_tls     = "1.2"
 }

@@ -22,7 +22,7 @@ New backends go in `apps/<name>/`; code shared between apps goes in `packages/<n
   |---|---|---|
   | `apps/api/` | Cloudflare Worker (Hono + Better Auth + D1): OAuth 2.1 for the desktop, `/v1` me/devices/events/models (+ R2 model blobs) | `pnpm -C apps/api typecheck && pnpm -C apps/api test` (vitest, pool-workers, real local D1) |
   | `apps/web/` | Next 16 on Vercel (`narrator.dineshwar.me`): sign-in, account, privacy | `pnpm -C apps/web typecheck && lint && test:e2e` (Playwright; boots api + web itself) |
-  | `infra/` | Terraform (HCP, CLI-driven: run `plan`/`apply` from `infra/`): only `narrator*` DNS records on `dineshwar.me`, D1, the R2 model bucket, Turnstile, the Vercel project. **Never zone-wide settings** — the zone hosts other sites | `terraform -chdir=infra fmt -check && validate` |
+  | `infra/` | Terraform (HCP, CLI-driven: run `plan`/`apply` from `infra/`): only `narrator*` DNS records on `dineshwar.me`, D1, the R2 model bucket, the public R2 release bucket (`narrator-dl`), Turnstile, the Vercel project. **Never zone-wide settings** — the zone hosts other sites | `terraform -chdir=infra fmt -check && validate` |
 
   **`apps/api/README.md` "Facts the other apps depend on"** is the contract that `apps/web`
   and `features/account` code against. Read it before touching either side.
@@ -40,11 +40,9 @@ New backends go in `apps/<name>/`; code shared between apps goes in `packages/<n
   sets `ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES`, so a missing dep doesn't fail the
   build; it ships and dies at launch (`Cannot find module …`). After touching deps or the
   builder, boot the packaged app (`dist/linux-unpacked/`), not just `pnpm build`.
-- `better-sqlite3`/`sharp` are rebuilt for ELECTRON's ABI by the desktop postinstall, and pnpm
-  keeps one copy per version. A Node backend using the same version would load the
-  Electron build and fail with `NODE_MODULE_VERSION`. Avoid native deps in backends, or deploy
-  install only that app there (`pnpm install --frozen-lockfile --filter <app>...`), which
-  never runs the desktop postinstall.
+- The desktop's native modules (`better-sqlite3`, `sharp`, `onnxruntime-node`) are N-API prebuilds,
+  ABI-stable across Node and Electron, so nothing is rebuilt for Electron and a backend can share
+  them. Still deploy-install only the app you ship (`pnpm install --frozen-lockfile --filter <app>...`).
 - The app's `package.json` name stays `my-nextron-app` on purpose: Electron derives the
   userData dir (app.db, storage/) from it, so renaming it orphans existing data.
 
@@ -52,7 +50,7 @@ New backends go in `apps/<name>/`; code shared between apps goes in `packages/<n
 
 | Layer      | Tech                                        |
 | ---------- | ------------------------------------------- |
-| Shell      | Electron 35 (via Nextron 9)                 |
+| Shell      | Electron 44 (via Nextron 10)                |
 | Renderer   | Next.js 14 (Pages Router) + React 18        |
 | Language   | TypeScript                                  |
 | Styling    | Tailwind CSS v4 (CSS-first) + shadcn/ui     |
@@ -68,6 +66,7 @@ pnpm dev          # start renderer (:8888) + Electron with hot reload
 pnpm build        # package the app with electron-builder (output in dist/)
 pnpm typecheck    # tsc for BOTH main and renderer — run this, see note below
 pnpm check        # compile + run every assert script in tools/checks/ (no API/DB/Electron)
+pnpm -C apps/desktop smoke  # build the unpacked app and boot it with --smoke (stop `pnpm dev` first)
 pnpm lint         # eslint on renderer/ — ONLY the react-hooks rules (rules-of-hooks, exhaustive-deps)
 pnpm db:generate  # generate a Drizzle SQL migration from main/shared/db/schema.ts
 ```
@@ -82,12 +81,15 @@ five parents. Everything for a stage now sits in one directory.
 
 ```
 main/
-  background.ts       # nextron webpack entry (path is FIXED — see Gotchas)
+  main.ts       # nextron webpack entry (path is FIXED — see Gotchas)
   preload.ts          # nextron webpack entry (path is FIXED)
   core/               # runs once at startup, owns no domain
     config.ts         # env-backed tuning knobs (model ids, batch sizes, worker counts)
     logger.ts         # electron-log setup (file + console)
     window.ts         # BrowserWindow factory with persisted window state
+    serve.ts          # app:// protocol for the packaged renderer (replaces electron-serve)
+    smokeMode.ts      # `--smoke` flag + throwaway userData; imported FIRST by main.ts (config.ts reads userData)
+    smoke.ts          # the --smoke self-check a packaged build must pass (CI runs it per OS)
   shared/             # used by 3+ features, knows nothing about any of them
     db/
       schema.ts       # Drizzle tables (source of truth)
@@ -95,18 +97,30 @@ main/
       connection.ts   # getDb/setDb only — electron-free, so repositories stay testable
       repository/     # one module per table; the only place queries are written
     storage/
-      paths.ts        # storage-root layout (userData/storage): media/ cache/ tmp/; id-sharded
+      paths.ts        # storage-root layout: media/ cache/ tmp/; id-sharded. ELECTRON-FREE: the root is injected
+                      # (electronRoot.ts binds userData/storage from main.ts), so index/lifecycle run in
+                      # tools/checks/storage.check.ts against real files + the in-memory DB
       index.ts        # StorageService: importFile / resolvePath / listAssets / deleteAsset / tmpFile
       server.ts       # localhost http server: /media/<assetId>, /thumb/<assetId>, /panel/<id>,
                       # /preview/<chapterId>, /audio/<panelId>
-                      # /audio needs tts's ensurePanelAudio — INJECTED by background.ts via
+                      # /audio needs tts's ensurePanelAudio — INJECTED by main.ts via
                       # startMediaServer({ panelAudio }), never imported (shared/ ↛ features/)
       httpRange.ts    # Range header parsing, import-free (tools/checks/httpRange.check.ts)
       lifecycle.ts    # initStorage (startup: dirs, tmp wipe, orphan sweep) + replaceAsset/detachAsset
     llm/
       llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
                       # `new LLMService({ slot })` — provider, model, thinking and key all
-                      # come from that slot's Settings row (shared/settings)
+                      # come from that slot's Settings row (shared/settings). An orchestrator over:
+                      #   providers.ts (one client per provider + OpenRouter routing pin),
+                      #   retry.ts (the transport retry loop: 429 cooldown, Stop, thinking ladder; injectable),
+                      #   structured.ts (schema fallback + repair + text helpers).
+                      #   tools/checks/llmRetry.check.ts pins retry and structured with a stub model.
+      reasoning.ts    # what `thinking: off` sends to OpenRouter. Sending NOTHING is the model's default
+                      # thinking (Gemini 3.8 billed 1,542 hidden tokens on one vision batch), so off asks
+                      # for effort=none and callWithRetry steps down once per model: none -> minimal (Gemini
+                      # 3.x/GLM refuse none, 400 "Reasoning is mandatory") -> omitted (models with no
+                      # `reasoning` param 404 under require_parameters). minimal is NOT a safe default:
+                      # on Claude it turns thinking ON. Import-free (tools/checks/reasoning.check.ts).
       imageEncoding.ts# image -> downscaled base64 data URL for vision calls
       usageTracker.ts # THE model-call interceptor: every LangChain model gets its handler;
                       # a raw-fetch provider (openrouterImage) calls recordUsage() itself.
@@ -138,10 +152,12 @@ main/
     narration/        # narration.ts, graph.ts, pacing.ts + pacing.config.ts, storyMemory.ts,
                       # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
                       # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot),
-                      # enrollment/ (the castResolve stage's prompt, state and group resolution)
+                      # enrollment/ (castResolve's prompt, state and group resolution — castResolve runs as
+                      # narration's side step in pipeline/run.ts, not as a stage; it toasts what it named)
     cast/             # castIdentify.ts (castId stage), castResolve.ts, faceMatch/faceGroups/faceVector/
                       # faceEmbedding.ts (CLIP), castRegistry.ts, castMaintenance.ts, exportVectors.ts,
-                      # prompts.ts, router.ts
+                      # prompts.ts. router.ts is thin (validate + shape); the logic is castFaces.ts
+                      # (tag/untag a face, references, delete), castView.ts (UI row shape), groupsRouter.ts.
     tts/              # tts.ts, ttsSynth.ts, ttsText.ts, sarvamTts.ts
                       # TWO backends behind one `synthesizeWaveform`, picked by TTS_PROVIDER:
                       #   kokoro — local ONNX via the piscina pool, free, voice BLENDING.
@@ -223,6 +239,11 @@ main/
                       #   read by shortlist, hook pick and prompt writer; safety limits still win.
                       # openrouterImage.ts, router.ts
     usage/            # router.ts — usage.* read side of the llm_calls ledger (Usage page)
+    updates/          # app self-update (electron-updater) from the R2 feed baked in by electron-builder.yml.
+                      #   status.ts is import-free (tools/checks/updates.check.ts). Windows downloads and
+                      #   installs on restart (refused while a run is active: `isBusy` injected by main.ts,
+                      #   since features can't import pipeline/); unsigned macOS only links the download page
+                      #   (UPDATES_MAC_AUTO in core/config.ts flips once signed). Releasing: docs/INFRA.md.
     account/          # sign-in to apps/api + usage telemetry. oauth.ts and telemetryEvents.ts are
                       #   ELECTRON-FREE on purpose: tools/checks and apps/web's Playwright suite import
                       #   them. oauth.ts is RFC 8252 PKCE with a 127.0.0.1 loopback redirect — no token
@@ -230,7 +251,7 @@ main/
                       # session.ts — state machine; access token in memory only, refresh token sealed
                       #   in app_settings; single-flight refresh. Two gates: requireSignedIn (starting a
                       #   pipeline run) and requireAccountForPaidCall, injected into shared/settings'
-                      #   getApiKey() by background.ts — every paid call reads a key, so that one
+                      #   getApiKey() by main.ts — every paid call reads a key, so that one
                       #   line covers every paid path. Auth is ON when packaged, and OFF in dev unless
                       #   NARATOR_AUTH=on.
                       # telemetry.ts — analytics_outbox + llm_calls id-watermark sync to /v1/events.
@@ -239,7 +260,7 @@ main/
                       #   machine: counts, models and durations, never content, slugs or paths.
     models/           # model DELIVERY (docs/LICENSING.md §5, docs/INFRA.md "Publishing models"). store.ts:
                       #   on sign-in, GET /v1/models (X-App-Version) → download what's missing into
-                      #   userData/models/<name>/<version>/ (.part + Range resume, sha256, rename), keys in
+                      #   userData/models/<name>/<version>/ (.part + Range resume, sha256, rename) — the byte-moving half is download.ts (electron-free, tools/checks/modelDownload.check.ts), keys in
                       #   a Map in memory ONLY (the renderer status type has no key field). Injected into
                       #   ml/workerPool via setModelSource, like setAccountGate. Active when packaged or
                       #   NARATOR_MODELS=remote; otherwise pools read resources/models/ as before. A model
@@ -253,7 +274,9 @@ main/
     sources/          # scraper adapters (webtoons, mangadex, asura — asura needs no puppeteer) +
                       # puppeteer/shared helpers + registry.ts + router.ts
   pipeline/           # orchestration ONLY — knows every feature, no feature knows it
-    run.ts            # runChapterPipeline: STAGE_ORDER, resume, progress events
+    run.ts            # runChapterPipeline: binds the real stages/telemetry to runStages.ts
+    runStages.ts      # the loop: STAGE_ORDER, resume, review stop, failure/cancel -> jobs rows. Dependencies
+                      #   injected, so tools/checks/runStages.check.ts runs it with stub stages
     jobRunner.ts      # job lifecycle + cancellation
     stageQueue.ts     # serializes the stages that read what an EARLIER chapter wrote, since chapters
                       #   start independently (chapter 27 must not run ahead of 26 there)
@@ -369,8 +392,9 @@ Binary bytes never go over tRPC — media is served by the http server (see File
 - Query logic belongs in `repository/`, not in a feature. A feature loading rows and joining or
   deduping them in JS is a query that hasn't been written yet — it was 1+N round trips per chapter
   in the narration stage before `listLatestVisionResultsByChapter` became one statement.
-- `drizzle-kit studio`/`push` run under plain Node, but the compiled native binary targets
-  Electron's ABI — they won't load it as-is. Use `db:generate` + runtime migrations.
+- better-sqlite3 is an N-API prebuild, so `drizzle-kit studio`/`push` can load it under plain Node
+  (the driver verified; studio itself untried). Schema changes still go through `db:generate` +
+  runtime migrations.
 
 ## File storage (images / audio / video / temp)
 
@@ -435,14 +459,21 @@ loads media by **URL, never over IPC** (no serializing big files).
 ## Gotchas (these cost real time — read before changing deps/build)
 
 - **pnpm blocks dependency build scripts.** Anything needing a postinstall/native build must be
-  listed in `pnpm.onlyBuiltDependencies` in `package.json` (that's why Electron installs).
-- **Native modules (better-sqlite3) rebuild via `@electron/rebuild`, not electron-builder.**
-  `postinstall` runs `electron-rebuild`; `electron-builder.yml` sets `npmRebuild: false`.
-  The default `electron-builder install-app-deps` hits a node-gyp `node_gyp_bins` symlink bug
-  on this machine. If better-sqlite3 ever errors with an ABI/`NODE_MODULE_VERSION` mismatch,
-  run `pnpm exec electron-rebuild -f -o better-sqlite3`.
-- **`@babel/runtime-corejs3` is pinned to v7 on purpose.** Nextron's main bundle requires the
-  v7 subpath layout; v8 restructured its exports and breaks the build. Do not bump to v8.
+  listed in `pnpm.onlyBuiltDependencies` in the ROOT `package.json`.
+- **No native rebuild, on purpose.** All three native modules are N-API prebuilds that load in
+  Electron as installed (verified on 44: better-sqlite3 loads its `prebuilds/` before any
+  `build/`). There is no `electron-rebuild` postinstall, and `electron-builder.yml` keeps
+  `npmRebuild: false` (its `install-app-deps` also hits a node-gyp symlink bug on this machine).
+  If a future native dep is NOT N-API, it needs `@electron/rebuild` back.
+- **Electron 42+ downloads its binary on first run, not at install.** The first `pnpm dev` after
+  a fresh install prints "Downloading Electron binary..."; if nextron's watcher restarts main
+  during that download, the second launch exits 1. Just run `pnpm dev` again.
+- **Electron 44 segfaults on native Wayland on this machine** as soon as a window opens, so the
+  `dev` script passes `--ozone-platform=x11`. Launching Electron by hand (tests, the packaged
+  binary) needs the same flag here.
+- **sharp segfaults under `ELECTRON_RUN_AS_NODE=1`** on Linux (Electron 44 and 35 alike), while it
+  works in a real Electron main process and its worker threads. So test sharp code with plain
+  `node` or a real Electron app, never Electron-as-node. The packaged app can't run as node anyway (fuse).
 - **Stale `renderer/.next` cache** can make `next dev` serve an old page and hide your changes.
   If the running UI doesn't match the code, `rm -rf renderer/.next` and restart. **Running
   `next build renderer` by hand is a reliable way to cause this**: `renderer/next.config.js`
@@ -450,8 +481,10 @@ loads media by **URL, never over IPC** (no serializing big files).
   anyway (setting `NODE_ENV=production` yourself does not stop it) — after which `next dev`
   serves 404s for pages it can no longer find. Typecheck with `pnpm typecheck`; if you must
   build, stop dev first and `rm -rf renderer/.next` afterwards.
-- **`pnpm build` does NOT typecheck main.** Nextron compiles the main process with esbuild
-  (types stripped, not checked). Run `pnpm typecheck` to catch main-process type errors.
+- **`pnpm build` does NOT typecheck main.** Nextron 10 compiles main with ts-loader in
+  `transpileOnly` mode, using its own TypeScript 6 (types stripped, not checked). Run
+  `pnpm typecheck` (our TS 5.9) to catch main-process type errors. TS 6 rejects `baseUrl`, which is
+  why the root `tsconfig.json` has none; `paths` are `./`-relative.
 - **`@langchain/*` packages share one `@langchain/core` and pin it tightly.** `@langchain/openai`
   peer-requires `core ^1.2.9` while `@langchain/google-genai` only needs `^1.2.0`, so installing
   openai against the older core builds fine and then dies at Electron startup with
@@ -492,9 +525,11 @@ loads media by **URL, never over IPC** (no serializing big files).
   to v11 without replacing/verifying electron-trpc.
 - **The tRPC client must be created lazily** (`getTrpc()`), never at renderer module top-level:
   `ipcLink()` needs `window.electronTRPC`, which is absent during Next SSR/export and would crash
-  the page. And the window needs `sandbox: false` (set in create-window.ts) for the preload bridge.
-- **electron-unhandled is pinned to v4** — v5 is ESM-only and can't be `require`d in nextron's
-  CommonJS main bundle. Same trap applies to any sindresorhus dep; check for a CJS build first.
+  the page. The window runs `sandbox: true` (`core/window.ts`): the built preload requires only
+  `electron`, so never import a Node builtin into `main/preload.ts`.
+- **electron-unhandled is pinned to v4 and electron-store to v8** — their next majors are ESM-only and
+  can't be `require`d in nextron's CommonJS main bundle. Same trap applies to any sindresorhus dep
+  (electron-serve 2+ too, which is why `core/serve.ts` exists); check for a CJS build first.
 - **Don't run `pnpm dev` while installing deps / editing main files.** Nextron restarts the main
   process on every save — and on any `package.json` change, so even `pnpm add --ignore-scripts`
   of a renderer-only package (fonts) restarts it and kills a running stage, and a native rebuild mid-run can leave a half-built binary → hard crash.
@@ -504,15 +539,28 @@ loads media by **URL, never over IPC** (no serializing big files).
   `--inspect` — if the log says `Cannot start http server for devtools` / `address already in
   use`, the app is running but has no CDP. Stop it fully and start again rather than trusting
   that instance.
-- **`main/background.ts` and `main/preload.ts` cannot move.** Nextron hard-codes those two paths as
-  its webpack entries (only the parent dir is configurable, via `mainSrcDir` in nextron.config.js).
-  Everything else they need lives in `main/core/`.
+- **`main/main.ts` and `main/preload.ts` cannot move.** Nextron hard-codes those two paths as
+  its entries (only the parent dir is configurable, via `mainSrcDir` in nextron.config.js).
+  Everything else they need lives in `main/core/`. Nextron 10's `webpack()` hook sees only the
+  main config (the worker entries go there); the preload is built separately. `startupDelay:
+  10000` in nextron.config.js is required: nextron 10 defaults it to 0 and dev gives up on the renderer.
+- **The packaged renderer is served by `core/serve.ts`** (`protocol.handle('app')`), not
+  electron-serve: its `registerFileProtocol` is deprecated and its v2+ is ESM-only. It refuses
+  any path outside `app/` (a `..%2f` request is NOT collapsed by URL parsing; the guard is what
+  stops it).
 - **Don't add a `resolve.alias` for `~/` in nextron.config.js.** Nextron already installs
   tsconfig-paths-webpack-plugin, so tsconfig.json's `paths` is the single source of truth. A
   second mapping just gives you two places to drift.
 - Generated/ignored dirs: `app/`, `dist/`, `renderer/.next/`. Don't commit or hand-edit them.
 
 ## Conventions
+
+- **Logging and errors (beta audit trail → `main.log`).** Every tRPC call is logged by the middleware in
+  `main/trpc/trpc.ts` (inputs redacted by `core/logSummary.ts`), so a feature gets that for free. In `main/`
+  log with `log`/`console` (both reach the file) and never swallow a `catch` without at least a `warn`; only
+  cleanup `rm` may stay empty. In `renderer/` never write an empty `.catch` or a bare `console.error`: use
+  `reportError(where, err)` from `@/lib/report` (logged + toasted) or `{ toast: false }` for what the user
+  never sees. `shared/` code that checks run under plain node uses `console.*`, not `core/logger`.
 
 - TypeScript throughout; keep `pnpm typecheck` green.
 - **Add shadcn components from `apps/desktop`** with `pnpm dlx shadcn@latest add <name>`. Use `--dry-run` first
@@ -570,11 +618,11 @@ All committed, so the whole tree comes with the repo.
 - `PostToolUse` on Write/Edit typechecks the app you touched, in the background, and interrupts only on failure:
   - `apps/desktop/{main,renderer}` → `pnpm typecheck`;
   - `apps/api` and `apps/web` → their own typecheck.
-- The desktop hook exists because `pnpm build` does **not** typecheck main (esbuild strips types), so nothing else catches a main-process type error before runtime. It takes about 9 s and never blocks an edit.
+- The desktop hook exists because `pnpm build` does **not** typecheck main (ts-loader transpiles only), so nothing else catches a main-process type error before runtime. It takes about 9 s and never blocks an edit.
 
 **MCP** — `.mcp.json` registers [context7](https://context7.com) (live library docs). The
 Gotchas section above is largely a list of version-pinning traps (tRPC v10, `@langchain/core`
-peer ranges, `@babel/runtime-corejs3` v7, electron-unhandled v4); context7 is for checking an
+peer ranges, electron-unhandled v4, electron-store v8); context7 is for checking an
 API against the version actually installed rather than from memory.
 
 **Plugin skills worth reaching for here** (already installed, no setup needed):

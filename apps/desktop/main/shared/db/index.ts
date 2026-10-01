@@ -12,6 +12,12 @@ export { getDb }
 
 let db: BetterSQLite3Database<typeof schema> | null = null
 
+/** Migrations are generated into `drizzle/` and shipped via electron-builder's
+ * `extraResources`, so the folder resolves differently in dev vs a packaged app. */
+export function getMigrationsFolder(): string {
+  return app.isPackaged ? path.join(process.resourcesPath, 'drizzle') : path.join(app.getAppPath(), 'drizzle')
+}
+
 /**
  * Opens the SQLite database (in the per-user `userData` directory so it is
  * writable and persists across updates), wires up Drizzle, and applies any
@@ -27,11 +33,7 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
   db = drizzle(sqlite, { schema })
   setDb(db)
 
-  // Migrations are generated into `drizzle/` and shipped via electron-builder's
-  // `extraResources`, so the folder resolves differently in dev vs a packaged app.
-  const migrationsFolder = app.isPackaged
-    ? path.join(process.resourcesPath, 'drizzle')
-    : path.join(app.getAppPath(), 'drizzle')
+  const migrationsFolder = getMigrationsFolder()
 
   // FKs stay OFF across `migrate()` and only go ON after. Drizzle emits a
   // create-copy-drop-rename rebuild for any SQLite column drop/alter, prefixed
@@ -44,6 +46,7 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
   sqlite.pragma('foreign_keys = OFF')
   migrate(db, { migrationsFolder })
   sqlite.pragma('foreign_keys = ON')
+  console.info('[db] migrations applied')
 
   return db
 }

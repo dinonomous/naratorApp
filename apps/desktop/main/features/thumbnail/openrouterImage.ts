@@ -94,10 +94,10 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
 
   let lastError: unknown
   for (let attempt = 1; attempt <= 3; attempt++) {
-    if (opts.signal?.aborted) throw new Error('cancelled')
+    opts.signal?.throwIfAborted()
     try {
       const controller = new AbortController()
-      const onAbort = () => controller.abort()
+      const onAbort = () => controller.abort(opts.signal?.reason)
       opts.signal?.addEventListener('abort', onAbort)
       const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 180_000)
 
@@ -147,7 +147,7 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
         .png()
         .toBuffer()
     } catch (err) {
-      if (opts.signal?.aborted) throw new Error('cancelled')
+      opts.signal?.throwIfAborted()
       lastError = err
       if (attempt < 3) {
         const wait = Math.min(2 ** attempt, 15) * 1000

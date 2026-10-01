@@ -23,7 +23,7 @@ The persistence layer: SQLite via better-sqlite3 and Drizzle (schema, repositori
 
 - File: `app.getPath('userData')/app.db` (dev: `<userData> (development)/app.db`). WAL journal mode. It survives updates and lives outside the app bundle.
 - Drizzle over better-sqlite3 is **synchronous**; handlers return query results directly.
-- better-sqlite3 (and sharp) are rebuilt against Electron's ABI by the desktop `postinstall` (`electron-rebuild -f -o better-sqlite3,sharp`). A plain-node process loading the same copy fails with `NODE_MODULE_VERSION`. `drizzle-kit studio`/`push` therefore do not work as-is; use `db:generate` plus runtime migrations. If ABI errors appear, run `pnpm exec electron-rebuild -f -o better-sqlite3`.
+- better-sqlite3 is an N-API prebuild, so the same copy loads in Electron and in plain Node (verified 2026-09-30). There is no rebuild step. `drizzle-kit studio`/`push` can therefore load the driver, though neither has been tried against the app DB; migrations still go through `db:generate` plus the runtime `migrate()`.
 - All `created_at`/`updated_at` columns are SQLite `current_timestamp` text (UTC).
 
 ### Tables

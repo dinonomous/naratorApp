@@ -20,7 +20,7 @@ import type { StageRunContext } from '~/pipeline/types'
 export async function ttsStage(ctx: StageRunContext): Promise<void> {
   const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(ctx.chapterId)
   if (narrationRows.length === 0) return
-  if (ctx.signal.aborted) throw new Error('cancelled')
+  ctx.signal.throwIfAborted()
 
   ctx.onProgress?.(0, narrationRows.length, `0/${narrationRows.length} panels`)
   let completed = 0

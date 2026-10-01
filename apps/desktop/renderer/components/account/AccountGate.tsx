@@ -18,10 +18,35 @@ export function AccountGate({ children }: { children: React.ReactNode }) {
     toast.error('Could not reach the account backend', { description: String(err) }),
   )
 
-  // Nothing to gate on yet (first round trip still in flight) — a blink, not a flash of the wrong screen.
-  if (!status) return null
+  // First round trip still in flight: the same table colour the loading screen paints, so nothing flashes.
+  if (!status) return <div className="h-dvh bg-table" />
   if (!status.authRequired || status.state === 'signed_in') return <>{children}</>
+  // A stored token is being verified in the background: never show sign-in for someone already signed in.
+  if (status.state === 'checking') return <CheckingScreen />
   return <SignInScreen status={status} />
+}
+
+/** Startup splash while the stored session is verified. Deliberately card-less so it hands over to the app without a pop. */
+function CheckingScreen() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 6000)
+    return () => clearTimeout(t)
+  }, [])
+  return (
+    <div className="flex h-dvh flex-col items-center justify-center gap-6 bg-table p-4 text-center">
+      <BrandMark className="size-14 animate-pulse" />
+      <div>
+        <h1 className="title-serif text-[20px]">Narator</h1>
+        <p role="status" aria-live="polite" className="mt-1 text-[13px] text-muted-foreground">
+          {slow ? 'Taking longer than usual. Still trying to reach the servers…' : 'Checking your sign-in…'}
+        </p>
+      </div>
+      <div className="h-[3px] w-40 overflow-hidden rounded-full bg-border" aria-hidden="true">
+        <div className="indeterminate-bar h-full w-1/3 rounded-full bg-brand" />
+      </div>
+    </div>
+  )
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -60,11 +85,17 @@ function SignInScreen({ status }: { status: AccountStatus }) {
         <p role="status" aria-live="polite" className="mt-2 flex items-center justify-center gap-2 text-[13px] text-muted-foreground">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Waiting for your browser…
         </p>
+        {/* Not gated on `busy`: the sign-in click keeps it true until the browser flow ends, which is exactly when these are needed. */}
         <Button
           ref={primaryRef}
-          variant="secondary"
           className="mt-5 w-full"
-          disabled={busy}
+          onClick={() => run(() => getTrpc().account.reopenLogin.mutate(), 'Could not open the browser')}
+        >
+          Open browser again
+        </Button>
+        <Button
+          variant="secondary"
+          className="mt-2 w-full"
           onClick={() => run(() => getTrpc().account.cancelLogin.mutate(), 'Could not cancel')}
         >
           Cancel

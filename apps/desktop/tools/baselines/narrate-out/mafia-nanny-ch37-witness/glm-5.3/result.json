@@ -1,0 +1,80 @@
+{
+  "summary": {
+    "chapter": "mafia-nanny-ch37-witness",
+    "label": "glm-5.3",
+    "model": "z-ai/glm-5.3",
+    "thinking": "off",
+    "samplingUsed": {
+      "temperature": 0.87,
+      "topK": 65,
+      "topP": 0.95
+    },
+    "notes": [
+      "thinking-off stepped down to minimal"
+    ],
+    "batchesRun": 4,
+    "failed": 0,
+    "words": 1204,
+    "wordBudget": 897,
+    "inputTokens": 45135,
+    "cachedTokens": 13312,
+    "outputTokens": 1585,
+    "reasoningTokens": 21,
+    "billedUsd": 0.05499,
+    "seconds": 12.6
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 299,
+      "sec": 3.6,
+      "inputTokens": 11330,
+      "cachedTokens": 0,
+      "outputTokens": 385,
+      "reasoningTokens": 0,
+      "billedUsd": 0.017556,
+      "servedBy": null
+    },
+    {
+      "batch": 2,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 325,
+      "sec": 3.3,
+      "inputTokens": 11663,
+      "cachedTokens": 0,
+      "outputTokens": 422,
+      "reasoningTokens": 0,
+      "billedUsd": 0.018185,
+      "servedBy": null
+    },
+    {
+      "batch": 3,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 456,
+      "sec": 4.2,
+      "inputTokens": 11954,
+      "cachedTokens": 5376,
+      "outputTokens": 619,
+      "reasoningTokens": 14,
+      "billedUsd": 0.01333056,
+      "servedBy": null
+    },
+    {
+      "batch": 4,
+      "panels": 9,
+      "wordBudget": 117,
+      "words": 124,
+      "sec": 1.5,
+      "inputTokens": 10188,
+      "cachedTokens": 7936,
+      "outputTokens": 159,
+      "reasoningTokens": 7,
+      "billedUsd": 0.00591576,
+      "servedBy": null
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "label": "probe-gemini-low",
+  "model": "google/gemini-3.8-flash",
+  "reasoning": "low",
+  "capturedAt": "2026-09-30T15:50:39.917Z",
+  "hosts": [
+    "google-ai-studio",
+    "google-vertex"
+  ],
+  "batchesRun": [
+    2
+  ],
+  "summary": {
+    "batchCalls": 1,
+    "failedBatches": [],
+    "inputTokens": 10723,
+    "outputTokens": 931,
+    "reasoningTokens": 0,
+    "billedCostUsd": 0.011534,
+    "callsWithoutBilledCost": [],
+    "wallSeconds": 6.8,
+    "medianCallSeconds": 6.4
+  },
+  "calls": [
+    {
+      "batch": 2,
+      "panels": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 6356,
+      "inputTokens": 10723,
+      "outputTokens": 931,
+      "reasoningTokens": 0,
+      "costUsd": 0.0115335,
+      "servedBy": null
+    }
+  ],
+  "panels": [
+    {
+      "panelIndex": 7,
+      "scene": "Mr. Angelini rests a hand on Valentine's shoulder from behind as both stand facing a wall marked with the words 'GET OUT' in dripping red spray paint.",
+      "continuity": "Davina and Mikey have exited, leaving Mr. Angelini alone with Valentine to confront the vandalised wall.",
+      "environment": "Dim room bathed in purple and pink neon, tense and somber.",
+      "characterDialogue": "Valentine (Val): \"I shouldn't have left.\"\nValentine (Val): \"I should have gone with you.\"\nMr. Angelini: \"It was nothing you could have prevented.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 8,
+      "scene": "A split composition: Valentine speaks urgently with hand raised to her chest while Mr. Angelini's face looms in close-up profile, grim and shadowing over her proposal.",
+      "continuity": "Pivots from their backs to their faces as Valentine urgently proposes negotiating.",
+      "environment": "Dimly lit interior, mounting tension and seriousness.",
+      "characterDialogue": "Valentine (Val): \"Let me reach out to my contacts, talk to Lavigne's people—\"\nMr. Angelini: \"Lavigne is beyond reason, now.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 9,
+      "scene": "Niccolo clenches his fist tightly behind Mr. Angelini, who turns his head slightly, delivering a measured, calm reply with narrowed eyes.",
+      "continuity": "Niccolo interjects into the discussion, urging aggressive retaliation.",
+      "environment": "Same dim interior, charged with suppressed anger.",
+      "characterDialogue": "Niccolo (Nico): \"We need to respond in force.\"\nMr. Angelini: \"And we will.\"\nMr. Angelini: \"But not hastily.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 10,
+      "scene": "Mr. Angelini speaks with his back to the viewer toward Valentine, who looks up at him with wide, concerned eyes, fingers near her chin.",
+      "continuity": "Mr. Angelini explains the Don's plan and proposes sending Mikey away.",
+      "environment": "Dim room, tense and secretive conversation.",
+      "characterDialogue": "Valentine (Val): \"The Don knows?\"\nMr. Angelini: \"He's sending reinforcements.\"\nMr. Angelini: \"We'll be ready to move by the end of the week.\"\nMr. Angelini: \"We can evacuate Mikey to Venice.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 11,
+      "scene": "A close-up of Mr. Angelini's face, his eyes casting a fierce, sharp glare sideways toward Valentine as he firmly rejects her objection.",
+      "continuity": "Mr. Angelini cuts off Valentine's hesitation with an authoritative declaration.",
+      "environment": "Dimly lit room, intense resolve and firm command.",
+      "characterDialogue": "Mr. Angelini: \"No.\"\nValentine (Val): \"But—\"\nMr. Angelini: \"Leave Mikey's safety to me.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 12,
+      "scene": "In the foreground, Mikey sits hunched over a spiral sketchbook drawing quietly, while adults in coats walk past him in a sunlit hall with tall arched windows.",
+      "continuity": "Cuts from the dark interior meeting to the bright hall where Mikey is sketching after leaving with Davina.",
+      "environment": "Bright, grand hall with tall sunlit arched windows; quiet foreboding.",
+      "characterDialogue": "Mikey (thinking): \"Something's happening.\"\nMikey (thinking): \"Something big.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    }
+  ]
+}

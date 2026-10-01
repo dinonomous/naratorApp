@@ -1,6 +1,7 @@
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
+import { isCancelled } from '~/shared/cancel'
 import { config } from '~/core/config'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
@@ -43,7 +44,7 @@ interface KokoroSynthOutput {
 }
 
 function checkCancelled(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new Error('cancelled')
+  signal?.throwIfAborted()
 }
 
 export async function synthesizeWaveform(
@@ -208,7 +209,7 @@ export async function synthesizePanelAudioWithRetry(input: TtsChunkInput, signal
       await synthesizePanelAudio(input, signal)
       return
     } catch (err) {
-      if (err instanceof Error && err.message === 'cancelled') throw err
+      if (isCancelled(err)) throw err
       if (attempt === config.pipelineMaxRetries) {
         console.warn(`[tts] Failed TTS for panel ${input.panelId} after ${attempt} attempts:`, err)
         return

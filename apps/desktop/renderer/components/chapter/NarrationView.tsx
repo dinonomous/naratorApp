@@ -177,7 +177,6 @@ const NarrationLine = memo(function NarrationLine({
   // this is open) syncs in rather than leaving stale text.
   useEffect(() => {
     setNarration(panel.narration ?? '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panel.narration])
 
   const dirty = narration !== (panel.narration ?? '')

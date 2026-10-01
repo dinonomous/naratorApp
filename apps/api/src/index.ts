@@ -7,6 +7,7 @@ import { devicesRoute } from "./routes/devices";
 import { eventsRoute } from "./routes/events";
 import { betaRoute } from "./routes/beta";
 import { modelsRoute } from "./routes/models";
+import { requireSecrets } from "./secrets";
 import type { Env } from "./env.d.ts";
 import type { Variables } from "./middleware";
 
@@ -14,6 +15,7 @@ const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 app.use("*", secureHeaders());
 app.use("*", (c, next) => cors({ origin: c.env.WEB_ORIGIN, credentials: true })(c, next));
+app.use("*", requireSecrets);
 
 app.on(["GET", "POST"], "/api/auth/*", (c) => createAuth(c.env).handler(c.req.raw));
 

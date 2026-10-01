@@ -1,0 +1,102 @@
+{
+  "summary": {
+    "chapter": "mad-demon-ch1-riot",
+    "label": "gpt-6-sol-off",
+    "model": "openai/gpt-6-sol",
+    "thinking": "off",
+    "samplingUsed": "none (model rejected it)",
+    "notes": [
+      "model rejected temperature/top_p: ran WITHOUT the mode sampling"
+    ],
+    "batchesRun": 6,
+    "failed": 0,
+    "words": 1540,
+    "wordBudget": 1547,
+    "inputTokens": 79001,
+    "cachedTokens": 0,
+    "outputTokens": 1818,
+    "reasoningTokens": 0,
+    "billedUsd": 0.21567,
+    "seconds": 45
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 261,
+      "sec": 6.6,
+      "inputTokens": 12292,
+      "cachedTokens": 0,
+      "outputTokens": 309,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0338185,
+      "servedBy": null
+    },
+    {
+      "batch": 2,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 292,
+      "sec": 7.8,
+      "inputTokens": 13388,
+      "cachedTokens": 0,
+      "outputTokens": 338,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0368485,
+      "servedBy": null
+    },
+    {
+      "batch": 3,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 215,
+      "sec": 7.1,
+      "inputTokens": 13053,
+      "cachedTokens": 0,
+      "outputTokens": 262,
+      "reasoningTokens": 0,
+      "billedUsd": 0.035251,
+      "servedBy": null
+    },
+    {
+      "batch": 4,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 233,
+      "sec": 6,
+      "inputTokens": 12934,
+      "cachedTokens": 0,
+      "outputTokens": 270,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0350335,
+      "servedBy": null
+    },
+    {
+      "batch": 5,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 274,
+      "sec": 9,
+      "inputTokens": 13556,
+      "cachedTokens": 0,
+      "outputTokens": 331,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0371985,
+      "servedBy": null
+    },
+    {
+      "batch": 6,
+      "panels": 19,
+      "wordBudget": 247,
+      "words": 265,
+      "sec": 8.5,
+      "inputTokens": 13778,
+      "cachedTokens": 0,
+      "outputTokens": 308,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0375235,
+      "servedBy": null
+    }
+  ]
+}

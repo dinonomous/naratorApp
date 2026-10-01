@@ -9,6 +9,7 @@ import { ChapterStateBadge } from '@/components/ChapterStateBadge'
 import { useChapters } from '@/hooks/useChapters'
 import { useCharacters } from '@/hooks/useCharacters'
 import { useSeriesStages } from '@/hooks/useSeriesStages'
+import { useRunRefresh } from '@/hooks/useRunRefresh'
 import { chapterState } from '@/lib/stages'
 
 /**
@@ -20,8 +21,9 @@ export default function SeriesOverviewPage() {
 }
 
 function Overview({ slug }: { slug: string }) {
-  const { chapters, loading } = useChapters(slug)
-  const { characters } = useCharacters(slug)
+  const { chapters, loading, refetch: refetchChapters } = useChapters(slug)
+  const { characters, refetch: refetchCharacters } = useCharacters(slug)
+  useRunRefresh(slug, refetchChapters, refetchCharacters)
   const { stages } = useSeriesStages(slug, chapters)
 
   const withImage = chapters.filter((c) => c.rawImageUrl)

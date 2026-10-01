@@ -1,0 +1,76 @@
+{
+  "summary": {
+    "chapter": "mafia-nanny-ch37-witness",
+    "label": "gpt-6-sol-off",
+    "model": "openai/gpt-6-sol",
+    "thinking": "off",
+    "samplingUsed": "none (model rejected it)",
+    "notes": [
+      "model rejected temperature/top_p: ran WITHOUT the mode sampling"
+    ],
+    "batchesRun": 4,
+    "failed": 0,
+    "words": 984,
+    "wordBudget": 897,
+    "inputTokens": 44762,
+    "cachedTokens": 0,
+    "outputTokens": 1258,
+    "reasoningTokens": 0,
+    "billedUsd": 0.12448,
+    "seconds": 28.1
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 255,
+      "sec": 8,
+      "inputTokens": 11255,
+      "cachedTokens": 0,
+      "outputTokens": 341,
+      "reasoningTokens": 0,
+      "billedUsd": 0.031546,
+      "servedBy": null
+    },
+    {
+      "batch": 2,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 289,
+      "sec": 7.7,
+      "inputTokens": 11550,
+      "cachedTokens": 0,
+      "outputTokens": 369,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0325635,
+      "servedBy": null
+    },
+    {
+      "batch": 3,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 336,
+      "sec": 8.6,
+      "inputTokens": 11859,
+      "cachedTokens": 0,
+      "outputTokens": 415,
+      "reasoningTokens": 0,
+      "billedUsd": 0.033796,
+      "servedBy": null
+    },
+    {
+      "batch": 4,
+      "panels": 9,
+      "wordBudget": 117,
+      "words": 104,
+      "sec": 3.8,
+      "inputTokens": 10098,
+      "cachedTokens": 0,
+      "outputTokens": 133,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0265735,
+      "servedBy": null
+    }
+  ]
+}

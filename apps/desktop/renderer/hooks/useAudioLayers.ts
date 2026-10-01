@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { reportError } from '@/lib/report'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 import { useQuery } from './useQuery'
@@ -51,7 +52,9 @@ export function useAudioLayers(chapterId: number | undefined) {
       )
       try {
         await getTrpc().video.audioLayers.update.mutate({ id, ...values })
-      } catch {
+      } catch (err) {
+        // The edit was applied optimistically above; refetch puts the layer back, and the user must be told why.
+        reportError('Could not save the audio layer change', err)
         await refetch()
       }
     },

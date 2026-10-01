@@ -62,12 +62,41 @@ export function centreVector(v: Float32Array, mean: Float32Array): Float32Array 
  * chance alone, and it scored worse than using a single reference.
  */
 export function centroidOf(refs: Float32Array[], mean: Float32Array): Float32Array {
-  return l2Normalize(meanVector(refs.map((r) => centreVector(r, mean))))
+  return centroidWithScale(refs, mean).centroid
+}
+
+/**
+ * The centroid AND the length of the mean before it was renormalized.
+ *
+ * That length is the member's own score scale: a query that matches this
+ * identity as well as its own references do scores exactly `scale` against the
+ * normalized centroid. It is `sqrt((1 + (k-1)·ρ)/k)` for k references of
+ * average pairwise similarity ρ — verified to three decimals against every
+ * member of the live gallery — so it is a property of the REFERENCE SET, not
+ * of the face.
+ *
+ * `centroidOf` threw it away, which is why `cos(q, centroid)` was on a
+ * different scale for every member and one global gap could not fit any of
+ * them. See `cast_members.centroidScale`.
+ */
+export function centroidWithScale(
+  refs: Float32Array[],
+  mean: Float32Array,
+): { centroid: Float32Array; scale: number } {
+  const summed = meanVector(refs.map((r) => centreVector(r, mean)))
+  let norm = 0
+  for (const x of summed) norm += x * x
+  return { centroid: l2Normalize(summed), scale: Math.sqrt(norm) }
 }
 
 export interface GalleryEntry {
   name: string
   centroid: Float32Array
+  /**
+   * This member's own score scale (`centroidWithScale`). Omitted means 1, i.e.
+   * the raw uncalibrated cosine — only correct when every entry omits it.
+   */
+  scale?: number
 }
 
 export interface Match {
@@ -144,6 +173,14 @@ export function triageFace(score: number, gap: number, minGap: number): FaceTria
  * does — measured over 42 hand-verified faces.
  * Requires at least two entries: without a runner-up there is no gap, and
  * "closest of one" is not evidence of anything.
+ *
+ * Each score is divided by that member's own scale (`GalleryEntry.scale`)
+ * before ranking. Without it the gap subtracts two numbers measured in
+ * different units — a member whose scale is 0.458 can rank first on its own
+ * face and still lose the gap to a rival whose scale is 0.865. Measured on 96
+ * hand-labelled faces, calibrating lifted correctly-named from 7.3% to 50% AND
+ * rank-1 from 70.8% to 83.3%: it changes who wins, not just whether the winner
+ * is accepted.
  */
 export function matchAgainstGallery(
   embedding: Float32Array,
@@ -153,9 +190,22 @@ export function matchAgainstGallery(
 ): Match {
   if (entries.length < 2) throw new Error('gallery needs at least 2 entries to form a gap')
 
-  const q = centreVector(embedding, mean)
+  return matchCentred(centreVector(embedding, mean), entries, minGap)
+}
+
+/**
+ * `matchAgainstGallery` for a query that is ALREADY in the centred space.
+ *
+ * Exists for the group path: a group's query is the mean of its faces' centred
+ * vectors, and centring is not linear (it renormalizes each vector), so
+ * mean-then-centre is a different and worse quantity than centre-then-mean.
+ * Passing that mean back through `matchAgainstGallery` would centre it twice.
+ */
+export function matchCentred(q: Float32Array, entries: GalleryEntry[], minGap: number): Match {
+  if (entries.length < 2) throw new Error('gallery needs at least 2 entries to form a gap')
+
   const ranked = entries
-    .map((e) => ({ name: e.name, score: cosineSim(q, e.centroid) }))
+    .map((e) => ({ name: e.name, score: cosineSim(q, e.centroid) / (e.scale || 1) }))
     .sort((a, b) => b.score - a.score)
 
   const gap = ranked[0].score - ranked[1].score
@@ -249,6 +299,187 @@ export function admissibleRefs<T>(
     const mine = cosineSim(q, ownCentroid)
     return rivalCentroids.every((rival) => mine > cosineSim(q, rival))
   })
+}
+
+/**
+ * One face that already says who it is, as an example to name others from.
+ * `label` null means "nobody" — a face a person or the resolver ignored.
+ */
+export interface PoolFace {
+  label: string | null
+  /** CENTRED against the gallery mean, like everything `matchCentred` compares. */
+  v: Float32Array
+}
+
+/**
+ * How many nearest examples vote, and what weighted share the winner needs.
+ *
+ * Measured on 126 hand-labelled faces / 16 human-verified strangers, with every
+ * other named face in the series as the pool and the face's own group held out:
+ *
+ *   centroid only (the previous rule)        37.3% named right   0.8% wrong
+ *   kNN k=10, share >= 0.8                   81.0%               0.8%
+ *   kNN, then centroid for what it leaves    83.3%               1.6%
+ *
+ * Raised to 0.9 on the face bench (see faceMatch.MIN_GAP): with own-chapter
+ * references held out, 0.8 let a new character's faces win votes from a
+ * lookalike's neighbours.
+ *
+ * k=5 and k=20 were within a point of k=10; share 0.6 bought ~8 points of
+ * recall for 2-3x the wrong names. Same-chapter neighbours are allowed — that
+ * is the point: a face whose near-twin in the next panel is confirmed should
+ * be named by it.
+ */
+export const KNN_K = 10
+export const KNN_MIN_SHARE = 0.9
+
+/**
+ * Names a face from its nearest already-named faces, not from one averaged
+ * point per character.
+ *
+ * WHY THIS BEATS THE CENTROID. A centroid is one point per character, and
+ * CLIP puts a character's profile and her front view far apart — so the
+ * average sits between her poses and fits none of them well, and a character
+ * enrolled from many angles is penalized for it (see `centroidWithScale`). The
+ * named faces of a long series already cover nearly every pose a character
+ * takes; the nearest of them is usually the same character from the same angle,
+ * often the same scene. Nothing has to be averaged away.
+ *
+ * Votes are weighted by similarity, so ten distant neighbours cannot outvote
+ * three close ones. A "nobody" winner (`label` null) is an abstention, never a
+ * name. Returns null when the pool is empty — a new series has nothing to vote
+ * with yet and must fall back to the centroid.
+ */
+export function knnVote(
+  q: Float32Array,
+  pool: PoolFace[],
+  k: number = KNN_K,
+  minShare: number = KNN_MIN_SHARE,
+): { name: string | null; best: string | null; share: number } | null {
+  if (pool.length === 0) return null
+
+  // Partial selection would be faster; a series pool is a few thousand
+  // vectors, so a full sort per face is still well under a millisecond.
+  const top = pool
+    .map((p) => ({ label: p.label, sim: cosineSim(q, p.v) }))
+    .sort((a, b) => b.sim - a.sim)
+    .slice(0, k)
+
+  const weights = new Map<string | null, number>()
+  let total = 0
+  for (const n of top) {
+    const w = Math.max(n.sim, 0)
+    weights.set(n.label, (weights.get(n.label) ?? 0) + w)
+    total += w
+  }
+  if (total === 0) return { name: null, best: null, share: 0 }
+
+  let best: string | null = null
+  let bestWeight = -1
+  for (const [label, w] of weights) {
+    if (w > bestWeight) {
+      best = label
+      bestWeight = w
+    }
+  }
+  const share = bestWeight / total
+  return { name: best !== null && share >= minShare ? best : null, best, share }
+}
+
+/** The knobs of the naming decision, injectable so an eval can tune them per encoder. */
+export interface DecideOptions {
+  minGap: number
+  k?: number
+  minShare?: number
+}
+
+/**
+ * THE naming decision, for one face or one group's mean: nearest named faces
+ * first (`knnVote`), the calibrated centroid margin (`matchCentred`) only for
+ * what the vote leaves — which is also all a brand-new series has.
+ *
+ * `gap`, `score` and `runnerUp` stay the CENTROID's numbers whoever decided, so
+ * the stored `panel_faces.gap` keeps one meaning; `best` follows the name that
+ * was actually given, or the vote's leaning when nobody was.
+ *
+ * Lives here, pure, so the face bench (tools/evals/face-bench) runs this exact
+ * function against other encoders instead of a copy that could drift.
+ */
+export function decideName(
+  q: Float32Array,
+  entries: GalleryEntry[],
+  pool: PoolFace[],
+  opts: DecideOptions,
+): Match {
+  const m = matchCentred(q, entries, opts.minGap)
+  const vote = knnVote(q, pool, opts.k, opts.minShare)
+  const name = vote?.name ?? m.name
+  return { ...m, name, best: name ?? vote?.best ?? m.best }
+}
+
+/** One stored reference that resembles somebody else more than its own member. */
+export interface LeaningRef<T> {
+  ref: T
+  member: string
+  /** Calibrated similarity to its OWN member, built without this reference. */
+  own: number
+  /** The rival it resembles more, and by how much. */
+  rival: string
+  rivalScore: number
+}
+
+/**
+ * Audits an enrolled gallery: which stored references look more like a RIVAL
+ * member than like the member they are filed under.
+ *
+ * The same discriminative test `admissibleRefs` makes before admitting a face,
+ * turned around and pointed at what is already stored — because nothing ever
+ * re-checked. Measured on the live registry, 27 of 122 references (22%) fail
+ * it; one member's six references turned out to be at least three different
+ * people, and its centroid attracted strangers in every experiment.
+ *
+ * LEAVE-ONE-OUT: a reference is compared against its own member's centroid
+ * rebuilt WITHOUT it. Included, it drags that centroid toward itself — and the
+ * fewer references a member has the more it does, so exactly the thin galleries
+ * that are most easily poisoned would be the ones that hide it. A member with
+ * one reference cannot be audited at all and is skipped.
+ *
+ * Scores are calibrated by each centroid's own scale, like `matchCentred`:
+ * comparing an uncalibrated similarity against one member to an uncalibrated
+ * similarity against another is the very bug this audit is looking for.
+ */
+export function leaningRefs<T>(
+  members: { name: string; refs: T[] }[],
+  vector: (ref: T) => Float32Array,
+  mean: Float32Array,
+): LeaningRef<T>[] {
+  const built = members.map((m) => ({ ...m, ...centroidWithScale(m.refs.map(vector), mean) }))
+  const found: LeaningRef<T>[] = []
+
+  for (const member of built) {
+    if (member.refs.length < 2) continue
+    for (const ref of member.refs) {
+      const others = member.refs.filter((r) => r !== ref)
+      const own = centroidWithScale(others.map(vector), mean)
+      const q = centreVector(vector(ref), mean)
+      const ownScore = cosineSim(q, own.centroid) / (own.scale || 1)
+
+      let rival = ''
+      let rivalScore = -Infinity
+      for (const other of built) {
+        if (other.name === member.name) continue
+        const score = cosineSim(q, other.centroid) / (other.scale || 1)
+        if (score > rivalScore) {
+          rivalScore = score
+          rival = other.name
+        }
+      }
+      if (rival && rivalScore >= ownScore) {
+        found.push({ ref, member: member.name, own: ownScore, rival, rivalScore })
+      }
+    }
+  }
+  return found.sort((a, b) => b.rivalScore - b.own - (a.rivalScore - a.own))
 }
 
 /**

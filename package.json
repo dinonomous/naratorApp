@@ -11,10 +11,8 @@
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "electron",
       "electron-builder",
       "esbuild",
-      "core-js-pure",
       "onnxruntime-node",
       "sharp",
       "puppeteer"

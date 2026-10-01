@@ -1,19 +1,26 @@
 import path from 'path'
-import { app, session } from 'electron'
-import serve from 'electron-serve'
+import { app, dialog, session } from 'electron'
+// First on purpose: a --smoke run must redirect userData before config.ts reads it.
+import { SMOKE } from '~/core/smokeMode'
 import unhandled from 'electron-unhandled'
 import { createIPCHandler } from 'electron-trpc/main'
 import log from '~/core/logger'
 import { createWindow } from '~/core/window'
+import { serveAppDirectory } from '~/core/serve'
+import { runSmoke } from '~/core/smoke'
 import { initDatabase } from '~/shared/db'
 import { reclaimOrphanedRunningJobs } from '~/shared/db/repository/jobs'
 import { initStorage } from '~/shared/storage/lifecycle'
 import { startMediaServer } from '~/shared/storage/server'
+import { bindElectronStorageRoot } from '~/shared/storage/electronRoot'
 import { setModelSource, shutdownWorkerPools } from '~/ml/workerPool'
+import { killAllFfmpeg } from '~/shared/media/ffmpeg'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
 import { requireAccountForPaidCall, restoreSession, onAccountChange } from '~/features/account/session'
 import { flush as flushTelemetry, track } from '~/features/account/telemetry'
 import { initModelStore, resolveModelSource } from '~/features/models/store'
+import { initUpdater } from '~/features/updates/updater'
+import { listActiveRuns } from '~/pipeline/jobRunner'
 import { setAccountGate } from '~/shared/settings'
 import { appRouter } from '~/trpc/router'
 
@@ -27,7 +34,7 @@ unhandled({
 })
 
 if (isProd) {
-  serve({ directory: 'app' })
+  serveAppDirectory('app')
 } else {
   app.setPath('userData', `${app.getPath('userData')} (development)`)
 }
@@ -50,8 +57,16 @@ function patchWebtoonsCdnReferer(): void {
   )
 }
 
+bindElectronStorageRoot()
+
+let startupError: unknown = null
+
 ;(async () => {
   await app.whenReady()
+  log.info(
+    `[startup] Narrator ${app.getVersion()} electron=${process.versions.electron} ${process.platform}/${process.arch} ` +
+      `packaged=${app.isPackaged} smoke=${SMOKE} userData=${app.getPath('userData')} log=${log.transports.file.getFile().path}`,
+  )
   patchWebtoonsCdnReferer()
 
   try {
@@ -66,6 +81,7 @@ function patchWebtoonsCdnReferer(): void {
     setAccountGate(requireAccountForPaidCall)
     setModelSource(resolveModelSource)
     initModelStore()
+    if (!SMOKE) initUpdater({ isBusy: () => listActiveRuns().length > 0 })
     track('app_started', { appVersion: app.getVersion(), platform: process.platform, arch: process.arch })
     // Flush on every sign-in (including the restore below) and every 5 minutes; unref so it never holds the app open on its own.
     onAccountChange((status) => {
@@ -76,14 +92,23 @@ function patchWebtoonsCdnReferer(): void {
     // the account in `signed_out`/`offline`, which the renderer already shows.
     void restoreSession().catch((err) => log.error('[startup] account session restore failed:', err))
   } catch (err) {
+    startupError = err
     // Don't die silently — a native-module / migration failure is fatal to the
     // backend, so log it clearly. The window still opens so the failure is visible.
     log.error('[startup] backend initialization failed:', err)
+    // The window still opens, but every call into a dead backend would fail with no explanation.
+    if (app.isPackaged && !SMOKE) {
+      dialog.showErrorBox(
+        'Narrator could not start',
+        `${err instanceof Error ? err.message : String(err)}\n\nThe log file has the details: ${log.transports.file.getFile().path}`,
+      )
+    }
   }
 
   const mainWindow = createWindow('main', {
     width: 1000,
     height: 600,
+    show: !SMOKE,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
     },
@@ -97,13 +122,16 @@ function patchWebtoonsCdnReferer(): void {
   } else {
     const port = process.argv[2]
     await mainWindow.loadURL(`http://localhost:${port}/home`)
-    mainWindow.webContents.openDevTools()
+    if (!SMOKE) mainWindow.webContents.openDevTools()
   }
+  if (SMOKE) await runSmoke(mainWindow, startupError)
 })()
 
 app.on('window-all-closed', () => {
   app.quit()
 })
+
+app.on('child-process-gone', (_e, d) => log.error(`[process] ${d.type} process gone: ${d.reason} (exit ${d.exitCode})`))
 
 // One quit pass: best-effort telemetry flush (capped so a slow network never hangs
 // quit) alongside worker-pool teardown, so no ONNX worker outlives the app. The
@@ -113,6 +141,8 @@ app.on('before-quit', (event) => {
   if (quitting) return
   quitting = true
   event.preventDefault()
+  log.info(`[shutdown] quitting; ${listActiveRuns().length} run(s) in flight`)
+  killAllFfmpeg()
   const flushCapped = Promise.race([flushTelemetry(), new Promise((resolve) => setTimeout(resolve, 3000))])
   Promise.allSettled([
     flushCapped.catch((err) => log.warn('[shutdown] telemetry flush failed:', err)),

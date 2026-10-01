@@ -9,6 +9,9 @@ import log from 'electron-log/main'
  */
 log.initialize()
 log.transports.file.level = 'info'
+// The default 1 MB rolls over in minutes of a pipeline run and keeps one old file, which would eat the start of a
+// beta tester's session. 20 MB x (current + one old) holds a long one.
+log.transports.file.maxSize = 20 * 1024 * 1024
 log.transports.console.level = 'debug'
 // initialize() does not capture the main process's own console, and ~60 call
 // sites log with console.* — route them through electron-log so they reach

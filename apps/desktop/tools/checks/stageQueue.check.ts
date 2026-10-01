@@ -7,12 +7,12 @@ import { STAGE_ORDER } from '../../main/pipeline/types'
  * memory — and one failed chapter must not wedge every chapter behind it.
  */
 async function main() {
-  // castResolve's only reader is the NEXT chapter's castId, so it runs last: a
-  // failed resolver call must never hold back this chapter's tts/video. And it
-  // takes a per-series turn, or two chapters enrol the same newcomer twice.
-  assert.equal(STAGE_ORDER[STAGE_ORDER.length - 1], 'castResolve')
-  assert.ok(STAGE_ORDER.indexOf('castResolve') > STAGE_ORDER.indexOf('narration'))
-  assert.ok(CONTINUITY_STAGES.has('castResolve'))
+  // castResolve is narration's side step (pipeline/run.ts), not a stage: it
+  // needs only the narration and feeds only the NEXT chapter's castId. It still
+  // needs a per-series turn, or two chapters enrol the same newcomer twice —
+  // it gets one by running inside narration's.
+  assert.ok(!(STAGE_ORDER as readonly string[]).includes('castResolve'))
+  assert.ok(CONTINUITY_STAGES.has('narration'))
 
   const order: string[] = []
   let live = 0

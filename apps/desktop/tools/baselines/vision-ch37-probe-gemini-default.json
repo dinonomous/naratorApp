@@ -1,0 +1,101 @@
+{
+  "label": "probe-gemini-default",
+  "model": "google/gemini-3.8-flash",
+  "reasoning": "default",
+  "capturedAt": "2026-09-30T15:50:50.937Z",
+  "hosts": [
+    "google-ai-studio",
+    "google-vertex"
+  ],
+  "batchesRun": [
+    2
+  ],
+  "summary": {
+    "batchCalls": 1,
+    "failedBatches": [],
+    "inputTokens": 10723,
+    "outputTokens": 2562,
+    "reasoningTokens": 1542,
+    "billedCostUsd": 0.01765,
+    "callsWithoutBilledCost": [],
+    "wallSeconds": 13.9,
+    "medianCallSeconds": 13.5
+  },
+  "calls": [
+    {
+      "batch": 2,
+      "panels": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 13510,
+      "inputTokens": 10723,
+      "outputTokens": 2562,
+      "reasoningTokens": 1542,
+      "costUsd": 0.01764975,
+      "servedBy": null
+    }
+  ],
+  "panels": [
+    {
+      "panelIndex": 7,
+      "scene": "Valentine and Mr. Angelini stand with their backs to the frame, looking up at a wall spray-painted with dripping red words reading GET OUT. Mr. Angelini rests a reassuring hand on Valentine's shoulder.",
+      "continuity": "Davina and Mikey have departed, leaving Mr. Angelini and Valentine alone in the vandalized room facing the direct threat.",
+      "environment": "A dimly lit club interior washed in purple neon, thick with tension and unease.",
+      "characterDialogue": "Valentine: \"I SHOULDN'T HAVE LEFT. I SHOULD HAVE GONE WITH YOU.\"\nMr. Angelini: \"IT WAS NOTHING YOU COULD HAVE PREVENTED.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 8,
+      "scene": "A tight angle on Valentine looking up at Mr. Angelini in urgent protest, her hand clutched to her chest. Mr. Angelini looks down with a shadowed, hardened profile.",
+      "continuity": "Turning to face each other after examining the graffiti, Valentine pleads to negotiate while Mr. Angelini shuts it down.",
+      "environment": "The same dimly lit club room, heavy with impending conflict.",
+      "characterDialogue": "Valentine: \"LET ME REACH OUT TO MY CONTACTS, TALK TO LAVIGNE'S PEOPLE—\"\nMr. Angelini: \"LAVIGNE IS BEYOND REASON, NOW.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 9,
+      "scene": "Niccolo scowls in the background with a raised, clenched fist, demanding violence. Mr. Angelini glances back toward him with a cool, controlled expression.",
+      "continuity": "Niccolo steps into the strategy discussion, offering an aggressive counterpoint to Valentine's diplomacy.",
+      "environment": "The dim, neon-lit lounge, simmering with aggressive anticipation.",
+      "characterDialogue": "Niccolo: \"WE NEED TO RESPOND IN FORCE.\"\nMr. Angelini: \"AND WE WILL. BUT NOT HASTILY.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 10,
+      "scene": "Viewed over Mr. Angelini's broad back, Valentine brings a hand to her collar in anxious thought as they plan their next moves.",
+      "continuity": "Mr. Angelini outlines the syndicate's timeline, prompting Valentine to propose securing Mikey's safety first.",
+      "environment": "The shadowed interior of the club, focused on grim tactical planning.",
+      "characterDialogue": "Valentine: \"THE DON KNOWS?\"\nMr. Angelini: \"HE'S SENDING REINFORCEMENTS. WE'LL BE READY TO MOVE BY THE END OF THE WEEK.\"\nValentine: \"WE CAN EVACUATE MIKEY TO VENICE.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 11,
+      "scene": "A dramatic close-up of Mr. Angelini's face, jaw set and blue eyes narrowed in a fierce, uncompromising glare at Valentine.",
+      "continuity": "Mr. Angelini flatly rejects Valentine's plan to send Mikey to Venice, taking sole personal responsibility for the boy.",
+      "environment": "The purple-lit room, now crackling with fierce resolve.",
+      "characterDialogue": "Mr. Angelini: \"NO.\"\nValentine: \"BUT—\"\nMr. Angelini: \"LEAVE MIKEY'S SAFETY TO ME.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 12,
+      "scene": "Young Mikey hunches over in the foreground, clutching a pencil and drawing in a spiral sketchbook with a solemn downward gaze while adult visitors stroll past tall sunlit windows behind him.",
+      "continuity": "Cuts from the dark criminal meeting to Mikey sitting safely in a public pavilion, perceptively aware of the looming danger.",
+      "environment": "A grand, sunlit hall with soaring arched windows, bright yet shadowed by ominous foreboding.",
+      "characterDialogue": "Mikey: \"SOMETHING'S HAPPENING.\"\nMikey: \"SOMETHING BIG.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import { ChaptersSection } from '@/components/series/ChaptersSection'
 import { AddChapterCard } from '@/components/series/AddChapterCard'
 import { useChapters } from '@/hooks/useChapters'
 import { useSeriesStages } from '@/hooks/useSeriesStages'
+import { useRunRefresh } from '@/hooks/useRunRefresh'
 import { getTrpc } from '@/lib/trpc'
 
 export default function SeriesChaptersPage() {
@@ -18,6 +19,9 @@ function Chapters({ slug, series }: SeriesContext) {
   const { chapters, loading, refetch } = useChapters(slug)
   const { stages, refetch: refetchStages } = useSeriesStages(slug, chapters)
   const [syncing, setSyncing] = useState(false)
+  // A run started from a chapter workspace writes panels, videos and statuses
+  // here; without this the list keeps the counts it had when the tab opened.
+  useRunRefresh(slug, refetch)
 
   const canSync = Boolean(series.sourceId && series.sourceExternalId)
   const pulled = chapters.filter((c) => c.rawImageUrl).length

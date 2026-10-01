@@ -33,6 +33,7 @@ export function FaceGroupsSection({
   onClose,
   aside,
   activePanelId,
+  reloadKey,
 }: {
   chapterId: number | undefined
   characters: CastMember[]
@@ -48,6 +49,12 @@ export function FaceGroupsSection({
   onClose: () => void
   aside?: React.ReactNode
   activePanelId?: number | null
+  /**
+   * Changes when the Cast ID stage runs again: the groups are written by main,
+   * so a run finishing in the pipeline column leaves this view holding the
+   * previous chapter's clustering until something tells it to re-read.
+   */
+  reloadKey?: string
 }) {
   const [groups, setGroups] = useState<FaceGroup[] | null>(null)
   const [ungrouped, setUngrouped] = useState(0)
@@ -65,7 +72,8 @@ export function FaceGroupsSection({
     ])
     setGroups(list)
     setUngrouped(stale.ungrouped)
-  }, [chapterId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reloadKey is a re-read signal, not an input
+  }, [chapterId, reloadKey])
 
   useEffect(() => {
     refetch()

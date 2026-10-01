@@ -1,0 +1,106 @@
+{
+  "summary": {
+    "chapter": "mad-demon-ch1-riot",
+    "label": "glm-5.3",
+    "model": "z-ai/glm-5.3",
+    "thinking": "off",
+    "samplingUsed": {
+      "temperature": 0.95,
+      "topK": 80,
+      "topP": 0.97
+    },
+    "notes": [
+      "thinking-off stepped down to minimal"
+    ],
+    "batchesRun": 6,
+    "failed": 0,
+    "words": 1760,
+    "wordBudget": 1547,
+    "inputTokens": 79430,
+    "cachedTokens": 14976,
+    "outputTokens": 2651,
+    "reasoningTokens": 437,
+    "billedUsd": 0.11531,
+    "seconds": 22.4
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 298,
+      "sec": 2.9,
+      "inputTokens": 12346,
+      "cachedTokens": 0,
+      "outputTokens": 398,
+      "reasoningTokens": 17,
+      "billedUsd": 0.0285534,
+      "servedBy": null
+    },
+    {
+      "batch": 2,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 320,
+      "sec": 4,
+      "inputTokens": 13459,
+      "cachedTokens": 0,
+      "outputTokens": 411,
+      "reasoningTokens": 12,
+      "billedUsd": 0.020651,
+      "servedBy": null
+    },
+    {
+      "batch": 3,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 291,
+      "sec": 4.1,
+      "inputTokens": 13108,
+      "cachedTokens": 0,
+      "outputTokens": 426,
+      "reasoningTokens": 59,
+      "billedUsd": 0.0202256,
+      "servedBy": null
+    },
+    {
+      "batch": 4,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 264,
+      "sec": 3.5,
+      "inputTokens": 12992,
+      "cachedTokens": 7488,
+      "outputTokens": 358,
+      "reasoningTokens": 36,
+      "billedUsd": 0.01122768,
+      "servedBy": null
+    },
+    {
+      "batch": 5,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 301,
+      "sec": 3.9,
+      "inputTokens": 13666,
+      "cachedTokens": 7488,
+      "outputTokens": 542,
+      "reasoningTokens": 161,
+      "billedUsd": 0.01298088,
+      "servedBy": null
+    },
+    {
+      "batch": 6,
+      "panels": 19,
+      "wordBudget": 247,
+      "words": 286,
+      "sec": 4,
+      "inputTokens": 13859,
+      "cachedTokens": 0,
+      "outputTokens": 516,
+      "reasoningTokens": 152,
+      "billedUsd": 0.021673,
+      "servedBy": null
+    }
+  ]
+}

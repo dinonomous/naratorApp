@@ -1,0 +1,885 @@
+{
+  "label": "gpt-6-luna",
+  "model": "openai/gpt-6-luna",
+  "reasoning": "default",
+  "capturedAt": "2026-09-30T15:53:51.081Z",
+  "hosts": [
+    "openai",
+    "azure"
+  ],
+  "batchesRun": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "summary": {
+    "batchCalls": 12,
+    "failedBatches": [],
+    "inputTokens": 133812,
+    "outputTokens": 31634,
+    "reasoningTokens": 22465,
+    "billedCostUsd": 0.032543,
+    "callsWithoutBilledCost": [],
+    "wallSeconds": 87.3,
+    "medianCallSeconds": 26.7
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 24722,
+      "inputTokens": 10446,
+      "outputTokens": 2665,
+      "reasoningTokens": 1889,
+      "costUsd": 0.002638175,
+      "servedBy": null
+    },
+    {
+      "batch": 2,
+      "panels": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 27994,
+      "inputTokens": 12151,
+      "outputTokens": 2788,
+      "reasoningTokens": 1881,
+      "costUsd": 0.0029128,
+      "servedBy": null
+    },
+    {
+      "batch": 3,
+      "panels": [
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 29942,
+      "inputTokens": 12907,
+      "outputTokens": 3348,
+      "reasoningTokens": 2588,
+      "costUsd": 0.0032873,
+      "servedBy": null
+    },
+    {
+      "batch": 4,
+      "panels": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 23437,
+      "inputTokens": 10597,
+      "outputTokens": 2367,
+      "reasoningTokens": 1617,
+      "costUsd": 0.00250805,
+      "servedBy": null
+    },
+    {
+      "batch": 5,
+      "panels": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 21382,
+      "inputTokens": 11033,
+      "outputTokens": 2212,
+      "reasoningTokens": 1509,
+      "costUsd": 0.00248505,
+      "servedBy": null
+    },
+    {
+      "batch": 6,
+      "panels": [
+        31,
+        32,
+        33,
+        34,
+        35,
+        36
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 27449,
+      "inputTokens": 10829,
+      "outputTokens": 2764,
+      "reasoningTokens": 1959,
+      "costUsd": 0.00273555,
+      "servedBy": null
+    },
+    {
+      "batch": 7,
+      "panels": [
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 22389,
+      "inputTokens": 12388,
+      "outputTokens": 2319,
+      "reasoningTokens": 1466,
+      "costUsd": 0.002707925,
+      "servedBy": null
+    },
+    {
+      "batch": 8,
+      "panels": [
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 28241,
+      "inputTokens": 13353,
+      "outputTokens": 2859,
+      "reasoningTokens": 2070,
+      "costUsd": 0.00309855,
+      "servedBy": null
+    },
+    {
+      "batch": 9,
+      "panels": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 26745,
+      "inputTokens": 11719,
+      "outputTokens": 3060,
+      "reasoningTokens": 2067,
+      "costUsd": 0.0029948,
+      "servedBy": null
+    },
+    {
+      "batch": 10,
+      "panels": [
+        55,
+        56,
+        57,
+        58,
+        59,
+        60
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 34374,
+      "inputTokens": 11495,
+      "outputTokens": 4036,
+      "reasoningTokens": 3252,
+      "costUsd": 0.0034548,
+      "servedBy": null
+    },
+    {
+      "batch": 11,
+      "panels": [
+        61,
+        62,
+        63,
+        64,
+        65,
+        66
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 21103,
+      "inputTokens": 10803,
+      "outputTokens": 2135,
+      "reasoningTokens": 1405,
+      "costUsd": 0.0024178,
+      "servedBy": null
+    },
+    {
+      "batch": 12,
+      "panels": [
+        67,
+        68,
+        69
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 11968,
+      "inputTokens": 6091,
+      "outputTokens": 1081,
+      "reasoningTokens": 762,
+      "costUsd": 0.0013018,
+      "servedBy": null
+    }
+  ],
+  "panels": [
+    {
+      "panelIndex": 1,
+      "scene": "A woman walks toward an open entrance glowing pink, with a cracked glass door panel beside it.",
+      "continuity": "The chapter opens on the woman approaching the entrance; no earlier scene is assumed.",
+      "environment": "Outside at night in Lyon, France. The colored glow gives the otherwise dark street a tense, mysterious feel.",
+      "characterDialogue": "",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 2,
+      "scene": "Valentine (Val), sweating and looking worried, faces Nico and mr. angelini as they report the attack. Nico looks tense; mr. angelini gestures as he speaks.",
+      "continuity": "The view moves from the woman approaching the entrance to the group inside. Valentine (Val) asks for an explanation, and Nico and mr. angelini describe the damage and Lavigne's strength.",
+      "environment": "Inside a purple-lit venue. The report makes the gathering feel uneasy and confrontational.",
+      "characterDialogue": "Valentine (Val): \"What happened?\"\nNico: \"What's it look like? Lavigne hit every business under our thumb.\"\nmr. angelini: \"She may be a dinosaur, but she's got a lot of manpower.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 3,
+      "scene": "Davina works at a laptop while Mikey holds a glass beside her. Davina focuses on the screen; Mikey looks troubled as he asks his questions.",
+      "continuity": "The focus shifts from the group discussing the attack to Davina confirming who was responsible. Mikey reacts by wondering why the truce was broken and whether they caused it.",
+      "environment": "At a counter in the same purple-lit interior. The mood is suspicious and worried.",
+      "characterDialogue": "Davina: \"Facial recognition confirms it was Lavigne's crew.\"\nMikey: \"Why would Louis' mama break the truce? Did we do something?\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 4,
+      "scene": "mr. angelini fills the foreground, looking off to the side with a flat, closed expression. Davina stands behind him, looking down toward the counter.",
+      "continuity": "After Mikey asks whether they did something wrong, mr. angelini offers only a pause. Davina also lowers her gaze.",
+      "environment": "The same interior falls into an awkward, uneasy silence.",
+      "characterDialogue": "mr. angelini: \"...\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 5,
+      "scene": "Davina smiles reassuringly while Mikey gives her a doubtful side-eye and frowns.",
+      "continuity": "Davina breaks the silence with a reassuring explanation, but Mikey's skeptical expression shows he is not convinced.",
+      "environment": "The same venue. Davina's optimism softens the tension, while Mikey's reaction undercuts it.",
+      "characterDialogue": "Davina: \"Just a misunderstanding, I bet. They'll work it out.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 6,
+      "scene": "mr. angelini stands with his arms crossed while Davina, eyes closed, holds Mikey's hand. Mikey looks ahead as they prepare to leave together.",
+      "continuity": "The conversation turns toward leaving: mr. angelini says they are going to the park, and Davina bids them farewell.",
+      "environment": "Still inside the purple-lit venue. The departure brings a calmer, matter-of-fact close to the tense exchange.",
+      "characterDialogue": "mr. angelini: \"If that's all, we'll be going to the park.\"\nDavina: \"See you at home.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 7,
+      "scene": "Valentine and Mr. Angelini stand with their backs to us before a wall painted with the words “GET OUT.” Mr. Angelini rests a hand on her shoulder as she faces the wall; their words carry regret and reassurance.",
+      "continuity": "The scene shifts from the departing group in the previous panel to Valentine and Mr. Angelini facing the graffiti. Valentine voices regret; Mr. Angelini comforts her with a hand on her shoulder.",
+      "environment": "A purple-lit, graffiti-marked space; the moment feels somber and tense.",
+      "characterDialogue": "Valentine (Val): \"I shouldn't have left. I should have gone with you.\"\nMr. Angelini: \"It was nothing you could have prevented.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 8,
+      "scene": "In close profile, Mr. Angelini faces Valentine as he proposes contacting his connections. Valentine answers with her mouth open and brows drawn, cutting off his suggestion; he watches her with a guarded expression.",
+      "continuity": "The pair turn from the graffiti to face one another. Mr. Angelini offers to contact Lavigne's people, and Valentine rejects the idea as futile.",
+      "environment": "The conversation remains tense, with Valentine sounding urgent and firm.",
+      "characterDialogue": "Mr. Angelini: \"Let me reach out to my contacts, talk to Lavigne's people—\"\nValentine (Val): \"Lavigne is beyond reason, now.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 9,
+      "scene": "Nico, visibly angry with a fist clenched, urges a forceful response. Mr. Angelini fills the foreground, answering with a controlled, narrowed gaze.",
+      "continuity": "Nico joins the discussion and pushes for immediate force. Mr. Angelini agrees to respond but insists they avoid acting hastily.",
+      "environment": "A heated exchange about how to respond; urgency meets restraint.",
+      "characterDialogue": "Niccolo (Nico): \"We need to respond in force.\"\nMr. Angelini: \"And we will. But not hastily.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 10,
+      "scene": "Valentine looks toward Mr. Angelini, visibly concerned, and asks about the Don. Seen from behind, Mr. Angelini lays out the reinforcements and a plan to move Mikey to Venice.",
+      "continuity": "After Mr. Angelini calls for patience, Valentine asks whether the Don is aware. Mr. Angelini explains that help is coming and offers an evacuation plan with a timeline.",
+      "environment": "A serious, strategic discussion; the plan offers a measure of reassurance but leaves urgency in the air.",
+      "characterDialogue": "Valentine (Val): \"The Don knows?\"\nMr. Angelini: \"He's sending reinforcements. We'll be ready to move by the end of the week. We can evacuate Mikey to Venice.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 11,
+      "scene": "Mr. Angelini's face fills the frame, his eyes narrowed and teeth showing as he refuses the proposal, then insists on taking responsibility for Mikey's safety.",
+      "continuity": "Mr. Angelini rejects the evacuation plan and cuts off an objection before promising to handle Mikey's safety himself.",
+      "environment": "The close-up sharpens the tension; Mr. Angelini is resolute and unwilling to yield.",
+      "characterDialogue": "Mr. Angelini: \"No. But— Leave Mikey's safety to me.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 12,
+      "scene": "In a bright, high-ceilinged hall, a group turns its attention toward something beyond the frame. A blond person bends forward in the foreground, holding narrow objects, while the purple-haired man looks to the right.",
+      "continuity": "The scene cuts away from Mr. Angelini's promise to a different group in a sunlit interior. Their attention shifts toward an unseen event, which one of them warns is significant.",
+      "environment": "The airy hall and gathered onlookers give the transition an alert, suspenseful feel.",
+      "characterDialogue": "the purple-haired man: \"Something's happening.\"\nthe blond person: \"Something big.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 13,
+      "scene": "Davina fills the frame, eyes closed and mouth rounded as she speaks, holding a fork with a bite of food between her hands.",
+      "continuity": "After someone says something big is happening, Davina asks what prompted that claim.",
+      "environment": "A bright, crowded gathering place; the question adds a note of curiosity.",
+      "characterDialogue": "Davina: \"What makes you say that?\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 14,
+      "scene": "Mikey's chibi-like face appears above the group, scowling and pointing; below it, the woman in front has her eyes narrowed while the man behind her looks off to the side.",
+      "continuity": "Mikey answers Davina's question with his reason: there are too many relatives in town.",
+      "environment": "The gathering remains busy and bright, with a wry, comedic edge to Mikey's reaction.",
+      "characterDialogue": "Mikey: \"Too many relatives in town.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 15,
+      "scene": "Davina smiles as she holds a pencil; Mikey looks sideways with an irritated, doubtful expression in the foreground.",
+      "continuity": "Davina speculates that the relatives may be planning a surprise party. Mikey takes that personally, then asks where Isa and Vinny are.",
+      "environment": "A light, teasing exchange amid the gathering; Mikey's suspicion punctures Davina's cheerful guess.",
+      "characterDialogue": "Davina: \"Maybe there's a surprise party.\"\nMikey: \"And no one told me?\"\nDavina: \"Maybe it's for you.\"\nMikey: \"Then where are Isa and Vinny?\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 16,
+      "scene": "Mikey stands with a briefcase in one hand, speaking with a firm, serious look; Davina glances toward him with a restrained, uneasy expression.",
+      "continuity": "Mikey explains why he thinks the gathering is business. Davina brings up Louis' mama, and Mikey decides to ask Papa.",
+      "environment": "The bright room feels more serious as the conversation shifts from party speculation to family business.",
+      "characterDialogue": "Mikey: \"It's only grown-ups, which means it's business.\"\nDavina: \"I don't think we worked things out with Louis' mama.\"\nMikey: \"I'm going to ask Papa.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 17,
+      "scene": "A hand reaches toward a neat row of colored pencils on the table; at the edge of the frame, Mikey's small face is narrowed in suspicion.",
+      "continuity": "After Mikey says he will ask Papa, Davina says Papa isn't here. Mikey suspects she knows more, and she says Papa will return for dinner.",
+      "environment": "A quiet close-up of the tabletop gives the exchange an awkward, slightly suspicious pause.",
+      "characterDialogue": "Davina: \"He isn't here.\"\nMikey: \"You know something.\"\nDavina: \"I know he'll be back for dinner.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 18,
+      "scene": "Mikey fills the frame, brows drawn and mouth open as he answers with determination.",
+      "continuity": "Mikey accepts that Papa will be back for dinner and decides to ask him then.",
+      "environment": "The softly blurred room falls away behind Mikey's emphatic resolve.",
+      "characterDialogue": "Mikey: \"Then I'll ask him at dinner.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 19,
+      "scene": "A time jump marks the passage of two hours; there is no specific action or character in view.",
+      "continuity": "The scene skips ahead from Mikey saying he will ask his father at dinner.",
+      "environment": "A stylized purple-blue transition makes the shift in time feel abrupt.",
+      "characterDialogue": "Narrator: \"Two hours later.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 20,
+      "scene": "At the dinner table, Mikey glares up at his father with his mouth open in protest. Mr. Angelini is shown in profile beside him.",
+      "continuity": "Two hours after saying he would ask at dinner, Mikey starts demanding an explanation, but Mr. Angelini cuts him off with news of a trip for two.",
+      "environment": "A family dinner setting; the exchange feels tense and interrupted.",
+      "characterDialogue": "Mikey: \"Papa, I demand to know—\"\nMr. Angelini: \"I'm arranging a trip for you two.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 21,
+      "scene": "Davina turns her wide-eyed gaze toward the conversation, holding her glass. Mr. Angelini answers from off-panel.",
+      "continuity": "Davina reacts to the trip announcement by asking its duration, and Mr. Angelini gives a firm limit of two days.",
+      "environment": "The conversation continues over dinner, with Davina's surprise giving way to an immediate practical question.",
+      "characterDialogue": "Davina: \"A trip? How long?\"\nMr. Angelini: \"Two days, at most.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 22,
+      "scene": "Mikey lunges forward, shouting with flushed cheeks and wide eyes. Food and utensils scatter across the table amid the force of his outburst.",
+      "continuity": "After hearing the trip will last at most two days, Mikey declares that something is going on and demands to know why the family is gathering.",
+      "environment": "The dinner conversation erupts into a loud, comedic outburst.",
+      "characterDialogue": "Mikey: \"I knew it! Something is going on.\"\nMikey: \"Why is the family gathering?\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 23,
+      "scene": "Mr. Angelini calmly eats with his eyes closed while Mikey leans toward him, glaring and baring his teeth as he growls.",
+      "continuity": "Mr. Angelini dismisses Mikey's question; Mikey's shouting gives way to an angry growl as he watches his father.",
+      "environment": "The quiet, unbothered reply makes Mikey's frustration an awkwardly comic beat at the dinner table.",
+      "characterDialogue": "Mr. Angelini: \"Never you mind.\"\nMikey: \"Grrrrr.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 24,
+      "scene": "Mikey faces Mr. Angelini with both fists raised and his mouth wide in a shout. Mr. Angelini looks toward him and says his name.",
+      "continuity": "After Mr. Angelini tells him to mind his own business, Mikey insists he will not be sent away and pleads that he can help.",
+      "environment": "The argument turns into a tense, emphatic confrontation across the dinner table.",
+      "characterDialogue": "Mikey: \"I won't let you send me away.\"\nMr. Angelini: \"Mikey.\"\nMikey: \"I can help you!\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 25,
+      "scene": "A tight close-up holds on Mr. Angelini as he narrows his eyes and speaks, his mouth set tensely.",
+      "continuity": "After Mikey insists he can help, Mr. Angelini answers with grim reluctance; his private hope runs against the possibility of learning the truth.",
+      "environment": "The close framing makes this a tense, personal exchange.",
+      "characterDialogue": "Mr. Angelini: \"One day I'll have to know—\"\nMr. Angelini (thinking): \"I hope that day never comes.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 26,
+      "scene": "Mikey’s eyes fly wide and his mouth parts as he jerks in surprise, one hand lifting in front of him.",
+      "continuity": "The focus cuts from Mr. Angelini to Mikey, whose startled reaction follows the previous exchange. A sudden movement comes from off-panel, but its source is not shown.",
+      "environment": "The indoor setting remains; the beat is abrupt and startling.",
+      "characterDialogue": "",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 27,
+      "scene": "Across the table, Mikey leans forward with both hands braced on it, crying out in protest. Mr. Angelini speaks from the other side while Davina watches with concern.",
+      "continuity": "Mr. Angelini turns the exchange into an order; Mikey immediately refuses, thrusting himself forward across the table.",
+      "environment": "The dining area is tense and confrontational.",
+      "characterDialogue": "Mr. Angelini: \"You'll go on this trip without asking any more questions.\"\nMikey: \"I won't!\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 28,
+      "scene": "Davina reaches toward her chest, eyes wide with worry, as Mikey ducks past her, wiping his tears with his fist.",
+      "continuity": "Mikey bolts away from the table after refusing the order. Davina turns after him and calls his name, but he keeps moving.",
+      "environment": "The indoor scene shifts into a sudden, emotional exit.",
+      "characterDialogue": "Davina: \"Mikey—\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 29,
+      "scene": "Davina leans forward as she rises, her face strained and exasperated.",
+      "continuity": "After Mikey rushes off, Davina follows his movement with her gaze and offers to handle him herself.",
+      "environment": "The tension eases into a practical response, though Davina is visibly frustrated.",
+      "characterDialogue": "Davina (thinking): \"Is he trying to make my job harder?\"\nDavina: \"I'll speak to him.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 30,
+      "scene": "Mr. Angelini grips Davina by the wrist while leaning close behind her. Davina faces forward with a subdued expression.",
+      "continuity": "As Davina prepares to deal with Mikey, Mr. Angelini stops her with a firm grip and gives her a new instruction; she answers obediently.",
+      "environment": "The indoor setting returns to a tense, authoritative exchange.",
+      "characterDialogue": "Mr. Angelini: \"Be ready to leave for the safehouse by morning.\"\nDavina: \"Yes, sir.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 31,
+      "scene": "Mr. Angelini leans toward Davina, his brows drawn and mouth tense as he speaks. Davina faces him, listening with a guarded expression.",
+      "continuity": "After ordering Davina to be ready to leave for the safehouse, Mr. Angelini presses her to distance herself from Mikey. His stern warning replaces the close, physical moment in the previous panel.",
+      "environment": "An indoor, tiled room; the exchange feels tense and urgent.",
+      "characterDialogue": "mr. angelini: \"This is the breaking point.\"\nmr. angelini: \"You have to distance him.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 32,
+      "scene": "Davina fills the frame, looking uneasy and slightly downcast as she considers the situation.",
+      "continuity": "Mr. Angelini's demand gives way to Davina's private doubt: she will try, but believes Mikey must decide for himself.",
+      "environment": "Still inside, the close-up makes this a quiet, uneasy beat.",
+      "characterDialogue": "davina (thinking): \"I'll do my best, but at the end of the day...\"\ndavina (thinking): \"Only Mikey can change his own mind.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 33,
+      "scene": "Davina stands facing a closed door with one fist raised to knock. The unseen person inside rejects her, while she pleads through the door.",
+      "continuity": "After deciding Mikey must change his own mind, Davina tries to reach him; someone behind the door angrily refuses to speak with her.",
+      "environment": "At a closed interior door, the exchange is strained and confrontational.",
+      "characterDialogue": "Off-panel: \"Go away!\"\ndavina: \"Please talk to me.\"\nOff-panel: \"Not while you're on his side!\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 34,
+      "scene": "Davina looks toward the unseen person beyond the door, her brows raised with concern and her mouth open as she tries to reassure them.",
+      "continuity": "The unseen person says they will not talk while Davina is on Mikey's side. Davina answers that their father—and both of them—want what is best for them; the off-panel ellipsis leaves the response unresolved.",
+      "environment": "The close, tense conversation remains at the doorway, with an awkward pause.",
+      "characterDialogue": "davina: \"Your father is on your side.\"\ndavina: \"We both are.\"\ndavina: \"We just want what's best for you.\"\nOff-panel: \"...\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 35,
+      "scene": "Davina stands by the doorway with her gaze lowered and a subdued expression, turning away from the conversation.",
+      "continuity": "After trying to reassure the person behind the door and receiving only an ellipsis, Davina decides to leave for now and pack, planning to check on him again shortly.",
+      "environment": "The dim doorway gives the moment a lonely, unresolved feel.",
+      "characterDialogue": "davina (thinking): \"I'll come back and check on him in a few minutes.\"\ndavina (thinking): \"For now, I'd better get packing.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 36,
+      "scene": "Davina bends over a packed bag, pressing down on it with both hands. The nearby door swings open with a creak.",
+      "continuity": "Davina has moved on to packing as planned; while she compresses the bag, the door opens, interrupting the quiet moment.",
+      "environment": "A dim interior; the creaking door adds a small note of tension.",
+      "characterDialogue": "",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 37,
+      "scene": "The door shuts as Valentine stands in the doorway and Davina bends over a suitcase. Davina looks toward Valentine, while Valentine watches her with a guarded expression.",
+      "continuity": "Davina was pressing down on the suitcase in the previous panel; now Valentine has arrived and the door closes as she questions Davina about Mikey’s assignment.",
+      "environment": "Inside, at the doorway; the exchange turns tense and suspicious.",
+      "characterDialogue": "Davina: \"Valentine. Did you need something?\"\nValentine: \"Is he making a mistake, sending Mikey with you?\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 38,
+      "scene": "Valentine leans toward Davina, speaking with a hard, suspicious stare. Davina faces her with a wary, questioning expression.",
+      "continuity": "Valentine’s question about Mikey’s assignment prompts Davina’s incredulous response; Valentine then accuses her of hiding something and admits she cannot judge how dangerous it is.",
+      "environment": "The same interior, framed at a tilted angle; the suspicion is direct, but Valentine’s uncertainty complicates the confrontation.",
+      "characterDialogue": "Davina: \"Excuse me?\"\nValentine: \"You aren't who you say you are... meaning you're hiding something.\"\nValentine: \"But is it dangerous? I can't decide.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 39,
+      "scene": "A close-up of Valentine as she looks toward Davina, her eyes narrowed and her mouth set in a severe warning.",
+      "continuity": "Valentine follows her accusation with a direct warning, making clear she suspects Davina’s motives and will act if they are malicious.",
+      "environment": "The room recedes behind the close-up; the exchange feels threatening and controlled.",
+      "characterDialogue": "Valentine: \"I'll be honest, Davina. I don't think you took this assignment by chance. But if you've come with ulterior motives, you won't get away unscathed.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 40,
+      "scene": "Valentine’s face fills the panel as she fixes Davina with an intense, unwavering stare.",
+      "continuity": "Valentine’s warning escalates from threatening Davina to threatening what Davina loves if she harms either of the people under discussion.",
+      "environment": "A tight, ominous close-up heightens the menace of Valentine’s words.",
+      "characterDialogue": "Valentine: \"Hurt either one of them, and nothing you love will ever be safe again.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 41,
+      "scene": "Davina and Valentine stand face-to-face, looking at one another. Davina’s expression is composed but questioning; Valentine looks grave and keeps her gaze on Davina.",
+      "continuity": "Davina challenges Valentine to explain why she is confronting her rather than Gabriel. Valentine admits she lacks proof, but says the danger is urgent and leaves the consequence of being right unfinished.",
+      "environment": "The close face-to-face framing makes the conversation feel urgent and unresolved.",
+      "characterDialogue": "Davina: \"If that's how you feel, why are you speaking to me instead of Gabriel?\"\nValentine: \"...I have no proof. And the wolves are at the gate. We can't afford to lose you if I'm wrong. But if I'm right...\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 42,
+      "scene": "Davina looks toward Valentine with a steady, earnest expression, one hand pressed to her chest while Valentine’s hand rests against it.",
+      "continuity": "After Valentine’s unfinished warning, Davina makes a personal promise to protect Mikey—even from herself—and asks Valentine to trust that much.",
+      "environment": "A close, intimate moment in the same interior; Davina’s sincerity softens the tension without resolving Valentine’s doubts.",
+      "characterDialogue": "Davina: \"I wouldn't let anything harm Mikey, including myself. Believe that, if you believe nothing else about me.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 43,
+      "scene": "Val's mouth hangs open and her eyes turn toward Davina, startled. Davina looks tense and strained, with blood staining her shoulder and sleeve; Mikey watches from behind her.",
+      "continuity": "Davina's promise to protect Mikey is met with Val's admission that she believes her, because of all Davina has done for him.",
+      "environment": "The exchange remains serious and emotionally raw; the blood on Davina makes the cost of her promise visible.",
+      "characterDialogue": "Davina: \"I suppose I do believe that. After everything you've done to protect him...\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 44,
+      "scene": "Val and Davina face each other at close range, holding one another's gaze. Davina's hand rests against Val's shoulder, and Davina answers with a small, steady smile.",
+      "continuity": "Val asks for a commitment, and Davina assures her she will protect her own Angelini while Val looks after hers.",
+      "environment": "A tense standoff softens into a guarded agreement.",
+      "characterDialogue": "Val: \"I can count on you until this is over, then?\"\nDavina: \"I'll take care of my Angelini. And you can worry about yours.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 45,
+      "scene": "Cassiel stands behind Davina with a faint, composed smile. Davina glances down and aside, her expression subdued.",
+      "continuity": "After the exchange between Val and Davina, Cassiel adds a pointed observation about Davina and Nico being dependable.",
+      "environment": "The quiet remark carries a note of dry humor and concern.",
+      "characterDialogue": "Cassiel: \"Not everyone at home is as reliable as you and Nico.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 46,
+      "scene": "Davina and Val turn away from each other; Val looks back toward Davina while Davina keeps her gaze lowered.",
+      "continuity": "Val follows Cassiel's remark with a blunt explanation, then privately reflects on how calm Davina seems despite the danger ahead.",
+      "environment": "The gang-war reference brings the danger back into focus, while Val's thought adds a dry, uneasy edge.",
+      "characterDialogue": "Val: \"No kidding. Why do you think he recalled us in the first place?\"\nVal (thinking): \"She's calm for someone walking into a gang war...\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 47,
+      "scene": "Davina looks down, her expression tightening into a worried frown. A booklet lies on the counter behind her.",
+      "continuity": "Davina's private worry follows Val's comment about the gang war; she questions whether the others are prepared, then admits to herself that she still wants to protect him.",
+      "environment": "The mood turns inward and apprehensive.",
+      "characterDialogue": "Davina (thinking): \"I hope they know what they're doing.\"\nDavina (thinking): \"It's not my place to protect him, but...\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 48,
+      "scene": "In a kitchen, Davina faces Mr. Angelini across a counter scattered with papers. He leans over the counter with one hand braced on it and looks up at her.",
+      "continuity": "The scene shifts from Davina's private concern to her approaching Mr. Angelini with something to give him; he responds with a questioning sound.",
+      "environment": "The kitchen setting brings a quieter, practical beat after the tense discussion.",
+      "characterDialogue": "Davina: \"I have something for you, sir.\"\nMr. Angelini: \"Hm?\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 49,
+      "scene": "Mr. Angelini bends over the plans, one hand planted on the counter, his eyes lowered toward the drawings. Davina works at the open laptop beside him, looking down at its screen.",
+      "continuity": "After Mr. Angelini offers something in the previous panel, the exchange turns to the plan to lure people to the hotel. Davina begins setting up security-feed access.",
+      "environment": "At a counter with architectural plans and a laptop; the practical planning feels tense and deliberate.",
+      "characterDialogue": "Mr. Angelini: \"You're luring them here, aren't you?\"\nDavina: \"Perhaps.\"\nDavina: \"Let me transfer access to the hotel security feed, so you can actually see them coming.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 50,
+      "scene": "Mr. Angelini and Davina lean over the laptop. His expression is troubled as he looks toward her; Davina glances down at the screen while typing, focused on the task.",
+      "continuity": "Davina has offered to give Mr. Angelini access to the hotel security feed. As she types, they turn to whether he has reached Mikey; Mr. Angelini says Mikey won't speak to him, then tries to reassure her.",
+      "environment": "The same work area, with the laptop between them; an awkward, worried pause interrupts their planning.",
+      "characterDialogue": "Davina: \"Did you get through to Mikey?\"\nMr. Angelini: \"He's not speaking to me.\"\nMr. Angelini: \"He'll come around.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 51,
+      "scene": "Davina's face fills the panel. Her eyes stay fixed ahead and her mouth is slightly open as she presses Mr. Angelini to tell Mikey himself.",
+      "continuity": "Davina challenges Mr. Angelini's reassurance that Mikey will come around, asking what happens if he doesn't and insisting that he speak to his son.",
+      "environment": "A close, intimate view in the work area; her calm insistence gives the conversation a serious edge.",
+      "characterDialogue": "Davina: \"If he doesn't?\"\nDavina: \"Respectfully, he needs to hear it from you. You're his father.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 52,
+      "scene": "Mr. Angelini's expression tightens as he explains what he cannot tell Mikey; Davina looks startled, then answers with resolve, her mouth open as she speaks.",
+      "continuity": "After Davina urges him to tell Mikey, Mr. Angelini says he cannot reveal certain things and that Mikey needs plausible deniability. Davina commits to continuing her efforts and protecting him regardless of his consent.",
+      "environment": "The same interior; the exchange shifts from guarded explanation to Davina's firm promise.",
+      "characterDialogue": "Mr. Angelini: \"He can't. There are things I can't have said.\"\nMr. Angelini: \"Of course. He needs plausible deniability.\"\nDavina: \"I'll keep trying, then. But I'll keep him safe with or without his consent.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 53,
+      "scene": "Davina is shown in close profile, looking down with a firm, businesslike expression. Mr. Angelini is partly visible behind her as she lays out the condition for their return.",
+      "continuity": "Following Davina's promise to keep trying and protect Mikey, she gives the return schedule and makes it conditional on the all-clear. Mr. Angelini responds with a pointed question.",
+      "environment": "A close view in the same setting; the exchange feels procedural but tense.",
+      "characterDialogue": "Davina: \"We're to return in two days, but only after you give the all-clear.\"\nMr. Angelini: \"Is there a question there?\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 54,
+      "scene": "Mr. Angelini leans into the foreground with a faint, wry smile and looks toward Davina. Behind him, Davina watches with a furrowed brow, one hand clenched near her chest.",
+      "continuity": "After setting the terms for their return, Davina raises the possibility of losing contact. Mr. Angelini reframes her concern as what would happen if he died.",
+      "environment": "The same interior; Davina's concern clashes with Mr. Angelini's darkly wry response.",
+      "characterDialogue": "Davina: \"What if I don't hear from you?\"\nMr. Angelini: \"What happens if I die, you mean?\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 55,
+      "scene": "Davina fills the panel, her mouth slightly open and her gaze fixed on Mr. Angelini as she asks where Mikey should go. She begins listing possible guardians, then trails off.",
+      "continuity": "After Mr. Angelini asks what should happen if he dies, Davina tries to offer options for Mikey's care.",
+      "environment": "They are indoors; the exchange feels grave and uncertain.",
+      "characterDialogue": "Davina: \"Is there somewhere you'd like for me to take Mikey?\"\nDavina: \"A close relative back in Italy, or trusted—\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 56,
+      "scene": "Mr. Angelini bends over the papers, bracing one hand against them. His head hangs low and his eyes are hidden.",
+      "continuity": "He rejects Davina's offer with a blunt answer, remaining hunched over the papers.",
+      "environment": "The quiet interior feels tense and decisive.",
+      "characterDialogue": "Mr. Angelini: \"No.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 57,
+      "scene": "Mr. Angelini's narrowed eyes and tight mouth dominate the close-up; he looks intently toward Davina as he gives her a warning.",
+      "continuity": "His refusal gives way to a stark contingency: if he fails to contact her within two days, she must run.",
+      "environment": "The dark framing heightens the danger and urgency of his warning.",
+      "characterDialogue": "Mr. Angelini: \"If I don't contact you in two days, run as fast and as far as you can.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 58,
+      "scene": "Davina holds a hand against her chest, eyes wide and mouth parted as she looks toward Mr. Angelini. Her protest cuts off before she can finish.",
+      "continuity": "After his warning, Davina questions whether he expects her to keep Mikey, then falters mid-protest.",
+      "environment": "The pause is anxious and emotionally charged.",
+      "characterDialogue": "Davina: \"You want me to keep him?\"\nDavina: \"I can't just—\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 59,
+      "scene": "The close framing centers on Mr. Angelini's lowered arm and hand, with Davina's hand close beside it. Their hands appear poised near one another, but the panel does not clearly show them touching.",
+      "continuity": "Davina challenges him, and he answers by invoking the year of care and protection he paid for. Davina begins to object, but leaves her thought unfinished.",
+      "environment": "The cropped view makes the exchange feel tense and personal.",
+      "characterDialogue": "Davina: \"That's your job, isn't it?\"\nMr. Angelini: \"I paid for a year of care and protection.\"\nDavina: \"You did, but…\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 60,
+      "scene": "In a wider view of the room, Mr. Angelini stands hunched with his fists clenched while Davina stands farther away, her head lowered. He lays down the terms of Mikey's care.",
+      "continuity": "He makes the decision final: Davina must keep Mikey until her contract ends, then she can decide where he goes.",
+      "environment": "The interior has cabinets and a counter; the wide, separated composition leaves the exchange feeling stern and unresolved.",
+      "characterDialogue": "Mr. Angelini: \"That's my decision.\"\nMr. Angelini: \"Mikey stays with you until your contract is up. After that, where he goes is your choice.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 61,
+      "scene": "A close-up of Davina, eyes fixed on Mr. Angelini and one hand raised near her chest. Her brows pinch, her mouth hangs slightly open, and a sweat bead marks her unease.",
+      "continuity": "After laying down her decision, Davina privately reacts to Mr. Angelini's position; her confident stance has given way to visible discomfort.",
+      "environment": "In the kitchen, the exchange turns tense and awkward.",
+      "characterDialogue": "Davina (thinking): \"He doesn't know what he's asking.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 62,
+      "scene": "The close framing holds Davina in profile as she leans toward Mr. Angelini, her mouth open mid-question. He looks strained, his mouth parted as he cuts her off.",
+      "continuity": "Davina starts to ask something, but Mr. Angelini interrupts before she can finish, appealing to her by name.",
+      "environment": "The kitchen conversation grows more urgent; the interrupted question leaves a tense pause.",
+      "characterDialogue": "Davina: \"Have you considered—\"\nMr. Angelini: \"Don't make me beg, Davina.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 63,
+      "scene": "Mr. Angelini's face fills the panel. His eyes angle toward Davina, and his lips press into a guarded line.",
+      "continuity": "After pleading with Davina, Mr. Angelini holds her gaze; the close-up shifts the focus to his private reaction, which trails off.",
+      "environment": "The close-up makes the moment feel intimate and uneasy.",
+      "characterDialogue": "Mr. Angelini (thinking): \"When he looks at me like that...\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 64,
+      "scene": "Davina faces Mr. Angelini at close range, her mouth open and brows drawn as she answers firmly. His profile turns toward her, startled.",
+      "continuity": "Davina rejects his unfinished appeal, then makes clear that leaving Mikey is not a choice; Mr. Angelini reacts with surprise.",
+      "environment": "In the kitchen, the exchange sharpens into a blunt confrontation.",
+      "characterDialogue": "Davina: \"No.\"\nMr. Angelini: \"What?\"\nDavina: \"You leaving Mikey is not an option.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 65,
+      "scene": "Mr. Angelini looks up at Davina from close beside her. Their eyes meet; his expression is intent, while she leans over him with her mouth open as she listens.",
+      "continuity": "Following Davina's ultimatum, Mr. Angelini lays down the stakes: she must succeed, and they will be waiting when it is finished.",
+      "environment": "The close, face-to-face framing sustains the pressure of the conversation.",
+      "characterDialogue": "Mr. Angelini: \"If you're doing this, you cannot fail.\"\nMr. Angelini: \"We'll be waiting when it's done.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 66,
+      "scene": "A narrow, nearly black frame holds Davina's brief reply.",
+      "continuity": "After Mr. Angelini says they will be waiting, Davina acknowledges him.",
+      "environment": "The dark, stripped-back transition leaves a subdued, ominous beat.",
+      "characterDialogue": "Davina: \"I see.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 67,
+      "scene": "A close-up centers on Mr. Angelini and Davina’s hands clasping, with Davina’s red sleeve at the right edge.",
+      "continuity": "After the previous panel’s “I see,” the focus shifts to their joined hands; this frame establishes the touch without showing what prompts it.",
+      "environment": "A softly lit, warm-toned setting gives the quiet moment an intimate feel.",
+      "characterDialogue": "",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 68,
+      "scene": "The clasped hands fill the frame; Mr. Angelini’s hand holds Davina’s, their fingers pressed together.",
+      "continuity": "The view moves closer to the same handclasp, emphasizing their sustained contact.",
+      "environment": "The warm, close framing keeps the moment tender and intimate.",
+      "characterDialogue": "",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 69,
+      "scene": "Mr. Angelini and Davina lean close over their joined hands. Davina looks down toward him with flushed cheeks and parted lips; Mr. Angelini’s face is close to hers, his eyes lowered.",
+      "continuity": "The view widens from their hands to reveal both of them leaning toward each other; Davina is blushing as Mr. Angelini speaks.",
+      "environment": "The softly glowing backdrop makes this feel like a tender, intimate farewell.",
+      "characterDialogue": "Mr. Angelini: \"Until then.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    }
+  ]
+}

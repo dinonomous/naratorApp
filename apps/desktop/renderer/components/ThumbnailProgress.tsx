@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Loader2, X } from 'lucide-react'
 import { THUMBNAIL_STEPS, type ThumbnailStep } from '~/features/thumbnail/steps'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import type { ThumbnailRun, ThumbnailStepView } from '@/hooks/useThumbnailProgress'
 
@@ -45,13 +47,22 @@ function currentStep(run: ThumbnailRun): ThumbnailStep | undefined {
  * spinner for what is running, a check for what is done, a pulsing bar when
  * there is no count to show — so it reads as the same app.
  */
-export function ThumbnailProgress({ run, className }: { run: ThumbnailRun; className?: string }) {
+export function ThumbnailProgress({
+  run,
+  className,
+  steps = THUMBNAIL_STEPS,
+}: {
+  run: ThumbnailRun
+  className?: string
+  /** The steps this run actually has. An edit is `['render']` — one image call, no graph. */
+  steps?: readonly ThumbnailStep[]
+}) {
   const running = !run.failed && currentStep(run) !== undefined
   const now = useNow(!run.failed)
-  const scope = run.steps.scope.headline
+  const scope = steps.includes('scope') ? run.steps.scope.headline : undefined
   // Scope is instant and says one line: it heads the list rather than being a row.
   // Shortlist only appears for ranges big enough to need it.
-  const rows = THUMBNAIL_STEPS.filter((s) => s !== 'scope' && (s !== 'shortlist' || run.steps[s].status !== 'pending'))
+  const rows = steps.filter((s) => s !== 'scope' && (s !== 'shortlist' || run.steps[s].status !== 'pending'))
 
   return (
     <div className={cn('rounded-xl bg-fill/60 px-3 py-2.5', className)} aria-live="polite" aria-busy={running}>
@@ -75,7 +86,7 @@ export function ThumbnailProgress({ run, className }: { run: ThumbnailRun; class
         ))}
       </ol>
 
-      {run.failed && !THUMBNAIL_STEPS.some((s) => run.steps[s].status === 'failed') && (
+      {run.failed && !steps.some((s) => run.steps[s].status === 'failed') && (
         // Failed before any step reported (a missing API key, a bad range): say why here.
         <p className="mt-1 line-clamp-3 text-[12px] text-destructive" data-selectable title={run.failed}>
           {run.failed}
@@ -255,5 +266,55 @@ export function ThumbnailRunBadge({ run }: { run: ThumbnailRun }) {
         <span className="shrink-0 tabular-nums text-muted-foreground">{elapsed(now - view.startedAt)}</span>
       )}
     </span>
+  )
+}
+
+/**
+ * The step list as a dialog: it opens itself when a run starts, and closing it
+ * is just closing a window — the run lives in the main process and keeps going
+ * either way, which is what the description says out loud. While a closed
+ * dialog has a run behind it, a pill offers it back.
+ *
+ * One component for both paths: a generate shows every step, an edit passes
+ * `steps={['render']}` because it is one image call with no graph in front of it.
+ */
+export function ThumbnailProgressDialog({
+  run,
+  title,
+  steps,
+}: {
+  run: ThumbnailRun | undefined
+  title: string
+  steps?: readonly ThumbnailStep[]
+}) {
+  const [open, setOpen] = useState(false)
+  // Keyed on the run's start, so each press opens it again — including after
+  // the user closed the previous one.
+  const startedAt = run?.startedAt
+  useEffect(() => {
+    if (startedAt !== undefined) setOpen(true)
+  }, [startedAt])
+
+  if (!run) return null
+  return (
+    <>
+      {!open && (
+        <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
+          {run.failed ? <X className="text-destructive" /> : <Loader2 className="animate-spin" />}
+          {run.failed ? 'Show what failed' : 'Show progress'}
+        </Button>
+      )}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>
+              {run.failed ? 'It stopped here.' : 'Closing this window does not stop it — it runs in the background.'}
+            </DialogDescription>
+          </DialogHeader>
+          <ThumbnailProgress run={run} steps={steps} />
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

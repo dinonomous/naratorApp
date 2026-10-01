@@ -7,8 +7,8 @@ import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
-import { generateThumbnailImage, latestChapterIdWithPanels, onThumbnailEvent } from './thumbnail'
-import { thumbnailProgressKey, type ThumbnailEvent } from './steps'
+import { editThumbnailImage, generateThumbnailImage, latestChapterIdWithPanels, onThumbnailEvent } from './thumbnail'
+import { MAX_EDIT_INSTRUCTION, thumbnailProgressKey, type ThumbnailEvent } from './steps'
 
 export const thumbnailRouter = router({
   // The series cover: the same generator every chapter range uses, pointed at
@@ -61,6 +61,46 @@ export const thumbnailRouter = router({
         hook: result.hook,
         prompt: result.prompt,
       }
+    }),
+
+  /**
+   * Changes the cover the series already has — one the user uploaded, or one
+   * this generated — from a plain instruction, instead of painting a new
+   * picture from the chapters. One image call: see thumbnail.ts::editThumbnailImage.
+   */
+  edit: publicProcedure
+    .input(
+      z.object({
+        seriesSlug: z.string(),
+        instruction: z.string().trim().min(1).max(MAX_EDIT_INSTRUCTION),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const series = seriesRepo.getSeries(input.seriesSlug)
+      if (!series?.thumbnailAssetId) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'There is no cover to edit yet — generate one or upload one first.',
+        })
+      }
+      const bytes = await editThumbnailImage({
+        seriesSlug: input.seriesSlug,
+        baseAssetId: series.thumbnailAssetId,
+        instruction: input.instruction,
+        progressKey: thumbnailProgressKey.series(input.seriesSlug),
+      })
+
+      const tmpPath = tmpFile('.png')
+      await fsp.writeFile(tmpPath, bytes)
+      try {
+        await replaceAsset(series.thumbnailAssetId, tmpPath, (newAssetId) => {
+          artifactsRepo.deleteByEntityAndRole('series', input.seriesSlug, 'thumbnail')
+          artifactsRepo.recordThumbnail(input.seriesSlug, newAssetId)
+        })
+      } finally {
+        await fsp.rm(tmpPath, { force: true }).catch(() => {})
+      }
+      return { assetId: seriesRepo.getSeries(input.seriesSlug)?.thumbnailAssetId ?? undefined }
     }),
 
   // Live progress of one generate — a range's (`range:<id>`) or the cover's

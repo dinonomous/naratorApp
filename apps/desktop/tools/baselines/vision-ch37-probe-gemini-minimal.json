@@ -1,0 +1,101 @@
+{
+  "label": "probe-gemini-minimal",
+  "model": "google/gemini-3.8-flash",
+  "reasoning": "minimal",
+  "capturedAt": "2026-09-30T15:50:27.580Z",
+  "hosts": [
+    "google-ai-studio",
+    "google-vertex"
+  ],
+  "batchesRun": [
+    2
+  ],
+  "summary": {
+    "batchCalls": 1,
+    "failedBatches": [],
+    "inputTokens": 10723,
+    "outputTokens": 1015,
+    "reasoningTokens": 0,
+    "billedCostUsd": 0.011848,
+    "callsWithoutBilledCost": [],
+    "wallSeconds": 8.1,
+    "medianCallSeconds": 7.6
+  },
+  "calls": [
+    {
+      "batch": 2,
+      "panels": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 7642,
+      "inputTokens": 10723,
+      "outputTokens": 1015,
+      "reasoningTokens": 0,
+      "costUsd": 0.0118485,
+      "servedBy": null
+    }
+  ],
+  "panels": [
+    {
+      "panelIndex": 7,
+      "scene": "Mr. Angelini and Valentine stand facing a wall covered with red spray-painted graffiti that reads 'GET OUT'. Mr. Angelini rests a hand on her shoulder while looking forward at the message.",
+      "continuity": "Following Davina and Mikey's departure, Mr. Angelini remains with Valentine to inspect the vandalized wall.",
+      "environment": "A dimly lit room bathed in purple and pink ambient light, conveying a sense of foreboding and rising danger.",
+      "characterDialogue": "Valentine (Val): \"I shouldn't have left.\"\nValentine (Val): \"I should have gone with you.\"\nMr. Angelini: \"It was nothing you could have prevented.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 8,
+      "scene": "A tight split composition: Mr. Angelini's stern profile looms on the left, eyes cast down, while Valentine clutches her chest in distress on the right as she urges him to negotiate.",
+      "continuity": "Turning closer to discuss their next move, Valentine proposes reaching out to contacts, which Mr. Angelini immediately dismisses.",
+      "environment": "Close-up framing in dim neon lighting, emphasizing urgency and personal tension.",
+      "characterDialogue": "Valentine (Val): \"Let me reach out to my contacts, talk to Lavigne's people—\"\nMr. Angelini: \"Lavigne is beyond reason, now.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 9,
+      "scene": "Niccolo steps up from behind with a clenched fist and an aggressive grimace, demanding forceful action, while Mr. Angelini in the foreground looks back over his shoulder with calculated resolve.",
+      "continuity": "Niccolo enters the conversation, reacting aggressively to the threat.",
+      "environment": "The same tense, neon-lit interior, charged with impending mob conflict.",
+      "characterDialogue": "Niccolo (Nico): \"We need to respond in force.\"\nMr. Angelini: \"And we will.\"\nMr. Angelini: \"But not hastily.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 10,
+      "scene": "Valentine raises a hand to her chin thoughtfully, looking worriedly toward Mr. Angelini, who stands with his back to the viewer as they plan the response.",
+      "continuity": "Mr. Angelini reveals that the Don is sending backup, prompting Valentine to suggest evacuating the child.",
+      "environment": "The moody interior room, heavy with tactical calculation and worry.",
+      "characterDialogue": "Valentine (Val): \"The Don knows?\"\nMr. Angelini: \"He's sending reinforcements.\"\nMr. Angelini: \"We'll be ready to move by the end of the week.\"\nValentine (Val): \"We can evacuate Mikey to Venice.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 11,
+      "scene": "A sharp close-up on Mr. Angelini's intense, half-shadowed face as he narrows his eyes and bares his teeth, adamantly rejecting Valentine's evacuation plan.",
+      "continuity": "Mr. Angelini immediately shuts down Valentine's Venice proposal, taking personal responsibility for Mikey.",
+      "environment": "Intense close-up under harsh shadows and neon hues, radiating fierce determination.",
+      "characterDialogue": "Mr. Angelini: \"No.\"\nValentine (Val): \"But—\"\nMr. Angelini: \"Leave Mikey's safety to me.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    },
+    {
+      "panelIndex": 12,
+      "scene": "Mikey sits in profile in the foreground, looking down as he draws with a pencil in a spiral sketchbook, while adults in coats and suits mill around near tall sunlit windows behind him.",
+      "continuity": "Cuts away from the gang discussion to Mikey elsewhere, perceptive of the shifting mood around him.",
+      "environment": "A bright, airy hall with tall arched windows and white pillars, contrasting sharply with the earlier dark neon rooms.",
+      "characterDialogue": "Mikey (thinking): \"Something's happening.\"\nMikey (thinking): \"Something big.\"",
+      "isMeaningful": true,
+      "skipReason": null
+    }
+  ]
+}

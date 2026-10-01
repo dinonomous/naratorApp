@@ -34,7 +34,7 @@ async function slidingWindowDetect(
 
   let y = 0
   while (y < imgHeight) {
-    if (options.signal?.aborted) throw new Error('cancelled')
+    options.signal?.throwIfAborted()
     const yEnd = Math.min(y + windowH, imgHeight)
     const winH = yEnd - y
     if (winH < 64) break
@@ -167,6 +167,7 @@ export async function runChunkStage(
     chaptersRepo.updateChapter(chapter.id, { panelCount: newPanels.length, status: 'chunked' })
 
     jobsRepo.markDone(job.id)
+    console.info(`[chunk] ${seriesSlug} #${chapterNumber}: ${newPanels.length} panels`)
     return { panelCount: newPanels.length }
   } catch (err) {
     jobsRepo.markFailed(job.id, err instanceof Error ? err.message : String(err))

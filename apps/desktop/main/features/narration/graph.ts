@@ -1,5 +1,6 @@
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph'
 import type { InteropZodType } from '@langchain/core/utils/types'
+import { isCancelled } from '../../shared/cancel'
 import { applyChunkPacing, type ChunkPacing } from './pacing'
 import { cleanNarrationText } from './prompts/common'
 import type { z } from 'zod'
@@ -146,7 +147,7 @@ async function narrateNode(
   signal: AbortSignal,
   logger: NarrationLogger,
 ): Promise<Partial<NarrationGraphStateT>> {
-  if (signal.aborted) throw new Error('cancelled')
+  signal.throwIfAborted()
   // llm.generate() already retries transport failures internally
   // (LLMService.callWithRetry) — no second retry loop here. A failure that
   // survives that still shouldn't lose the chapter, so it degrades to an
@@ -157,7 +158,7 @@ async function narrateNode(
     logger.log(`[Narration Stage] narrate output:\n${text}`)
     return { narratedText: text }
   } catch (err) {
-    if (err instanceof Error && err.message === 'cancelled') throw err
+    if (isCancelled(err)) throw err
     const message = err instanceof Error ? err.message : String(err)
     logger.warn(`[Narration Stage] narrate failed for this batch (skipping): ${message}`)
     return { narratedText: '' }
@@ -171,7 +172,7 @@ async function tagNode(
   logger: NarrationLogger,
 ): Promise<Partial<NarrationGraphStateT>> {
   if (!state.narratedText.trim()) return { tagByPanel: new Map() }
-  if (signal.aborted) throw new Error('cancelled')
+  signal.throwIfAborted()
 
   try {
     const prompt = buildTagPrompt(state.narratedText, state.panelFacts, state.openHooks)
@@ -194,7 +195,7 @@ async function tagNode(
     logger.log(`[Narration Stage] tag attribution:\n${attributed}`)
     return { tagByPanel }
   } catch (err) {
-    if (err instanceof Error && err.message === 'cancelled') throw err
+    if (isCancelled(err)) throw err
     const message = err instanceof Error ? err.message : String(err)
     logger.warn(`[Narration Stage] Tag/attribution pass failed — batch lost, not just tags: ${message}`)
     return { tagByPanel: new Map() }

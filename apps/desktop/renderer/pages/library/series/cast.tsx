@@ -3,6 +3,7 @@ import { SeriesLayout } from '@/components/series/SeriesLayout'
 import { CharactersSection } from '@/components/series/CharactersSection'
 import { RegistryHealthCard } from '@/components/series/RegistryHealthCard'
 import { useCharacters } from '@/hooks/useCharacters'
+import { useRunRefresh } from '@/hooks/useRunRefresh'
 
 /** The series' cast: who vision and narration can attribute a panel to. */
 export default function SeriesCastPage() {
@@ -11,6 +12,8 @@ export default function SeriesCastPage() {
 
 function Cast({ slug }: { slug: string }) {
   const { characters, loading, refetch } = useCharacters(slug)
+  // castId clusters faces and castResolve names them, both from a run.
+  useRunRefresh(slug, refetch)
 
   return (
     <PageBody width="wide">

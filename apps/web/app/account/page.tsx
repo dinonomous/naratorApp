@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
-type Me = { email: string; plan: string };
+type Me = { email: string; plan: string; role: string };
 type Device = { id: string; name: string; platform: string; lastSeen: string };
 
 export default function Account() {
@@ -60,12 +61,15 @@ export default function Account() {
   if (!me) return null;
 
   return (
-    <main className="mx-auto max-w-xl px-4 py-16">
-      <h1 className="font-serif text-3xl font-medium text-foreground">Account</h1>
-
-      <section className="mt-8">
+    <AuthShell title="Your" accent="account." wide>
+      <section>
         <p className="text-foreground">{me.email}</p>
         <p className="text-sm text-muted-foreground">{me.plan} plan</p>
+        {(me.role === "beta" || me.role === "admin") && (
+          <a href="/download" className="mt-2 inline-block text-sm text-brand underline underline-offset-2">
+            Download the desktop app
+          </a>
+        )}
       </section>
 
       <section className="mt-8">
@@ -73,7 +77,7 @@ export default function Account() {
         {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
         <ul className="mt-3 space-y-2">
           {devices?.map((d) => (
-            <li key={d.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+            <li key={d.id} className="flex items-center justify-between rounded-xl border border-border px-3 py-2">
               <div>
                 <p className="text-sm text-foreground">{d.name}</p>
                 <p className="text-xs text-muted-foreground">{d.platform}</p>
@@ -95,6 +99,6 @@ export default function Account() {
           Delete account
         </Button>
       </section>
-    </main>
+    </AuthShell>
   );
 }

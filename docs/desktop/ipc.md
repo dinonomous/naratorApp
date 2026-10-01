@@ -10,8 +10,8 @@ How the renderer and main talk: one typed tRPC router over `electron-trpc`, plus
 | `apps/desktop/main/trpc/router.ts` | Root `appRouter`, stitches sub-routers; `export type AppRouter` |
 | `apps/desktop/main/trpc/system.ts` | `system.info` / `system.openPath` diagnostics |
 | `apps/desktop/main/preload.ts` | `exposeElectronTRPC()` and `window.native.getPathForFile` |
-| `apps/desktop/main/core/window.ts` | Window config (`sandbox: false`, `contextIsolation`, navigation lockdown) |
-| `apps/desktop/main/background.ts` | `createIPCHandler({ router: appRouter, windows: [mainWindow] })` |
+| `apps/desktop/main/core/window.ts` | Window config (`sandbox: true`, `contextIsolation`, navigation lockdown) |
+| `apps/desktop/main/main.ts` | `createIPCHandler({ router: appRouter, windows: [mainWindow] })` |
 | `apps/desktop/renderer/lib/trpc.ts` | `getTrpc()`: the lazy typed client |
 | `apps/desktop/renderer/lib/trpcTypes.ts` | `RouterOutputs` helper types |
 | `apps/desktop/main/shared/storage/server.ts` | Localhost media server and URL builders |
@@ -59,7 +59,7 @@ Throw `TRPCError` for expected failures (`NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`,
 ## Gotchas
 
 - **The client must be created lazily.** `ipcLink()` needs `window.electronTRPC` from the preload, which does not exist during Next's SSR/static export. `getTrpc()` creates the client on first call; call it inside effects and handlers, never at module top level. In non-production it also sets `window.trpc`, which the CDP verification recipe uses ([Testing](testing.md)).
-- **`sandbox: false` is required** (set in `core/window.ts`) for the preload bridge. The renderer is still isolated (`contextIsolation: true`, `nodeIntegration: false`).
+- **The renderer is sandboxed** (`sandbox: true` in `core/window.ts`), isolated (`contextIsolation: true`) and has no Node (`nodeIntegration: false`). The preload works sandboxed because its bundle requires only `electron`; importing a Node builtin into `main/preload.ts` would break it.
 - **The preload hands every page in the window the whole tRPC surface** (delete files, import any path, open folders). So `core/window.ts` denies popups (a child window would inherit the preload) and blocks `will-navigate` off the app's own protocol+host. The check compares protocol and host, not `.origin`, because `.origin` is the string `"null"` for custom schemes such as `app://`.
 - **tRPC is pinned to v10** because `electron-trpc` 0.7.1 targets v10. Do not bump to v11 without replacing or re-verifying electron-trpc.
 - Only `mainWindow` is passed to `createIPCHandler`. A second `BrowserWindow` would need adding there.
@@ -72,7 +72,7 @@ Serializing a 90 MB webtoon strip or a video over IPC would copy and block. Inst
 
 ## The media server
 
-`main/shared/storage/server.ts`, started in `background.ts` via `startMediaServer({ panelAudio })`.
+`main/shared/storage/server.ts`, started in `main.ts` via `startMediaServer({ panelAudio })`.
 
 **Why HTTP rather than a `media://` protocol:** a custom scheme is rejected with `net::ERR_UNKNOWN_URL_SCHEME` when loaded cross-origin from the Next dev server's http origin. `127.0.0.1` is treated as trustworthy by Chromium (no mixed-content block), works from both the dev origin and the packaged `app://` origin, and http gives range requests for free. Do not re-attempt the custom protocol.
 

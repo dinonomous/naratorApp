@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 
 // narator-desktop is skipConsent, so a real user should never land here — but
@@ -28,9 +29,8 @@ export default function Consent() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="font-serif text-2xl font-medium text-foreground">An app wants access to your account</h1>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+    <AuthShell title="An app wants" accent="your account.">
+      {error && <p className="mb-3 text-sm font-semibold text-destructive">{error}</p>}
       <div className="flex gap-3">
         <Button variant="outline" disabled={busy} onClick={() => respond(false)}>
           Deny
@@ -39,6 +39,6 @@ export default function Consent() {
           Approve
         </Button>
       </div>
-    </main>
+    </AuthShell>
   );
 }

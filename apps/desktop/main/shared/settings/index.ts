@@ -57,7 +57,7 @@ function readStoredKey(provider: Provider): StoredSecret | null {
 }
 
 // Every paid call reads a key here, so this is the one place a signed-out app is
-// stopped. Injected by background.ts: shared/ can't import the account feature.
+// stopped. Injected by main.ts: shared/ can't import the account feature.
 let accountGate: () => void = () => {}
 export function setAccountGate(gate: () => void): void {
   accountGate = gate

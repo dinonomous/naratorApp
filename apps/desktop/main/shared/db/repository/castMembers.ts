@@ -41,6 +41,7 @@ export function aliasesOf(member: CastMember): string[] {
     const parsed: unknown = JSON.parse(member.aliases || '[]')
     return Array.isArray(parsed) ? parsed.filter((a): a is string => typeof a === 'string') : []
   } catch {
+    console.warn(`[cast] cast member ${member.id} has a malformed aliases column; ignoring it`)
     return []
   }
 }
@@ -146,6 +147,7 @@ export function listRefsBySeries(seriesSlug: string): (CastMemberRef & { seriesS
       assetId: castMemberRefs.assetId,
       label: castMemberRefs.label,
       embedding: castMemberRefs.embedding,
+      sourceFaceId: castMemberRefs.sourceFaceId,
       chapterNumber: castMemberRefs.chapterNumber,
       createdAt: castMemberRefs.createdAt,
       seriesSlug: castMembers.seriesSlug,
@@ -174,6 +176,16 @@ export function getPrimaryRef(castMemberId: number): CastMemberRef | undefined {
     .orderBy(desc(castMemberRefs.id))
     .limit(1)
     .get()
+}
+
+/**
+ * The reference a given detected face was tagged into, if any.
+ *
+ * Un-tagging that face has to take its reference back out, or a wrong tag
+ * poisons the member's centroid permanently — see `cast_member_refs.sourceFaceId`.
+ */
+export function findRefBySourceFace(sourceFaceId: number): CastMemberRef | undefined {
+  return getDb().select().from(castMemberRefs).where(eq(castMemberRefs.sourceFaceId, sourceFaceId)).get()
 }
 
 /** Row delete only — delete each ref's `assetId` via storage first, this doesn't. */

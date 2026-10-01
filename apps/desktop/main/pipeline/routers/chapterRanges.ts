@@ -9,11 +9,13 @@ import * as seriesRepo from '~/shared/db/repository/series'
 import { deleteAsset, resolvePath, tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
 import { mediaUrlOrNull } from '~/shared/storage/server'
-import { rebuildFullRecapVideo, renderEndCredits } from '~/features/video/videoRender'
-import { generateThumbnailImage } from '~/features/thumbnail/thumbnail'
-import { thumbnailProgressKey } from '~/features/thumbnail/steps'
+import { renderEndCredits } from '~/features/video/videoRender'
+import { rebuildFullRecapVideo } from '~/features/video/videoConcat'
+import { editThumbnailImage, generateThumbnailImage } from '~/features/thumbnail/thumbnail'
+import { MAX_EDIT_INSTRUCTION, thumbnailProgressKey } from '~/features/thumbnail/steps'
 import { synthesizeAdHocAudio } from '~/features/tts/ttsSynth'
 import { generateOutroText } from '~/features/video/outro'
+import { MAX_OUTRO_DIRECTION } from '~/features/video/prompts/outro'
 import { offsetCues, type SubtitleCue } from '~/features/video/srt'
 import { chapterSubtitleCues, saveSrtFile } from '~/features/video/subtitles'
 import { probeDuration } from '~/shared/media/ffmpeg'
@@ -109,7 +111,18 @@ export const chapterRangesRouter = router({
   // doesn't count as "available" to a viewer). Text lands in `outroText` for
   // the user to review/edit before it's ever spoken or baked into a render —
   // same principle as narration editing everywhere else in this app.
-  generateOutro: publicProcedure.input(z.number()).mutation(async ({ input: rangeId }) => {
+  generateOutro: publicProcedure
+    .input(
+      z.object({
+        id: z.number(),
+        // The creator's direction. Given = saved on the range first, so
+        // "Write another" reuses it; omitted = the saved one. Same contract as
+        // generateThumbnail's userPrompt.
+        direction: z.string().max(MAX_OUTRO_DIRECTION).optional(),
+      }),
+    )
+    .mutation(async ({ input: { id: rangeId, direction } }) => {
+    if (direction !== undefined) chapterRangesRepo.updateChapterRange(rangeId, { outroPrompt: direction.trim() })
     const range = requireChapterRange(rangeId)
     const chapters = memberChapters(range)
     const lastChapter = chapters[chapters.length - 1]
@@ -126,7 +139,7 @@ export const chapterRangesRouter = router({
 
     console.log(`[chapterRanges] generateOutro #${rangeId}: calling Gemini (hasPreviousRanges=${hasPreviousRanges})`)
     const text = await withUsageScope({ seriesSlug: range.seriesSlug, stage: 'outro' }, () =>
-      generateOutroText({ closingLine, hasPreviousRanges }),
+      generateOutroText({ closingLine, hasPreviousRanges, direction: range.outroPrompt }),
     )
     console.log(`[chapterRanges] generateOutro #${rangeId}: done (${text.length} chars)`)
     return withUrl(chapterRangesRepo.updateChapterRange(rangeId, { outroText: text })!)
@@ -245,6 +258,59 @@ export const chapterRangesRouter = router({
         await replaceAsset(range.thumbnailAssetId, tmpPath, (newAssetId) => {
           chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId, partLabel: label })
         })
+      } finally {
+        await fsp.rm(tmpPath, { force: true }).catch(() => {})
+      }
+      return withUrl(requireChapterRange(input.id))
+    }),
+
+  /**
+   * A base image the creator brings themselves, in place of a generated one.
+   * Stored as `import`, so removing it from the range never deletes a file the
+   * user chose (shared/storage: assets.origin).
+   */
+  setThumbnail: publicProcedure
+    .input(z.object({ id: z.number(), filePath: z.string() }))
+    .mutation(async ({ input }) => {
+      const range = requireChapterRange(input.id)
+      await replaceAsset(
+        range.thumbnailAssetId,
+        input.filePath,
+        (newAssetId) => chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId }),
+        'import',
+      )
+      return withUrl(requireChapterRange(input.id))
+    }),
+
+  /**
+   * Changes the image this range already has — uploaded or generated — from a
+   * plain instruction. One image call, no hook pick: see
+   * features/thumbnail/thumbnail.ts::editThumbnailImage. The instruction is NOT
+   * saved over `thumbnailPrompt`: that is the direction a generate reads, and an
+   * edit ("make the sky red") is not a brief for a new picture.
+   */
+  editThumbnail: publicProcedure
+    .input(z.object({ id: z.number(), instruction: z.string().trim().min(1).max(MAX_EDIT_INSTRUCTION) }))
+    .mutation(async ({ input }) => {
+      const range = requireChapterRange(input.id)
+      if (!range.thumbnailAssetId) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'There is no image to edit yet — generate one or upload one first.',
+        })
+      }
+      const bytes = await editThumbnailImage({
+        seriesSlug: range.seriesSlug,
+        baseAssetId: range.thumbnailAssetId,
+        instruction: input.instruction,
+        progressKey: thumbnailProgressKey.range(range.id),
+      })
+      const tmpPath = tmpFile('.png')
+      await fsp.writeFile(tmpPath, bytes)
+      try {
+        await replaceAsset(range.thumbnailAssetId, tmpPath, (newAssetId) =>
+          chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId }),
+        )
       } finally {
         await fsp.rm(tmpPath, { force: true }).catch(() => {})
       }

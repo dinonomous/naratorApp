@@ -116,7 +116,7 @@ export async function purgeDescriptorMembers(
   for (const member of doomed) {
     const refs = castRepo.listRefs(member.id)
     castRepo.deleteRefsByCastMember(member.id)
-    for (const ref of refs) await deleteAsset(ref.assetId).catch(() => {})
+    for (const ref of refs) await deleteAsset(ref.assetId).catch((err) => log.warn(`[cast] could not delete reference asset ${ref.assetId}: ${(err as Error).message}`))
     result.facesCleared += panelFacesRepo.renameAcrossSeries(seriesSlug, member.name, null)
     castRepo.deleteCastMember(member.id)
   }

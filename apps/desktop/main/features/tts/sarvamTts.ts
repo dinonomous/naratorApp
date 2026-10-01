@@ -74,7 +74,7 @@ export async function sarvamSynthesize(
 
   const decoded: { samples: Float32Array; sampleRate: number }[] = []
   for (const chunk of chunks) {
-    if (signal?.aborted) throw new Error('cancelled')
+    signal?.throwIfAborted()
     decoded.push(decodeWavPCM16(await requestSpeech(apiKey, chunk, speed, signal)))
   }
   if (decoded.length === 1) return decoded[0]

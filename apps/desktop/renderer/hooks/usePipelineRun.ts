@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getTrpc } from '@/lib/trpc'
+import { errorCode, reportError } from '@/lib/report'
 import { CHAPTER_STAGES, STAGE_INFO, type ChapterStage, type Stage } from '@/lib/stages'
 
 export type { ChapterStage, Stage }
@@ -74,8 +75,9 @@ export function usePipelineRun(
         }),
       )
       return live
-    } catch {
-      /* chapter may not exist yet on first render */
+    } catch (err) {
+      // A chapter that does not exist yet on first render is expected; anything else leaves a stale timeline.
+      reportError('Could not read the pipeline status', err, { toast: errorCode(err) !== 'NOT_FOUND' })
       return null
     }
   }, [seriesSlug, chapterNumber])
@@ -86,7 +88,7 @@ export function usePipelineRun(
       subRef.current = null
       setRunning(false)
       finalToast?.()
-      refreshStatus().catch(() => {})
+      void refreshStatus() // never rejects: it reports its own failure
     },
     [refreshStatus],
   )
@@ -152,7 +154,7 @@ export function usePipelineRun(
               const errMsg = event.error ?? event.message
               setError(errMsg)
               stop(() =>
-                toast.error(`Chapter ${chapterNumber}: pipeline failed`, { description: errMsg }),
+                toast.error(`Chapter ${chapterNumber}: pipeline failed`, { id: `run-failed:${event.runId}`, description: errMsg }),
               )
             }
           },
@@ -181,7 +183,7 @@ export function usePipelineRun(
         setRunning(true)
         attach(live.runId)
       })
-      .catch(() => {})
+      .catch((err) => reportError('Could not re-attach to the running pipeline', err))
 
     return () => {
       cancelled = true

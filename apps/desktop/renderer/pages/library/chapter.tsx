@@ -91,6 +91,9 @@ export default function ChapterWorkspacePage() {
     onStageDone: (stage) => {
       refetchChapter()
       refetchPanels()
+      // castId clusters faces and castResolve names them, so the cast list the
+      // open view offers is as stale as the view itself.
+      refetchCharacters()
       if (stage === 'video') setVideoStale(false)
       if (stage === 'vision') setCastStale(false)
     },
@@ -211,6 +214,8 @@ export default function ChapterWorkspacePage() {
         return (
           <FaceGroupsSection
             chapterId={chapter?.id}
+            // castId writes the groups; narration's side step (castResolve) names them.
+            reloadKey={['castId', 'narration'].map((st) => pipeline.stages.find((s) => s.stage === st)?.status).join('|')}
             characters={characters}
             panels={panels}
             onResolved={async () => {

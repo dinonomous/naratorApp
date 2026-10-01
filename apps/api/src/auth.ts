@@ -8,6 +8,7 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import { drizzle } from "drizzle-orm/d1";
 import { eq } from "drizzle-orm";
 import { Resend } from "resend";
+import { renderMail } from "./mail";
 import * as schema from "./db/schema";
 import type { Env } from "./env.d.ts";
 
@@ -86,7 +87,15 @@ export function createAuth(env: Env) {
             from: env.EMAIL_FROM,
             to: email,
             subject: "Your Narrator code",
-            text: `Your code is ${otp}. It expires in 5 minutes.`,
+            ...renderMail({
+              preheader: `${otp} is your Narrator sign-in code.`,
+              heading: "Your code",
+              accent: "is ready.",
+              paragraphs: ["Enter it to sign in. It expires in 5 minutes."],
+              code: otp,
+              caption: "Six digits, five minutes. The clock has started. Not that anyone is counting.",
+              footer: "You're getting this because someone asked to sign in to Narrator with this address. If that wasn't you, ignore this email.",
+            }),
           });
         },
       }),

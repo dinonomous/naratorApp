@@ -169,7 +169,7 @@ describe("beta application emails", () => {
     expect(rows).toHaveLength(1);
   });
 
-  it("sends the notify email to BETA_NOTIFY_TO with the real user email, no HTML", async () => {
+  it("sends the notify email to BETA_NOTIFY_TO with the real user email, HTML escaped", async () => {
     env.RESEND_API_KEY = "test-key";
     const sent: { to: string; text: string; html?: string }[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
@@ -181,14 +181,17 @@ describe("beta application emails", () => {
     const email = `${userId}@example.com`;
     await seedUser(userId, email);
     const token = await signAccessToken({ sub: userId });
-    const res = await authedFetch("/v1/beta/applications", token, { method: "POST", body: JSON.stringify(VALID_ANSWERS) });
+    const res = await authedFetch("/v1/beta/applications", token, {
+      method: "POST",
+      body: JSON.stringify({ ...VALID_ANSWERS, notes: "<script>alert(1)</script>" }),
+    });
     expect(res.status).toBe(200);
 
     const notifyCall = sent.find((s) => s.to === env.BETA_NOTIFY_TO);
     expect(notifyCall).toBeDefined();
     expect(notifyCall!.text).toContain(email);
-    expect(notifyCall!.html).toBeUndefined();
-    expect(notifyCall!.text).not.toMatch(/<[a-z][\s\S]*>/i);
+    expect(notifyCall!.html).toContain(email);
+    expect(notifyCall!.html).not.toContain("<script>");
 
     const confirmCall = sent.find((s) => s.to === email);
     expect(confirmCall).toBeDefined();

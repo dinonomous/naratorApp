@@ -58,9 +58,9 @@ Humans clicking (`groups.name`), the model on demand (`groups.autoResolve`) and 
 
 `upsertCharacterFace` rules: automated writes default to `'replace'` (a wrong guess self-corrects) and human writes to `'add'`; an explicit `castMemberId` wins over name lookup; a known face called something new is recorded as an **alias** rather than forking a member (`findByNameOrAlias`); descriptions are only *filled*, never overwritten; the cached centroid, its mean and model tag are nulled and `refreshSeriesEmbeddings` runs best-effort (a missing encoder must not fail an enrolment).
 
-## castResolve stage
+## castResolve (narration's side step)
 
-Last in `STAGE_ORDER` (see [pipeline](../pipeline.md) for why). It runs `autoResolveChapter`:
+Not a stage of its own since 2026-10-01: it runs at the end of the narration stage (`pipeline/run.ts`), inside narration's per-series turn, and never fails it — a resolver error is logged and toasted, and tts/video carry on. What it did (a new character, a description filled, groups named or ignored) reaches the person as toasts via `ctx.onNotice` → the `notice` pipeline event → `useActiveRuns`. It runs `autoResolveChapter`:
 
 - `resolveChapterGroups` (`features/narration/enrollment/resolveGroups.ts`): **one text-only call per chapter** on the `general` slot with thinking forced **off**, listing every unresolved group (its panels, solo panels where the prose refers to that one person unambiguously), the known cast, and per-panel narration, vision scene/dialogue and already-named faces. Only panels containing a group are included (accuracy falls as irrelevant state grows). Refuses with an error if no narration or vision text exists for those panels (it would return plausible invented names). Groups are decided *against each other* because co-presence (two groups in one panel are two people) is invisible to a per-group call.
 - `reconcileDecisions` forces the answer onto the group list: a skipped group becomes `ignore`, duplicates are dropped, a `name` action without a name is an ignore. "Decide nothing" is the safe outcome (an unnamed group costs one rerun; a wrong name is permanent). A short answer is logged as a warning.

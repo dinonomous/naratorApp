@@ -124,8 +124,8 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
   try {
     ;({ failedPanels } = await graph.run(batches))
   } catch (err) {
-    // LangGraph's own abort surfaces as "Abort"; run.ts expects "cancelled".
-    if (ctx.signal.aborted) throw new Error('cancelled')
+    // LangGraph's own abort surfaces as "Abort"; rethrow our reason instead.
+    ctx.signal.throwIfAborted()
     throw err
   }
 

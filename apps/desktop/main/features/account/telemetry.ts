@@ -8,7 +8,7 @@ import { toLlmCallEvent, type TelemetryEvent } from './telemetryEvents'
 
 /**
  * Uploads usage telemetry: the `analytics_outbox` queue (app_started,
- * stage_completed/failed — see pipeline/run.ts and background.ts) plus the
+ * stage_completed/failed — see pipeline/run.ts and main.ts) plus the
  * `llm_calls` ledger, synced by an id watermark instead of a second write
  * path. `toLlmCallEvent` (telemetryEvents.ts) is the only place that decides
  * what a row is allowed to send.

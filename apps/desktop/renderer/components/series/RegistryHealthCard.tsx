@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, ChevronDown, Loader2, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Loader2, RefreshCw, ScanFace, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -39,17 +39,30 @@ export function RegistryHealthCard({
     unnamedFaces: number
   } | null>(null)
   const [candidates, setCandidates] = useState<string[]>([])
+  const [suspects, setSuspects] = useState<
+    {
+      refId: number
+      member: string
+      rival: string
+      own: number
+      rivalScore: number
+      chapterNumber: number
+      url: string | null
+    }[]
+  >([])
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const trpc = getTrpc()
-      const [s, c] = await Promise.all([
+      const [s, c, leaning] = await Promise.all([
         trpc.characters.registryStats.query(seriesSlug),
         trpc.characters.descriptorCandidates.query(seriesSlug),
+        trpc.characters.suspectReferences.query(seriesSlug),
       ])
       setStats(s)
       setCandidates(c.removed)
+      setSuspects(leaning)
     } catch (err) {
       toast.error('Failed to load registry health', { description: String(err) })
     }
@@ -84,6 +97,36 @@ export function RegistryHealthCard({
       toast.success(`Embedded ${res.embedded}, ${res.centroids} centroids rebuilt`)
     } catch (err) {
       toast.error('Refresh failed', { description: String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const reidentify = async () => {
+    setBusy(true)
+    try {
+      const res = await getTrpc().characters.reidentifySeries.mutate(seriesSlug)
+      await load()
+      await onChanged()
+      toast.success(`Named ${res.named} more ${res.named === 1 ? 'face' : 'faces'}`, {
+        description: `Re-matched ${res.chapters} chapters against the current cast. ${res.stillUnnamed} faces are still unnamed.`,
+      })
+    } catch (err) {
+      toast.error('Re-identify failed', { description: String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const dropReference = async (refId: number) => {
+    setBusy(true)
+    try {
+      await getTrpc().characters.removeReference.mutate(refId)
+      await load()
+      await onChanged()
+      toast.success('Reference removed', { description: 'Face vectors rebuilt for the whole series.' })
+    } catch (err) {
+      toast.error('Could not remove that reference', { description: String(err) })
     } finally {
       setBusy(false)
     }
@@ -143,6 +186,54 @@ export function RegistryHealthCard({
             </div>
           )}
 
+          {suspects.length > 0 && (
+            <div className="space-y-2">
+              <p className="flex items-center gap-1.5 text-[13px] font-medium text-primary">
+                <AlertTriangle className="size-3.5 text-warning" />
+                {suspects.length} {suspects.length === 1 ? 'reference looks' : 'references look'} like someone else
+              </p>
+              <p className="text-[12px] text-muted-foreground">
+                Each of these is filed under one character but resembles another more closely. A wrong
+                reference drags its character&apos;s face vector toward a face that is not them, and because
+                the corpus is shared it degrades every other character too. Check the crop and drop the ones
+                that are genuinely mistagged.
+              </p>
+              <ul className="space-y-1">
+                {suspects.map((s) => (
+                  <li key={s.refId} className="flex items-center gap-2.5 rounded-lg border bg-background px-2 py-1.5">
+                    {s.url ? (
+                      <img
+                        src={s.url}
+                        alt={`Reference for ${s.member}`}
+                        className="size-10 shrink-0 rounded-md object-cover"
+                      />
+                    ) : (
+                      <div className="screentone size-10 shrink-0 rounded-md" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[12px]">
+                      <b className="font-semibold text-primary">{s.member}</b>{' '}
+                      <span className="text-muted-foreground">ch{s.chapterNumber} · looks more like</span>{' '}
+                      <b className="font-semibold text-warning">{s.rival}</b>{' '}
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {s.own.toFixed(2)} vs {s.rivalScore.toFixed(2)}
+                      </span>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="shrink-0 text-destructive"
+                      disabled={busy}
+                      onClick={() => dropReference(s.refId)}
+                    >
+                      <Trash2 />
+                      Drop
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-1.5">
             {candidates.length > 0 && (
               <AlertDialog>
@@ -175,6 +266,16 @@ export function RegistryHealthCard({
             <Button size="sm" variant="secondary" onClick={refreshEmbeddings} disabled={busy}>
               <RefreshCw />
               Rebuild face vectors
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={reidentify}
+              disabled={busy}
+              title="Re-match every chapter's detected faces against the current cast. Keeps every name and decision you made."
+            >
+              {busy ? <Loader2 className="animate-spin" /> : <ScanFace />}
+              Re-identify chapters
             </Button>
             <Button size="sm" variant="ghost" onClick={load} disabled={busy}>
               Refresh

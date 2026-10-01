@@ -1,25 +1,26 @@
 import path from 'path'
 import fs from 'fs'
-import { app } from 'electron'
-import Store from 'electron-store'
 
 /**
- * Resolves and manages the on-disk storage layout. The library root defaults to
- * `userData/storage` but is persisted in electron-store so it can be relocated
- * later (e.g. to another drive) without breaking stored references — assets are
- * recorded with paths relative to this root.
+ * Resolves and manages the on-disk storage layout. Assets are recorded with paths
+ * relative to the root, so the root can be relocated without breaking references.
+ *
+ * Electron-free on purpose: where the root IS comes from `configureStorageRoot()`
+ * (electronRoot.ts binds `userData/storage` at startup), so the asset code on top
+ * of this runs under plain node in tools/checks.
  */
-const settings = new Store<{ storageRoot?: string }>({ name: 'settings' })
+let resolveRoot: () => string = () => {
+  throw new Error('storage root not configured: call configureStorageRoot() first')
+}
+
+export function configureStorageRoot(resolve: () => string): void {
+  resolveRoot = resolve
+}
 
 export type AssetKind = 'image' | 'audio' | 'video' | 'file'
 
 export function getStorageRoot(): string {
-  return settings.get('storageRoot') ?? path.join(app.getPath('userData'), 'storage')
-}
-
-export function setStorageRoot(dir: string): void {
-  settings.set('storageRoot', dir)
-  ensureDirs()
+  return resolveRoot()
 }
 
 export function storageDirs() {

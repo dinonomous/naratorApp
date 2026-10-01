@@ -6,7 +6,7 @@ How the desktop app is put together: its processes and threads, what happens at 
 
 | Path | Role |
 |---|---|
-| `apps/desktop/main/background.ts` | Electron main entry (nextron webpack entry, path is fixed). Startup sequence, quit handling |
+| `apps/desktop/main/main.ts` | Electron main entry (nextron webpack entry, path is fixed). Startup sequence, quit handling |
 | `apps/desktop/main/preload.ts` | Preload entry (path fixed). Exposes `window.electronTRPC` and `window.native.getPathForFile` |
 | `apps/desktop/main/core/window.ts` | `BrowserWindow` factory: persisted window state, navigation lockdown |
 | `apps/desktop/main/core/config.ts` | Env-backed tuning knobs and the packaged-vs-dev switches ([Configuration](configuration.md)) |
@@ -50,9 +50,9 @@ How the desktop app is put together: its processes and threads, what happens at 
 
 ## Startup sequence
 
-`main/background.ts` runs this after `app.whenReady()`. The order matters; each step's reason is in the code comments.
+`main/main.ts` runs this after `app.whenReady()`. The order matters; each step's reason is in the code comments.
 
-1. **Module load** (before ready): `unhandled()` installs a crash handler (shows a dialog only when packaged). Packaged: `electron-serve` serves `app/` as `app://`. Dev: `userData` is moved to `<userData> (development)`, so dev and packaged data never mix. `core/config.ts` has already loaded `.env` at import time (see [Configuration](configuration.md)).
+1. **Module load** (before ready): `unhandled()` installs a crash handler (shows a dialog only when packaged). Packaged: `core/serve.ts` registers the privileged `app://` scheme and serves `app/` on it. Dev: `userData` is moved to `<userData> (development)`, so dev and packaged data never mix. `core/config.ts` has already loaded `.env` at import time (see [Configuration](configuration.md)).
 2. `patchWebtoonsCdnReferer()`: a session-level header rewrite so `<img>` tags pointing at webtoons' hotlink-protected CDN load.
 3. `initDatabase()`: opens `userData/app.db`, WAL mode, FKs off, runs Drizzle migrations, FKs on ([Data and storage](data-and-storage.md)).
 4. `reclaimOrphanedRunningJobs()`: marks jobs left `running` by a dead process so they do not look live forever. Must come after migrations.
@@ -106,8 +106,8 @@ Each is deliberate. Add new ones deliberately or not at all; a helper gaining it
 
 ## Gotchas
 
-- `main/background.ts` and `main/preload.ts` cannot move; nextron hard-codes them as webpack entries. Everything else they need lives in `core/`.
-- nextron compiles `main/` with esbuild, so **`pnpm build` does not typecheck** main. Run `pnpm typecheck` ([Testing](testing.md)).
+- `main/main.ts` and `main/preload.ts` cannot move; nextron hard-codes them as webpack entries. Everything else they need lives in `core/`.
+- nextron compiles `main/` with ts-loader (`transpileOnly`), so **`pnpm build` does not typecheck** main. Run `pnpm typecheck` ([Testing](testing.md)).
 - Nextron marks every dependency as a webpack external, so packages resolve from `node_modules` at *runtime*. A dependency missing from `apps/desktop/package.json` builds fine and dies at launch. See [Build and packaging](build-and-packaging.md).
 - A stray compiled `.js` beside a `.ts` in `main/` wins module resolution over the `.ts`; `noStrayJs.check.ts` fails on it.
 - Saving any file in `main/` while `pnpm dev` runs restarts Electron and kills an in-flight stage; `cleanupTmp()` then wipes scratch on the new process.

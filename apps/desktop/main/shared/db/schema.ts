@@ -311,6 +311,10 @@ export const chapterRanges = sqliteTable(
     // appends an end-credits segment when this AND series.endCreditsAssetId
     // are both set, so a range with neither renders exactly as before.
     outroText: text('outro_text'),
+    // The creator's direction for that line ("plug the discord", "tease the
+    // tournament arc"). Same shape as thumbnailPrompt: saved so "Write another"
+    // reuses it, and the HARD RULES in prompts/outro.ts still win over it.
+    outroPrompt: text('outro_prompt').notNull().default(''),
     // The text drawn INTO this range's thumbnail, in bold, by the image model
     // ("Chapters 7-12"). It used to be a "PT 2" badge composited onto a copy of
     // the series thumbnail; the range now generates its own image from its own
@@ -393,6 +397,23 @@ export const castMembers = sqliteTable(
     centroid: blob('centroid', { mode: 'buffer' }),
     /** Float32LE bytes: the corpus mean `centroid` was centred against. */
     centroidMean: blob('centroid_mean', { mode: 'buffer' }),
+    /**
+     * Length of the centred reference mean BEFORE `centroid` renormalized it —
+     * this member's own score scale, and the number that makes scores
+     * comparable BETWEEN members.
+     *
+     * It equals `sqrt((1 + (k-1)·ρ)/k)` for k references of average pairwise
+     * similarity ρ, i.e. it is decided by how MANY references a member has and
+     * how varied they are, and says nothing about how recognizable they are.
+     * Measured on the live gallery: a perfect self-match is worth 0.865 to a
+     * 2-reference member and 0.458 to a 23-reference one. A single global gap
+     * threshold across those two scales is what made one character abstain on
+     * faces it had ranked first and another claim every stranger.
+     *
+     * `matchAgainstGallery` divides by it. Null until embedded (and for rows
+     * written before it existed, which `refreshSeriesEmbeddings` backfills).
+     */
+    centroidScale: real('centroid_scale'),
     embeddingModel: text('embedding_model'),
     ...timestamps,
   },
@@ -432,6 +453,25 @@ export const castMemberRefs = sqliteTable(
     label: text('label').notNull().default(''),
     /** Float32LE bytes, uncentred. Null until embedded. */
     embedding: blob('embedding', { mode: 'buffer' }),
+    /**
+     * The `panel_faces.id` this reference was cut from, when it came from
+     * tagging a detected face — so un-tagging that face can take the reference
+     * back out again.
+     *
+     * Without it, un-assigning a wrong tag left the reference it had enrolled
+     * in the gallery forever: measured on the live registry, 27 of 122
+     * references (22%) sit closer to a RIVAL member than to their own, and a
+     * 2-reference character poisoned this way claimed every face that shared
+     * her hair colour.
+     *
+     * A plain integer, deliberately NOT an FK: `panel_faces` rows are replaced
+     * when a panel is re-DETECTED and dropped by `panels.updateBbox`, so a real
+     * constraint would either block those deletes or cascade into the gallery.
+     * A dangling id is harmless — it just finds nothing, and ids are never
+     * reused (AUTOINCREMENT). Re-IDENTIFYING keeps the rows, so the link
+     * survives castId re-runs.
+     */
+    sourceFaceId: integer('source_face_id'),
     chapterNumber: integer('chapter_number').notNull().default(0),
     ...timestamps,
   },
@@ -527,6 +567,16 @@ export const panelFaces = sqliteTable(
      * needs no group, and one too small to embed cannot be clustered.
      */
     groupId: integer('group_id').references(() => faceGroups.id),
+    /**
+     * A name a person took OFF this face ("this is not davina"). Automated
+     * naming — castId, group matching, castResolve — never puts it back.
+     *
+     * Before this, un-assigning recorded nothing: the next castId run looked at
+     * an unnamed face, matched it to the same wrong member, and silently undid
+     * the correction. It is also the only cheap source of human-verified
+     * negatives the face-recognition eval has (docs/plans/desktop/08).
+     */
+    rejectedName: text('rejected_name'),
     ...timestamps,
   },
   (t) => [index('panel_faces_panel_id_idx').on(t.panelId)],

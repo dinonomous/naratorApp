@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { reportError } from '@/lib/report'
 import { Loader2, Monitor } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -21,13 +22,15 @@ export function AccountCard() {
     getTrpc()
       .account.devices.query()
       .then(setDevices)
-      .catch(() => setDevices(null))
+      .catch((err) => {
+        reportError('Could not load your devices', err)
+        setDevices(null)
+      })
   }
 
   useEffect(() => {
     if (status?.state === 'signed_in') loadDevices()
     else setDevices(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.state])
 
   const run = async (action: () => Promise<unknown>, errorLabel: string) => {
@@ -105,14 +108,14 @@ export function AccountCard() {
             <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
               <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Waiting for your browser…
             </p>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => run(() => getTrpc().account.cancelLogin.mutate(), 'Could not cancel')}
-            >
-              Cancel
-            </Button>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => run(() => getTrpc().account.reopenLogin.mutate(), 'Could not open the browser')}>
+                Open browser again
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => run(() => getTrpc().account.cancelLogin.mutate(), 'Could not cancel')}>
+                Cancel
+              </Button>
+            </div>
           </div>
         )}
 

@@ -8,6 +8,7 @@
  * pass, and a cancel writes nothing.
  */
 import assert from 'node:assert/strict'
+import { CancelledError } from '../../main/shared/cancel'
 import {
   createVisionGraph,
   placeholderFacts,
@@ -143,8 +144,8 @@ async function main() {
       signal: controller.signal,
       failWith: (s) => {
         if (s === 7) {
-          controller.abort()
-          return new Error('cancelled')
+          controller.abort(new CancelledError())
+          return new CancelledError()
         }
         return undefined
       },

@@ -2,6 +2,7 @@ import { getTrpc } from '@/lib/trpc'
 import type { StageStatuses } from '@/lib/stages'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 import { useActiveRuns } from './useActiveRuns'
+import { useSeriesRunKey } from './useRunRefresh'
 import { useQuery } from './useQuery'
 
 type Chapter = RouterOutputs['chapters']['list'][number]
@@ -14,7 +15,7 @@ type Chapter = RouterOutputs['chapters']['list'][number]
 export function useSeriesStages(slug: string | undefined, chapters: Chapter[]) {
   const { runs } = useActiveRuns()
   const mine = runs.filter((r) => r.seriesSlug === slug)
-  const runKey = mine.map((r) => `${r.chapterNumber}:${r.stage}`).join(',')
+  const runKey = useSeriesRunKey(slug)
 
   const { data, refetch } = useQuery<Record<number, StageStatuses>>(
     slug ? () => getTrpc().pipeline.stagesForSeries.query(slug) : null,

@@ -27,6 +27,8 @@ export const accountRouter = router({
     BrowserWindow.getAllWindows()[0]?.focus()
   }),
 
+  reopenLogin: publicProcedure.mutation(() => session.reopenLogin((url) => shell.openExternal(url))),
+
   cancelLogin: publicProcedure.mutation(() => {
     session.cancelLogin()
   }),

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { getDb } from '../db'
+import { getDb } from '../db/connection'
 import {
   artifacts,
   assets,
@@ -10,7 +10,6 @@ import {
   musicTracks,
   series,
 } from '../db/schema'
-import log from '~/core/logger'
 import { cleanupTmp, deleteAsset, importFile } from './index'
 import { ensureDirs } from './paths'
 import type { Asset, AssetOrigin } from '../db/schema'
@@ -27,9 +26,9 @@ export async function initStorage(): Promise<void> {
   // Safety-net cleanup, not load-bearing — never let it block startup.
   try {
     const { deleted } = await sweepOrphanedAssets()
-    if (deleted > 0) log.info(`[storage] swept ${deleted} orphaned asset(s) on startup`)
+    if (deleted > 0) console.info(`[storage] swept ${deleted} orphaned asset(s) on startup`)
   } catch (err) {
-    log.error('[storage] orphan sweep failed (non-fatal):', err)
+    console.error('[storage] orphan sweep failed (non-fatal):', err)
   }
 }
 

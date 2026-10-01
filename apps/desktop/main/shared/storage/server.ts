@@ -142,7 +142,10 @@ async function handleRequest(
  */
 async function servePanelCrop(res: http.ServerResponse, panelId: number, framed: boolean): Promise<void> {
   const panel = Number.isFinite(panelId) ? panelsRepo.getPanel(panelId) : undefined
-  const cropPath = panel ? await panelCropCachedFile(panel, { framed }).catch(() => null) : null
+  const cropPath = panel ? await panelCropCachedFile(panel, { framed }).catch((err) => {
+        log.warn(`[media] panel ${panelId} crop failed: ${(err as Error).message}`)
+        return null
+      }) : null
   if (!cropPath) {
     res.writeHead(404).end('not found')
     return
@@ -225,7 +228,10 @@ async function servePanelAudio(
   res: http.ServerResponse,
   panelId: number,
 ): Promise<void> {
-  const wavPath = Number.isFinite(panelId) ? await resolvePanelAudio(panelId).catch(() => null) : null
+  const wavPath = Number.isFinite(panelId) ? await resolvePanelAudio(panelId).catch((err) => {
+        log.warn(`[media] panel ${panelId} audio failed: ${(err as Error).message}`)
+        return null
+      }) : null
   if (!wavPath) {
     res.writeHead(404).end('not found')
     return

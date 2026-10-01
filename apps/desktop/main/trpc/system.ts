@@ -62,6 +62,16 @@ export const systemRouter = router({
     }
   }),
 
+  /**
+   * The renderer's way into main.log: a packaged build has no DevTools console, so an error that only
+   * reaches `console.error` in the page is lost. Fire-and-forget from renderer/lib/report.ts.
+   */
+  log: publicProcedure
+    .input(z.object({ level: z.enum(['error', 'warn', 'info']), message: z.string().max(4000) }))
+    .mutation(({ input }) => {
+      log[input.level](`[renderer] ${input.message}`)
+    }),
+
   /** Reveals one of the diagnostic paths above in the OS file manager. */
   openPath: publicProcedure
     .input(z.object({ target: z.enum(['userData', 'storageRoot', 'logFile', 'database']) }))

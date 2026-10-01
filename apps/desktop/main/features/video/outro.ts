@@ -5,6 +5,8 @@ import { buildOutroPrompt, OutroSchema } from './prompts/outro'
 export interface GenerateOutroInput {
   closingLine: string
   hasPreviousRanges: boolean
+  /** The creator's saved direction for this range's line. Empty = none. */
+  direction?: string
   signal?: AbortSignal
 }
 
@@ -30,6 +32,7 @@ export async function generateOutroText(input: GenerateOutroInput): Promise<stri
   const prompt = buildOutroPrompt({
     closingLine: input.closingLine,
     hasPreviousRanges: input.hasPreviousRanges,
+    direction: input.direction,
     language: config.narrationLanguage,
   })
   const result = await llm.generateParsed(prompt, OutroSchema)

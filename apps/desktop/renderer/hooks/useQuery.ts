@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react'
+import { reportError } from '@/lib/report'
 
 /**
  * One tRPC read, kept current — the part every resource hook here shares.
@@ -10,8 +11,8 @@ import { useCallback, useEffect, useRef, useState, type DependencyList } from 'r
  *   and unmount it, taking the scroll position with it.
  * - Only the newest request may write. Switching series while the old list is
  *   still in flight must not let the old answer land last.
- * - A failure lands in `error` (and the console), never as an unhandled
- *   rejection; `refetch()` always resolves.
+ * - A failure lands in `error`, is logged and toasted (lib/report.ts), never an
+ *   unhandled rejection; `refetch()` always resolves.
  *
  * `deps` decides when to re-read, like an effect's dependency list.
  */
@@ -35,7 +36,7 @@ export function useQuery<T>(fetch: (() => Promise<T>) | null, deps: DependencyLi
       setError(null)
     } catch (err) {
       if (id !== latest.current) return
-      console.error('[useQuery]', err)
+      reportError('Could not load data', err)
       setError(err)
     } finally {
       if (id === latest.current) setLoading(false)

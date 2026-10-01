@@ -1,7 +1,7 @@
 import { getFaceEmbedPool, modelVersion, runCastInference } from '~/ml/workerPool'
 import { resolvePath } from '~/shared/storage'
 import * as castRepo from '~/shared/db/repository/castMembers'
-import { centroidOf, fromBlob, l2Normalize, meanVector, toBlob } from './faceVector'
+import { centroidWithScale, fromBlob, l2Normalize, meanVector, toBlob } from './faceVector'
 import type { EmbedSource } from '~/ml/workers/clip.worker'
 
 /**
@@ -111,9 +111,14 @@ export async function refreshSeriesEmbeddings(
 
   const tag = embeddingModel()
   for (const [castMemberId, memberRefs] of byMember) {
+    // `scale` is stored alongside because it describes THIS reference set: it
+    // changes whenever a reference is added or removed, exactly like the
+    // centroid, and a stale one would silently mis-rank the member.
+    const { centroid, scale } = centroidWithScale(memberRefs, mean)
     castRepo.updateCastMember(castMemberId, {
-      centroid: toBlob(centroidOf(memberRefs, mean)),
+      centroid: toBlob(centroid),
       centroidMean: meanBlob,
+      centroidScale: scale,
       embeddingModel: tag,
     })
   }

@@ -10,9 +10,9 @@ import dotenv from 'dotenv'
 // Packaged: app.getAppPath() is inside the read-only app.asar, so keys come
 // from userData/.env (next to app.db). First file loaded wins — dotenv never
 // overwrites — and real env vars beat both. Dev skips userData on purpose: this
-// runs before background.ts moves userData to its "(development)" folder.
-if (app.isPackaged) dotenv.config({ path: path.join(app.getPath('userData'), '.env') })
-dotenv.config({ path: path.join(app.getAppPath(), '.env') })
+// runs before main.ts moves userData to its "(development)" folder.
+if (app.isPackaged) dotenv.config({ path: path.join(app.getPath('userData'), '.env'), quiet: true })
+dotenv.config({ path: path.join(app.getAppPath(), '.env'), quiet: true })
 
 function str(name: string, fallback = ''): string {
   return (process.env[name] ?? fallback).trim()
@@ -62,6 +62,8 @@ export const API_URL = app.isPackaged
   : str('NARATOR_API_URL', 'http://localhost:8787')
 export const WEB_URL = app.isPackaged ? 'https://narrator.dineshwar.me' : str('NARATOR_WEB_URL', 'http://localhost:3000')
 export const OAUTH_CLIENT_ID = 'narator-desktop'
+// Squirrel.Mac only applies updates to a signed app. Flip once macOS builds are signed (plan 02 R7).
+export const UPDATES_MAC_AUTO = false
 export const AUTH_REQUIRED = app.isPackaged || str('NARATOR_AUTH').toLowerCase() === 'on'
 // Separate flag from AUTH_REQUIRED: testing auth in dev shouldn't require publishing models too.
 export const MODELS_REMOTE = app.isPackaged || str('NARATOR_MODELS').toLowerCase() === 'remote'
@@ -264,7 +266,9 @@ export const castConfig = {
   // purity — so it is not a trade, just a better number. Precision first is
   // the bias everywhere in this feature (see triageFace): a wrong merge
   // poisons a centroid permanently, a split group costs one extra click.
-  groupSim: num('CAST_GROUP_SIM', 0.45),
+  // 0.40 since 2026-10-01: tuned jointly with MIN_GAP / KNN_MIN_SHARE on the face
+  // bench (tools/evals/face-bench) — it also decides which groups get named.
+  groupSim: num('CAST_GROUP_SIM', 0.4),
   // Shorter side, in panel pixels, below which a detection is recorded but not
   // identified. The encoder sees every crop upscaled to 224, so a 20px face
   // arrives as mush that can still win a runner-up gap by chance — an

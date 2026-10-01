@@ -1,0 +1,104 @@
+{
+  "summary": {
+    "chapter": "mad-demon-ch1-riot",
+    "label": "mimo-v2.6-pro",
+    "model": "xiaomi/mimo-v2.6-pro",
+    "thinking": "off",
+    "samplingUsed": {
+      "temperature": 0.95,
+      "topK": 80,
+      "topP": 0.97
+    },
+    "notes": [],
+    "batchesRun": 6,
+    "failed": 0,
+    "words": 2200,
+    "wordBudget": 1547,
+    "inputTokens": 79660,
+    "cachedTokens": 24576,
+    "outputTokens": 2678,
+    "reasoningTokens": 0,
+    "billedUsd": 0.02638,
+    "seconds": 128.1
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 289,
+      "sec": 32.6,
+      "inputTokens": 12373,
+      "cachedTokens": 0,
+      "outputTokens": 346,
+      "reasoningTokens": 0,
+      "billedUsd": 0.005683275,
+      "servedBy": null
+    },
+    {
+      "batch": 2,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 361,
+      "sec": 19.6,
+      "inputTokens": 13494,
+      "cachedTokens": 6144,
+      "outputTokens": 458,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0036178284,
+      "servedBy": null
+    },
+    {
+      "batch": 3,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 197,
+      "sec": 18.9,
+      "inputTokens": 13211,
+      "cachedTokens": 6144,
+      "outputTokens": 249,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0033128934,
+      "servedBy": null
+    },
+    {
+      "batch": 4,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 26,
+      "sec": 6.1,
+      "inputTokens": 13006,
+      "cachedTokens": 6144,
+      "outputTokens": 32,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0030349284,
+      "servedBy": null
+    },
+    {
+      "batch": 5,
+      "panels": 20,
+      "wordBudget": 260,
+      "words": 823,
+      "sec": 30,
+      "inputTokens": 13633,
+      "cachedTokens": 6144,
+      "outputTokens": 989,
+      "reasoningTokens": 0,
+      "billedUsd": 0.0041402634,
+      "servedBy": null
+    },
+    {
+      "batch": 6,
+      "panels": 19,
+      "wordBudget": 247,
+      "words": 504,
+      "sec": 20.9,
+      "inputTokens": 13943,
+      "cachedTokens": 0,
+      "outputTokens": 604,
+      "reasoningTokens": 0,
+      "billedUsd": 0.006590685,
+      "servedBy": null
+    }
+  ]
+}
