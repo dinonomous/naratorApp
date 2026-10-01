@@ -19,6 +19,18 @@ Both files' own ONNX metadata says `author: Ultralytics`, `license: AGPL-3.0`.
 | `anime-face-detector.onnx` (390 MB) | `yolov8x6_animeface`, third-party, 1280² input | https://huggingface.co/Fuyucchi/yolov8_animeface (code: https://github.com/Fuyucch1/yolov8_animeface). Trained on 10k safebooru images that were never published | **No.** Someone else's weights under AGPL. Replace it |
 | `best.onnx` (80 MB) | YOLO11m, fine-tuned by us on our panels, 512² input | Ultralytics code + Ultralytics' COCO-pretrained YOLO11m weights | **No, not this file.** Every weight descends from Ultralytics' pretrained checkpoint, and it was trained with their code. Fine-tuning doesn't remove that lineage |
 
+**Not to be confused with `hysts/anime-face-detector`** (https://github.com/hysts/anime-face-detector). Our file
+borrowed that project's name, but the Aug 25 prototype (commit `daaab55`) only listed hysts as a *candidate*: it
+exported `~/Downloads/yolov8x6_animeface.pt` instead. Checked 2026-10-01:
+- hysts' code is MIT. Its weights (Faster R-CNN and YOLOv3 on HF, e.g. `hysts/anime-face-detector-yolov3`) are
+  stated as MIT on the model card.
+- Its training data is unstated, and the card explicitly gives no warranty on the data's provenance.
+- It ships PyTorch safetensors with no ONNX export, so it can't drop straight into `onnxruntime-node`.
+
+So hysts is no copyleft risk. It can serve as the face pre-labeller (section 4), or as a stopgap detector if its
+YOLOv3 can be exported to ONNX. It would still not be *ours* (MIT needs a credit notice), and the data question
+stays open.
+
 **What *is* ours and carries over:** the labels (the panel boxes you corrected), `export_panels.py`, the eval
 scorer and golden set, and the tuning knowledge (no mosaic, scale 0.1, labelling whole panels). A model trained
 from **permissive** starting weights with **permissive** code on these labels has no third-party copyleft in it.
@@ -237,7 +249,9 @@ Same framework, same stages. What differs:
 - An agent writes `export_face_panels.py`: every panel that has a `panel_faces` row (1,388) plus about 300 panels
   with none (negatives), cut with `panelImage.ts`'s geometry, written as PNGs with a manifest.
 - Load them into **Label Studio** (Apache-2.0, `pip install label-studio`, runs locally) **without pre-labels**.
-  Draw a tight box on every face, including the ones the old model missed. Write the face rule down first: are
+  Draw a tight box on every face, including the ones the old model missed. A faster option with no AGPL question:
+  pre-label with hysts' MIT YOLOv3 (run in Python inside `tools/training/`) and correct every box, noting the
+  pre-labeller in the model card. Write the face rule down first: are
   profiles, back-of-head and faces under 30 px each in or out?
 - The app adds `faceMargin` around the box itself, so label the **tight** face.
 - Hold out 3 chapters (from both series) as the test set. Then add Manga109-s face boxes for volume if its
