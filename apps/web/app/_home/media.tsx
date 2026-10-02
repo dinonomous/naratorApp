@@ -54,20 +54,25 @@ export function CaptionedPlayer({
   cues,
   label,
   onCue,
+  onTime,
 }: {
   src: string;
   poster: string;
   cues: Cue[];
   label: string;
   onCue?: (index: number) => void;
+  /** Playback position as a 0–1 fraction of the clip. */
+  onTime?: (fraction: number) => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(true);
   const [cue, setCue] = useState(0);
   useAutoplayInView(ref);
 
-  function onTime() {
+  function handleTime() {
     const t = ref.current?.currentTime ?? 0;
+    const d = ref.current?.duration;
+    if (onTime && d) onTime(t / d);
     const i = Math.max(0, cues.findLastIndex((c) => t >= c.start - 0.05));
     if (i !== cue) {
       setCue(i);
@@ -98,7 +103,7 @@ export function CaptionedPlayer({
         loop
         playsInline
         preload="metadata"
-        onTimeUpdate={onTime}
+        onTimeUpdate={handleTime}
         aria-label={label}
       />
       <p className={styles.sub} aria-live="off">

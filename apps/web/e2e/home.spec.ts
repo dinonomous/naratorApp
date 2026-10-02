@@ -5,11 +5,10 @@ import { test, expect } from "@playwright/test";
 // the web app. ponytail: one file, not a suite per section.
 
 const SECTION_HEADINGS = [
-  "Five steps. Two of them are yours.",
+  "From new chapter to upload, on autopilot.",
   "A voice for every kind of story.",
-  "Chapter 37 remembers chapter 1.",
+  "Chapter 200 still remembers chapter 1.",
   "Want to change something? You can change all of it.",
-  "Six chapters. One video. Thumbnail included.",
   "Four ways to make tonight’s recap.",
   "Go wild. Pay only for what you use.",
   "Questions before you apply.",
@@ -32,25 +31,24 @@ test("nav 'Join the beta' links to /beta", async ({ page }) => {
   );
 });
 
-test("narrator tabs: click and arrow keys swap the clip and its voice", async ({ page }) => {
+test("all five narrators are shown, each with a sample line", async ({ page }) => {
   await page.goto("/");
-  const panel = page.getByRole("tabpanel");
+  const section = page.locator("#narrators");
+  for (const name of ["The Riot", "Descent", "The Witness", "The Ghost", "The Herald"]) {
+    await expect(section.getByRole("heading", { name })).toBeVisible();
+  }
+  await expect(section.locator("blockquote")).toHaveCount(5);
+});
 
-  // Default is The Riot, on its real Mad Demon clip.
-  await expect(panel.locator("video")).toHaveAttribute("src", "/home/narrator-riot.mp4");
-  await expect(panel).toContainText("He lists his credentials");
-
-  const descent = page.getByRole("tab", { name: /Descent/ });
-  await descent.click();
-  await expect(descent).toHaveAttribute("aria-selected", "true");
-  await expect(panel.locator("video")).toHaveAttribute("src", "/home/narrator-descent.mp4");
-  await expect(panel).toContainText("The room is the evidence.");
-
-  await descent.press("ArrowDown");
-  const witness = page.getByRole("tab", { name: /Witness/ });
-  await expect(witness).toBeFocused();
-  await expect(witness).toHaveAttribute("aria-selected", "true");
-  await expect(panel).toContainText("Calm. Notices what everyone else walked past.");
+test("step 5 render demo follows the clip", async ({ page }) => {
+  await page.goto("/");
+  const video = page.locator('video[src="/home/render.mp4"]');
+  await video.scrollIntoViewIfNeeded();
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 9;
+    v.dispatchEvent(new Event("timeupdate"));
+  });
+  await expect(page.getByText(/^(4[0-9]|5[0-9])%$/)).toBeVisible();
 });
 
 test("hero plays the real chapter clip with captions and a sound toggle", async ({ page }) => {

@@ -38,17 +38,9 @@ export function HeroStage() {
           src={HERO.src}
           poster={HERO.poster}
           cues={HERO.cues}
-          label={`${HERO.series}, chapter ${HERO.chapter}, narrated by Narrator`}
+          label="A recap video narrated by Narrator"
           onCue={setCue}
         />
-        <div className={styles.meta}>
-          <span>
-            <b>{HERO.series}</b> · Chapter {HERO.chapter} · narrated by {HERO.narrator}
-          </span>
-          <span>
-            {HERO.panels} panels → {HERO.runtime} of video
-          </span>
-        </div>
       </div>
     </div>
   );

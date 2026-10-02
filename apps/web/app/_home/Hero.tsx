@@ -21,8 +21,8 @@ export function Hero() {
           </div>
           <div>
             <p className={styles.lede}>
-              Narrator cuts a manhwa chapter into panels, learns who everyone is, writes the narration, voices it and
-              renders a video ready for YouTube. On your own computer, in about fifteen minutes.
+              Narrator turns any manhwa chapter into a narrated recap video, ready for YouTube. Panels, cast, script,
+              voice, music and thumbnail, all automatic, all on your own computer.
             </p>
             <div className={styles.ctas}>
               <Link className={`${styles.btn} ${styles.btnSeal}`} href="/beta">
@@ -45,10 +45,6 @@ export function Hero() {
             </div>
           ))}
         </div>
-        <p className={`${styles.note} ${styles.statsNote}`}>
-          Measured on a 69-panel chapter of The Mafia Nanny, 28 Sep 2026, from the app’s own usage log. Longer chapters and
-          other models change these.
-        </p>
       </div>
     </section>
   );

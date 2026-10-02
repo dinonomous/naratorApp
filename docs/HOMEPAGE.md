@@ -216,40 +216,39 @@ The canvas is the source of truth. Section order and what each section proves:
 
 ## 4. Screen recordings: shot list
 
-Record from the real app at 1440×900 in the light theme. The editor shot is the exception (the app's editor is always dark). Export each as a muted loop:
+The homepage is a product page, so every frame should sell the feature, not prove it. Don't put series names, chapter numbers, timings or costs on screen.
 
-- **Files:** AV1/VP9 WebM plus an H.264 MP4 fallback, 8 to 14 s each, under 1.5 MB.
-- **Poster:** a still frame. The poster is also what shows under `prefers-reduced-motion`.
+**Format for every shot**
+- 16:9 at 1920×1080. Every frame on the page is 16:9 now, the editor included.
+- Light theme, except the editor (always dark).
+- 8 to 15 s, a seamless loop, no sound. Step 5 is the exception: it's a rendered video *with* audio.
+- Export an MP4 (H.264), aim for under 3 MB. I make the poster frame and wire it in.
+- Use a chapter that's already processed. Don't run paid stages just to record.
 
-| REC | Section | Shot | Length |
+| # | File | Where on the page | What to show |
 |---|---|---|---|
-| 01 | Hero | Full run of one chapter in the chapter workspace: the stage column lighting up, sped up 60×, with the real clock overlaid | 12 s |
-| 02 | Step 1 | Paste a series link, then chapters appear in the list | 8 s |
-| 03 | Step 2 | Chunk review: scroll the strip, drag one box edge, click Continue | 10 s |
-| 04 | Step 3 | Cast review: faces grouped, type a name on a new face | 10 s |
-| 05 | Step 4 | Narration view: edit one line, hit play, only that line re-voices | 12 s |
-| 06 | Step 5 | Videos page: the finished video plays, then SRT and thumbnail are shown | 8 s |
-| 07 | Narrators | Audio, not video: the same 3 panels narrated by each of the 5 narrators (needs a sound-on button; audio can't autoplay) | 5 × 10 s |
-| 08 | Editing room | Editor: scrub the timeline, change a camera move, drop in an SFX | 14 s |
-| 09 | Long recaps | Videos tab: pick a range, then the thumbnail graph's live progress | 10 s |
+| 1 | `step-1-library.mp4` | Step 1: Every series, already in your library | Browse: search a series, the MangaDex/Webtoons results appear, click Follow, and a new chapter shows up in the library |
+| 2 | `step-2-panels.mp4` | Step 2: Automatic panel extraction | The chapter strip with panel boxes appearing down it in order. End with one quick box nudge (the "you can adjust" note) |
+| 3 | `step-3-cast.mp4` | Step 3: Automatic cast registry | The Cast tab: faces grouping under names, then one new face being named in a single click |
+| 4 | `step-4-story.mp4` | Step 4: Storytelling | The narration view scrolling, with captions beside their panels. Edit one line and it re-voices |
+| 5 | `step-5-render.mp4` | Step 5: Voiced, scored and rendered (optional) | Already covered by a live demo built from a real clip. Only record this if you want the in-app render progress instead |
+| 6 | `step-6-thumbnail.mp4` | Step 6: Thumbnails | The thumbnail feed: hook picked, then the image renders. Speed up the waiting |
+| 7 | `editor.mp4` | The editor (full width, 16:9) | The whole editor window: scrub the timeline, change a camera move, drop in a sound effect |
+| 8 | `hero.mp4` (optional) | Hero | A better 30 s recap opening. Must have audio, and tell me the caption timings or give me the chapter so I can pull them |
 
-**How to capture.**
+Drop the files in `apps/web/public/home/` and I'll switch `data.ts` over to them. Steps 1, 3 and 6 change from images to video at that point.
 
-- Start `pnpm dev`, then drive the UI over CDP (see the memory note on Electron CDP verification).
-- Use `Page.startScreencast` for frames at a fixed viewport, then `ffmpeg` to WebM. Scripted capture means re-recording after a UI change is one command, not an afternoon in OBS.
-- Keep the capture script in `tools/record/` if it's kept at all.
-- **Don't run paid stages for recordings.** Record against chapters already processed in the dev DB. REC 01's run is the only paid one, at $0.30 (see the memory note on free-tier API quota).
+**Recording the Electron app with Cursorful**
+- Cursorful's auto-zoom only follows clicks inside a Chrome tab, because extensions can't see mouse events outside the browser. Narrator is an Electron window, so record it as a window or the screen and add the zooms by hand in Cursorful's editor afterwards.
+- Steps:
+  1. Install Cursorful from the Chrome Web Store (Chrome, Edge or Brave).
+  2. Start the app with `NARATOR_AUTH=off pnpm dev` and maximise it on a 1920×1080 display, or use F11 for fullscreen.
+  3. Click Cursorful's icon, choose **Window** (or **Entire screen**), and pick the Narrator window. On Wayland the system portal asks which window to share.
+  4. Do the shot slowly, with deliberate clicks, then stop.
+  5. In the editor, add a zoom segment on the timeline at each moment that matters, set the export to 16:9 at 1080p, and export.
+- If window capture shows black: the app runs under XWayland (`--ozone-platform=x11`), so pick **Entire screen** instead.
 
-**Content rights: this blocks launch.**
-
-- Every chapter in the dev DB is a commercial series. Its panels can't go on a public marketing page without permission.
-- Options:
-  - (a) commission or license a short original strip, about 3 chapters, as the house demo series (**recommended**: it doubles as the in-app sample chapter from §2);
-  - (b) get written permission from a webtoon creator;
-  - (c) blur and screentone the panels in recordings, which is weak.
-- The fictional names on the canvas ("The Last Oath", Mira, Kael) are placeholders for (a).
-
-**Sources shown publicly.** Don't name scraper sources on the site. Asura in particular is a scanlation site. "Paste a series link from a supported site" is the copy.
+**Sources shown publicly.** Name only MangaDex and Webtoons. Never Asura, which is a scanlation site.
 
 ---
 

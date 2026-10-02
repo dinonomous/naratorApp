@@ -44,9 +44,6 @@ export function Compare() {
             </tbody>
           </table>
         </div>
-        <p className={styles.note} style={{ marginTop: 14 }}>
-          Prices from public listings, September 2026. On a phone, scroll the table sideways.
-        </p>
       </div>
     </section>
   );

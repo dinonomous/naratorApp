@@ -6,7 +6,6 @@ import { HowItWorks } from "./_home/HowItWorks";
 import { Narrators } from "./_home/Narrators";
 import { Memory } from "./_home/Memory";
 import { EditingRoom } from "./_home/EditingRoom";
-import { LongRecaps } from "./_home/LongRecaps";
 import { Compare } from "./_home/Compare";
 import { Pricing } from "./_home/Pricing";
 import { Faq } from "./_home/Faq";
@@ -16,7 +15,7 @@ import { Footer } from "./_home/Footer";
 export const metadata: Metadata = {
   title: "Narrator — turn manhwa chapters into narrated recap videos",
   description:
-    "Narrator cuts a chapter into panels, learns the cast, writes and voices the narration, and renders a recap video ready for YouTube. About fifteen minutes and thirty cents a chapter, bring your own AI key.",
+    "Narrator turns a chapter into a narrated recap video: panels, cast, script, voice, music and thumbnail, all automatic. About twenty cents a chapter, bring your own AI key.",
   openGraph: {
     title: "Narrator — turn manhwa chapters into narrated recap videos",
     description:
@@ -33,7 +32,6 @@ export default function Home() {
       <Narrators />
       <Memory />
       <EditingRoom />
-      <LongRecaps />
       <Compare />
       <Pricing />
       <Faq />

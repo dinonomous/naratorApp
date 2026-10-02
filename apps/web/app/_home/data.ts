@@ -1,18 +1,13 @@
-// Everything the homepage shows is real output of the desktop app, pulled from its
-// database and storage (docs/HOMEPAGE.md §7): clip captions are the narration rows,
-// timed the way video/srt.ts times subtitles, so they line up with the voice.
+// Everything the homepage shows is real output of the desktop app (docs/HOMEPAGE.md §7):
+// clip captions are the narration rows, timed the way video/srt.ts times subtitles, so
+// they line up with the voice.
 
 export type Cue = { start: number; end: number; text: string };
 
-/** Return of the Mad Demon, chapter 1: the first 30 s of the rendered video. */
+/** The hero clip: the opening of a rendered recap, captions timed to the voice. */
 export const HERO = {
   src: "/home/hero.mp4",
   poster: "/home/hero.jpg",
-  series: "Return of the Mad Demon",
-  chapter: 1,
-  narrator: "The Riot",
-  panels: 119,
-  runtime: "12:26",
   cues: [
     { start: 0, end: 9.48, text: "The Cliffs of Manjangae. A man in a red robe stands at the edge of the world, having what he clearly believes is a private moment with the void." },
     { start: 9.48, end: 16.46, text: "His name is the Mad Demon, and he is remembering the days he dreamed of becoming the God of Martial Arts." },
@@ -37,150 +32,128 @@ export const STRIP = {
   ],
 };
 
-export type NarratorClip = {
-  id: string;
-  name: string;
-  genre: string;
-  voice: string;
-  series: string;
-  chapter: number;
-  src: string;
-  poster: string;
-  cues: Cue[];
+export const STATS = [
+  { value: "5 min", label: "to turn a chapter into a 5-minute recap, and getting faster" },
+  { value: "$0.20", label: "a chapter in AI costs, paid straight to your provider" },
+  { value: "No cap", label: "on chapters. Post every night if you want to" },
+];
+
+/** Every step's media sits in a 16:9 frame; recordings are 1920×1080 (docs/HOMEPAGE.md §4). */
+export type Media = { kind: "video"; src: string; poster: string } | { kind: "image"; src: string };
+
+export type Step = { n: number; title: string; pitch: string; note?: string; media: Media; tint: string };
+
+export const STEPS: Step[] = [
+  {
+    n: 1,
+    title: "Every series, already in your library",
+    pitch:
+      "MangaDex and Webtoons are built right in, so there’s no hunting for images. Follow a series and new chapters land in your library the moment they drop, so your recap goes up first.",
+    media: { kind: "video", src: "/home/step-1-library.mp4", poster: "/home/step-1-library.jpg" },
+    tint: "var(--wash)",
+  },
+  {
+    n: 2,
+    title: "Automatic panel extraction",
+    pitch:
+      "A detection model built for webtoon and manga layouts cuts the whole chapter into clean panels in reading order, borderless and slanted ones included.",
+    note: "Want a different cut? You can check and adjust any panel.",
+    media: { kind: "video", src: "/home/step-2-panels.mp4", poster: "/home/step-2-panels.jpg" },
+    tint: "var(--chunk-bg)",
+  },
+  {
+    n: 3,
+    title: "Automatic cast registry",
+    pitch:
+      "Every face is matched against the series’ own cast registry, so no one is forgotten and nobody is “the man” for forty chapters. Names come from the registry, never from a guess.",
+    note: "A new face? Name it once and it’s known for good.",
+    media: { kind: "video", src: "/home/step-3-cast.mp4", poster: "/home/step-3-cast.jpg" },
+    tint: "var(--cast-bg)",
+  },
+  {
+    n: 4,
+    title: "Storytelling that keeps viewers watching",
+    pitch:
+      "Top-tier AI models write the recap the way the big channels do, with a hook up front, tight pacing, and callbacks to what happened chapters ago.",
+    note: "Rewrite any line you like. Only that line is voiced again.",
+    media: { kind: "video", src: "/home/step-4-story.mp4", poster: "/home/step-4-story.jpg" },
+    tint: "var(--narr-bg)",
+  },
+];
+
+/** Step 5's render demo: the clip's real loudness peaks (96 buckets, sqrt-scaled) and a 6-frame filmstrip. */
+export const RENDER = {
+  src: "/home/render.mp4",
+  poster: "/home/render.jpg",
+  filmstrip: "/home/render-strip.webp",
+  cues: [
+    { start: 0, end: 6.93, text: "Then he supplies the motive himself. Not cold feet like Raguel, the opposite. The man is third in line," },
+    { start: 7.15, end: 11.51, text: "and if he's making a play for Don, his targets are Gabe and Mikey." },
+    { start: 11.75, end: 17.71, text: "And it lands all at once. He saw the tracking app. He knows exactly where the safehouse is." },
+  ] satisfies Cue[],
+  peaks: [
+    0.84, 0.77, 0.82, 0.84, 0.63, 0.74, 0.69, 0.63, 0.44, 0.85, 0.16, 0.04, 0.06, 1.0, 0.92, 0.86, 0.69, 0.55, 0.43, 0.62,
+    0.73, 0.77, 0.45, 0.67, 0.8, 0.49, 0.43, 0.03, 0.05, 0.89, 0.77, 0.58, 0.79, 0.83, 0.7, 0.72, 0.62, 0.14, 0.0, 0.81,
+    0.79, 0.67, 0.71, 0.62, 0.72, 0.59, 0.86, 0.85, 0.32, 0.05, 0.13, 0.78, 0.93, 0.93, 0.66, 0.62, 0.71, 0.61, 0.52, 0.66,
+    0.6, 0.37, 0.12, 0.0, 0.76, 0.81, 0.69, 0.64, 0.68, 0.7, 0.54, 0.77, 0.33, 0.15, 0.02, 0.5, 0.87, 0.74, 0.77, 0.55,
+    0.82, 0.17, 0.08, 0.67, 0.78, 0.71, 0.69, 0.84, 0.48, 0.51, 0.43, 0.68, 0.61, 0.36, 0.51, 0.23,
+  ],
 };
 
-export const NARRATORS: NarratorClip[] = [
+export type Narrator = { id: string; name: string; genre: string; voice: string; sample: string };
+
+export const NARRATORS: Narrator[] = [
   {
     id: "riot",
     name: "The Riot",
     genre: "Comedy",
     voice: "A straight recap, with the stakes wildly inflated.",
-    series: "Return of the Mad Demon",
-    chapter: 1,
-    src: "/home/narrator-riot.mp4",
-    poster: "/home/narrator-riot.jpg",
-    cues: [
-      { start: 0, end: 8.5, text: "He lists his credentials, and they are: psychological warfare, stratagems, tactics, lying, and pitting people against each other." },
-      { start: 8.5, end: 14.94, text: "And an exceptional tolerance for alcohol. The résumé ends there. That is the final qualification." },
-    ],
+    sample: "And an exceptional tolerance for alcohol. The résumé ends there. That is the final qualification.",
   },
   {
     id: "descent",
     name: "Descent",
-    genre: "Horror, thriller, psychological",
+    genre: "Horror, thriller",
     voice: "Present tense. The room is the evidence.",
-    series: "Rendezvous",
-    chapter: 1,
-    src: "/home/narrator-descent.mp4",
-    poster: "/home/narrator-descent.jpg",
-    cues: [
-      { start: 0, end: 4.02, text: "The bed is empty. He is on his feet. He does not remember standing." },
-      { start: 4.02, end: 9.4, text: "The window behind the bed is a hole. He sits on the edge, and the glass is under his feet." },
-      { start: 9.4, end: 12.31, text: "His weight moves without him. The floor stops it." },
-    ],
+    sample: "The bed is empty. He is on his feet. He does not remember standing.",
   },
   {
     id: "witness",
     name: "The Witness",
     genre: "Romance, drama",
     voice: "Calm. Notices what everyone else walked past.",
-    series: "The Mafia Nanny",
-    chapter: 37,
-    src: "/home/narrator-witness.mp4",
-    poster: "/home/narrator-witness.jpg",
-    cues: [
-      { start: 0, end: 4.26, text: "Mikey stands, refusing to be sent away, insisting he can help." },
-      { start: 4.48, end: 11.01, text: "Angelini fixes him with a cold stare and warns that he hopes the day Mikey must know never comes." },
-      { start: 11.01, end: 13.58, text: "The boy flinches back, eyes glistening." },
-    ],
+    sample: "He hopes the day the boy has to know never comes. The boy flinches back, eyes glistening.",
+  },
+  {
+    id: "ghost",
+    name: "The Ghost",
+    genre: "Action, survival",
+    voice: "Cold and precise. Says less than what happened.",
+    sample: "Third alley. Still hearing footsteps. The gap is closing.",
+  },
+  {
+    id: "herald",
+    name: "The Herald",
+    genre: "Power fantasy, leveling",
+    voice: "Builds to the moment, then lets it land.",
+    sample: "He was ranked last, out of a thousand. They kept the file as a joke. Nobody’s laughing now.",
   },
 ];
 
-/** Measured on The Mafia Nanny ch. 37 (69 panels), 28 Sep 2026, from the app's own usage ledger. */
-export const STATS = [
-  { value: "5:49", label: "of narrated video from one 69-panel chapter" },
-  { value: "$0.30", label: "in AI calls for that chapter. The English voice runs free, on your computer" },
-  { value: "15 min", label: "of machine time. Your part is two quick checks" },
-];
-
-export type Step = {
-  n: number;
-  title: string;
-  you: string;
-  narrator: string;
-  time: string;
-  stop?: boolean;
-  media: { kind: "video"; src: string; poster: string; w: number; h: number } | { kind: "image"; src: string; w: number; h: number };
-  tint: string;
-};
-
-export const STEPS: Step[] = [
-  {
-    n: 1,
-    title: "Bring the chapter",
-    you: "Search a series, or drop in the chapter images you already have.",
-    narrator: "Pulls every page and joins them into one long strip.",
-    time: "seconds",
-    media: { kind: "image", src: "/home/app-browse.webp", w: 1600, h: 967 },
-    tint: "var(--wash)",
-  },
-  {
-    n: 2,
-    title: "Check the panels",
-    you: "Scroll through. Drag a box if one is off.",
-    narrator: "Cuts the strip into panels, slanted ones included, and numbers them in reading order.",
-    time: "32 s",
-    stop: true,
-    media: { kind: "video", src: "/home/app-chunk.mp4", poster: "/home/app-chunk.jpg", w: 980, h: 900 },
-    tint: "var(--chunk-bg)",
-  },
-  {
-    n: 3,
-    title: "Check the faces",
-    you: "Name a new face once. It's remembered for every chapter after.",
-    narrator: "Matches every face to your cast, so nobody is “the man” for forty chapters.",
-    time: "2 min 13 s",
-    stop: true,
-    media: { kind: "image", src: "/home/app-cast.webp", w: 1400, h: 1219 },
-    tint: "var(--cast-bg)",
-  },
-  {
-    n: 4,
-    title: "Read, then write",
-    you: "Read it through. Rewrite any line, and only that line is voiced again.",
-    narrator: "Works out what happens in every panel, then tells the story with everything so far in mind.",
-    time: "6 min 36 s",
-    media: { kind: "video", src: "/home/app-narration.mp4", poster: "/home/app-narration.jpg", w: 910, h: 900 },
-    tint: "var(--narr-bg)",
-  },
-];
-
-/** The Mafia Nanny's cast as the app knows it: faces it matched, chapters it found them in. */
+/** Faces the cast registry found and named on its own. */
 export const CAST = [
-  { id: "davina", name: "Davina", chapters: 21, refs: 23, faces: 4 },
-  { id: "angelini", name: "Mr. Angelini", chapters: 21, refs: 7, faces: 4 },
-  { id: "mikey", name: "Mikey", chapters: 18, refs: 6, faces: 4 },
-  { id: "nico", name: "Nico", chapters: 15, refs: 8, faces: 4 },
-  { id: "val", name: "Val", chapters: 12, refs: 4, faces: 3 },
+  { id: "davina", name: "Davina", faces: 4 },
+  { id: "angelini", name: "Mr. Angelini", faces: 4 },
+  { id: "mikey", name: "Mikey", faces: 4 },
+  { id: "nico", name: "Nico", faces: 4 },
+  { id: "val", name: "Val", faces: 3 },
 ];
 
-export const STORY = {
-  summary:
-    "Davina prepares for the Lyon auction to gather intelligence and protect Mikey, though her snooping near Mr. Angelini's electronic safe during a jewelry return sparks a tense, flirty exchange between them. Concurrently, Valentine and Wiz discover that Davina's background is a fabricated digital shell.",
-  hooks: [
-    "How does a four-year-old child have access to secure mafia transit coordinates?",
-    "Who is the masked man who left the blood-stained teddy bear?",
-    "What does Mr. Angelini owe Babushka Yakovlevna?",
-  ],
-};
-
-/** Recaps the app stitched from The Mafia Nanny, each thumbnail generated by its thumbnail stage. */
-export const RECAPS = [
-  { src: "/home/recap-0.webp", label: "Chapters 7–12", length: "29:36" },
-  { src: "/home/recap-1.webp", label: "Chapters 13–18", length: "39:41" },
-  { src: "/home/recap-2.webp", label: "Chapters 19–24", length: "31:51" },
-  { src: "/home/recap-3.webp", label: "Chapters 25–30", length: "31:20" },
-  { src: "/home/recap-4.webp", label: "Chapters 31–36", length: "30:03" },
+/** Open threads from the app's story memory, the kind a callback pays off later. */
+export const HOOKS = [
+  "Who is the masked man who left the blood-stained teddy bear?",
+  "How does a four-year-old have access to secure transit coordinates?",
+  "What does Mr. Angelini owe Babushka Yakovlevna?",
 ];
 
 export const COMPARE = {
@@ -190,22 +163,21 @@ export const COMPARE = {
     { name: "AI recap sites", sub: "MagaRecap, RecapManga, FluxNote" },
   ],
   rows: [
-    { k: "Time per chapter", v: ["Hours of cutting, writing, recording, editing", "About a day, waiting on someone else", "Minutes"], us: "About 15 minutes, mostly unattended" },
-    { k: "What you pay", v: ["Your evening, plus subscriptions", "$5 to $40 a video", "$12 to $140 a month, posting or not"], us: "About $0.30 a chapter, only for what you run" },
+    { k: "Time per chapter", v: ["Hours of cutting, writing, recording, editing", "About a day, waiting on someone else", "Minutes"], us: "Minutes, fully automatic" },
+    { k: "What you pay", v: ["Your evening, plus subscriptions", "$5 to $40 a video", "$12 to $140 a month, posting or not"], us: "About $0.20 a chapter, only for what you run" },
     { k: "Chapter limit", v: ["Your stamina", "Their schedule", "20 to 290 a month, by plan"], us: "None" },
     { k: "Pick your own AI model", v: ["Yes", "No", "No"], us: "Any model, per step" },
     { k: "Uses the real panels", v: ["Yes", "Yes", "FluxNote makes new art"], us: "Yes" },
     { k: "Knows the cast across chapters", v: ["If you remember", "Depends on the editor", "Speaker tags within one chapter"], us: "Faces and story, every chapter" },
-    { k: "You check before AI is spent", v: ["You do everything", "No", "No"], us: "Panels and faces" },
     { k: "Where your files live", v: ["Your computer", "Sent to a stranger", "Their servers"], us: "Your computer" },
   ],
 };
 
 export const FAQ: { q: string; a: string }[] = [
   { q: "How do I get into the beta?", a: "Fill in the one-minute form. We let testers in a small batch at a time and email you when it's your turn, with a download link." },
-  { q: "What does “bring your own model” mean?", a: "You paste in an API key from OpenRouter, Gemini or Sarvam and choose which model does each step. The provider bills you for what you use, usually around 30 cents a chapter. There's no chapter limit on our side." },
-  { q: "Do I need a powerful computer?", a: "No. Panel cutting, face matching and the English voice run on an ordinary laptop. A faster computer just finishes sooner." },
-  { q: "Where do the chapters come from?", a: "Search a series from a supported site inside the app, or drop in chapter images you already have. PNG, JPG and WEBP all work." },
+  { q: "What does “bring your own model” mean?", a: "You paste in an API key from OpenRouter, Gemini or Sarvam and choose which model does each step. The provider bills you for what you use, around 20 cents a chapter. There's no chapter limit on our side." },
+  { q: "Do I need a powerful computer?", a: "No. Panel extraction, face matching and the English voice run on an ordinary laptop. A faster computer just finishes sooner." },
+  { q: "Where do the chapters come from?", a: "MangaDex and Webtoons are built into the app. Search a series, follow it, and new chapters show up in your library as they're released." },
   { q: "Can I change what the narrator says?", a: "Yes. Every line is editable. When you change one, only that line is voiced again and the video updates." },
   { q: "Does it narrate in Hindi?", a: "Yes. Narrator writes the narration in Hindi and voices it with a Hindi voice." },
   { q: "Do you see my chapters or videos?", a: "No. Your chapters, narration and videos stay on your computer. We count usage, like how many chapters you ran and which models you picked, and never the content." },

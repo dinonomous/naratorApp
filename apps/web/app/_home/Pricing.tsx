@@ -1,9 +1,8 @@
-import Image from "next/image";
 import Link from "next/link";
 import styles from "./home.module.css";
 
 const BARS = [
-  { name: "Narrator", width: 21.4, value: "~$30", note: "AI usage, no cap", us: true },
+  { name: "Narrator", width: 14.3, value: "~$20", note: "AI usage, no cap", us: true },
   { name: "MagaRecap", width: 35, value: "$49", note: "Plus plan, ~120 chapters of scripts" },
   { name: "RecapManga", width: 35, more: 9, value: "$49 +", note: "S-Class covers ~90, then top-ups" },
   { name: "FluxNote", width: 100, value: "$140", note: "Ultra plan, 150 videos, generated art" },
@@ -22,26 +21,6 @@ export function Pricing() {
             Plug in your own AI key, choose the model for each step, and pay the provider directly at their price. No credits,
             no plan that runs out mid-month, no cap on chapters.
           </p>
-        </div>
-
-        <div className={styles.priceGrid}>
-          <figure className={styles.shot}>
-            <div className={styles.frame}>
-              <Image src="/home/app-models.webp" alt="Narrator settings: a provider and model chosen for each step" width={1400} height={491} sizes="(max-width: 1200px) 100vw, 1140px" />
-            </div>
-            <figcaption>
-              <b>Your models, your choice.</b> Any model on OpenRouter, or Gemini and Sarvam directly. A change applies from
-              the next step, no restart.
-            </figcaption>
-          </figure>
-          <figure className={styles.shot}>
-            <div className={styles.frame}>
-              <Image src="/home/app-usage.webp" alt="Narrator usage page: chapter 37 cost $0.30 across 25 calls" width={1600} height={444} sizes="(max-width: 1200px) 100vw, 1140px" />
-            </div>
-            <figcaption>
-              <b>Every call and its cost, in the app.</b> This is the real usage page: chapter 37 came to $0.30.
-            </figcaption>
-          </figure>
         </div>
 
         <ul className={styles.bullets}>
@@ -85,8 +64,7 @@ export function Pricing() {
             </div>
           </div>
           <p className={styles.note} style={{ marginTop: 16 }}>
-            Plans from public pricing pages, September 2026. Narrator’s figure is AI usage with the default models; the models
-            you pick set your price.
+            Competitor plans as publicly listed. Narrator’s figure is AI usage with the default models.
           </p>
         </figure>
       </div>
