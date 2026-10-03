@@ -1,17 +1,17 @@
 # The homepage
 
-How `/` is built: the section components in `app/_home/`, the data file that drives them, the media in `public/home/`, and where those assets came from.
+How `/` is built: the section components in `components/home/`, the data file that drives them, the media in `public/home/`, and where those assets came from.
 
 ## Key files
 
 | Path | Role |
 |---|---|
 | `apps/web/app/page.tsx` | Composes the sections; exports SEO/Open Graph metadata |
-| `apps/web/app/_home/data.ts` | All homepage copy that is data: hero clip cues, strip boxes, narrators, stats, steps, cast, story memory, recaps, comparison table, FAQ |
-| `apps/web/app/_home/home.module.css` | The homepage CSS module (about 1,240 lines) |
-| `apps/web/app/_home/media.tsx` | Client media helpers: `LoopVideo`, `CaptionedPlayer` |
-| `apps/web/app/_home/HeroStage.tsx` | Client: raw strip synced with the hero video |
-| `apps/web/app/_home/NarratorTabs.tsx` | Client: accessible vertical tabs, one clip per narrator |
+| `apps/web/components/home/data.ts` | All homepage copy that is data: hero clip cues, strip boxes, narrators, stats, steps, cast, story memory, recaps, comparison table, FAQ |
+| `apps/web/components/home/home.module.css` | The homepage CSS module (about 1,240 lines) |
+| `apps/web/components/home/media.tsx` | Client media helpers: `LoopVideo`, `CaptionedPlayer` |
+| `apps/web/components/home/HeroStage.tsx` | Client: raw strip synced with the hero video |
+| `apps/web/components/home/NarratorTabs.tsx` | Client: accessible vertical tabs, one clip per narrator |
 | `apps/web/public/home/` | About 8 MB of real app output: mp4 clips, jpg posters, webp screenshots and thumbnails |
 | `apps/web/e2e/home.spec.ts` | Homepage tests |
 | `docs/HOMEPAGE.md` | Research, design, copy decisions and build history |
@@ -41,17 +41,17 @@ Only three files are client components: `HeroStage`, `NarratorTabs` and `media.t
 
 - **`LoopVideo`**: silent, `muted loop playsInline preload="none"` with a poster. `useAutoplayInView` uses an `IntersectionObserver` (threshold 0.35) to play only while on screen and pause otherwise, so off-screen clips cost no decoding. With `prefers-reduced-motion: reduce` the hook never plays, so the poster stays.
 - **`CaptionedPlayer`**: a narrated clip with subtitles. It starts muted (browsers only autoplay silent video). "Hear it" sets `video.muted = false` as a property (React does not sync the attribute after mount), restarts from 0 and plays, and the button becomes "Sound on" (`aria-pressed`). `onTimeUpdate` finds the last cue whose `start` has passed (`findLastIndex`, with 50 ms slack) and shows its text. Give it a `key` per clip so switching narrators starts silent from the first line.
-- **`HeroStage`**: the raw chapter strip (`strip.webp`, 400 x 3450 rendered) on the left, the hero player on the right. The player's `onCue` sets `cue`; the strip translates by `-max(0, box.top - 3)%` (percent of the strip's own height, so box tops line up) and the `cue`-th detected box lights up. `STRIP.boxes[i]` is the panel narrated by `HERO.cues[i]`. The strip is `aria-hidden`.
+- **`HeroStage`**: the raw chapter strip (`strip.webp`, `STRIP.width` x `STRIP.height`) on the left, the hero player on the right. The player's `onCue` sets `cue`; the strip translates by `-max(0, box.top - 3)%` (percent of the strip's own height, so box tops line up) and the `cue`-th detected box lights up. `STRIP.boxes[i]` is the panel narrated by `HERO.cues[i]`. The strip is `aria-hidden`.
 - **`NarratorTabs`**: WAI-ARIA vertical tablist with roving `tabIndex`; Arrow keys, Home, End. Selected narrator drives a `CaptionedPlayer` (keyed by narrator id), a voice line and a provenance note.
 
 Below the fold uses `next/image` for screenshots and thumbnails (with `sizes`). Two decorative images (`HeroStage` strip, `Final` fan) use plain `<img>` with an eslint-disable comment explaining why.
 
 ## Assets in `public/home/`
 
-| Files | What | Source (per `app/_home/data.ts` comments and `docs/HOMEPAGE.md`) |
+| Files | What | Source (per `components/home/data.ts` comments and `docs/HOMEPAGE.md`) |
 |---|---|---|
-| `hero.mp4`, `hero.jpg` | First 30 s of the rendered video of Return of the Mad Demon ch. 1 (narrator The Riot) | the desktop app's own rendered chapter video |
-| `strip.webp` | Raw chapter strip, y 1150-8050 of an 800 x 159,329 px image | the app's stored raw chapter image, cropped |
+| `hero.mp4`, `hero.jpg` | First 27 s (six panels) of the rendered video of The Mafia Nanny ch. 38, chosen for a 3 s first panel so the strip moves early | the desktop app's own rendered chapter video |
+| `strip.webp` | Raw chapter strip, y 4870-15360 of the 800 x 105,251 px ch. 38 image, saved at 400 px wide | the app's stored raw chapter image, cropped |
 | `narrator-riot|descent|witness.mp4/.jpg` | Real narrator clips with sound (Mad Demon ch. 1, Rendezvous ch. 1, The Mafia Nanny ch. 37) | rendered videos from the app |
 | `app-chunk`, `app-narration`, `app-editor` (`.mp4` + `.jpg`; editor also `.webp`) | Screen recordings of chunk review, narration and the editor | captured from the running desktop app over CDP (`Page.startScreencast`, then ffmpeg), per the plan in `docs/HOMEPAGE.md` section 4 |
 | `app-browse|cast|models|pipeline|usage|videos.webp` | App screenshots | captured from the desktop app |
@@ -77,7 +77,7 @@ There is no capture or export script in the repository: `docs/HOMEPAGE.md` sugge
 
 - **Publishing blocker (from `docs/HOMEPAGE.md`):** panels, faces and thumbnails are from commercial webtoons; a rights decision is needed before treating the page as public-safe.
 - The brand is spelled "Narrator" (two r's) in all user-visible copy; package names and folders stay `narator`.
-- `STRIP.aspect` in `data.ts` is defined and not used anywhere.
+- Pick a hero chapter whose first panel is short: the strip only moves when the second cue starts, and Mad Demon ch. 1's 9.5 s opening line left it still while visitors scrolled past.
 - Media is served from the repo (`public/`) through Vercel, not R2 as `docs/HOMEPAGE.md` section 5 planned, and clips are MP4 only (no WebM). The largest files are `app-chunk.mp4` (2.3 MB) and `hero.mp4` (1.6 MB), over the 1.5 MB per clip budget in section 4.
 - FAQ copy and the nav's "Join the beta" link are asserted by `apps/web/e2e/home.spec.ts` (headings, `/beta` href, video `src` values); edit copy and tests together.
 - The homepage has its own light-only CSS variables scoped to `.site` in `home.module.css`, separate from the global tokens (see [styling.md](styling.md)).

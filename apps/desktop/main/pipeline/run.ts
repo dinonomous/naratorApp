@@ -33,10 +33,6 @@ const handlers: Record<Stage, StageHandler> = {
 }
 
 /** The real pipeline: the loop in runStages.ts, bound to the real stages, telemetry and usage ledger. */
-export function runChapterPipeline(
-  seriesSlug: string,
-  chapterNumber: number,
-  options: RunOptions = {},
-): Promise<RunResult> {
+export function runChapterPipeline(seriesSlug: string, chapterNumber: number, options: RunOptions = {}): Promise<RunResult> {
   return runStages({ handlers, track, withScope: withUsageScope }, seriesSlug, chapterNumber, options)
 }

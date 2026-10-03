@@ -87,9 +87,7 @@ export const chaptersRouter = router({
     return { url: chapterPreviewUrl(chapterId, chapter.rawImageAssetId), ...size }
   }),
 
-  list: publicProcedure
-    .input(z.string())
-    .query(({ input }) => chaptersRepo.listChaptersBySeries(input).map(withUrl)),
+  list: publicProcedure.input(z.string()).query(({ input }) => chaptersRepo.listChaptersBySeries(input).map(withUrl)),
 
   get: publicProcedure.input(z.number()).query(({ input }) => withUrl(requireChapter(input))),
 
@@ -97,12 +95,10 @@ export const chaptersRouter = router({
     .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
     .query(({ input }) => withUrl(requireChapterByNumber(input.seriesSlug, input.chapterNumber))),
 
-  update: publicProcedure
-    .input(z.object({ id: z.number(), sourceUrl: z.string().optional() }))
-    .mutation(({ input: { id, ...values } }) => {
-      requireChapter(id)
-      return withUrl(chaptersRepo.updateChapter(id, values)!)
-    }),
+  update: publicProcedure.input(z.object({ id: z.number(), sourceUrl: z.string().optional() })).mutation(({ input: { id, ...values } }) => {
+    requireChapter(id)
+    return withUrl(chaptersRepo.updateChapter(id, values)!)
+  }),
 
   /**
    * Full delete, cascading through panels/scenes/results/artifacts/jobs and

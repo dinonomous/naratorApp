@@ -1,28 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { reportError } from '@/lib/report'
-import {
-  ArrowLeftRight,
-  ArrowUpDown,
-  Gauge,
-  Loader2,
-  Pause,
-  Play,
-  Square,
-  ZoomIn,
-  ZoomOut,
-  type LucideIcon,
-} from 'lucide-react'
+import { ArrowLeftRight, ArrowUpDown, Gauge, Loader2, Pause, Play, Square, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { MonitorClip } from '@/components/editor/ProgramMonitor'
 import { buildBackdrop, drawScene } from '@/components/editor/previewCompositor'
 import { usePlayback } from '@/components/editor/usePlayback'
@@ -261,8 +243,8 @@ export function EffectsDialog({
         <DialogHeader>
           <DialogTitle>Effects</DialogTitle>
           <DialogDescription>
-            Scope: all {plan.clips.length} scene{plan.clips.length === 1 ? '' : 's'}. Choose one or more effects.
-            Each scene randomly uses one of your selected effects.
+            Scope: all {plan.clips.length} scene{plan.clips.length === 1 ? '' : 's'}. Choose one or more effects. Each scene randomly uses
+            one of your selected effects.
           </DialogDescription>
         </DialogHeader>
 

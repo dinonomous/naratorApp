@@ -12,7 +12,10 @@ export function enqueue(name: string, props?: Record<string, unknown>): void {
     .values({ id: randomUUID(), name, props: props ? JSON.stringify(props) : null, clientTs: Date.now() })
     .run()
 
-  const { n } = db.select({ n: sql<number>`count(*)` }).from(analyticsOutbox).get()!
+  const { n } = db
+    .select({ n: sql<number>`count(*)` })
+    .from(analyticsOutbox)
+    .get()!
   if (n > CAP) {
     const stale = db
       .select({ id: analyticsOutbox.id })
@@ -21,7 +24,12 @@ export function enqueue(name: string, props?: Record<string, unknown>): void {
       .limit(n - CAP)
       .all()
     db.delete(analyticsOutbox)
-      .where(inArray(analyticsOutbox.id, stale.map((r) => r.id)))
+      .where(
+        inArray(
+          analyticsOutbox.id,
+          stale.map((r) => r.id),
+        ),
+      )
       .run()
   }
 }

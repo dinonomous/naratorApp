@@ -98,8 +98,16 @@ function encodePanel(panelIndex: number): Promise<Encoded> {
 async function providersEnforcingSchema(): Promise<string[] | null> {
   const res = await fetch(`https://openrouter.ai/api/v1/models/${model}/endpoints`)
   if (!res.ok) return null
-  const endpoints = ((await res.json()) as { data?: { endpoints?: { tag?: string; supported_parameters?: string[] }[] } }).data?.endpoints ?? []
-  const slugs = [...new Set(endpoints.filter((e) => e.supported_parameters?.includes('structured_outputs')).map((e) => (e.tag ?? '').split('/')[0]).filter(Boolean))]
+  const endpoints =
+    ((await res.json()) as { data?: { endpoints?: { tag?: string; supported_parameters?: string[] }[] } }).data?.endpoints ?? []
+  const slugs = [
+    ...new Set(
+      endpoints
+        .filter((e) => e.supported_parameters?.includes('structured_outputs'))
+        .map((e) => (e.tag ?? '').split('/')[0])
+        .filter(Boolean),
+    ),
+  ]
   return slugs.length ? slugs : null
 }
 
@@ -140,7 +148,9 @@ async function main() {
     },
   })
   const structured = llm.withStructuredOutput(PanelVisionBatchSchema, { method: 'jsonSchema', includeRaw: true })
-  console.log(`[${label}] ${model} reasoning=${reasoning} batches=${batches.map((b) => b.batch).join(',')} hosts=${only?.join('|') ?? 'unpinned'}`)
+  console.log(
+    `[${label}] ${model} reasoning=${reasoning} batches=${batches.map((b) => b.batch).join(',')} hosts=${only?.join('|') ?? 'unpinned'}`,
+  )
 
   const facts = new Map<number, Record<string, unknown>>()
   const calls: CallRecord[] = []
@@ -152,13 +162,27 @@ async function main() {
     const content = [{ type: 'text', text: PANEL_VISION_SYSTEM }, ...buildBatchParts(items, context, items[0].panelId === 1)]
     const message = new HumanMessage({ content: content as never })
     const expected = items.map((i) => i.panelId)
-    const rec: CallRecord = { batch: b.batch, panels: expected, ok: false, attempts: 0, latencyMs: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, costUsd: null, servedBy: null }
+    const rec: CallRecord = {
+      batch: b.batch,
+      panels: expected,
+      ok: false,
+      attempts: 0,
+      latencyMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+      costUsd: null,
+      servedBy: null,
+    }
 
     for (let attempt = 1; attempt <= 3; attempt++) {
       rec.attempts = attempt
       const started = Date.now()
       try {
-        const { raw, parsed } = (await structured.invoke([message])) as { raw: AIMessage; parsed: { panels: Record<string, unknown>[] } | null }
+        const { raw, parsed } = (await structured.invoke([message])) as {
+          raw: AIMessage
+          parsed: { panels: Record<string, unknown>[] } | null
+        }
         rec.latencyMs += Date.now() - started
         const usage = raw.usage_metadata
         rec.inputTokens += usage?.input_tokens ?? 0
@@ -186,31 +210,54 @@ async function main() {
         await sleep(15_000)
       }
     }
-    console.log(`[${label}] batch ${b.batch}: ${rec.ok ? 'ok' : 'FAILED ' + rec.error} in=${rec.inputTokens} out=${rec.outputTokens} reasoning=${rec.reasoningTokens} billed $${rec.costUsd?.toFixed(5) ?? 'n/a'} ${(rec.latencyMs / 1000).toFixed(1)}s`)
+    console.log(
+      `[${label}] batch ${b.batch}: ${rec.ok ? 'ok' : 'FAILED ' + rec.error} in=${rec.inputTokens} out=${rec.outputTokens} reasoning=${rec.reasoningTokens} billed $${rec.costUsd?.toFixed(5) ?? 'n/a'} ${(rec.latencyMs / 1000).toFixed(1)}s`,
+    )
     calls.push(rec)
   }
 
   const t0 = Date.now()
-  await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, async () => {
-    for (let b = queue.shift(); b; b = queue.shift()) await runBatch(b)
-  }))
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, batches.length) }, async () => {
+      for (let b = queue.shift(); b; b = queue.shift()) await runBatch(b)
+    }),
+  )
   const wallMs = Date.now() - t0
 
   calls.sort((a, b) => a.batch - b.batch)
   const sum = (k: 'inputTokens' | 'outputTokens' | 'reasoningTokens') => calls.reduce((a, c) => a + c[k], 0)
   const cost = calls.reduce((a, c) => a + (c.costUsd ?? 0), 0)
-  const panels = [...facts.keys()].sort((a, b) => a - b).map((idx) => {
-    const f = facts.get(idx) as Record<string, unknown>
-    return { panelIndex: idx, scene: f.scene ?? '', continuity: f.continuity ?? '', environment: f.environment ?? '', characterDialogue: f.character_dialogue ?? '', isMeaningful: f.is_meaningful ?? true, skipReason: f.skip_reason ?? null }
-  })
+  const panels = [...facts.keys()]
+    .sort((a, b) => a - b)
+    .map((idx) => {
+      const f = facts.get(idx) as Record<string, unknown>
+      return {
+        panelIndex: idx,
+        scene: f.scene ?? '',
+        continuity: f.continuity ?? '',
+        environment: f.environment ?? '',
+        characterDialogue: f.character_dialogue ?? '',
+        isMeaningful: f.is_meaningful ?? true,
+        skipReason: f.skip_reason ?? null,
+      }
+    })
   const out = {
-    label, model, reasoning, capturedAt: new Date().toISOString(), hosts: only,
+    label,
+    model,
+    reasoning,
+    capturedAt: new Date().toISOString(),
+    hosts: only,
     batchesRun: batches.map((b) => b.batch),
     summary: {
-      batchCalls: calls.length, failedBatches: calls.filter((c) => !c.ok).map((c) => c.batch),
-      inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), reasoningTokens: sum('reasoningTokens'),
-      billedCostUsd: +cost.toFixed(6), callsWithoutBilledCost: calls.filter((c) => c.costMissing).map((c) => c.batch),
-      wallSeconds: +(wallMs / 1000).toFixed(1), medianCallSeconds: +([...calls].map((c) => c.latencyMs).sort((a, b) => a - b)[Math.floor(calls.length / 2)] / 1000).toFixed(1),
+      batchCalls: calls.length,
+      failedBatches: calls.filter((c) => !c.ok).map((c) => c.batch),
+      inputTokens: sum('inputTokens'),
+      outputTokens: sum('outputTokens'),
+      reasoningTokens: sum('reasoningTokens'),
+      billedCostUsd: +cost.toFixed(6),
+      callsWithoutBilledCost: calls.filter((c) => c.costMissing).map((c) => c.batch),
+      wallSeconds: +(wallMs / 1000).toFixed(1),
+      medianCallSeconds: +([...calls].map((c) => c.latencyMs).sort((a, b) => a - b)[Math.floor(calls.length / 2)] / 1000).toFixed(1),
     },
     calls,
     panels,

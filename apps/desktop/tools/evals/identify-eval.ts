@@ -87,13 +87,7 @@ function triageFaceAt(score: number, gap: number, op: Operating): 'existing' | '
   return 'defer'
 }
 
-export function evaluate(
-  faces: EvalFace[],
-  select: Selector,
-  k: number,
-  encode: Encoding,
-  op: Operating,
-): Result {
+export function evaluate(faces: EvalFace[], select: Selector, k: number, encode: Encoding, op: Operating): Result {
   const byName = new Map<string, EvalFace[]>()
   for (const f of faces) {
     if (!f.label) continue
@@ -218,8 +212,7 @@ export function printResult(label: string, r: Result): void {
   )
 }
 
-export const HEADER =
-  '                           known✓  known✗  defer  unk-rej  unk-CLAIM'
+export const HEADER = '                           known✓  known✗  defer  unk-rej  unk-CLAIM'
 
 if (require.main === module) {
   const series = process.argv[2] ?? 'morgana-and-oz'
@@ -302,7 +295,10 @@ if (require.main === module) {
   console.log(HEADER)
   for (const minGap of [0.1, 0.15, 0.25]) {
     for (const existingMinScore of [0.35, 0.42, 0.48, 0.6]) {
-      printResult(`gap>=${minGap} s1>=${existingMinScore}`, evaluate(faces, proposedSelector, 4, encode, { ...base, minGap, existingMinScore }))
+      printResult(
+        `gap>=${minGap} s1>=${existingMinScore}`,
+        evaluate(faces, proposedSelector, 4, encode, { ...base, minGap, existingMinScore }),
+      )
     }
   }
 }

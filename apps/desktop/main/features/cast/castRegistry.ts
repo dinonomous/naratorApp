@@ -85,9 +85,7 @@ export async function upsertCharacterFace(input: {
   // Identity first, name second. An explicit id wins; otherwise the name is
   // resolved through aliases too, so a known face called something new joins
   // the existing member instead of forking a duplicate.
-  let member = input.castMemberId
-    ? castRepo.getCastMember(input.castMemberId)
-    : castRepo.findByNameOrAlias(input.seriesSlug, input.name)
+  let member = input.castMemberId ? castRepo.getCastMember(input.castMemberId) : castRepo.findByNameOrAlias(input.seriesSlug, input.name)
   if (member) {
     if (castRepo.addAlias(member.id, input.name)) {
       console.log(`[Cast Registry] "${input.name}" recorded as an alias of "${member.name}"`)

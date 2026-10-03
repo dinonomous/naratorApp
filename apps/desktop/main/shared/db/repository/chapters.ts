@@ -16,10 +16,7 @@ export function listChaptersByIds(ids: number[]): Chapter[] {
   return getDb().select().from(chapters).where(inArray(chapters.id, ids)).all()
 }
 
-export function getChapterByNumber(
-  seriesSlug: string,
-  chapterNumber: number,
-): Chapter | undefined {
+export function getChapterByNumber(seriesSlug: string, chapterNumber: number): Chapter | undefined {
   return getDb()
     .select()
     .from(chapters)
@@ -28,12 +25,7 @@ export function getChapterByNumber(
 }
 
 export function listChaptersBySeries(seriesSlug: string): Chapter[] {
-  return getDb()
-    .select()
-    .from(chapters)
-    .where(eq(chapters.seriesSlug, seriesSlug))
-    .orderBy(chapters.chapterNumber)
-    .all()
+  return getDb().select().from(chapters).where(eq(chapters.seriesSlug, seriesSlug)).orderBy(chapters.chapterNumber).all()
 }
 
 /**

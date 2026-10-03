@@ -1,10 +1,10 @@
 // Step 4: a finished chapter's Narration view; its REAL lines type themselves out, as the
 // writer produced them, while the view scrolls. Recording-only: textarea values are animated
 // without focus (so nothing is saved) and every line is restored before the script exits.
-import { session, sleep } from "./rec.mjs";
-const OUT = process.env.REC_OUT;
-const [slug, n] = [process.env.SLUG ?? "the-mafia-nanny-legacy", process.env.CH ?? "37"];
-const LINES = 5;
+import { session, sleep } from './rec.mjs'
+const OUT = process.env.REC_OUT
+const [slug, n] = [process.env.SLUG ?? 'the-mafia-nanny-legacy', process.env.CH ?? '37']
+const LINES = 5
 
 const STAGE = `(() => {
   const tas = [...document.querySelectorAll('textarea')];
@@ -18,7 +18,7 @@ const STAGE = `(() => {
   for (const l of __lines) { l.t.value = ''; l.t.placeholder = ''; }
   __text.scrollTop = 0;
   return __lines.length;
-})()`;
+})()`
 
 // type each line word by word; keep the line being written in the lower-middle of the view
 const TYPE = `new Promise(async (done) => {
@@ -36,28 +36,28 @@ const TYPE = `new Promise(async (done) => {
   }
   for (const r of __rows) { r.style.transition = 'opacity .6s'; r.style.opacity = '1'; }
   done();
-})`;
+})`
 
-const r = await session();
+const r = await session()
 try {
-  await r.go(`/library/chapter?slug=${slug}&chapter=${n}&stage=narration`, 3000);
-  await r.waitFor(`document.querySelectorAll('textarea').length > ${LINES}`);
-  await sleep(800);
-  console.log("lines", await r.c.evaluate(STAGE));
-  await r.move(1250, 760, 50);
-  await sleep(600);
+  await r.go(`/library/chapter?slug=${slug}&chapter=${n}&stage=narration`, 3000)
+  await r.waitFor(`document.querySelectorAll('textarea').length > ${LINES}`)
+  await sleep(800)
+  console.log('lines', await r.c.evaluate(STAGE))
+  await r.move(1250, 760, 50)
+  await sleep(600)
 
-  await r.start(OUT + "/frames4");
-  await sleep(1000);
-  await r.zoom(1.35, 900, 560);
-  await r.move(1180, 900, 900);
-  await r.c.evaluate(TYPE);
-  await sleep(900);
-  await r.zoom(1);
-  await sleep(1400);
-  console.log(await r.stop(OUT + "/step-4-story.mp4"));
+  await r.start(OUT + '/frames4')
+  await sleep(1000)
+  await r.zoom(1.35, 900, 560)
+  await r.move(1180, 900, 900)
+  await r.c.evaluate(TYPE)
+  await sleep(900)
+  await r.zoom(1)
+  await sleep(1400)
+  console.log(await r.stop(OUT + '/step-4-story.mp4'))
 } finally {
-  await r.c.evaluate(`window.__restore?.()`).catch(() => {});
-  console.log("restored", await r.c.evaluate(`__lines.every(l => l.t.value === l.full)`).catch((e) => e.message));
-  await r.done();
+  await r.c.evaluate(`window.__restore?.()`).catch(() => {})
+  console.log('restored', await r.c.evaluate(`__lines.every(l => l.t.value === l.full)`).catch((e) => e.message))
+  await r.done()
 }

@@ -1,19 +1,19 @@
 # Testing
 
-This document covers the API's test setup (vitest with `@cloudflare/vitest-pool-workers`), the seams in `apps/api/test/helpers.ts`, what each test file covers, and how to run them.
+This document covers the API's test setup (vitest with `@cloudflare/vitest-pool-workers`), the seams in `apps/api/tests/helpers.ts`, what each test file covers, and how to run them.
 
 ## Key files
 
 | Path | Role |
 |---|---|
 | `apps/api/vitest.config.ts` | Pool config: reads `wrangler.toml`, injects test secrets and the migrations as bindings |
-| `apps/api/test/apply-migrations.ts` | Setup file: applies `drizzle/` migrations to the test D1 |
-| `apps/api/test/env.d.ts` | Adds the test-only `TEST_MIGRATIONS` binding to `Cloudflare.Env` |
-| `apps/api/test/helpers.ts` | Test JWKS seam, `signAccessToken`, `seedUser`, `seedDevice`, shared `db` |
-| `apps/api/test/me.test.ts` | Auth, devices, events, CSRF, JWKS, deletion, ban, sign-out-everywhere |
-| `apps/api/test/beta.test.ts` | Beta application, emails, admin routes, closed-beta gate |
-| `apps/api/test/models.test.ts` | Manifest, version selection, key unwrap, rate limit, blob and Range |
-| `apps/api/test/oauth-flow.test.ts` | The full desktop OAuth + PKCE lifecycle against the real Worker |
+| `apps/api/tests/apply-migrations.ts` | Setup file: applies `drizzle/` migrations to the test D1 |
+| `apps/api/tests/env.d.ts` | Adds the test-only `TEST_MIGRATIONS` binding to `Cloudflare.Env` |
+| `apps/api/tests/helpers.ts` | Test JWKS seam, `signAccessToken`, `seedUser`, `seedDevice`, shared `db` |
+| `apps/api/tests/me.test.ts` | Auth, devices, events, CSRF, JWKS, deletion, ban, sign-out-everywhere |
+| `apps/api/tests/beta.test.ts` | Beta application, emails, admin routes, closed-beta gate |
+| `apps/api/tests/models.test.ts` | Manifest, version selection, key unwrap, rate limit, blob and Range |
+| `apps/api/tests/oauth-flow.test.ts` | The full desktop OAuth + PKCE lifecycle against the real Worker |
 
 ## How it runs
 
@@ -23,11 +23,11 @@ This document covers the API's test setup (vitest with `@cloudflare/vitest-pool-
 - `readD1Migrations("./drizzle")` runs once at config load; `apply-migrations.ts` applies them before each test file. A new migration is picked up automatically.
 - Some tests mutate `env` (`env.BETA_CLOSED`, `env.RESEND_API_KEY`) and reset it in `afterEach`.
 
-## Seams in `test/helpers.ts`
+## Seams in `tests/helpers.ts`
 
 | Helper | Purpose |
 |---|---|
-| `installTestJwks()` | Generates an Ed25519 key (`kid` `test-key-1`) and installs it through `__setJwksFetcherForTests` in `apps/api/src/middleware.ts`, so tokens can be minted without running Google/OTP/PKCE/consent. Clears the JWKS cache and the forced-refetch throttle |
+| `installTestJwks()` | Generates an Ed25519 key (`kid` `test-key-1`) and installs it through `__setJwksFetcherForTests` in `apps/api/src/middlewares/auth.ts`, so tokens can be minted without running Google/OTP/PKCE/consent. Clears the JWKS cache and the forced-refetch throttle |
 | `resetTestJwks()` | Restores the real fetcher (`auth.api.getJwks`) |
 | `rotateTestJwks()` | Adds a second key without removing the first (grace-period rotation) and makes it the signing key |
 | `signAccessToken({sub, expiresInSeconds?, issuedAtSecondsAgo?, role?})` | Signs a JWT with the correct `iss` (`API_ORIGIN/api/auth`) and `aud` (`API_ORIGIN`) and the optional role claim |
@@ -40,7 +40,7 @@ This document covers the API's test setup (vitest with `@cloudflare/vitest-pool-
 
 The suite is 4 files and **52 tests** (confirmed passing).
 
-### `test/me.test.ts` (15)
+### `tests/me.test.ts` (15)
 
 | Group | Covers |
 |---|---|
@@ -55,7 +55,7 @@ The suite is 4 files and **52 tests** (confirmed passing).
 | `POST /v1/me/sign-out-everywhere` | Deletes sessions and OAuth tokens and writes the `logout` audit row |
 | `JWKS rotation` | A token signed by a new key is accepted after one forced refetch |
 
-### `test/beta.test.ts` (16)
+### `tests/beta.test.ts` (16)
 
 | Group | Covers |
 |---|---|
@@ -66,7 +66,7 @@ The suite is 4 files and **52 tests** (confirmed passing).
 | `DELETE /v1/me` | Cascades to the beta application |
 | `closed-beta device gate` | Open beta lets anyone register; closed refuses `user`/no role; closed admits `beta` and `admin` |
 
-### `test/models.test.ts` (19)
+### `tests/models.test.ts` (19)
 
 | Group | Covers |
 |---|---|
@@ -76,7 +76,7 @@ The suite is 4 files and **52 tests** (confirmed passing).
 | `rate limit` | The 31st fetch in an hour returns 429 and audits `models_rate_limited` |
 | `blob` | 403 for a cookie; Range gives exact bytes with `206` and a `model_download` audit row; suffix range reports true offsets; 404 for a deactivated version even with bytes in R2; 404 for an unknown row; flag written past 10 downloads without blocking |
 
-### `test/oauth-flow.test.ts` (2)
+### `tests/oauth-flow.test.ts` (2)
 
 | Test | Covers |
 |---|---|

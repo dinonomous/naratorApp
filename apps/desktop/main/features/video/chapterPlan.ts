@@ -19,9 +19,7 @@ export function chapterClipPlan(chapterId: number): {
   narration: Map<number, NarrationResult>
 } {
   const panels = panelsRepo.listPanelsByChapter(chapterId)
-  const narration = new Map(
-    narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelId, n]),
-  )
+  const narration = new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelId, n]))
   const audio = new Map(audioResultsRepo.listLatestAudioResultsByChapter(chapterId).map((a) => [a.panelId, a]))
 
   const plan = planClips(

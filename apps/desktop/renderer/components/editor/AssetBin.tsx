@@ -17,7 +17,6 @@ const ICON = {
   file: FileQuestion,
 } as const
 
-
 /**
  * The project bin: `origin: 'import'` only — chapter renders and cast crops
  * would bury the handful of files someone wants to place, and live on the
@@ -48,9 +47,7 @@ export function AssetBin({
   const [importing, setImporting] = useState(false)
 
   const q = query.trim().toLowerCase()
-  const shown = q
-    ? assets.filter((a) => (a.originalName ?? '').toLowerCase().includes(q))
-    : assets
+  const shown = q ? assets.filter((a) => (a.originalName ?? '').toLowerCase().includes(q)) : assets
 
   const runImport = async () => {
     setImporting(true)
@@ -64,12 +61,7 @@ export function AssetBin({
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border bg-card">
       <div className="flex shrink-0 items-center gap-1.5 border-b bg-muted/30 px-2 py-1.5">
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search imported media"
-          className="h-7 text-xs"
-        />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search imported media" className="h-7 text-xs" />
         <Button
           size="icon"
           variant="ghost"
@@ -91,8 +83,7 @@ export function AssetBin({
           <div className="px-2 py-6 text-center text-xs text-muted-foreground">
             {assets.length === 0 ? (
               <>
-                Nothing imported yet. Bring in music or a video and it will be here for every
-                chapter.
+                Nothing imported yet. Bring in music or a video and it will be here for every chapter.
                 <Button size="sm" variant="outline" className="mt-3 w-full text-xs" onClick={runImport}>
                   <Upload className="size-3.5" />
                   Import media
@@ -156,10 +147,7 @@ export function AssetBin({
       </div>
 
       <div className="shrink-0 border-t px-2 py-1.5">
-        <Link
-          href="/assets"
-          className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-        >
+        <Link href="/assets" className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
           <FolderOpen className="size-3" />
           Manage everything in Assets
         </Link>

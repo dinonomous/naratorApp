@@ -26,7 +26,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const plans = planBatches(panels, 6)
 assert.deepEqual(
   plans.map((b) => b.panels.map((p) => p.panelIndex)),
-  [[1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12], [13, 14, 15, 16, 17, 18], [19, 20]],
+  [
+    [1, 2, 3, 4, 5, 6],
+    [7, 8, 9, 10, 11, 12],
+    [13, 14, 15, 16, 17, 18],
+    [19, 20],
+  ],
 )
 assert.deepEqual(
   plans.map((b) => b.context?.panelIndex ?? null),
@@ -91,10 +96,19 @@ async function main() {
     const { failedPanels } = await h.graph.run(plans)
     assert.equal(failedPanels, 0)
     assert.equal(h.stats().maxInFlight, 2, 'never above the cap, and the cap is actually reached')
-    assert.deepEqual(h.persisted.map((f) => f.panelId).sort((a, b) => a - b), panels.map((p) => p.panelIndex))
+    assert.deepEqual(
+      h.persisted.map((f) => f.panelId).sort((a, b) => a - b),
+      panels.map((p) => p.panelIndex),
+    )
     const byStart = new Map(h.calls.map((c) => [c.batchStart, c]))
-    assert.deepEqual([1, 7, 13, 19].map((s) => byStart.get(s)?.context ?? null), [null, 6, 12, 18])
-    assert.deepEqual([1, 7, 13, 19].map((s) => byStart.get(s)?.isChapterOpen), [true, false, false, false])
+    assert.deepEqual(
+      [1, 7, 13, 19].map((s) => byStart.get(s)?.context ?? null),
+      [null, 6, 12, 18],
+    )
+    assert.deepEqual(
+      [1, 7, 13, 19].map((s) => byStart.get(s)?.isChapterOpen),
+      [true, false, false, false],
+    )
   }
 
   // 2. A burst failure on one batch: retried once after the fan-out, no placeholder left behind.
@@ -103,7 +117,11 @@ async function main() {
     const { failedPanels } = await h.graph.run(plans)
     assert.equal(failedPanels, 0)
     const retry = h.calls.filter((c) => c.batchStart === 7)
-    assert.deepEqual(retry.map((c) => c.phase), ['fanout', 'tail'], 'one fan-out attempt, one tail retry, in that order')
+    assert.deepEqual(
+      retry.map((c) => c.phase),
+      ['fanout', 'tail'],
+      'one fan-out attempt, one tail retry, in that order',
+    )
     assert.equal(retry[1].context, 6, 'the retry keeps its context panel')
     assert.ok(!h.persisted.some((f) => f.extractionFailed), 'a retry that worked leaves no placeholder rows')
     assert.equal(h.persisted.length, 20)
@@ -116,7 +134,10 @@ async function main() {
     assert.equal(failedPanels, 12)
     const tail = h.calls.filter((c) => c.phase === 'tail').map((c) => c.batchStart)
     assert.deepEqual(tail, [7], 'batch 13 is not retried once batch 7 comes back rate-limited')
-    const placeholders = h.persisted.filter((f) => f.extractionFailed).map((f) => f.panelId).sort((a, b) => a - b)
+    const placeholders = h.persisted
+      .filter((f) => f.extractionFailed)
+      .map((f) => f.panelId)
+      .sort((a, b) => a - b)
     assert.deepEqual(placeholders, [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
   }
 
@@ -124,7 +145,10 @@ async function main() {
   {
     const h = harness({ failWith: (s) => (s === 7 || s === 13 ? new Error('socket hang up') : undefined) })
     await h.graph.run(plans)
-    assert.deepEqual(h.calls.filter((c) => c.phase === 'tail').map((c) => c.batchStart), [7, 13])
+    assert.deepEqual(
+      h.calls.filter((c) => c.phase === 'tail').map((c) => c.batchStart),
+      [7, 13],
+    )
   }
 
   // 5. Crop failures: placeholder written, counted, rest of the batch still analysed.

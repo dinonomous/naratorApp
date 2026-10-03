@@ -69,11 +69,7 @@ export function useActiveRuns() {
 
         // A run ending changes membership, not just a field — re-read the
         // snapshot so finished runs drop out and nothing lingers at 100%.
-        if (
-          event.type === 'run-complete' ||
-          event.type === 'run-failed' ||
-          event.type === 'run-cancelled'
-        ) {
+        if (event.type === 'run-complete' || event.type === 'run-failed' || event.type === 'run-cancelled') {
           // The chapter page toasts this too, but only while it is open; same id, so never twice.
           if (event.type === 'run-failed') {
             toast.error(`${event.seriesSlug} #${event.chapterNumber}: pipeline failed`, {

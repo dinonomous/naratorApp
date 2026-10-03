@@ -23,13 +23,7 @@ export function AudioLayerInspector({
   onRemove,
 }: {
   layer: AudioLayerRow
-  onChange: (values: {
-    startSeconds?: number
-    gain?: number
-    track?: number
-    clipSeconds?: number | null
-    fadeSeconds?: number
-  }) => void
+  onChange: (values: { startSeconds?: number; gain?: number; track?: number; clipSeconds?: number | null; fadeSeconds?: number }) => void
   onRemove: () => void
 }) {
   const bed = layer.musicEmotion !== null
@@ -39,11 +33,7 @@ export function AudioLayerInspector({
   return (
     <div className="flex h-full flex-col overflow-y-auto custom-scrollbar rounded-lg border bg-card">
       <div className="flex items-center gap-2 border-b px-3 py-2">
-        {bed ? (
-          <Disc3 className="size-3.5 shrink-0 text-primary" />
-        ) : (
-          <Music className="size-3.5 shrink-0 text-info" />
-        )}
+        {bed ? <Disc3 className="size-3.5 shrink-0 text-primary" /> : <Music className="size-3.5 shrink-0 text-info" />}
         <span className="truncate text-sm font-medium">{layer.label ?? 'Sound'}</span>
         {bed && <Badge variant="secondary">{layer.musicEmotion}</Badge>}
         <Badge variant="outline" className="ml-auto font-mono">
@@ -114,8 +104,7 @@ export function AudioLayerInspector({
           {(layer.sourceOffsetSeconds > 0 || layer.loopSeconds !== null) && (
             <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
               {layer.sourceOffsetSeconds > 0 && `Starts ${layer.sourceOffsetSeconds.toFixed(1)}s into the file, past its silent lead-in. `}
-              {layer.loopSeconds !== null &&
-                `Repeats a ${layer.loopSeconds.toFixed(1)}s region to fill the cue.`}
+              {layer.loopSeconds !== null && `Repeats a ${layer.loopSeconds.toFixed(1)}s region to fill the cue.`}
             </p>
           )}
         </Field>
@@ -145,18 +134,18 @@ export function AudioLayerInspector({
               Up
             </Button>
             <span className="font-mono text-xs">{layer.track + 1}</span>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              onClick={() => onChange({ track: layer.track + 1 })}
-            >
+            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onChange({ track: layer.track + 1 })}>
               Down
             </Button>
           </div>
         </Field>
 
-        <Button size="sm" variant="ghost" className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={onRemove}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
+          onClick={onRemove}
+        >
           <Trash2 className="size-3.5" />
           Remove sound
         </Button>

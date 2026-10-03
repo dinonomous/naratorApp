@@ -94,7 +94,7 @@ deploys with wrangler, uploading the Worker secrets from the GitHub `production`
   config is local dev/tests only. Every wrangler command against prod needs `--env production`, and
   wrangler-action needs `environment: production` — without it the secrets went to a stray `narator-api`
   Worker and production ran with none (2026-09-30). The deploy's last step fails if a secret is missing, and
-  the Worker itself answers 503 `server_misconfigured` rather than serving without one (`src/secrets.ts`).
+  the Worker itself answers 503 `server_misconfigured` rather than serving without one (`src/config/secrets.ts`).
 - **The desktop OAuth client** is seeded once per database (already done in production):
   ```bash
   bash -c 'set -a; . ./.env; set +a; CLOUDFLARE_API_TOKEN="$CLOUDFLARE_DEPLOY_TOKEN" API_ORIGIN=https://narrator-api.dineshwar.me pnpm -C apps/api seed:client --remote'
@@ -144,7 +144,7 @@ The owner's account is `admin` (see "Make yourself admin" above), which already 
 `/admin/beta` still says forbidden.
 
 **Mail lands in spam at first.** SPF, DKIM and DMARC for `narrator.dineshwar.me` are all published and align. The cause
-is a new sending domain with no reputation. Every mail is multipart HTML + text from `apps/api/src/mail.ts`, carries a
+is a new sending domain with no reputation. Every mail is multipart HTML + text from `apps/api/src/services/mail.ts`, carries a
 "why you got this" footer, and the applicant-facing ones set Reply-To to `BETA_NOTIFY_TO`. Mark the first ones "Not
 spam" and reply to one: both train the filter. In Resend, keep open/click tracking off for the domain (rewritten links
 hurt reputation). Resend delegates its return path by CNAME: `send.narrator` → `send.forge.rmta.net` and `rsend.narrator` →

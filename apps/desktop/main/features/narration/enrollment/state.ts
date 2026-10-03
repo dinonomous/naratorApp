@@ -56,31 +56,21 @@ export function buildResolutionState(input: {
     id: g.id,
     faceCount: g.faceIds.length,
     panels: [...new Set(g.panelIndexes)].sort((a, b) => a - b),
-    soloPanels: [...new Set(g.panelIndexes)]
-      .filter((p) => (input.facesByPanel.get(p) ?? []).length === 1)
-      .sort((a, b) => a - b),
+    soloPanels: [...new Set(g.panelIndexes)].filter((p) => (input.facesByPanel.get(p) ?? []).length === 1).sort((a, b) => a - b),
   }))
 
   const wanted = new Set(groups.flatMap((g) => g.panels))
   const panels: PanelState[] = [...wanted]
     .sort((a, b) => a - b)
     .map((index) => {
-      const ownFaceIds = new Set(
-        input.groups.filter((g) => g.panelIndexes.includes(index)).flatMap((g) => g.faceIds),
-      )
+      const ownFaceIds = new Set(input.groups.filter((g) => g.panelIndexes.includes(index)).flatMap((g) => g.faceIds))
       const vision = input.visionByPanel.get(index)
       return {
         index,
         narration: input.narrationByPanel.get(index)?.trim() ?? '',
         scene: vision?.scene?.trim() ?? '',
         dialogue: vision?.dialogue?.trim() ?? '',
-        namedFaces: [
-          ...new Set(
-            (input.facesByPanel.get(index) ?? [])
-              .filter((f) => f.name && !ownFaceIds.has(f.id))
-              .map((f) => f.name!),
-          ),
-        ],
+        namedFaces: [...new Set((input.facesByPanel.get(index) ?? []).filter((f) => f.name && !ownFaceIds.has(f.id)).map((f) => f.name!))],
         groupsPresent: groups.filter((g) => g.panels.includes(index)).map((g) => g.id),
       }
     })
@@ -115,7 +105,5 @@ export function reconcileDecisions(state: ResolutionState, raw: { decisions?: un
     )
   }
 
-  return state.groups.map(
-    (g) => byId.get(g.id) ?? { groupId: g.id, action: 'ignore' as const, evidence: 'no decision returned' },
-  )
+  return state.groups.map((g) => byId.get(g.id) ?? { groupId: g.id, action: 'ignore' as const, evidence: 'no decision returned' })
 }

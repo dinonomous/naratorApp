@@ -28,12 +28,7 @@ import type { BackgroundSpec, PanelSpec, SceneSpec } from './scene'
 const LAYER_FORMAT = { compression: 'none' } as const
 
 /** Renders the background (blurred, darkened) and foreground (shadowed panel) layers to scratch files. */
-export async function renderKenBurnsLayers(
-  image: RawImage,
-  scene: SceneSpec,
-  bgOutPath: string,
-  fgOutPath: string,
-): Promise<void> {
+export async function renderKenBurnsLayers(image: RawImage, scene: SceneSpec, bgOutPath: string, fgOutPath: string): Promise<void> {
   if (!image.width || !image.height) throw new Error('Ken Burns source image has no dimensions')
 
   // Drop alpha unconditionally, no compositing against a background color.
@@ -49,11 +44,7 @@ export async function renderKenBurnsLayers(
 }
 
 /** Draws `scene.background`. One `case` per BackgroundSpec kind — see scene.ts. */
-async function renderBackgroundLayer(
-  source: RawImage,
-  scene: SceneSpec,
-  outPath: string,
-): Promise<void> {
+async function renderBackgroundLayer(source: RawImage, scene: SceneSpec, outPath: string): Promise<void> {
   const bg: BackgroundSpec = scene.background
   const { width: frameW, height: frameH } = scene.frame
 
@@ -89,11 +80,7 @@ async function renderBackgroundLayer(
 }
 
 /** Resize the panel, then composite it over a blurred drop-shadow on a transparent canvas. */
-async function renderForegroundLayer(
-  source: RawImage,
-  panel: PanelSpec,
-  outPath: string,
-): Promise<void> {
+async function renderForegroundLayer(source: RawImage, panel: PanelSpec, outPath: string): Promise<void> {
   const panelResized = await sharp(source.data, rawInput(source))
     .resize(panel.content.width, panel.content.height, { fit: 'fill' })
     .ensureAlpha()
@@ -120,9 +107,7 @@ async function renderForegroundLayer(
   await sharp({
     create: { width: panel.layer.width, height: panel.layer.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   })
-    .composite([
-      { ...shadowBox, left: panel.shadow.pad + panel.shadow.offsetX, top: panel.shadow.pad + panel.shadow.offsetY },
-    ])
+    .composite([{ ...shadowBox, left: panel.shadow.pad + panel.shadow.offsetX, top: panel.shadow.pad + panel.shadow.offsetY }])
     .blur(panel.shadow.blur)
     .composite([{ ...panelRaw, left: panel.shadow.pad, top: panel.shadow.pad }])
     .tiff(LAYER_FORMAT)

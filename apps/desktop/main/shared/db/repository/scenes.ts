@@ -7,12 +7,7 @@ export function insertScene(values: NewScene): Scene {
 }
 
 export function listScenesByChapter(chapterId: number): Scene[] {
-  return getDb()
-    .select()
-    .from(scenes)
-    .where(eq(scenes.chapterId, chapterId))
-    .orderBy(scenes.sceneIndex)
-    .all()
+  return getDb().select().from(scenes).where(eq(scenes.chapterId, chapterId)).orderBy(scenes.sceneIndex).all()
 }
 
 /**

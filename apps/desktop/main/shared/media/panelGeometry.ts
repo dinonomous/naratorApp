@@ -140,9 +140,7 @@ export function pickPanels(boxes: RawBox[]): Box[] {
 
   const whole = boxes.filter((b) => !b.edgeClipped)
   const joined: Box[] = []
-  for (const p of boxes
-    .filter((b) => b.edgeClipped && whole.every((w) => overlap(b, w) < 0.3 * h(b)))
-    .sort((a, b) => a.y1 - b.y1)) {
+  for (const p of boxes.filter((b) => b.edgeClipped && whole.every((w) => overlap(b, w) < 0.3 * h(b))).sort((a, b) => a.y1 - b.y1)) {
     const last = joined.at(-1)
     if (last && p.y1 < last.y2) last.y2 = Math.max(last.y2, p.y2)
     else joined.push({ x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 })
@@ -174,11 +172,7 @@ export function pickPanels(boxes: RawBox[]): Box[] {
  * rejecting is always the right call here, since the crop becomes a permanent
  * reference image for that character.
  */
-export function normalizedBoxToPanelBox(
-  panelBox: Box,
-  box2d: number[],
-  opts: { margin?: number; minPx?: number } = {},
-): Box | null {
+export function normalizedBoxToPanelBox(panelBox: Box, box2d: number[], opts: { margin?: number; minPx?: number } = {}): Box | null {
   const { margin = 0, minPx = 0 } = opts
   if (box2d.length !== 4 || box2d.some((n) => !Number.isFinite(n) || n < 0 || n > 1000)) return null
 

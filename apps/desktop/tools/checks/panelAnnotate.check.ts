@@ -45,7 +45,10 @@ assert.strictEqual(buildFaceTagSvg(512, 512, [tag({ x1: 0.5, x2: 0.5 })]), null)
 {
   const left = buildFaceTagSvg(512, 512, [tag({ x1: 0, x2: 0.05, label: 'a very long character name' })])!
   const xs = [...left.matchAll(/<rect x="([-\d.]+)"/g)].map((m) => Number(m[1]))
-  assert.ok(xs.every((x) => x >= 0), `no rect may start off-canvas, got ${xs}`)
+  assert.ok(
+    xs.every((x) => x >= 0),
+    `no rect may start off-canvas, got ${xs}`,
+  )
 
   const right = buildFaceTagSvg(512, 512, [tag({ x1: 0.95, x2: 1, label: 'a very long character name' })])!
   const plate = /<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"[^>]*fill="#00E5A0"/.exec(right)!

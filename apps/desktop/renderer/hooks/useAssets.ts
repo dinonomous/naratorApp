@@ -30,11 +30,11 @@ const EMPTY: Library = {
 export function useAssets(query: AssetQuery = {}) {
   // Serialized so the query re-runs by value: callers pass an object literal.
   const key = JSON.stringify(query)
-  const { data: page, loading, refetch } = useQuery<Library>(
-    () => getTrpc().files.library.query(JSON.parse(key) as AssetQuery),
-    [key],
-    EMPTY,
-  )
+  const {
+    data: page,
+    loading,
+    refetch,
+  } = useQuery<Library>(() => getTrpc().files.library.query(JSON.parse(key) as AssetQuery), [key], EMPTY)
 
   return { ...page, loading, refetch }
 }

@@ -141,32 +141,35 @@ export async function mixAudioLayers(
   outputPath: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  await runFfmpeg([
-    '-y',
-    '-hide_banner',
-    '-v',
-    'error',
-    '-i',
-    chapterVideoPath,
-    ...layerPaths.flatMap((p) => ['-i', p]),
-    '-filter_complex',
-    filterGraph,
-    '-map',
-    '0:v',
-    '-map',
-    '[aout]',
-    '-c:v',
-    'copy',
-    '-c:a',
-    'aac',
-    '-b:a',
-    '192k',
-    // amix runs to its longest input; the picture decides where the file ends.
-    '-shortest',
-    '-movflags',
-    '+faststart',
-    outputPath,
-  ], { signal })
+  await runFfmpeg(
+    [
+      '-y',
+      '-hide_banner',
+      '-v',
+      'error',
+      '-i',
+      chapterVideoPath,
+      ...layerPaths.flatMap((p) => ['-i', p]),
+      '-filter_complex',
+      filterGraph,
+      '-map',
+      '0:v',
+      '-map',
+      '[aout]',
+      '-c:v',
+      'copy',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      // amix runs to its longest input; the picture decides where the file ends.
+      '-shortest',
+      '-movflags',
+      '+faststart',
+      outputPath,
+    ],
+    { signal },
+  )
 }
 
 /**
@@ -187,11 +190,7 @@ export async function mixAudioLayers(
  * exactly this canvas, see kenBurnsGeometry.ts), and that filter needs matching
  * frame dimensions across every input or the render fails outright.
  */
-export async function renderEndCredits(
-  backgroundVideoPath: string,
-  narrationAudioPath: string,
-  outputPath: string,
-): Promise<void> {
+export async function renderEndCredits(backgroundVideoPath: string, narrationAudioPath: string, outputPath: string): Promise<void> {
   const { preset, crf } = videoEncodeSettings()
   await runFfmpeg([
     '-y',

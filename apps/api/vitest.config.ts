@@ -5,7 +5,7 @@ const migrations = await readD1Migrations("./drizzle");
 
 export default defineConfig({
   test: {
-    setupFiles: ["./test/apply-migrations.ts"],
+    setupFiles: ["./tests/apply-migrations.ts"],
   },
   plugins: [
     cloudflareTest({

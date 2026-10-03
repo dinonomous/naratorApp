@@ -10,7 +10,10 @@ export function useUpdateStatus() {
   const [status, setStatus] = useState<UpdateStatus | null>(null)
   useEffect(() => {
     const trpc = getTrpc()
-    trpc.updates.status.query().then(setStatus).catch((err) => reportError('Update status', err, { toast: false }))
+    trpc.updates.status
+      .query()
+      .then(setStatus)
+      .catch((err) => reportError('Update status', err, { toast: false }))
     const sub = trpc.updates.events.subscribe(undefined, {
       onData: setStatus,
       onError: (err) => reportError('Update status stream', err, { toast: false }),

@@ -14,9 +14,7 @@ type DeviceInfo = AccountStatus['devices'][number]
  * Account uses.
  */
 export function AccountGate({ children }: { children: React.ReactNode }) {
-  const [status] = useAccountStatus((err) =>
-    toast.error('Could not reach the account backend', { description: String(err) }),
-  )
+  const [status] = useAccountStatus((err) => toast.error('Could not reach the account backend', { description: String(err) }))
 
   // First round trip still in flight: the same table colour the loading screen paints, so nothing flashes.
   if (!status) return <div className="h-dvh bg-table" />
@@ -112,7 +110,12 @@ function SignInScreen({ status }: { status: AccountStatus }) {
         </span>
         <h1 className="title-serif text-[18px]">Can&apos;t reach Narator&apos;s servers</h1>
         {status.error && <p className="mt-1 text-[12px] text-muted-foreground">{status.error}</p>}
-        <Button ref={primaryRef} className="mt-5 w-full" disabled={busy} onClick={() => run(() => getTrpc().account.retry.mutate(), 'Still offline')}>
+        <Button
+          ref={primaryRef}
+          className="mt-5 w-full"
+          disabled={busy}
+          onClick={() => run(() => getTrpc().account.retry.mutate(), 'Still offline')}
+        >
           Retry
         </Button>
       </Shell>
@@ -123,9 +126,7 @@ function SignInScreen({ status }: { status: AccountStatus }) {
     return (
       <Shell>
         <h1 className="title-serif text-[18px]">Too many devices</h1>
-        <p className="mt-1 text-[12px] text-muted-foreground">
-          Narator allows 2 devices per account. Remove one to sign in here.
-        </p>
+        <p className="mt-1 text-[12px] text-muted-foreground">Narator allows 2 devices per account. Remove one to sign in here.</p>
         <ul className="mt-4 space-y-2 text-left">
           {status.devices.map((device) => (
             <DeviceRow key={device.id} device={device} busy={busy} setBusy={setBusy} />
@@ -145,13 +146,28 @@ function SignInScreen({ status }: { status: AccountStatus }) {
         <p className="mt-1 text-[12px] text-muted-foreground">
           Narrator is in closed beta. {status.email ? <>We&apos;ll email {status.email} when your invite is ready.</> : null}
         </p>
-        <Button ref={primaryRef} className="mt-5 w-full" disabled={busy} onClick={() => run(() => getTrpc().account.retry.mutate(), 'Not invited yet')}>
+        <Button
+          ref={primaryRef}
+          className="mt-5 w-full"
+          disabled={busy}
+          onClick={() => run(() => getTrpc().account.retry.mutate(), 'Not invited yet')}
+        >
           Check again
         </Button>
-        <Button variant="secondary" className="mt-2 w-full" disabled={busy} onClick={() => run(() => getTrpc().account.openBetaPage.mutate(), 'Could not open the browser')}>
+        <Button
+          variant="secondary"
+          className="mt-2 w-full"
+          disabled={busy}
+          onClick={() => run(() => getTrpc().account.openBetaPage.mutate(), 'Could not open the browser')}
+        >
           Apply for the beta
         </Button>
-        <Button variant="ghost" className="mt-2 w-full" disabled={busy} onClick={() => run(() => getTrpc().account.logout.mutate(), 'Could not sign out')}>
+        <Button
+          variant="ghost"
+          className="mt-2 w-full"
+          disabled={busy}
+          onClick={() => run(() => getTrpc().account.logout.mutate(), 'Could not sign out')}
+        >
           Use a different account
         </Button>
       </Shell>
@@ -180,15 +196,7 @@ function SignInScreen({ status }: { status: AccountStatus }) {
   )
 }
 
-function DeviceRow({
-  device,
-  busy,
-  setBusy,
-}: {
-  device: DeviceInfo
-  busy: boolean
-  setBusy: (busy: boolean) => void
-}) {
+function DeviceRow({ device, busy, setBusy }: { device: DeviceInfo; busy: boolean; setBusy: (busy: boolean) => void }) {
   const remove = async () => {
     setBusy(true)
     try {

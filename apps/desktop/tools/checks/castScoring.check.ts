@@ -100,11 +100,29 @@ assert.throws(() => matchAgainstGallery(unit([1, 0, 0]), entries.slice(0, 1), me
 // title/role". A prompt rule alone cannot hold: an enrolled descriptor is fed
 // back as a known character on the next call and teaches the model it is fine.
 for (const bad of [
-  'NPC', 'Older man', 'Older woman', 'Spiky-haired boy', 'Man in yellow jacket',
-  'The doctor', 'the Doctor', 'A man', 'an older woman', 'Officer of Shining Light Demonic Cult',
-  'Doctor', 'guard', 'Unknown', 'unnamed', 'stranger', 'Narrator',
-  'boy with glasses', 'woman in red', 'man holding a knife', 'girl', 'The Boss',
-  '', '   ',
+  'NPC',
+  'Older man',
+  'Older woman',
+  'Spiky-haired boy',
+  'Man in yellow jacket',
+  'The doctor',
+  'the Doctor',
+  'A man',
+  'an older woman',
+  'Officer of Shining Light Demonic Cult',
+  'Doctor',
+  'guard',
+  'Unknown',
+  'unnamed',
+  'stranger',
+  'Narrator',
+  'boy with glasses',
+  'woman in red',
+  'man holding a knife',
+  'girl',
+  'The Boss',
+  '',
+  '   ',
 ])
   assert.equal(isDescriptor(bad), true, `descriptor slipped through: "${bad}"`)
 
@@ -112,9 +130,23 @@ for (const bad of [
 // a missed descriptor is caught later by the merge pass. So the guard is
 // deliberately conservative and these are the regression cases for it.
 for (const good of [
-  'Davina', 'Mickey', 'Michael', 'Mr. Angelini', 'Raphael Angelini', 'Jaha Lee',
-  'Niccolo', 'Nico', 'Valentine', 'Val', 'Adam', 'Wiz', 'Bremerton', 'Cassiel',
-  "D'Artagnan", 'Jean-Luc', 'Yun-Ho',
+  'Davina',
+  'Mickey',
+  'Michael',
+  'Mr. Angelini',
+  'Raphael Angelini',
+  'Jaha Lee',
+  'Niccolo',
+  'Nico',
+  'Valentine',
+  'Val',
+  'Adam',
+  'Wiz',
+  'Bremerton',
+  'Cassiel',
+  "D'Artagnan",
+  'Jean-Luc',
+  'Yun-Ho',
 ])
   assert.equal(isDescriptor(good), false, `real name wrongly rejected: "${good}"`)
 
@@ -143,23 +175,13 @@ console.log('castScoring.check.ts OK')
 
   // Same panel four times -> one reference, however many faces it holds.
   const sameShot = [f(1, 7, v(1, 0, 0)), f(2, 7, v(0.99, 0.1, 0)), f(3, 7, v(1, 0.05, 0))]
-  assert.equal(
-    pickReferenceFaces(sameShot, box, vec, zero, 4).length,
-    1,
-    'one panel can only contribute one reference',
-  )
+  assert.equal(pickReferenceFaces(sameShot, box, vec, zero, 4).length, 1, 'one panel can only contribute one reference')
 
   // Spread across panels: the medoid first, then the most DIFFERENT each time.
   // 1 sits between 2 and 3; 4 and 5 are orthogonal to all three, and to each
   // other, so neither can lend 2 or 3 the extra similarity that would make one
   // of THEM the medoid.
-  const spread = [
-    f(1, 1, v(1, 0, 0)),
-    f(2, 2, v(0.98, 0.2, 0)),
-    f(3, 3, v(0.98, -0.2, 0)),
-    f(4, 4, v(0, 0, 1)),
-    f(5, 5, v(0, 0, -1)),
-  ]
+  const spread = [f(1, 1, v(1, 0, 0)), f(2, 2, v(0.98, 0.2, 0)), f(3, 3, v(0.98, -0.2, 0)), f(4, 4, v(0, 0, 1)), f(5, 5, v(0, 0, -1))]
   const picked = pickReferenceFaces(spread, box, vec, zero, 4)
   assert.equal(picked.length, 4, 'capped at the requested count')
   assert.equal(picked[0].id, 1, 'the medoid leads — the most typical face')
@@ -167,11 +189,7 @@ console.log('castScoring.check.ts OK')
     picked.some((p) => p.id === 4) && picked.some((p) => p.id === 5),
     'the far-away angles are taken before the near-duplicates of the medoid',
   )
-  assert.equal(
-    new Set(picked.map((p) => p.panelId)).size,
-    picked.length,
-    'every reference comes from a different panel',
-  )
+  assert.equal(new Set(picked.map((p) => p.panelId)).size, picked.length, 'every reference comes from a different panel')
 
   // A topped-up member asks for 0 more; it must not silently write one.
   assert.deepEqual(pickReferenceFaces(spread, box, vec, zero, 0), [], 'limit 0 selects nothing')
@@ -193,9 +211,9 @@ console.log('castScoring.check.ts OK')
   const mine = v(1, 0, 0)
   const rival = v(0, 1, 0)
   const items = [
-    { id: 'typical', e: v(1, 0, 0) },      // squarely mine
-    { id: 'profile', e: v(0.7, 0.3, 0) },  // mine, different angle — LOW absolute sim
-    { id: 'theirs', e: v(0.3, 0.9, 0) },   // leans to the rival
+    { id: 'typical', e: v(1, 0, 0) }, // squarely mine
+    { id: 'profile', e: v(0.7, 0.3, 0) }, // mine, different angle — LOW absolute sim
+    { id: 'theirs', e: v(0.3, 0.9, 0) }, // leans to the rival
     { id: 'novector', e: null },
   ]
   const kept = admissibleRefs(items, (i) => i.e, mine, [rival], zero).map((i) => i.id)
@@ -203,19 +221,14 @@ console.log('castScoring.check.ts OK')
   assert.ok(kept.includes('typical'), 'a squarely-mine face is admitted')
   assert.ok(
     kept.includes('profile'),
-    'a low-similarity face that is still closer to ME than to a rival is admitted — ' +
-      'the case the absolute floor threw away',
+    'a low-similarity face that is still closer to ME than to a rival is admitted — ' + 'the case the absolute floor threw away',
   )
   assert.ok(!kept.includes('theirs'), 'a face closer to a rival is rejected')
   assert.ok(!kept.includes('novector'), 'a face with no vector cannot be judged, so it is dropped')
 
   // No rivals means nothing can be excluded — a one-member gallery has no
   // second opinion to offer, and rejecting on no evidence would starve it.
-  assert.equal(
-    admissibleRefs(items, (i) => i.e, mine, [], zero).length,
-    3,
-    'with no rivals every face with a vector is admitted',
-  )
+  assert.equal(admissibleRefs(items, (i) => i.e, mine, [], zero).length, 3, 'with no rivals every face with a vector is admitted')
 }
 
 // --- per-member score scale (cast_members.centroidScale) -------------------
@@ -262,12 +275,8 @@ console.log('castScoring.check.ts OK')
     [varied, variedC],
     [tight, tightC],
   ] as const) {
-    const selfSim =
-      refs.reduce((sum, r) => sum + cosineSim(centreVector(r, zero), built.centroid), 0) / refs.length
-    assert.ok(
-      Math.abs(selfSim - built.scale) < 1e-5,
-      `scale must equal the mean own-reference similarity (${selfSim} vs ${built.scale})`,
-    )
+    const selfSim = refs.reduce((sum, r) => sum + cosineSim(centreVector(r, zero), built.centroid), 0) / refs.length
+    assert.ok(Math.abs(selfSim - built.scale) < 1e-5, `scale must equal the mean own-reference similarity (${selfSim} vs ${built.scale})`)
   }
   assert.ok(
     tightC.scale > variedC.scale + 0.3,
@@ -283,17 +292,18 @@ console.log('castScoring.check.ts OK')
     { name: 'tight', centroid: tightC.centroid, scale: tightC.scale },
   ]
 
-  const raw = matchCentred(query, entries.map((e) => ({ name: e.name, centroid: e.centroid })), MIN_GAP)
+  const raw = matchCentred(
+    query,
+    entries.map((e) => ({ name: e.name, centroid: e.centroid })),
+    MIN_GAP,
+  )
   assert.equal(raw.best, 'tight', 'uncalibrated, the WRONG member outranks the one the face belongs to')
   assert.equal(raw.name, null, 'and nothing is confident enough to name — the abstention that was reported')
 
   const calibrated = matchCentred(query, entries, MIN_GAP)
   assert.equal(calibrated.best, 'varied', 'calibrated, the member the face actually belongs to ranks first')
   assert.equal(calibrated.name, 'varied', 'and wins by enough to be named')
-  assert.ok(
-    calibrated.gap > raw.gap,
-    'calibration widens the decision margin rather than just shifting every score',
-  )
+  assert.ok(calibrated.gap > raw.gap, 'calibration widens the decision margin rather than just shifting every score')
 }
 
 // --- leaningRefs: auditing an already-enrolled gallery ---------------------
@@ -350,8 +360,14 @@ console.log('castScoring.check.ts OK')
   // A member with one reference has nothing to be compared against and is
   // skipped rather than guessed at.
   assert.equal(
-    leaningRefs([{ name: 'lonely', refs: [poison] }, { name: 'bob', refs: [near(5, 13)] }], (r) => r, zero)
-      .length,
+    leaningRefs(
+      [
+        { name: 'lonely', refs: [poison] },
+        { name: 'bob', refs: [near(5, 13)] },
+      ],
+      (r) => r,
+      zero,
+    ).length,
     0,
     'a single-reference member cannot be audited',
   )

@@ -323,12 +323,7 @@ export function RawImageBboxCanvas({
   }
 
   /** Shared by both FaceTagMenu branches — only name/description/mode differ. */
-  const assignFace = async (
-    name: string,
-    description: string | undefined,
-    assignMode: 'replace' | 'add',
-    message: string,
-  ) => {
+  const assignFace = async (name: string, description: string | undefined, assignMode: 'replace' | 'add', message: string) => {
     if (!activeFace) return
     setAssigning(true)
     try {
@@ -367,8 +362,7 @@ export function RawImageBboxCanvas({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
-      const typing =
-        el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+      const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
 
       if (e.key === 'Escape') {
         if (mode !== 'idle') switchMode('idle')
@@ -395,10 +389,19 @@ export function RawImageBboxCanvas({
 
       if (arrowNudge && selected !== null && mode === 'idle') {
         const step = e.shiftKey ? 10 : 1
-        if (e.key === 'ArrowLeft') { e.preventDefault(); nudgeSelected(-step, 0) }
-        else if (e.key === 'ArrowRight') { e.preventDefault(); nudgeSelected(step, 0) }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); nudgeSelected(0, -step) }
-        else if (e.key === 'ArrowDown') { e.preventDefault(); nudgeSelected(0, step) }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          nudgeSelected(-step, 0)
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          nudgeSelected(step, 0)
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault()
+          nudgeSelected(0, -step)
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault()
+          nudgeSelected(0, step)
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -411,13 +414,7 @@ export function RawImageBboxCanvas({
   const drawing = mode !== 'idle'
 
   return (
-    <div
-      className={cn(
-        'flex h-full overflow-hidden rounded-xl border bg-card',
-        side ? 'flex-row justify-center' : 'flex-col',
-        className,
-      )}
-    >
+    <div className={cn('flex h-full overflow-hidden rounded-xl border bg-card', side ? 'flex-row justify-center' : 'flex-col', className)}>
       <BboxToolbar
         side={side}
         mode={mode}
@@ -440,12 +437,7 @@ export function RawImageBboxCanvas({
       />
 
       {/* ── Image + overlay ─────────────────────────────────────── */}
-      <div
-        className={cn(
-          'custom-scrollbar relative overflow-auto bg-muted/10 p-2',
-          side ? 'w-1/2 min-w-88 shrink-0 border-x' : 'flex-1',
-        )}
-      >
+      <div className={cn('custom-scrollbar relative overflow-auto bg-muted/10 p-2', side ? 'w-1/2 min-w-88 shrink-0 border-x' : 'flex-1')}>
         <div
           className="relative w-full select-none"
           style={{
@@ -547,12 +539,8 @@ export function RawImageBboxCanvas({
           natSize={natSize}
           characters={characters}
           busy={assigning}
-          onPickExisting={(character) =>
-            assignFace(character.name, undefined, 'add', `Added a reference to “${character.name}”`)
-          }
-          onCreateNew={(name, description) =>
-            assignFace(name, description || undefined, 'replace', `Saved character “${name}”`)
-          }
+          onPickExisting={(character) => assignFace(character.name, undefined, 'add', `Added a reference to “${character.name}”`)}
+          onCreateNew={(name, description) => assignFace(name, description || undefined, 'replace', `Saved character “${name}”`)}
           onUnassign={unassignFace}
           onClose={closeFaceMenu}
           subtitle={
@@ -568,12 +556,9 @@ export function RawImageBboxCanvas({
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              Delete panel {selectedPanel?.panelIndex}?
-            </AlertDialogTitle>
+            <AlertDialogTitle>Delete panel {selectedPanel?.panelIndex}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Remaining panels are renumbered, and every vision/narration/audio result for this
-              panel is removed. This can&apos;t be undone.
+              Remaining panels are renumbered, and every vision/narration/audio result for this panel is removed. This can&apos;t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

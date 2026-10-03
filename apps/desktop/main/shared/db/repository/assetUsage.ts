@@ -1,15 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDb } from '../connection'
-import {
-  artifacts,
-  audioLayers,
-  castMemberRefs,
-  castMembers,
-  chapterRanges,
-  chapters,
-  musicTracks,
-  series,
-} from '../schema'
+import { artifacts, audioLayers, castMemberRefs, castMembers, chapterRanges, chapters, musicTracks, series } from '../schema'
 
 /**
  * Who points at an asset, and from where.
@@ -28,6 +19,7 @@ export type AssetRole =
   | 'chapter-video'
   | 'chapter-raw-image'
   | 'series-thumbnail'
+  | 'series-cover'
   | 'series-end-credits'
   | 'range-video'
   | 'range-thumbnail'
@@ -72,10 +64,11 @@ export function listAssetUsage(): Map<string, AssetUse[]> {
   }
 
   for (const row of db
-    .select({ slug: series.slug, thumb: series.thumbnailAssetId, outro: series.endCreditsAssetId })
+    .select({ slug: series.slug, thumb: series.thumbnailAssetId, cover: series.coverAssetId, outro: series.endCreditsAssetId })
     .from(series)
     .all()) {
     push(uses, row.thumb, { role: 'series-thumbnail', label: 'Series thumbnail', seriesSlug: row.slug })
+    push(uses, row.cover, { role: 'series-cover', label: 'Source cover', seriesSlug: row.slug })
     push(uses, row.outro, { role: 'series-end-credits', label: 'End credits', seriesSlug: row.slug })
   }
 
@@ -136,10 +129,7 @@ export function listAssetUsage(): Map<string, AssetUse[]> {
   // recorded only when nothing else already claims the asset. That keeps this
   // model's reference set identical to the sweep's, which is the invariant
   // that matters.
-  for (const row of db
-    .select({ asset: artifacts.assetId, role: artifacts.role, entityId: artifacts.entityId })
-    .from(artifacts)
-    .all()) {
+  for (const row of db.select({ asset: artifacts.assetId, role: artifacts.role, entityId: artifacts.entityId }).from(artifacts).all()) {
     if (uses.has(row.asset)) continue
     const label = row.role === 'full_recap' ? 'Full recap' : `${row.role.replace(/_/g, ' ')} record`
     push(uses, row.asset, { role: 'artifact', label, seriesSlug: row.entityId })

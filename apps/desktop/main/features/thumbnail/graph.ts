@@ -55,9 +55,7 @@ export interface Candidate {
 }
 
 /** Structurally `ContentPart` from shared/llm — restated so this file imports nothing from main. */
-export type WriterContentPart =
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string } }
+export type WriterContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
 
 export interface ThumbnailPicker {
   readonly model?: string
@@ -89,11 +87,7 @@ export interface ThumbnailDeps {
   /** Everything buildDigest needs for these chapters. */
   loadDigestInput(chapters: SpanChapter[]): DigestInput
   /** Crops + encodes the panels the pick named (or a fallback). Must clean up its own files. */
-  loadRefImages(
-    panelRefs: string[],
-    chapters: SpanChapter[],
-    limit: number,
-  ): Promise<{ panelIds: number[]; dataUrls: string[] }>
+  loadRefImages(panelRefs: string[], chapters: SpanChapter[], limit: number): Promise<{ panelIds: number[]; dataUrls: string[] }>
   renderImage(prompt: string, references: string[] | undefined): Promise<Buffer>
   /** Named in the render step's note, so a 2-minute wait says who it is waiting on. */
   imageModel?: string
@@ -151,12 +145,7 @@ function checkAborted(deps: ThumbnailDeps): void {
 const chapterList = (chapters: SpanChapter[]) => chapters.map((c) => c.chapterNumber).join(',')
 
 /** One line of what a step found: to main.log AND to whoever is watching. */
-function note(
-  deps: ThumbnailDeps,
-  step: ThumbnailStep,
-  text: string,
-  opts: { warn?: boolean; headline?: boolean } = {},
-): void {
+function note(deps: ThumbnailDeps, step: ThumbnailStep, text: string, opts: { warn?: boolean; headline?: boolean } = {}): void {
   deps.logger[opts.warn ? 'warn' : 'info'](`[thumbnail] ${text}`)
   deps.onProgress?.({ step, kind: 'note', text, headline: opts.headline })
 }
@@ -184,12 +173,10 @@ function scopeNode(state: State, deps: ThumbnailDeps, opts: ThumbnailGraphOption
     .map((s) => ({ chapter: byNumber.get(s.chapterNumber)!, summary: s.text }))
 
   if (candidates.length === 0) {
-    note(
-      deps,
-      'scope',
-      `${chapters.length} chapters and none has a story summary — sampling ${opts.detailChapters} evenly`,
-      { warn: true, headline: true },
-    )
+    note(deps, 'scope', `${chapters.length} chapters and none has a story summary — sampling ${opts.detailChapters} evenly`, {
+      warn: true,
+      headline: true,
+    })
     return {
       candidates: spread(chapters, opts.detailChapters).map((chapter) => ({ chapter, summary: '' })),
       round: 0,
@@ -277,8 +264,7 @@ function digestNode(state: State, deps: ThumbnailDeps): Update {
   const input = deps.loadDigestInput(span)
   if (input.panels.length === 0) {
     throw new Error(
-      `Chapters ${chapterList(span)} have no narration or vision results yet — ` +
-        'run the pipeline through narration first.',
+      `Chapters ${chapterList(span)} have no narration or vision results yet — ` + 'run the pipeline through narration first.',
     )
   }
   note(deps, 'digest', `Read ${plural(input.panels.length, 'panel')} across ${plural(span.length, 'chapter')}`, {
@@ -403,13 +389,34 @@ export interface ThumbnailGraphResult {
 
 export function createThumbnailGraph(deps: ThumbnailDeps, opts: ThumbnailGraphOptions) {
   const graph = new StateGraph(ThumbnailState)
-    .addNode('scope', reported(deps, 'scope', (s) => scopeNode(s, deps, opts)))
-    .addNode('shortlist', reported(deps, 'shortlist', (s) => shortlistNode(s, deps, opts)))
-    .addNode('digest', reported(deps, 'digest', (s) => digestNode(s, deps)))
-    .addNode('pickHook', reported(deps, 'pickHook', (s) => pickHookNode(s, deps)))
-    .addNode('gatherRefs', reported(deps, 'gatherRefs', (s) => gatherRefsNode(s, deps, opts)))
-    .addNode('writePrompt', reported(deps, 'writePrompt', (s) => writePromptNode(s, deps)))
-    .addNode('render', reported(deps, 'render', (s) => renderNode(s, deps, opts)))
+    .addNode(
+      'scope',
+      reported(deps, 'scope', (s) => scopeNode(s, deps, opts)),
+    )
+    .addNode(
+      'shortlist',
+      reported(deps, 'shortlist', (s) => shortlistNode(s, deps, opts)),
+    )
+    .addNode(
+      'digest',
+      reported(deps, 'digest', (s) => digestNode(s, deps)),
+    )
+    .addNode(
+      'pickHook',
+      reported(deps, 'pickHook', (s) => pickHookNode(s, deps)),
+    )
+    .addNode(
+      'gatherRefs',
+      reported(deps, 'gatherRefs', (s) => gatherRefsNode(s, deps, opts)),
+    )
+    .addNode(
+      'writePrompt',
+      reported(deps, 'writePrompt', (s) => writePromptNode(s, deps)),
+    )
+    .addNode(
+      'render',
+      reported(deps, 'render', (s) => renderNode(s, deps, opts)),
+    )
     .addEdge(START, 'scope')
     .addConditionalEdges('scope', (s) => routeCandidates(s.candidates, opts.detailChapters), ['shortlist', 'digest'])
     .addConditionalEdges('shortlist', (s) => routeCandidates(s.candidates, opts.detailChapters), ['shortlist', 'digest'])

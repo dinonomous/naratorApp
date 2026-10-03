@@ -98,7 +98,10 @@ if (narration.length === 0) die(`Chapter ${chapterId} has no narration rows yet.
 // rows in place, so a chapter-wide window stretches back over every earlier run
 // and attributes their calls (and their model name) to this one.
 const windowOf = (rows) => {
-  const st = rows.map((r) => r.created_at).filter(Boolean).sort()
+  const st = rows
+    .map((r) => r.created_at)
+    .filter(Boolean)
+    .sort()
   return st.length ? { lo: st[0], hi: st[st.length - 1] } : null
 }
 const narrationWindow = windowOf(narration)
@@ -106,10 +109,7 @@ const visionWindow = windowOf(vision)
 
 const TZ_MIN = -new Date().getTimezoneOffset() // e.g. +330 for UTC+5:30
 const utcToLocal = (utc, padMinutes) =>
-  new Date(new Date(utc.replace(' ', 'T') + 'Z').getTime() + (TZ_MIN + padMinutes) * 60000)
-    .toISOString()
-    .slice(0, 19)
-    .replace('T', ' ')
+  new Date(new Date(utc.replace(' ', 'T') + 'Z').getTime() + (TZ_MIN + padMinutes) * 60000).toISOString().slice(0, 19).replace('T', ' ')
 // A stage's calls precede the rows they produce, and one batch can take minutes
 // on a slow provider, so pad generously on the low side.
 const localWindow = (w) => (w ? { lo: utcToLocal(w.lo, -40), hi: utcToLocal(w.hi, 10) } : null)
@@ -161,7 +161,10 @@ const lastBurst = (rows) => {
 
 const byLabel = (label) => {
   const rows = lastBurst(usage.filter((u) => u.label === label))
-  const lat = rows.filter((r) => r.ok).map((r) => r.ms).sort((a, b) => a - b)
+  const lat = rows
+    .filter((r) => r.ok)
+    .map((r) => r.ms)
+    .sort((a, b) => a - b)
   return {
     calls: rows.length,
     failures: rows.filter((r) => !r.ok).length,
@@ -203,9 +206,17 @@ const rules = {
   clicheLines: narrated.filter((r) => CLICHE.test(r.text)).length,
   emotions: countBy(narration.map((r) => r.emotion)),
   castRegistered: characters.length,
-  descriptiveCastNames: characters.filter(
-    (c) => !chapterText.includes(c.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()),
-  ).map((c) => c.name).length,
+  descriptiveCastNames: characters
+    .filter(
+      (c) =>
+        !chapterText.includes(
+          c.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, ' ')
+            .trim(),
+        ),
+    )
+    .map((c) => c.name).length,
 }
 
 const snapshot = {
@@ -237,7 +248,10 @@ const snapshot = {
   })),
   visionSpeakers: countBy(
     vision.flatMap((r) =>
-      (r.character_dialogue || '').split('\n').map((l) => /^\s*([^:]{1,45}):/.exec(l)?.[1]?.trim()).filter(Boolean),
+      (r.character_dialogue || '')
+        .split('\n')
+        .map((l) => /^\s*([^:]{1,45}):/.exec(l)?.[1]?.trim())
+        .filter(Boolean),
     ),
   ),
 }
@@ -254,9 +268,15 @@ console.log(`  cost  narration : ${fmtCost(snapshot.cost.narration)}`)
 console.log(`        vision    : ${fmtCost(snapshot.cost.vision)}`)
 console.log(`        castEnroll: ${fmtCost(snapshot.cost.castEnroll)}`)
 console.log(`  rhythm          : mean ${rhythm.mean}, median ${rhythm.median}, ${rhythm.under6} under 6w, ${rhythm.under10} under 10w`)
-console.log(`  rules           : intensity ${rules.intensityMin}..${rules.intensityMax} (${rules.intensityOutOfRange} out of range), skip ${rules.skipPct}%, ${rules.suspiciousSkips} skipped-with-dialogue, ${rules.clicheLines} cliche`)
+console.log(
+  `  rules           : intensity ${rules.intensityMin}..${rules.intensityMax} (${rules.intensityOutOfRange} out of range), skip ${rules.skipPct}%, ${rules.suspiciousSkips} skipped-with-dialogue, ${rules.clicheLines} cliche`,
+)
 console.log(`  cast            : ${rules.castRegistered} registered, ${rules.descriptiveCastNames} look like descriptions`)
-console.log(`  emotions        : ${Object.entries(rules.emotions).map(([k, v]) => `${k}:${v}`).join(' ')}`)
+console.log(
+  `  emotions        : ${Object.entries(rules.emotions)
+    .map(([k, v]) => `${k}:${v}`)
+    .join(' ')}`,
+)
 console.log(`\nwrote ${out}`)
 
 // ── helpers ─────────────────────────────────────────────────────────────────

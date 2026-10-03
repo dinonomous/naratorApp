@@ -8,7 +8,7 @@ import { useCallback, useState } from 'react'
 export function usePending<K>() {
   const [pending, setPending] = useState<ReadonlySet<K>>(() => new Set())
 
-  const track = useCallback(async <T,>(key: K, work: () => Promise<T>): Promise<T> => {
+  const track = useCallback(async <T>(key: K, work: () => Promise<T>): Promise<T> => {
     setPending((prev) => new Set(prev).add(key))
     try {
       return await work()

@@ -1,11 +1,11 @@
 // Step 2: a pulled, never-chunked chapter -> Detect panels, live. The detection wait is cut
 // down (the UI is frozen during it anyway); then a scan line sweeps the strip and each REAL
 // detected box pops in as the line passes it. The reveal is recording-only CSS, the app is untouched.
-import { session, sleep } from "./rec.mjs";
-const OUT = process.env.REC_OUT;
-const [slug, n] = [process.env.SLUG ?? "the-mafia-nanny-legacy", process.env.CH ?? "43"];
-const runs = `window.trpc.pipeline.activeRuns.query().then(r => r.length)`;
-const SWEEP_MS = 5200;
+import { session, sleep } from './rec.mjs'
+const OUT = process.env.REC_OUT
+const [slug, n] = [process.env.SLUG ?? 'the-mafia-nanny-legacy', process.env.CH ?? '43']
+const runs = `window.trpc.pipeline.activeRuns.query().then(r => r.length)`
+const SWEEP_MS = 5200
 
 // the strip's scroll container, its content shrunk so several panels fit, boxes hidden until revealed
 const STAGE = `(() => {
@@ -30,7 +30,7 @@ const STAGE = `(() => {
   }
   wrap.classList.add('__hideBoxes');
   return [sc.scrollHeight, sc.clientHeight];
-})()`;
+})()`
 
 // sweep: scroll the strip and move the scan line down it, revealing boxes the line has passed
 const SWEEP = `new Promise((done) => {
@@ -49,21 +49,26 @@ const SWEEP = `new Promise((done) => {
     for (const b of boxes) if (!b.classList.contains('__on') && b.offsetTop + 30 < y) b.classList.add('__on');
     if (u < 1) requestAnimationFrame(tick); else { line.style.transition = 'opacity .5s'; line.style.opacity = 0; done(boxes.length); }
   })(t0);
-})`;
+})`
 
-const r = await session();
-await r.go(`/library/chapter?slug=${slug}&chapter=${n}&stage=chunk`, 3000);
-await r.c.evaluate(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Canvas')?.click()`);
-await sleep(1200);
-await r.waitFor(`document.querySelectorAll('.absolute.transition-colors').length > 3`); await sleep(1500);
-console.log("strip", await r.c.evaluate(STAGE));
-await r.c.evaluate(`__sc.scrollTop = 0`);
-await r.start(OUT + "/frames2r");
-await sleep(600);
-const col = JSON.parse(await r.c.evaluate(`JSON.stringify((() => { const b = __sc.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } })())`));
-await r.zoom(1.35, col.x + 120, col.y);
-console.log("boxes", await r.c.evaluate(SWEEP));
-await sleep(800);
-console.log(await r.stop(OUT + "/rehearsal-sweep.mp4"));
-await r.c.evaluate(`__wrap.style.width = ''; __wrap.classList.remove('__hideBoxes'); document.getElementById('__scan')?.remove()`);
-await r.done();
+const r = await session()
+await r.go(`/library/chapter?slug=${slug}&chapter=${n}&stage=chunk`, 3000)
+await r.c.evaluate(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Canvas')?.click()`)
+await sleep(1200)
+await r.waitFor(`document.querySelectorAll('.absolute.transition-colors').length > 3`)
+await sleep(1500)
+console.log('strip', await r.c.evaluate(STAGE))
+await r.c.evaluate(`__sc.scrollTop = 0`)
+await r.start(OUT + '/frames2r')
+await sleep(600)
+const col = JSON.parse(
+  await r.c.evaluate(
+    `JSON.stringify((() => { const b = __sc.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } })())`,
+  ),
+)
+await r.zoom(1.35, col.x + 120, col.y)
+console.log('boxes', await r.c.evaluate(SWEEP))
+await sleep(800)
+console.log(await r.stop(OUT + '/rehearsal-sweep.mp4'))
+await r.c.evaluate(`__wrap.style.width = ''; __wrap.classList.remove('__hideBoxes'); document.getElementById('__scan')?.remove()`)
+await r.done()

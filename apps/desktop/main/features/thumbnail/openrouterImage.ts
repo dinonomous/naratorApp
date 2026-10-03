@@ -142,10 +142,7 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
       log.info(`[thumbnail] ${model} returned an image${cost != null ? ` (cost $${cost.toFixed(4)})` : ''}`)
       book({ ok: true, costUsd: cost })
 
-      return await sharp(Buffer.from(b64, 'base64'))
-        .resize(width, height, { fit: 'cover' })
-        .png()
-        .toBuffer()
+      return await sharp(Buffer.from(b64, 'base64')).resize(width, height, { fit: 'cover' }).png().toBuffer()
     } catch (err) {
       opts.signal?.throwIfAborted()
       lastError = err

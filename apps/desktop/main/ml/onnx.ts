@@ -21,8 +21,6 @@ import { app } from 'electron'
  * plain `worker_threads` Worker isn't one of Electron's instrumented contexts.
  */
 export function modelPath(name: string): string {
-  const root = app.isPackaged
-    ? path.join(process.resourcesPath, 'models')
-    : path.join(__dirname, '..', 'resources', 'models')
+  const root = app.isPackaged ? path.join(process.resourcesPath, 'models') : path.join(__dirname, '..', 'resources', 'models')
   return path.join(root, name)
 }

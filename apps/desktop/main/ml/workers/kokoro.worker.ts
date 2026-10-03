@@ -28,7 +28,11 @@ import vocab from '../kokoroVocab.json'
 // Kokoro is always plain (never encrypted — see the plan's model registry), so
 // this stays path-based: no decrypt, just the {model, voices} shape the other
 // two workers now share.
-const { model, voices: voicesSource, tuning } = workerData as {
+const {
+  model,
+  voices: voicesSource,
+  tuning,
+} = workerData as {
   model: ModelSource
   voices: ModelSource
   tuning: SessionTuning
@@ -85,10 +89,11 @@ async function phonemizeKeepingPunctuation(text: string, lang = 'en-us'): Promis
   }
   if (last < text.length) parts.push({ punct: false, text: text.slice(last) })
 
-  const phonemized = await Promise.all(
-    parts.map(async (p) => (p.punct ? p.text : (await rawPhonemize(p.text, lang)).join(' '))),
-  )
-  return [...phonemized.join('')].filter((c) => VOCAB_CHARS.has(c)).join('').trim()
+  const phonemized = await Promise.all(parts.map(async (p) => (p.punct ? p.text : (await rawPhonemize(p.text, lang)).join(' '))))
+  return [...phonemized.join('')]
+    .filter((c) => VOCAB_CHARS.has(c))
+    .join('')
+    .trim()
 }
 
 function tokenize(phonemes: string): number[] {
@@ -122,13 +127,7 @@ function splitIntoSentences(text: string): string[] {
 }
 
 /** `(1-w)*v1 + w*v2, w = clamp(tension,0,1) ** power`. */
-function blendedStyleSlice(
-  v1: NpyArray,
-  v2: NpyArray,
-  tension: number,
-  power: number,
-  tokenCount: number,
-): Float32Array {
+function blendedStyleSlice(v1: NpyArray, v2: NpyArray, tension: number, power: number, tokenCount: number): Float32Array {
   const t = Math.max(0, Math.min(1, tension))
   const w = Math.pow(t, power <= 0 ? 1.0 : power)
   const offset = tokenCount * 256

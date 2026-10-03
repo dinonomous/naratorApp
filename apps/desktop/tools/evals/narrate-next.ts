@@ -26,4 +26,6 @@ for (let i = 1; i < k; i++) {
   spoken.push(fs.readFileSync(file, 'utf8').trim())
 }
 process.stdout.write(fillContinuity(batch.prompt, spoken))
-process.stderr.write(`\n[batch ${k}/${chapter.batches.length}: ${batch.panelIds.length} panels, panel ids ${batch.panelIds[0]}-${batch.panelIds.at(-1)}, about ${batch.wordBudget} words]\n`)
+process.stderr.write(
+  `\n[batch ${k}/${chapter.batches.length}: ${batch.panelIds.length} panels, panel ids ${batch.panelIds[0]}-${batch.panelIds.at(-1)}, about ${batch.wordBudget} words]\n`,
+)

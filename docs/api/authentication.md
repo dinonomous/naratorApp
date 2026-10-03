@@ -1,16 +1,16 @@
 # Authentication
 
-This document covers how users and the desktop app prove who they are: the Better Auth setup in `apps/api/src/auth.ts`, the desktop OAuth 2.1 + PKCE loopback flow, JWT access tokens, refresh rotation, the web cookie session, and what a ban does.
+This document covers how users and the desktop app prove who they are: the Better Auth setup in `apps/api/src/services/auth.ts`, the desktop OAuth 2.1 + PKCE loopback flow, JWT access tokens, refresh rotation, the web cookie session, and what a ban does.
 
 ## Key files
 
 | Path | Role |
 |---|---|
-| `apps/api/src/auth.ts` | `createAuth(env)`: every Better Auth option and plugin |
+| `apps/api/src/services/auth.ts` | `createAuth(env)`: every Better Auth option and plugin |
 | `apps/api/scripts/seed-client.ts` | Registers the `narator-desktop` OAuth client and the resource row |
-| `apps/api/src/middleware.ts` | Verifies the JWTs this file issues (JWKS cache, issuer/audience checks) |
+| `apps/api/src/middlewares/auth.ts` | Verifies the JWTs this file issues (JWKS cache, issuer/audience checks) |
 | `apps/api/src/db/schema.ts` | `oauth_*`, `jwks`, `session`, `account`, `verification`, `rate_limit` tables |
-| `apps/api/test/oauth-flow.test.ts` | End-to-end proof of the flow below, including replay and ban |
+| `apps/api/tests/oauth-flow.test.ts` | End-to-end proof of the flow below, including replay and ban |
 | `apps/api/README.md` | The contract summary ("Facts the other apps depend on") |
 
 ## Better Auth configuration (`createAuth`)
@@ -131,7 +131,7 @@ Effect for the desktop: a client that loses the response to a rotation and retri
 
 - Sign-in happens on the web app through the Better Auth client: Google, or email OTP (with Turnstile). The result is a `better-auth.session_token` cookie (signed with `BETTER_AUTH_SECRET`) set by the API host.
 - `requireUser` falls back to `auth.api.getSession({ headers })` when there is no `Authorization: Bearer` header. `via` is then `"cookie"`.
-- Cookie-authenticated **writes** on `/v1` must pass the Origin check in `apps/api/src/index.ts` (see [architecture.md](architecture.md#why-a-manual-origin-check)). CORS allows only `WEB_ORIGIN`, with credentials.
+- Cookie-authenticated **writes** on `/v1` must pass the Origin check (`requireSameOrigin` in `apps/api/src/middlewares/origin.ts`, mounted in `index.ts`) (see [architecture.md](architecture.md#why-a-manual-origin-check)). CORS allows only `WEB_ORIGIN`, with credentials.
 - Cookie sessions can use `/v1/me`, `/v1/devices`, `/v1/beta/*`, `/v1/admin/beta*`. They are refused (`403 bearer_required`) on `/v1/models*`, and skip `requireDevice`.
 - `POST /v1/me/sign-out-everywhere` deletes every `session` row plus every OAuth refresh and access token for the user.
 

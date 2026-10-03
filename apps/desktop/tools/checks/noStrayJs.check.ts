@@ -44,9 +44,7 @@ assert.deepEqual(stray, [], `compiled .js under main/ shadows its .ts source:\n 
 
 // `@/` resolves in apps/desktop/tsconfig.json (so the shadcn CLI, run from apps/desktop, can
 // place renderer files) — which means nothing stops main/ importing renderer code but this.
-const rendererImports = findFiles(mainDir, (n) => /\.tsx?$/.test(n)).filter((p) =>
-  /from\s+['"]@\//.test(fs.readFileSync(p, 'utf8')),
-)
+const rendererImports = findFiles(mainDir, (n) => /\.tsx?$/.test(n)).filter((p) => /from\s+['"]@\//.test(fs.readFileSync(p, 'utf8')))
 assert.deepEqual(
   rendererImports.map((p) => path.relative(mainDir, p)),
   [],

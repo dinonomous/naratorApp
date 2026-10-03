@@ -22,7 +22,10 @@ export function replaceForPanel(panelId: number, faces: Omit<NewPanelFace, 'pane
   const db = getDb()
   db.transaction((tx) => {
     tx.delete(panelFaces).where(eq(panelFaces.panelId, panelId)).run()
-    if (faces.length > 0) tx.insert(panelFaces).values(faces.map((f) => ({ ...f, panelId }))).run()
+    if (faces.length > 0)
+      tx.insert(panelFaces)
+        .values(faces.map((f) => ({ ...f, panelId })))
+        .run()
   })
 }
 
@@ -133,9 +136,7 @@ export function renameAcrossSeries(seriesSlug: string, from: string, to: string 
  * vote for "nobody". One statement for the whole series; a long series is a few
  * thousand rows of 2KB vectors.
  */
-export function listPoolFaces(
-  seriesSlug: string,
-): { id: number; name: string | null; ignored: boolean; embedding: Buffer }[] {
+export function listPoolFaces(seriesSlug: string): { id: number; name: string | null; ignored: boolean; embedding: Buffer }[] {
   return getDb()
     .select({
       id: panelFaces.id,

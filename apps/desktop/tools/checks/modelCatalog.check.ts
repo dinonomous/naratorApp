@@ -51,14 +51,20 @@ const gemini = parseGeminiModels({
   ],
   nextPageToken: 'abc',
 })
-assert.deepEqual(gemini.models.map((m) => m.id), ['gemini-3.5-flash'])
+assert.deepEqual(
+  gemini.models.map((m) => m.id),
+  ['gemini-3.5-flash'],
+)
 assert.equal(gemini.models[0].inputImage && gemini.models[0].structured, true)
 assert.equal(gemini.nextPageToken, 'abc')
 assert.equal(parseGeminiModels({ models: [] }).nextPageToken, undefined, 'an empty token ends paging')
 
 // Sarvam: OpenAI list shape, text-only.
 const sarvam = parseSarvamModels({ object: 'list', data: [{ id: 'sarvam-105b', object: 'model' }, {}] })
-assert.deepEqual(sarvam.map((m) => m.id), ['sarvam-105b'])
+assert.deepEqual(
+  sarvam.map((m) => m.id),
+  ['sarvam-105b'],
+)
 assert.equal(sarvam[0].inputImage, false)
 
 // Fit: what the Settings row warns about.

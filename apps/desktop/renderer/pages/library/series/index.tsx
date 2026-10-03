@@ -48,11 +48,7 @@ function Overview({ slug }: { slug: string }) {
       <div className="space-y-6">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Chapters" value={chapters.length} hint={`${withImage.length} pulled`} />
-          <Stat
-            label="Done"
-            value={done.length}
-            hint={<ProgressBar value={done.length} total={chapters.length || 1} className="mt-1" />}
-          />
+          <Stat label="Done" value={done.length} hint={<ProgressBar value={done.length} total={chapters.length || 1} className="mt-1" />} />
           <Stat label="Rendered videos" value={rendered.length} />
           <Stat label="Cast" value={characters.length} />
         </div>
@@ -115,9 +111,7 @@ function Overview({ slug }: { slug: string }) {
                       <span className="title-serif text-[16px]">Chapter {c.chapterNumber}</span>
                       <ChapterStateBadge state={state} />
                     </div>
-                    <p className="line-clamp-3 text-[12px] leading-relaxed text-muted-foreground">
-                      {c.summary || 'No summary yet.'}
-                    </p>
+                    <p className="line-clamp-3 text-[12px] leading-relaxed text-muted-foreground">{c.summary || 'No summary yet.'}</p>
                   </Link>
                 )
               })}

@@ -12,7 +12,7 @@ This document lists every route the Worker answers: `/health`, every `/v1/*` rou
 | `apps/api/src/routes/events.ts` | `/v1/events` |
 | `apps/api/src/routes/beta.ts` | `/v1/beta/applications`, `/v1/admin/beta*` |
 | `apps/api/src/routes/models.ts` | `/v1/models`, `/v1/models/:name/:version/blob` |
-| `apps/api/src/middleware.ts` | Auth, device and rate-limit errors shared by all of the above |
+| `apps/api/src/middlewares/` | Auth, device, origin and rate-limit errors shared by all of the above |
 
 ## Conventions
 
@@ -175,5 +175,5 @@ Code is authoritative. Differences found while writing these docs:
 | `docs/LICENSING.md` 6.4 | `model_versions` "NOT BUILT"; audit kinds include `login` | Table and delivery are built (migration `0003`); no code writes a `login` audit row |
 | `apps/api/README.md` blob bullet | 404 "if the row or its `r2Key` is missing" | Also 404 when the row is inactive or the R2 object is missing |
 | `apps/api/README.md` beta status | `"pending" \| "invited" \| "declined"` | Nothing ever sets `declined`; only `pending` and `invited` occur |
-| `apps/api/test/oauth-flow.test.ts` header | refers to "The 6 mandatory checks" in the README | That section no longer exists in `apps/api/README.md` |
+| `apps/api/tests/oauth-flow.test.ts` header | refers to "The 6 mandatory checks" in the README | That section no longer exists in `apps/api/README.md` |
 | `POST /v1/events` | (no doc) | `inserted` reports the request size, not rows newly inserted |

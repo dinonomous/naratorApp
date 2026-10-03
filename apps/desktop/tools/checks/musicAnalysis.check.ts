@@ -93,7 +93,9 @@ size=N/A time=00:00:25.10 bitrate=N/A speed=47.6x elapsed=0:00:00.52    `
 
 // ── A file that starts on sound has no lead-in ─────────────────────────────
 {
-  const noSilence = SAMPLE.split('\n').filter((line) => !line.includes('silence_')).join('\n')
+  const noSilence = SAMPLE.split('\n')
+    .filter((line) => !line.includes('silence_'))
+    .join('\n')
   const m = parseMusicAnalysis(noSilence, 25)
   assert.equal(m.leadInSeconds, 0)
   assert.equal(m.tailSeconds, 0)
@@ -101,10 +103,7 @@ size=N/A time=00:00:25.10 bitrate=N/A speed=47.6x elapsed=0:00:00.52    `
 
 // A silence that only appears mid-file is neither a lead-in nor a tail.
 {
-  const middle = [
-    '[silencedetect @ 0x0] silence_start: 10',
-    '[silencedetect @ 0x0] silence_end: 12 | silence_duration: 2',
-  ].join('\n')
+  const middle = ['[silencedetect @ 0x0] silence_start: 10', '[silencedetect @ 0x0] silence_end: 12 | silence_duration: 2'].join('\n')
   const m = parseMusicAnalysis(middle, 25)
   assert.equal(m.leadInSeconds, 0, 'a gap in the middle is not a lead-in')
   assert.equal(m.tailSeconds, 0)
@@ -120,10 +119,7 @@ size=N/A time=00:00:25.10 bitrate=N/A speed=47.6x elapsed=0:00:00.52    `
 // that is the honest reading, and the planner is what refuses to loop the half
 // second of music left (see musicPlan's minRegionSeconds).
 {
-  const m = parseMusicAnalysis(
-    ['silence_start: 0', 'silence_end: 29.5 | silence_duration: 29.5'].join('\n'),
-    30,
-  )
+  const m = parseMusicAnalysis(['silence_start: 0', 'silence_end: 29.5 | silence_duration: 29.5'].join('\n'), 30)
   assert.equal(m.leadInSeconds, 29.5)
   assert.equal(m.tailSeconds, 0)
 }
@@ -131,10 +127,7 @@ size=N/A time=00:00:25.10 bitrate=N/A speed=47.6x elapsed=0:00:00.52    `
 // A file that is silent END TO END is the degenerate case: reporting a lead-in
 // as long as the file would leave every consumer a zero-or-negative region.
 {
-  const m = parseMusicAnalysis(
-    ['silence_start: 0', 'silence_end: 30 | silence_duration: 30'].join('\n'),
-    30,
-  )
+  const m = parseMusicAnalysis(['silence_start: 0', 'silence_end: 30 | silence_duration: 30'].join('\n'), 30)
   assert.equal(m.leadInSeconds, 0)
   assert.equal(m.tailSeconds, 0)
 }

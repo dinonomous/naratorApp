@@ -23,12 +23,11 @@ export default defineConfig({
       // stdout/stderr tee'd to a log file (gitignored) so the OTP — printed
       // by sendVerificationOTP because RESEND_API_KEY is unset in .dev.vars
       // — can be read back by the test. No test-only endpoint for this.
-      command:
-        "pnpm db:migrate:local && pnpm seed:client && pnpm exec wrangler dev 2>&1 | tee .wrangler-e2e.log",
+      command: "pnpm db:migrate:local && pnpm seed:client && pnpm exec wrangler dev 2>&1 | tee .wrangler-e2e.log",
       cwd: "../api",
       url: "http://localhost:8787/health",
       reuseExistingServer: !process.env.CI,
-      timeout: 180_000,
+      timeout: 60_000,
     },
     {
       command: "pnpm dev",

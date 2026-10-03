@@ -81,7 +81,6 @@ export function rescaleIntensity(raw: number): number {
   return n <= 10 ? n / 10 : 1
 }
 
-
 /**
  * Forces tag's ranges to be disjoint and in panel order.
  *
@@ -96,9 +95,7 @@ export function rescaleIntensity(raw: number): number {
  * (`to` below `from`, or the model's own 0/0 "cut this panel") drops out
  * entirely, same as an unassigned panel.
  */
-export function clampToDisjointRanges<T extends { panel_id: number; from?: number; to?: number }>(
-  chunks: T[],
-): T[] {
+export function clampToDisjointRanges<T extends { panel_id: number; from?: number; to?: number }>(chunks: T[]): T[] {
   let lastTo = 0
   const out: T[] = []
   for (const c of [...chunks].sort((a, b) => a.panel_id - b.panel_id)) {

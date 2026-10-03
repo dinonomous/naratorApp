@@ -246,10 +246,7 @@ export function EditorTimeline({
             {clips.map((clip) => (
               <ClipBox key={clip.panelId} clip={clip} pxPerSec={pxPerSec} playhead={playhead}>
                 {clip.imageUrl && (
-                  <div
-                    className="absolute inset-0 bg-cover bg-top opacity-45"
-                    style={{ backgroundImage: `url(${clip.imageUrl})` }}
-                  />
+                  <div className="absolute inset-0 bg-cover bg-top opacity-45" style={{ backgroundImage: `url(${clip.imageUrl})` }} />
                 )}
                 <span className="relative px-1.5 py-1 text-[11px] font-medium">#{clip.panelIndex}</span>
               </ClipBox>
@@ -267,11 +264,8 @@ export function EditorTimeline({
                     style={{ width: clip.pause * pxPerSec }}
                   />
                 )}
-                <span
-                  className="relative truncate px-1.5 py-1 text-[11px] text-success/90"
-                  style={{ marginLeft: clip.pause * pxPerSec }}
-                >
-                  {clip.audioUrl ? clip.narration ?? '' : 'not synthesized'}
+                <span className="relative truncate px-1.5 py-1 text-[11px] text-success/90" style={{ marginLeft: clip.pause * pxPerSec }}>
+                  {clip.audioUrl ? (clip.narration ?? '') : 'not synthesized'}
                 </span>
               </ClipBox>
             ))}
@@ -324,11 +318,7 @@ export function EditorTimeline({
                         'absolute inset-y-1 flex cursor-grab items-center gap-1 overflow-hidden rounded border px-1.5',
                         'active:cursor-grabbing',
                         bed ? 'bg-primary/15' : 'bg-info/15',
-                        selected
-                          ? 'border-primary ring-1 ring-primary/50'
-                          : bed
-                            ? 'border-primary/40'
-                            : 'border-info/40',
+                        selected ? 'border-primary ring-1 ring-primary/50' : bed ? 'border-primary/40' : 'border-info/40',
                       )}
                       style={{
                         left: start * pxPerSec,
@@ -339,29 +329,16 @@ export function EditorTimeline({
                         (bed ? ` · music for ${layer.musicEmotion}` : '')
                       }
                     >
-                      {bed ? (
-                        <Disc3 className="size-3 shrink-0 text-primary" />
-                      ) : (
-                        <Music className="size-3 shrink-0 text-info" />
-                      )}
-                      <span className={cn('truncate text-[11px]', bed ? 'text-primary' : 'text-info')}>
-                        {layer.label ?? 'sound'}
-                      </span>
-                      {bed && (
-                        <span className="shrink-0 text-[10px] uppercase tracking-wide text-primary/70">
-                          {layer.musicEmotion}
-                        </span>
-                      )}
+                      {bed ? <Disc3 className="size-3 shrink-0 text-primary" /> : <Music className="size-3 shrink-0 text-info" />}
+                      <span className={cn('truncate text-[11px]', bed ? 'text-primary' : 'text-info')}>{layer.label ?? 'sound'}</span>
+                      {bed && <span className="shrink-0 text-[10px] uppercase tracking-wide text-primary/70">{layer.musicEmotion}</span>}
                     </div>
                   )
                 })}
             </Track>
           ))}
 
-          <div
-            className="pointer-events-none absolute inset-y-0 z-10 w-px bg-primary"
-            style={{ left: playhead * pxPerSec }}
-          >
+          <div className="pointer-events-none absolute inset-y-0 z-10 w-px bg-primary" style={{ left: playhead * pxPerSec }}>
             <div className="-ml-1.5 size-3 rounded-b-sm bg-primary" />
           </div>
         </div>

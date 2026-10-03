@@ -214,7 +214,12 @@ export async function castIdStage(
     chapter.close()
   }
 
-  groupChapterFaces(ctx.seriesSlug, ctx.chapterId, ctx.chapterNumber, panels.map((p) => p.id))
+  groupChapterFaces(
+    ctx.seriesSlug,
+    ctx.chapterId,
+    ctx.chapterNumber,
+    panels.map((p) => p.id),
+  )
 
   console.log(
     `[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: ${faces} faces, ${named} named, ` +
@@ -233,12 +238,7 @@ export async function castIdStage(
  * Never throws: castId does not fail the pipeline, and grouping must not change
  * that. Exported so `characters.groups.regroup` re-runs it on cached vectors.
  */
-export function groupChapterFaces(
-  seriesSlug: string,
-  chapterId: number,
-  chapterNumber: number,
-  panelIds: number[],
-): void {
+export function groupChapterFaces(seriesSlug: string, chapterId: number, chapterNumber: number, panelIds: number[]): void {
   try {
     // Re-read: the `cached` map above is from BEFORE this run's verdicts.
     // A face already in a DECIDED group (named or ignored) is not re-clustered:

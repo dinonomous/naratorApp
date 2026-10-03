@@ -1,6 +1,7 @@
-import { connect } from "./cdp.mjs";
-const c = await connect();
-console.log(await c.evaluate(`(() => {
+import { connect } from './cdp.mjs'
+const c = await connect()
+console.log(
+  await c.evaluate(`(() => {
   const sc = [...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight + 500 && getComputedStyle(e).overflowY !== 'visible').sort((a,b) => b.scrollHeight - a.scrollHeight)[0];
   const w = sc.querySelector('img').parentElement;
   const before = [sc.scrollHeight, Math.round(w.getBoundingClientRect().width)];
@@ -10,5 +11,6 @@ console.log(await c.evaluate(`(() => {
   const width42 = [sc.scrollHeight, Math.round(w.getBoundingClientRect().width)];
   w.style.zoom = ''; w.style.width = '';
   return JSON.stringify({ before, after, width42 });
-})()`));
-c.close();
+})()`),
+)
+c.close()

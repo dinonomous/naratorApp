@@ -7,11 +7,12 @@ The `/beta` application form, what it submits and to which endpoint, the applica
 | Path | Role |
 |---|---|
 | `apps/web/app/beta/page.tsx` | Server page: metadata + `<BetaForm />` |
-| `apps/web/app/beta/BetaForm.tsx` | The whole form: step machine, OTP, captions, submit |
+| `apps/web/components/beta/BetaForm.tsx` | The whole form: step machine, OTP, captions, submit |
 | `apps/web/app/beta/beta.module.css` | Form styling (ported from the design prototype) |
 | `apps/web/lib/beta.ts` | Answer types, option lists, label helpers, `Status` |
-| `apps/web/app/admin/beta/page.tsx`, `apps/web/app/admin/beta/AdminBeta.tsx` | Admin list + Invite |
-| `apps/api/src/routes/beta.ts` | Server validation and admin endpoints (authoritative schema) |
+| `apps/web/app/admin/beta/page.tsx`, `apps/web/components/admin/AdminBeta.tsx` | Admin list + Invite |
+| `apps/api/src/routes/beta.ts` | Application and admin endpoints |
+| `apps/api/src/services/beta.ts` | Server validation (authoritative `answerSchema`), upsert, invite, emails |
 | `apps/web/e2e/beta.spec.ts` | Tests |
 | `docs/HOMEPAGE.md` | Design history and the "Answer contract" (section 7) |
 
@@ -52,7 +53,7 @@ Behaviour worth knowing:
 
 ## What is submitted
 
-`POST ${API_URL}/v1/beta/applications`, `credentials: "include"`, JSON body of type `Answers` from `apps/web/lib/beta.ts`:
+`submitApplication()` in `apps/web/services/beta.ts` (`POST /v1/beta/applications`, `credentials: "include"`), JSON body of type `Answers` from `apps/web/lib/beta.ts`:
 
 | Field | Type | Required | Values |
 |---|---|---|---|
@@ -68,7 +69,7 @@ Behaviour worth knowing:
 | `os` | enum | yes | `windows macos linux unsure` |
 | `notes` | string | no | omitted when blank |
 
-The email is never in the body: the API takes it from the signed-in user row. The API validates with zod and rejects unknown keys, so adding a field means changing `apps/api/src/routes/beta.ts` first, then `lib/beta.ts` and the form.
+The email is never in the body: the API takes it from the signed-in user row. The API validates with zod and rejects unknown keys, so adding a field means changing `apps/api/src/services/beta.ts` first, then `lib/beta.ts` and the form.
 
 Response: `{ ok: true, status }`, where `status` is the row's status before this submit (submitting never changes status). The form shows "You're already invited" text when that is `invited`. Submit failures:
 
@@ -98,4 +99,4 @@ The API also sends email (applicant confirmation, an admin notification via `BET
 
 - The option lists in `lib/beta.ts` must match the API's zod enums exactly; a drift shows up as a 400 on submit, which the form reports only as the generic "Something went wrong".
 - The form file is large and step numbers are hard-coded in several places (`CHOICE_QUESTIONS[].step`, `QNUM`, `next()`, `back()`, the JSX conditionals, `okLabel`, `hintA`). Inserting a question means updating all of them.
-- The e2e header comment references `docs/HOMEPAGE.md` section 7; the copy of the answer contract there is a design record, and `apps/api/src/routes/beta.ts` wins on conflict.
+- The e2e header comment references `docs/HOMEPAGE.md` section 7; the copy of the answer contract there is a design record, and `apps/api/src/services/beta.ts` wins on conflict.

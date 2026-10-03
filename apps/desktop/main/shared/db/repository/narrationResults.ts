@@ -68,9 +68,7 @@ export function deleteByPanel(panelId: number): void {
  * though inserts now replace: it costs nothing and keeps the read correct for
  * any row written before that change.
  */
-export function listLatestNarrationResultsByChapter(
-  chapterId: number,
-): (NarrationResult & { panelIndex: number })[] {
+export function listLatestNarrationResultsByChapter(chapterId: number): (NarrationResult & { panelIndex: number })[] {
   return getDb()
     .select({ ...getTableColumns(narrationResults), panelIndex: panels.panelIndex })
     .from(narrationResults)

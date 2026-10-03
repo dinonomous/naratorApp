@@ -38,13 +38,10 @@ async function main() {
   await assert.rejects(() => decryptModel(encPath, randomBytes(32), aad), 'a wrong key must throw')
 
   // Wrong AAD.
-  await assert.rejects(
-    () => decryptModel(encPath, key, modelAad('panel-detector', '2026.10.2')),
-    'a wrong AAD must throw',
-  )
+  await assert.rejects(() => decryptModel(encPath, key, modelAad('panel-detector', '2026.10.2')), 'a wrong AAD must throw')
 
   // Bad magic.
-  const badMagic = readFileSync(encPath);
+  const badMagic = readFileSync(encPath)
   badMagic.write('XXXX', 0, 'latin1')
   const badMagicPath = join(dir, 'badMagic.enc')
   writeFileSync(badMagicPath, badMagic)

@@ -22,12 +22,19 @@
  * pass; a blocked real name would be invisible.
  */
 export function isDescriptor(name: string): boolean {
-  const n = name.trim().toLowerCase().replace(/[.!?]+$/, '')
+  const n = name
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, '')
   if (!n) return true
   // "the doctor", "a man in a yellow jacket", "an older woman"
   if (/^(the|a|an)\s/.test(n)) return true
   // Bare role/appearance nouns, alone or as the head of a phrase.
-  if (/^(npc|unknown|unnamed|stranger|narrator|nobody|someone|guard|doctor|nurse|officer|soldier|servant|maid|butler|driver|boy|girl|man|woman|kid|child|boss|teacher|student|waiter|guy|lady|person|people|crowd|background)\b/.test(n))
+  if (
+    /^(npc|unknown|unnamed|stranger|narrator|nobody|someone|guard|doctor|nurse|officer|soldier|servant|maid|butler|driver|boy|girl|man|woman|kid|child|boss|teacher|student|waiter|guy|lady|person|people|crowd|background)\b/.test(
+      n,
+    )
+  )
     return true
   // The model narrating its verdict into the name field. Observed for real: a
   // cast member called "IGNORE," reached the registry this way.

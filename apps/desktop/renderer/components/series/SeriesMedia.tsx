@@ -110,10 +110,7 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
             <img
               src={series.thumbnailUrl}
               alt=""
-              className={cn(
-                'aspect-video w-full rounded-lg border object-cover transition-opacity duration-500',
-                busy && 'opacity-50',
-              )}
+              className={cn('aspect-video w-full rounded-lg border object-cover transition-opacity duration-500', busy && 'opacity-50')}
             />
           ) : (
             <div
@@ -142,12 +139,7 @@ export function ThumbnailCard({ slug, series, onChanged }: MediaCardProps) {
             Upload image
           </Button>
           {series.thumbnailUrl && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={remove}
-              className="text-muted-foreground hover:text-destructive"
-            >
+            <Button variant="ghost" size="sm" onClick={remove} className="text-muted-foreground hover:text-destructive">
               <X />
               Remove
             </Button>
@@ -257,8 +249,7 @@ export function EndCreditsCard({ slug, series, onChanged }: MediaCardProps) {
       <CardHeader>
         <CardTitle>End-credits background</CardTitle>
         <CardDescription>
-          The loop every chapter-range video&apos;s outro plays over. Without it, ranges have no outro. The
-          file lives in{' '}
+          The loop every chapter-range video&apos;s outro plays over. Without it, ranges have no outro. The file lives in{' '}
           <Link href="/assets" className="underline underline-offset-2 hover:text-foreground">
             Assets
           </Link>
@@ -268,18 +259,8 @@ export function EndCreditsCard({ slug, series, onChanged }: MediaCardProps) {
       <CardContent className="flex flex-wrap items-start gap-4">
         {series.endCreditsUrl ? (
           <>
-            <video
-              src={series.endCreditsUrl}
-              controls
-              muted
-              className="aspect-video w-56 rounded-lg border bg-black object-cover"
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={remove}
-              className="text-muted-foreground hover:text-destructive"
-            >
+            <video src={series.endCreditsUrl} controls muted className="aspect-video w-56 rounded-lg border bg-black object-cover" />
+            <Button variant="ghost" size="sm" onClick={remove} className="text-muted-foreground hover:text-destructive">
               <X />
               Remove
             </Button>

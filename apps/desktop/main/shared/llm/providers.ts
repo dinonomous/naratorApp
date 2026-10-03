@@ -98,9 +98,7 @@ export function buildChatModel(
 
   const isGemini3 = /gemini-3/i.test(model)
   const thinkingConfig =
-    thinkingLevel && isGemini3
-      ? { thinkingLevel: thinkingLevel.toUpperCase() as 'LOW' | 'MEDIUM' | 'HIGH' }
-      : undefined
+    thinkingLevel && isGemini3 ? { thinkingLevel: thinkingLevel.toUpperCase() as 'LOW' | 'MEDIUM' | 'HIGH' } : undefined
 
   const llm = new ChatGoogleGenerativeAI({
     model,
@@ -140,10 +138,7 @@ export function pinRouting(llm: BaseChatModel, model: string): Promise<void> {
   return structuredOutputProviders(model)
     .then((providers) => {
       if (!providers || providers.length === 0) return
-      const targets = [
-        llm as ChatOpenAI,
-        (llm as unknown as { completions?: ChatOpenAI }).completions,
-      ]
+      const targets = [llm as ChatOpenAI, (llm as unknown as { completions?: ChatOpenAI }).completions]
       for (const target of targets) {
         if (!target) continue
         const kwargs = (target.modelKwargs ??= {}) as Record<string, unknown>

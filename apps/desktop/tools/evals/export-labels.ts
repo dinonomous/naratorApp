@@ -25,7 +25,6 @@ export function labelFileFor(seriesSlug: string, chapterNumber: number): string 
   return path.join('tools', 'evals', `${seriesSlug}-ch${chapterNumber}-faces.json`)
 }
 
-
 if (require.main === module) {
   const chapterId = Number(process.argv[2])
   if (!Number.isFinite(chapterId)) {
@@ -33,9 +32,8 @@ if (require.main === module) {
     process.exit(1)
   }
   const db = new Database(process.argv[3] ?? defaultDbPath(), { readonly: true })
-  const chapter = db
-    .prepare('SELECT series_slug AS slug, chapter_number AS n FROM chapters WHERE id = ?')
-    .get(chapterId) as { slug: string; n: number } | undefined
+  const chapter = db.prepare('SELECT series_slug AS slug, chapter_number AS n FROM chapters WHERE id = ?').get(chapterId) as
+    { slug: string; n: number } | undefined
   if (!chapter) {
     console.error(`No such chapter: ${chapterId}`)
     process.exit(1)

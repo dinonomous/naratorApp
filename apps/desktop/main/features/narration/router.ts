@@ -13,7 +13,5 @@ export const narrationRouter = router({
         narration: z.string(),
       }),
     )
-    .mutation(({ input }) =>
-      refreshPanelNarration(input.seriesSlug, input.chapterNumber, input.panelIndex, input.narration),
-    ),
+    .mutation(({ input }) => refreshPanelNarration(input.seriesSlug, input.chapterNumber, input.panelIndex, input.narration)),
 })

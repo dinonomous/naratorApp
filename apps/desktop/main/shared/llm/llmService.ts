@@ -45,9 +45,7 @@ export interface LLMServiceOptions {
   label?: string
 }
 
-export type ContentPart =
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string } }
+export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
 
 /**
  * The model client the pipeline stages talk to. It owns one instance's state
@@ -134,7 +132,9 @@ export class LLMService {
           this.offStep = to
           learnOffStep(this.model, to)
           setReasoning(this.llm as unknown as Parameters<typeof setReasoning>[0], reasoningForStep(to))
-          console.warn(`[llm] ${this.model} refused thinking=none; retrying with ${to === 'minimal' ? 'effort=minimal' : 'no reasoning parameter'}`)
+          console.warn(
+            `[llm] ${this.model} refused thinking=none; retrying with ${to === 'minimal' ? 'effort=minimal' : 'no reasoning parameter'}`,
+          )
         },
       },
       fn,

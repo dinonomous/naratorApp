@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { authClient } from "@/lib/auth-client";
-import { AuthShell } from "@/components/AuthShell";
+import { authClient } from "@/services/auth-client";
+import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui/button";
 
 // narator-desktop is skipConsent, so a real user should never land here — but

@@ -78,7 +78,6 @@ assert.ok(
   'the convention glossary must remain contextual, never absolute',
 )
 
-
 // Speaker attribution turns on the bubble TAIL, and the measured failure was
 // the tail losing to proximity: a bubble level with a taller figure's head
 // while its tail reached down to the shorter speaker beside them. Three

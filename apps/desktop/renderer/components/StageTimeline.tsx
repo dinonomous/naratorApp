@@ -56,16 +56,12 @@ export function StageTimeline({
                 // without moving the tile off the timeline's line.
                 className={cn(
                   '-mx-2 -my-1.5 flex w-[calc(100%+1rem)] gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-200',
-                  selectable &&
-                    'cursor-pointer outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/60',
+                  selectable && 'cursor-pointer outline-none hover:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/60',
                   selected === s.stage && 'bg-fill shadow-[inset_0_0_0_1px_var(--border)] hover:bg-fill',
                 )}
               >
                 <span
-                  className={cn(
-                    'relative self-start transition-transform duration-200 ease-out',
-                    selectable && 'group-hover:scale-[1.06]',
-                  )}
+                  className={cn('relative self-start transition-transform duration-200 ease-out', selectable && 'group-hover:scale-[1.06]')}
                 >
                   <StageTile stage={s.stage} muted={s.status === 'pending' || s.status === 'cancelled'} />
                   <StatusMark status={s.status} />
@@ -146,11 +142,7 @@ function StepDetail({ state, does }: { state: StageState; does: string }) {
     return (
       <span className="mt-0.5 block space-y-1.5">
         <span className="block text-[12px] tabular-nums text-brand">
-          {!hasCount
-            ? 'Starting…'
-            : state.stage === 'chunk'
-              ? `${percent}% scanned`
-              : `${state.current ?? 0} of ${state.total} panels`}
+          {!hasCount ? 'Starting…' : state.stage === 'chunk' ? `${percent}% scanned` : `${state.current ?? 0} of ${state.total} panels`}
         </span>
         <span className="block h-1 w-full overflow-hidden rounded-full bg-fill">
           {hasCount ? (
@@ -178,12 +170,7 @@ function StepDetail({ state, does }: { state: StageState; does: string }) {
  */
 function Checkpoint({ label, active }: { label: string; active: boolean }) {
   return (
-    <div
-      className={cn(
-        'mb-3 flex items-center gap-2 rounded-lg',
-        active ? 'bg-brand/8 px-2 py-1.5 text-brand' : 'text-brand/50',
-      )}
-    >
+    <div className={cn('mb-3 flex items-center gap-2 rounded-lg', active ? 'bg-brand/8 px-2 py-1.5 text-brand' : 'text-brand/50')}>
       <span aria-hidden="true" className={cn('squiggle w-5 shrink-0', active && 'scale-y-125')} />
       <span className={cn('shrink-0 text-[12px]', active ? 'font-medium' : 'text-muted-foreground')}>
         {active ? `Paused — ${label.toLowerCase()}` : label}

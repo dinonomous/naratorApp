@@ -32,24 +32,14 @@ export function Pager({
         {page * pageSize + 1}–{Math.min(total, (page + 1) * pageSize)} of {total}
       </span>
       <div className="flex items-center gap-1">
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={page === 0}
-          onClick={() => onPageChange(Math.max(0, page - 1))}
-        >
+        <Button size="sm" variant="secondary" disabled={page === 0} onClick={() => onPageChange(Math.max(0, page - 1))}>
           <ChevronLeft className="size-3.5" />
           Previous
         </Button>
         <span className="px-2 tabular-nums">
           {page + 1} / {pageCount}
         </span>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={page + 1 >= pageCount}
-          onClick={() => onPageChange(page + 1)}
-        >
+        <Button size="sm" variant="secondary" disabled={page + 1 >= pageCount} onClick={() => onPageChange(page + 1)}>
           Next
           <ChevronRight className="size-3.5" />
         </Button>

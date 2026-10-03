@@ -38,9 +38,7 @@ async function phonemizeSplit(text) {
     last = m.index + m[0].length
   }
   if (last < text.length) parts.push({ punct: false, text: text.slice(last) })
-  const out = await Promise.all(
-    parts.map(async (p) => (p.punct ? p.text : (await phonemize(p.text, 'en-us')).join(' '))),
-  )
+  const out = await Promise.all(parts.map(async (p) => (p.punct ? p.text : (await phonemize(p.text, 'en-us')).join(' '))))
   return out.join('')
 }
 

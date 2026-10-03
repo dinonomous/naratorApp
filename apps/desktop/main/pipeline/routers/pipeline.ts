@@ -70,13 +70,11 @@ export const pipelineRouter = router({
   // a raw image. Backgrounded like every other stage — it is minutes of sliding-
   // window inference. Still not part of `STAGE_ORDER`/`run`: a re-chunk deletes
   // every panel, so it is never resumed into automatically.
-  runChunk: publicProcedure
-    .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
-    .mutation(({ input }) => {
-      requireSignedIn()
-      requireModelsReady()
-      return { runId: startChunkRun(input.seriesSlug, input.chapterNumber) }
-    }),
+  runChunk: publicProcedure.input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() })).mutation(({ input }) => {
+    requireSignedIn()
+    requireModelsReady()
+    return { runId: startChunkRun(input.seriesSlug, input.chapterNumber) }
+  }),
 
   /**
    * Clears vision→video outputs, keeps panels/chunk stage. Every clear goes
@@ -102,9 +100,7 @@ export const pipelineRouter = router({
       await clearDownstreamOutputs(chapterId, STAGE_ORDER, options)
     }),
 
-  cancel: publicProcedure
-    .input(z.object({ runId: z.string() }))
-    .mutation(({ input }) => ({ cancelled: cancelRun(input.runId) })),
+  cancel: publicProcedure.input(z.object({ runId: z.string() })).mutation(({ input }) => ({ cancelled: cancelRun(input.runId) })),
 
   // In-memory status for a specific run (lost on app restart — for that,
   // use `status` below, which reads the persisted `jobs` log instead).
@@ -147,13 +143,11 @@ export const pipelineRouter = router({
 
   // Streaming subscription. Filters to one
   // run when `runId` is given, otherwise streams every active run's events.
-  events: publicProcedure
-    .input(z.object({ runId: z.string().optional() }).optional())
-    .subscription(({ input }) =>
-      observable<PipelineEvent>((emit) => {
-        return onPipelineEvent((event) => {
-          if (!input?.runId || event.runId === input.runId) emit.next(event)
-        })
-      }),
-    ),
+  events: publicProcedure.input(z.object({ runId: z.string().optional() }).optional()).subscription(({ input }) =>
+    observable<PipelineEvent>((emit) => {
+      return onPipelineEvent((event) => {
+        if (!input?.runId || event.runId === input.runId) emit.next(event)
+      })
+    }),
+  ),
 })

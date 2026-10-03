@@ -46,10 +46,7 @@ function track(over: Partial<MusicTrackChoice> & { assetId: string }): MusicTrac
 // unmistakably broken rather than merely unmusical.
 function assertNoOverlap(cues: MusicCue[], label: string): void {
   for (let i = 1; i < cues.length; i++) {
-    assert.ok(
-      cues[i].start >= cues[i - 1].start + cues[i - 1].length - 1e-6,
-      `${label}: cue ${i} starts before cue ${i - 1} ends`,
-    )
+    assert.ok(cues[i].start >= cues[i - 1].start + cues[i - 1].length - 1e-6, `${label}: cue ${i} starts before cue ${i - 1} ends`)
   }
 }
 
@@ -59,7 +56,11 @@ assert.deepEqual(planMusic(clips([['tension', 60]]), []), [], 'an empty library 
 
 // ── One emotion, one cue ───────────────────────────────────────────────────
 const steady = planMusic(
-  clips([['tension', 30], ['tension', 30], ['tension', 30]]),
+  clips([
+    ['tension', 30],
+    ['tension', 30],
+    ['tension', 30],
+  ]),
   [track({ assetId: 'dark', emotion: 'tension' })],
 )
 assert.equal(steady.length, 1, 'three tense panels are one cue, not three')
@@ -70,7 +71,11 @@ assert.equal(steady[0].loopSeconds, null, 'a file that covers the run does not l
 
 // ── A short flash of another mood does not restart the score ───────────────
 const flash = planMusic(
-  clips([['tension', 60], ['humor', 6], ['tension', 60]]),
+  clips([
+    ['tension', 60],
+    ['humor', 6],
+    ['tension', 60],
+  ]),
   [track({ assetId: 'dark', emotion: 'tension' }), track({ assetId: 'light', emotion: 'humor' })],
 )
 assert.equal(flash.length, 1, 'a 6s beat is absorbed, not scored')
@@ -79,24 +84,40 @@ assert.equal(flash[0].length, 126, 'the absorbed beat still gets music — the t
 
 // A real change of mood, both sides long enough, IS two cues that touch.
 const shift = planMusic(
-  clips([['tension', 60], ['sadness', 60]]),
+  clips([
+    ['tension', 60],
+    ['sadness', 60],
+  ]),
   [track({ assetId: 'dark', emotion: 'tension' }), track({ assetId: 'slow', emotion: 'sadness' })],
 )
-assert.deepEqual(shift.map((c) => c.assetId), ['dark', 'slow'])
-assert.deepEqual(shift.map((c) => c.start), [0, 60])
+assert.deepEqual(
+  shift.map((c) => c.assetId),
+  ['dark', 'slow'],
+)
+assert.deepEqual(
+  shift.map((c) => c.start),
+  [0, 60],
+)
 assert.equal(shift[0].length + shift[1].length, 120, 'the score covers the chapter with no gap')
 assertNoOverlap(shift, 'shift')
 
 // The absorbing run is the LONGER neighbour, not simply the previous one.
 const absorbed = planMusic(
-  clips([['warmth', 30], ['hype', 5], ['tension', 90]]),
+  clips([
+    ['warmth', 30],
+    ['hype', 5],
+    ['tension', 90],
+  ]),
   [
     track({ assetId: 'warm', emotion: 'warmth' }),
     track({ assetId: 'fast', emotion: 'hype' }),
     track({ assetId: 'dark', emotion: 'tension' }),
   ],
 )
-assert.deepEqual(absorbed.map((c) => c.emotion), ['warmth', 'tension'])
+assert.deepEqual(
+  absorbed.map((c) => c.emotion),
+  ['warmth', 'tension'],
+)
 assert.equal(absorbed[1].start, 30, 'the 5s hype beat joined the 90s run, not the 30s one')
 
 // ── An untagged emotion falls back to neutral rather than to silence ───────
@@ -109,7 +130,13 @@ assert.deepEqual(planMusic(clips([['hype', 60]]), [track({ assetId: 'slow', emot
 // Nothing distinguishes these two but when they were last used, and a library
 // that owns two tension tracks should hear both.
 const rotated = planMusic(
-  clips([['tension', 40], ['warmth', 40], ['tension', 40], ['warmth', 40], ['tension', 40]]),
+  clips([
+    ['tension', 40],
+    ['warmth', 40],
+    ['tension', 40],
+    ['warmth', 40],
+    ['tension', 40],
+  ]),
   [
     track({ assetId: 'dark-a', emotion: 'tension' }),
     track({ assetId: 'dark-b', emotion: 'tension' }),
@@ -126,7 +153,10 @@ assertNoOverlap(rotated, 'rotated')
 // Adjacent cues that would play the SAME file back to back are joined instead
 // of restarting it mid-phrase.
 const joined = planMusic(
-  clips([['tension', 40], ['sadness', 40]]),
+  clips([
+    ['tension', 40],
+    ['sadness', 40],
+  ]),
   [track({ assetId: 'one', emotion: 'neutral' })],
 )
 assert.equal(joined.length, 1, 'one track serving both moods plays through')
@@ -145,7 +175,10 @@ assert.equal(joined[0].length, 80)
 
   // Intensity is averaged across the run WEIGHTED BY SCREEN TIME — one loud
   // 4-second panel must not outvote fifty seconds of calm.
-  const mostlyCalm = clips([['tension', 56, 0.1], ['tension', 4, 1]])
+  const mostlyCalm = clips([
+    ['tension', 56, 0.1],
+    ['tension', 4, 1],
+  ])
   assert.equal(planMusic(mostlyCalm, library)[0].assetId, 'still')
 
   // A measured track beats an unmeasured one on a close call, but an
@@ -156,30 +189,22 @@ assert.equal(joined[0].length, 80)
 
 // ── Gain comes from the measurement, not from a constant ───────────────────
 {
-  const loud = planMusic(clips([['tension', 60]]), [
-    track({ assetId: 'loud', emotion: 'tension', loudnessLufs: -8 }),
-  ])
-  const quiet = planMusic(clips([['tension', 60]]), [
-    track({ assetId: 'quiet', emotion: 'tension', loudnessLufs: -26 }),
-  ])
+  const loud = planMusic(clips([['tension', 60]]), [track({ assetId: 'loud', emotion: 'tension', loudnessLufs: -8 })])
+  const quiet = planMusic(clips([['tension', 60]]), [track({ assetId: 'quiet', emotion: 'tension', loudnessLufs: -26 })])
   assert.ok(loud[0].gain < quiet[0].gain, 'the louder master is turned down further')
   assert.equal(loud[0].gain, bedGain(-8))
   // 22 dB above bed level is a factor of ~12.6 — nowhere near the 0.18 that one
   // hardcoded number used to give every track.
   assert.ok(Math.abs(loud[0].gain - 0.079) < 0.001, `expected ~0.079, got ${loud[0].gain}`)
 
-  const unmeasured = planMusic(clips([['tension', 60]]), [
-    track({ assetId: 'u', emotion: 'tension', loudnessLufs: null }),
-  ])
+  const unmeasured = planMusic(clips([['tension', 60]]), [track({ assetId: 'u', emotion: 'tension', loudnessLufs: null })])
   assert.equal(unmeasured[0].gain, MUSIC.gain.fallback, 'an unmeasured track falls back, audibly not measured')
   assert.ok(bedGain(-60) <= MUSIC.gain.max, 'a very quiet track cannot be boosted past unity')
 }
 
 // ── The in-point skips the file's lead-in ──────────────────────────────────
 {
-  const cue = planMusic(clips([['tension', 60]]), [
-    track({ assetId: 'padded', emotion: 'tension', leadInSeconds: 3, tailSeconds: 2 }),
-  ])[0]
+  const cue = planMusic(clips([['tension', 60]]), [track({ assetId: 'padded', emotion: 'tension', leadInSeconds: 3, tailSeconds: 2 })])[0]
   assert.equal(cue.offset, 3, 'the bed opens on the music, not on three seconds of nothing')
   assert.equal(cue.start, 0, 'the cue still starts where the run does')
 }
@@ -187,9 +212,7 @@ assert.equal(joined[0].length, 80)
 // ── Looping ────────────────────────────────────────────────────────────────
 {
   // 45 seconds of music under a five-minute run: repeat it.
-  const looped = planMusic(clips([['tension', 300]]), [
-    track({ assetId: 'short', emotion: 'tension', duration: 45 }),
-  ])[0]
+  const looped = planMusic(clips([['tension', 300]]), [track({ assetId: 'short', emotion: 'tension', duration: 45 })])[0]
   assert.equal(looped.length, 300, 'the cue covers the run')
   assert.equal(looped.loopSeconds, 45, 'by repeating the file')
 
@@ -218,9 +241,7 @@ assert.equal(joined[0].length, 80)
   assert.equal(preferred.assetId, 'long', 'a track that fits beats one that has to loop')
   assert.equal(preferred.loopSeconds, null)
 
-  const unprobed = planMusic(clips([['tension', 300]]), [
-    track({ assetId: 'unprobed', emotion: 'tension', duration: null }),
-  ])[0]
+  const unprobed = planMusic(clips([['tension', 300]]), [track({ assetId: 'unprobed', emotion: 'tension', duration: null })])[0]
   assert.equal(unprobed.length, 300, 'an unprobed file is trusted for the length of the cue')
   assert.equal(unprobed.loopSeconds, null)
 }
@@ -239,11 +260,11 @@ assert.equal(steady[0].fade, MUSIC.fadeSeconds, 'a long cue gets the full fade')
 // A model chooser drops in here later; placement, crop, loop, gain and fade
 // must not care which one ran.
 {
-  const library = [
-    track({ assetId: 'a', emotion: 'tension' }),
-    track({ assetId: 'b', emotion: 'sadness' }),
-  ]
-  const source = clips([['tension', 60], ['sadness', 60]])
+  const library = [track({ assetId: 'a', emotion: 'tension' }), track({ assetId: 'b', emotion: 'sadness' })]
+  const source = clips([
+    ['tension', 60],
+    ['sadness', 60],
+  ])
   assert.deepEqual(
     planMusic(source, library, { choose: (runs) => runs.map(() => library[1]) }).map((c) => c.assetId),
     ['b'],
@@ -256,9 +277,7 @@ assert.equal(steady[0].fade, MUSIC.fadeSeconds, 'a long cue gets the full fade')
   )
   // The default is the rule-based one.
   assert.deepEqual(
-    chooseByRules([{ index: 0, emotion: 'tension', start: 0, length: 60, intensity: 0.5 }], library).map(
-      (t) => t?.assetId,
-    ),
+    chooseByRules([{ index: 0, emotion: 'tension', start: 0, length: 60, intensity: 0.5 }], library).map((t) => t?.assetId),
     ['a'],
   )
 }
@@ -266,8 +285,16 @@ assert.equal(steady[0].fade, MUSIC.fadeSeconds, 'a long cue gets the full fade')
 // ── A whole chapter's worth, as the tag model will hand it over ────────────
 const chapter = planMusic(
   clips([
-    ['neutral', 12, 0.3], ['neutral', 9, 0.3], ['tension', 14, 0.7], ['tension', 11, 0.8], ['hype', 4, 0.9],
-    ['tension', 22, 0.7], ['sadness', 31, 0.4], ['sadness', 26, 0.5], ['warmth', 8, 0.4], ['neutral', 40, 0.2],
+    ['neutral', 12, 0.3],
+    ['neutral', 9, 0.3],
+    ['tension', 14, 0.7],
+    ['tension', 11, 0.8],
+    ['hype', 4, 0.9],
+    ['tension', 22, 0.7],
+    ['sadness', 31, 0.4],
+    ['sadness', 26, 0.5],
+    ['warmth', 8, 0.4],
+    ['neutral', 40, 0.2],
   ]),
   [
     track({ assetId: 'calm', emotion: 'neutral', energy: 0.2, loudnessLufs: -18 }),
@@ -277,8 +304,14 @@ const chapter = planMusic(
 )
 assertNoOverlap(chapter, 'chapter')
 assert.ok(chapter.length >= 2 && chapter.length <= 4, `expected a handful of cues, got ${chapter.length}`)
-assert.ok(chapter.every((c) => c.length >= MUSIC.fadeSeconds * 2), 'no cue is shorter than its own fades')
-assert.ok(chapter.every((c) => c.gain > 0 && c.gain <= MUSIC.gain.max), 'every cue is levelled')
+assert.ok(
+  chapter.every((c) => c.length >= MUSIC.fadeSeconds * 2),
+  'no cue is shorter than its own fades',
+)
+assert.ok(
+  chapter.every((c) => c.gain > 0 && c.gain <= MUSIC.gain.max),
+  'every cue is levelled',
+)
 const covered = chapter.reduce((sum, c) => sum + c.length, 0)
 assert.ok(covered > 150, `the score should cover most of a 177s chapter, covered ${covered}s`)
 

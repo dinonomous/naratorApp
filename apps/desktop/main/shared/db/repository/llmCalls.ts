@@ -13,7 +13,10 @@ export function listLlmCallsAfter(id: number, limit: number): LlmCall[] {
 
 /** The current watermark ceiling: what "everything so far" means when telemetry is re-enabled. */
 export function maxLlmCallId(): number {
-  return getDb().select({ max: sql<number>`coalesce(max(${llmCalls.id}), 0)` }).from(llmCalls).get()!.max
+  return getDb()
+    .select({ max: sql<number>`coalesce(max(${llmCalls.id}), 0)` })
+    .from(llmCalls)
+    .get()!.max
 }
 
 /** `created_at` is SQLite's UTC `current_timestamp` text, so compare it to SQLite's own clock. */
@@ -72,16 +75,16 @@ export interface LlmCallFilter {
 export function listLlmCalls({ days, chapter, limit, offset }: LlmCallFilter): { rows: LlmCall[]; total: number } {
   const where = and(
     since(days),
-    chapter &&
-      (chapter.seriesSlug === null ? isNull(llmCalls.seriesSlug) : eq(llmCalls.seriesSlug, chapter.seriesSlug)),
-    chapter &&
-      (chapter.chapterNumber === null
-        ? isNull(llmCalls.chapterNumber)
-        : eq(llmCalls.chapterNumber, chapter.chapterNumber)),
+    chapter && (chapter.seriesSlug === null ? isNull(llmCalls.seriesSlug) : eq(llmCalls.seriesSlug, chapter.seriesSlug)),
+    chapter && (chapter.chapterNumber === null ? isNull(llmCalls.chapterNumber) : eq(llmCalls.chapterNumber, chapter.chapterNumber)),
   )
   const db = getDb()
   return {
     rows: db.select().from(llmCalls).where(where).orderBy(desc(llmCalls.id)).limit(limit).offset(offset).all(),
-    total: db.select({ n: sql<number>`count(*)` }).from(llmCalls).where(where).get()!.n,
+    total: db
+      .select({ n: sql<number>`count(*)` })
+      .from(llmCalls)
+      .where(where)
+      .get()!.n,
   }
 }

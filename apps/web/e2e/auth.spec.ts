@@ -67,11 +67,7 @@ test("account page: remove a device, then delete the account", async ({ page }) 
   await expect(page.getByText("Laptop")).toBeVisible();
   await expect(page.getByText("Desktop")).toBeVisible();
 
-  await page
-    .getByRole("listitem")
-    .filter({ hasText: "Laptop" })
-    .getByRole("button", { name: "Remove" })
-    .click();
+  await page.getByRole("listitem").filter({ hasText: "Laptop" }).getByRole("button", { name: "Remove" }).click();
   await expect(page.getByText("Laptop")).toHaveCount(0);
   await expect(page.getByText("Desktop")).toBeVisible();
 
@@ -136,7 +132,7 @@ test("desktop OAuth resume through the loopback", async ({ page }) => {
   expect(devicesRes.status).toBe(201);
 
   // The device gate (requireDevice, which only /v1/events runs behind —
-  // /v1/me is requireUser-only, see apps/api/src/middleware.ts) still
+  // /v1/me is requireUser-only, see apps/api/src/middlewares/auth.ts) still
   // rejects an unregistered device id on the same token.
   const eventsRes = await fetch(`${API_ORIGIN}/v1/events`, {
     method: "POST",
@@ -194,7 +190,7 @@ test("desktop OAuth resume through the loopback", async ({ page }) => {
 
   // revokeToken works, and a refresh afterwards fails with invalid_grant.
   await revokeToken({ apiUrl: API_ORIGIN, clientId, refreshToken: refreshed.refresh_token });
-  await expect(
-    refreshTokens({ apiUrl: API_ORIGIN, clientId, refreshToken: refreshed.refresh_token }),
-  ).rejects.toMatchObject({ code: "invalid_grant" });
+  await expect(refreshTokens({ apiUrl: API_ORIGIN, clientId, refreshToken: refreshed.refresh_token })).rejects.toMatchObject({
+    code: "invalid_grant",
+  });
 });

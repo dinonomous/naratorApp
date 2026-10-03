@@ -7,8 +7,9 @@ How the Next 16 app is laid out, which parts run on the server or in the browser
 | Path | Role |
 |---|---|
 | `apps/web/app/layout.tsx` | Root layout: loads four Google fonts, sets site metadata, renders `<body>` |
-| `apps/web/app/globals.css` | Tailwind 4 import, design tokens, `@theme inline` bridge |
-| `apps/web/lib/auth-client.ts` | Better Auth client (oauth-provider + email-OTP plugins, `credentials: "include"`) |
+| `apps/web/styles/globals.css` | Tailwind 4 import, design tokens, `@theme inline` bridge |
+| `apps/web/services/auth-client.ts` | Better Auth client (oauth-provider + email-OTP plugins, `credentials: "include"`) |
+| `apps/web/services/api.ts` | `api()`: the one fetch helper for the API's `/v1` routes |
 | `apps/web/lib/beta.ts` | Beta answer types, option lists, labels, `Status` |
 | `apps/web/lib/utils.ts` | Re-exports `cn` from the `cn` npm package |
 | `apps/web/components/ui/button.tsx`, `apps/web/components/ui/input.tsx` | shadcn components (only two installed) |
@@ -20,32 +21,44 @@ How the Next 16 app is laid out, which parts run on the server or in the browser
 
 ```
 apps/web/
-  app/
+  app/                    ROUTES ONLY: layout.tsx + one page.tsx per URL
     layout.tsx            server component, fonts + <html>
-    globals.css
-    page.tsx              /            server component, composes app/_home/*
-    _home/                homepage sections (private folder, not a route)
+    page.tsx              /            server component, composes components/home/*
     sign-in/page.tsx      /sign-in     "use client"
     account/page.tsx      /account     "use client"
     consent/page.tsx      /consent     "use client"
     desktop/signed-in/page.tsx  /desktop/signed-in  server component (static)
-    beta/page.tsx         /beta        server wrapper -> BetaForm.tsx ("use client")
-    admin/beta/page.tsx   /admin/beta  server wrapper -> AdminBeta.tsx ("use client")
+    beta/page.tsx         /beta        server wrapper -> components/beta/BetaForm.tsx ("use client")
+    admin/beta/page.tsx   /admin/beta  server wrapper -> components/admin/AdminBeta.tsx ("use client")
     privacy/page.tsx      /privacy     server component (static)
-  components/ui/          shadcn button + input
-  lib/                    auth-client, beta, utils
+  components/
+    home/                 homepage sections, data.ts (copy), media.tsx, home.module.css
+    auth/                 AuthShell (sign-in/account/consent frame)
+    beta/                 BetaForm
+    admin/                AdminBeta
+    ui/                   shadcn button + input
+  services/               everything that talks to a server
+    api.ts                api(path, init): `${NEXT_PUBLIC_API_URL}/v1${path}` with credentials: "include"
+    account.ts            getMe, listDevices, removeDevice, signOutEverywhere, deleteAccount (+ Me, Device types)
+    beta.ts               submitApplication, listApplications, inviteApplicant
+    auth-client.ts        the one Better Auth client
+    releases.ts           desktop release feed: RELEASE_FEED, latestVersion()
+  lib/                    pure code: beta.ts (answer contract mirror, labels), utils.ts (cn)
+  styles/globals.css      Tailwind 4 entry + design tokens
   public/home/            homepage media (about 8 MB)
   e2e/                    Playwright specs
 ```
 
-The `_home` folder starts with an underscore, so Next treats it as a private folder: nothing in it becomes a route.
+This is Next's "store project files outside of `app`" layout: `app/` holds only routing files, so a
+folder there is always a URL. A new page is `app/<route>/page.tsx` plus its component under
+`components/<feature>/`; a new API call is one function in `services/`, never a `fetch` in a component.
 
 ## Server vs client components
 
 | Kind | Files | Why |
 |---|---|---|
-| Server (default, no directive) | `app/layout.tsx`, `app/page.tsx`, `app/_home/*` except the two below, `app/desktop/signed-in/page.tsx`, `app/privacy/page.tsx`, `app/beta/page.tsx`, `app/admin/beta/page.tsx` | Static markup; page files export `metadata` (which only server components can) |
-| Client (`"use client"`) | `app/sign-in/page.tsx`, `app/account/page.tsx`, `app/consent/page.tsx`, `app/beta/BetaForm.tsx`, `app/admin/beta/AdminBeta.tsx`, `app/_home/HeroStage.tsx`, `app/_home/NarratorTabs.tsx`, `app/_home/media.tsx` | State, effects, `fetch` with cookies, Turnstile widget, video/IntersectionObserver |
+| Server (default, no directive) | `app/layout.tsx`, `app/page.tsx`, `components/home/*` except the two below, `app/desktop/signed-in/page.tsx`, `app/privacy/page.tsx`, `app/beta/page.tsx`, `app/admin/beta/page.tsx` | Static markup; page files export `metadata` (which only server components can) |
+| Client (`"use client"`) | `app/sign-in/page.tsx`, `app/account/page.tsx`, `app/consent/page.tsx`, `components/beta/BetaForm.tsx`, `components/admin/AdminBeta.tsx`, `components/home/HeroStage.tsx`, `components/home/NarratorTabs.tsx`, `components/home/media.tsx` | State, effects, `fetch` with cookies, Turnstile widget, video/IntersectionObserver |
 
 Pattern for pages that need both metadata and interactivity: a thin server `page.tsx` exports `metadata` and renders a client component (`BetaForm`, `AdminBeta`). `/sign-in`, `/account` and `/consent` are client pages directly, so they carry no page-specific metadata and inherit the root title "Narrator".
 
@@ -53,14 +66,14 @@ Nothing in the app fetches on the server. Auth-dependent pages render nothing (`
 
 ## `lib/`
 
-- `auth-client.ts`: `createAuthClient` with `baseURL = NEXT_PUBLIC_API_URL`, plugins `oauthProviderClient()` and `emailOTPClient()`, and `fetchOptions: { credentials: "include" }`. `oauthProviderClient` attaches a signed `oauth_query` (the pending `/oauth2/authorize` request) to every auth call, which is how the API knows to resume that request after sign-in. Better Auth's `basePath` is `/api/auth` on the API side, which the client's default matches.
-- `beta.ts`: string-literal unions (`Platform`, `Size`, `Method`, `Genre`, `Volume`, `Lang`, `Os`, `Status`), the `Answers` shape, `*_OPTIONS` arrays and `*Label()` helpers. Shared by the form (sends) and the admin page (displays) so keys and labels cannot drift. The real validation is the zod schema in `apps/api/src/routes/beta.ts`; this file is a hand-maintained mirror.
+- `services/auth-client.ts`: `createAuthClient` with `baseURL = NEXT_PUBLIC_API_URL`, plugins `oauthProviderClient()` and `emailOTPClient()`, and `fetchOptions: { credentials: "include" }`. `oauthProviderClient` attaches a signed `oauth_query` (the pending `/oauth2/authorize` request) to every auth call, which is how the API knows to resume that request after sign-in. Better Auth's `basePath` is `/api/auth` on the API side, which the client's default matches.
+- `beta.ts`: string-literal unions (`Platform`, `Size`, `Method`, `Genre`, `Volume`, `Lang`, `Os`, `Status`), the `Answers` shape, `*_OPTIONS` arrays and `*Label()` helpers. Shared by the form (sends) and the admin page (displays) so keys and labels cannot drift. The real validation is the zod schema in `apps/api/src/services/beta.ts`; this file is a hand-maintained mirror.
 
 ## Environment variables
 
 | Name | Where set | Used by |
 |---|---|---|
-| `NEXT_PUBLIC_API_URL` | `.env.local` locally; Terraform (`vercel_project_environment_variable.api_url`) in Vercel: `https://narrator-api.<domain>` | `lib/auth-client.ts`, and the raw `fetch` calls in `account`, `beta/BetaForm.tsx`, `admin/beta/AdminBeta.tsx` |
+| `NEXT_PUBLIC_API_URL` | `.env.local` locally; Terraform (`vercel_project_environment_variable.api_url`) in Vercel: `https://narrator-api.<domain>` | `services/auth-client.ts` and `services/api.ts` |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | `.env.local`; Terraform, from `cloudflare_turnstile_widget.narrator.sitekey` | `sign-in/page.tsx` and `beta/BetaForm.tsx` |
 
 Both are public by design and inlined into the client bundle at build time. There are no server-only secrets in this app. Only `production` and `preview` targets are managed; nothing for `development` (use `.env.local`).
@@ -96,11 +109,11 @@ Two ways of calling the API coexist, deliberately unmixed:
 | Style | Used for |
 |---|---|
 | `authClient.*` (Better Auth client) | Anything under `/api/auth`: send OTP, verify OTP, Google, sign out, oauth consent |
-| Raw `fetch` to `${API_URL}/v1/...` | The app's own JSON routes: `me`, `devices`, `me/sign-out-everywhere`, `beta/applications`, `admin/beta` |
+| `services/*` over `api()` (`services/api.ts`) | The app's own JSON routes: `me`, `devices`, `me/sign-out-everywhere`, `beta/applications`, `admin/beta` |
 
 ## Gotchas
 
-- There is no shared fetch helper. Each page repeats `fetch(`${API_URL}/v1/...`, { credentials: "include" })`, so a missing `credentials` option silently turns a call into a 401.
+- Call the API through `services/`, not a bare `fetch`: `api()` is what adds `credentials: "include"`, and without it a call silently becomes a 401.
 - Because pages fetch after mount, a signed-out visitor to `/account` sees a blank page for one round trip before being redirected to `/sign-in`.
 - No page-level error boundary or `loading.tsx`; failures are handled per page (see [routes.md](routes.md)).
 - The app is light-only in practice: `globals.css` defines a `.dark` block and a `dark` custom variant, but nothing ever adds the class (see [styling.md](styling.md)).

@@ -32,6 +32,8 @@ jobs:
       # Full install (not --filter): the desktop checks import the workspace's shared deps.
       - run: pnpm install --frozen-lockfile
 
+      # Covers every app (each has its own .prettierrc.json); runs here because this job has the full install.
+      - run: pnpm format:check
       - run: pnpm -C apps/desktop typecheck
       - run: pnpm -C apps/desktop check
       - run: pnpm -C apps/desktop lint
@@ -54,6 +56,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter ./apps/api...
 
       - run: pnpm -C apps/api typecheck
+      - run: pnpm -C apps/api check:migrations
       - run: pnpm -C apps/api test
 
   web:

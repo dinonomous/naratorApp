@@ -62,9 +62,7 @@ export function ChapterHeader({
       <h1 className="title-serif shrink-0 text-[18px]">Chapter {chapterNumber}</h1>
 
       <ChapterStateBadge state={state} />
-      {chapter && chapter.panelCount > 0 && (
-        <span className="text-[12px] text-muted-foreground">{chapter.panelCount} panels</span>
-      )}
+      {chapter && chapter.panelCount > 0 && <span className="text-[12px] text-muted-foreground">{chapter.panelCount} panels</span>}
 
       <div className="ml-auto flex items-center gap-1">
         {chapter?.videoUrl && (

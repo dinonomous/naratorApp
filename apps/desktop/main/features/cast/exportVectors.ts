@@ -96,12 +96,7 @@ export async function exportChapterVectors(
       const perMargin = new Map<number, (Float32Array | null)[]>()
       for (const margin of margins) {
         const crops = rows.map((face) => {
-          const box = expandBox(
-            { x1: face.x1, y1: face.y1, x2: face.x2, y2: face.y2 },
-            relativeMargin(margin),
-            image.width,
-            image.height,
-          )
+          const box = expandBox({ x1: face.x1, y1: face.y1, x2: face.x2, y2: face.y2 }, relativeMargin(margin), image.width, image.height)
           return cropRaw(image, {
             left: box.x1,
             top: box.y1,
@@ -139,8 +134,7 @@ export async function exportChapterVectors(
           detectConf: face.detectConf,
           panelW: image.width,
           panelH: image.height,
-          truncated:
-            face.x1 <= 0 || face.y1 <= 0 || face.x2 >= image.width || face.y2 >= image.height,
+          truncated: face.x1 <= 0 || face.y1 <= 0 || face.x2 >= image.width || face.y2 >= image.height,
           vectors,
           norms,
         })

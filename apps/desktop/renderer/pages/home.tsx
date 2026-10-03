@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
@@ -11,8 +11,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { EmptyState, LoadingState } from '@/components/ui/empty-state'
 import { ProgressBar } from '@/components/ui/stat'
 import { PageBody, PageHeader } from '@/components/layout/Page'
+import { SeriesImage } from '@/components/series/SeriesImage'
 import { useSeriesList } from '@/hooks/useSeries'
 import { getTrpc } from '@/lib/trpc'
+import { reportError } from '@/lib/report'
 
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]*$/
 
@@ -29,12 +31,19 @@ export default function LibraryPage() {
   const normalizedSlug = slug.trim().toLowerCase().replace(/\s+/g, '_')
   const slugValid = SLUG_RE.test(normalizedSlug)
 
+  // Series made before covers were stored: download theirs once, then reload the grid.
+  useEffect(() => {
+    const missing = series.filter((s) => s.sourceId && !s.coverUrl)
+    if (missing.length === 0) return
+    Promise.all(missing.map((s) => getTrpc().series.ensureCover.mutate(s.slug)))
+      .then(refetch)
+      .catch((err) => reportError('Could not download series covers', err, { toast: false }))
+  }, [series.length]) // eslint-disable-line react-hooks/exhaustive-deps -- once per load, not per refetch
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return series
-    return series.filter(
-      (s) => s.title.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q),
-    )
+    return series.filter((s) => s.title.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q))
   }, [series, query])
 
   const createSeries = async () => {
@@ -85,29 +94,20 @@ export default function LibraryPage() {
               <CardHeader>
                 <CardTitle>New series</CardTitle>
                 <CardDescription>
-                  Create an empty series to add chapters to. To pull one from a source with its
-                  chapter list, use Browse instead.
+                  Create an empty series to add chapters to. To pull one from a source with its chapter list, use Browse instead.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="new-slug">Slug</Label>
-                    <Input
-                      id="new-slug"
-                      placeholder="the-mafia-nanny"
-                      value={slug}
-                      onChange={(e) => setSlug(e.target.value)}
-                    />
+                    <Input id="new-slug" placeholder="the-mafia-nanny" value={slug} onChange={(e) => setSlug(e.target.value)} />
                     {slug && !slugValid ? (
                       <p className="text-xs text-destructive">
-                        Must start with a letter or number, then only lowercase letters, numbers,
-                        underscores, or hyphens.
+                        Must start with a letter or number, then only lowercase letters, numbers, underscores, or hyphens.
                       </p>
                     ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Permanent identifier used in URLs and on disk.
-                      </p>
+                      <p className="text-xs text-muted-foreground">Permanent identifier used in URLs and on disk.</p>
                     )}
                   </div>
                   <div className="space-y-1.5">
@@ -176,16 +176,15 @@ export default function LibraryPage() {
                     href={`/library/series?slug=${encodeURIComponent(s.slug)}`}
                     className="group flex flex-col overflow-hidden rounded-xl border bg-card outline-none transition-colors hover:border-input focus-visible:ring-2 focus-visible:ring-ring/60"
                   >
-                    {s.thumbnailUrl ? (
-                      <img src={s.thumbnailUrl} alt="" className="aspect-video w-full border-b object-cover" />
-                    ) : (
-                      // No cover yet: a printed-page placeholder with the title's initial.
-                      <div className="screentone flex aspect-video w-full items-center justify-center border-b">
-                        <span className="title-serif text-[44px] text-muted-foreground/70">
-                          {title.charAt(0).toUpperCase()}
-                        </span>
-                      </div>
-                    )}
+                    <SeriesImage
+                      series={s}
+                      // No image at all: a printed-page placeholder with the title's initial.
+                      fallback={
+                        <div className="screentone flex aspect-video w-full items-center justify-center border-b">
+                          <span className="title-serif text-[44px] text-muted-foreground/70">{title.charAt(0).toUpperCase()}</span>
+                        </div>
+                      }
+                    />
 
                     <div className="flex flex-1 flex-col gap-2.5 p-3">
                       <p className="title-serif truncate text-[15px] leading-snug">{title}</p>

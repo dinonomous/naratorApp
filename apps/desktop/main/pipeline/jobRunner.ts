@@ -8,15 +8,7 @@ import { CancelledError } from '~/shared/cancel'
 import type { ChapterStage, Stage, StageNotice } from './types'
 
 export interface PipelineEvent {
-  type:
-    | 'stage-start'
-    | 'stage-progress'
-    | 'stage-done'
-    | 'stage-failed'
-    | 'run-complete'
-    | 'run-cancelled'
-    | 'run-failed'
-    | 'notice'
+  type: 'stage-start' | 'stage-progress' | 'stage-done' | 'stage-failed' | 'run-complete' | 'run-cancelled' | 'run-failed' | 'notice'
   runId: string
   seriesSlug: string
   chapterNumber: number
@@ -238,11 +230,7 @@ function startRun(
 }
 
 /** Starts a chapter pipeline run in the background and returns its runId immediately. */
-export function startChapterRun(
-  seriesSlug: string,
-  chapterNumber: number,
-  options: StartChapterRunOptions = {},
-): string {
+export function startChapterRun(seriesSlug: string, chapterNumber: number, options: StartChapterRunOptions = {}): string {
   return startRun(seriesSlug, chapterNumber, (signal, onStageEvent) =>
     runChapterPipeline(seriesSlug, chapterNumber, { fromStage: options.fromStage, signal, onStageEvent }),
   )
@@ -304,11 +292,6 @@ export function listActiveRuns(): RunStatus[] {
 }
 
 /** The in-flight run for one chapter, if any. */
-export function findActiveRunForChapter(
-  seriesSlug: string,
-  chapterNumber: number,
-): RunStatus | undefined {
-  return listActiveRuns().find(
-    (run) => run.seriesSlug === seriesSlug && run.chapterNumber === chapterNumber,
-  )
+export function findActiveRunForChapter(seriesSlug: string, chapterNumber: number): RunStatus | undefined {
+  return listActiveRuns().find((run) => run.seriesSlug === seriesSlug && run.chapterNumber === chapterNumber)
 }

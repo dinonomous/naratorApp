@@ -2,13 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AuthShell } from "@/components/AuthShell";
+import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui/button";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
-
-type Me = { email: string; plan: string; role: string };
-type Device = { id: string; name: string; platform: string; lastSeen: string };
+import * as account from "@/services/account";
+import type { Device, Me } from "@/services/account";
 
 export default function Account() {
   const router = useRouter();
@@ -18,21 +15,22 @@ export default function Account() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetch(`${API_URL}/v1/me`, { credentials: "include" }).then((res) => {
+    account.getMe().then((res) => {
       if (res.status === 401) {
         router.replace("/sign-in");
         return;
       }
       res.json().then(setMe);
     });
-    fetch(`${API_URL}/v1/devices`, { credentials: "include" })
+    account
+      .listDevices()
       .then((res) => res.json())
       .then((body) => setDevices(body.devices));
   }, [router]);
 
   async function removeDevice(id: string) {
     setError(null);
-    const res = await fetch(`${API_URL}/v1/devices/${id}`, { method: "DELETE", credentials: "include" });
+    const res = await account.removeDevice(id);
     if (res.status === 429) {
       const body = (await res.json()) as { retryAfter: string };
       setError(`You can remove another device after ${new Date(body.retryAfter).toLocaleDateString(undefined, { dateStyle: "long" })}.`);
@@ -47,14 +45,14 @@ export default function Account() {
 
   async function signOutEverywhere() {
     setBusy(true);
-    await fetch(`${API_URL}/v1/me/sign-out-everywhere`, { method: "POST", credentials: "include" });
+    await account.signOutEverywhere();
     router.replace("/sign-in");
   }
 
   async function deleteAccount() {
     if (!window.confirm("Delete your account? This can't be undone.")) return;
     setBusy(true);
-    await fetch(`${API_URL}/v1/me`, { method: "DELETE", credentials: "include" });
+    await account.deleteAccount();
     router.replace("/sign-in");
   }
 

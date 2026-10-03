@@ -19,7 +19,6 @@ import type { RouterOutputs } from '@/lib/trpcTypes'
 type SystemInfo = RouterOutputs['system']['info']
 type OpenTarget = 'userData' | 'storageRoot' | 'logFile' | 'database'
 
-
 /** Label + value row, with the value monospaced and selectable for copying out. */
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -101,10 +100,7 @@ export default function SettingsPage() {
         <title>Settings — Narator</title>
       </Head>
 
-      <PageHeader
-        title="Settings"
-        description="How the app looks, the API keys and model each stage runs, and where your data lives."
-      />
+      <PageHeader title="Settings" description="How the app looks, the API keys and model each stage runs, and where your data lives." />
 
       <PageBody>
         {loading || !info ? (
@@ -121,16 +117,12 @@ export default function SettingsPage() {
 
             {!settings && settingsError !== null && (
               <p className="text-destructive">
-                Couldn&apos;t load settings:{' '}
-                {settingsError instanceof Error ? settingsError.message : String(settingsError)}
+                Couldn&apos;t load settings: {settingsError instanceof Error ? settingsError.message : String(settingsError)}
               </p>
             )}
             {settings && (
               <>
-                <Section
-                  title="Providers"
-                  description="API keys, stored in app.db — encrypted with the OS keychain where there is one."
-                >
+                <Section title="Providers" description="API keys, stored in app.db — encrypted with the OS keychain where there is one.">
                   <ProvidersCard keys={settings.keys} onChange={refetchSettings} />
                 </Section>
                 <Section
@@ -157,8 +149,8 @@ export default function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Locations</CardTitle>
                   <CardDescription>
-                    Panel crops and panel audio are not stored — they are derived on demand from
-                    the raw chapter image and the saved narration.
+                    Panel crops and panel audio are not stored — they are derived on demand from the raw chapter image and the saved
+                    narration.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="divide-y">
@@ -180,7 +172,6 @@ export default function SettingsPage() {
                 </CardContent>
               </Card>
             </Section>
-
           </div>
         )}
       </PageBody>

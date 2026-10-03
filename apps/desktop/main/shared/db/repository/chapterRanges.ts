@@ -11,12 +11,7 @@ export function getChapterRange(id: number): ChapterRange | undefined {
 }
 
 export function listChapterRangesBySeries(seriesSlug: string): ChapterRange[] {
-  return getDb()
-    .select()
-    .from(chapterRanges)
-    .where(eq(chapterRanges.seriesSlug, seriesSlug))
-    .orderBy(chapterRanges.id)
-    .all()
+  return getDb().select().from(chapterRanges).where(eq(chapterRanges.seriesSlug, seriesSlug)).orderBy(chapterRanges.id).all()
 }
 
 export function updateChapterRange(id: number, values: Partial<NewChapterRange>): ChapterRange | undefined {

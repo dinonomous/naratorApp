@@ -162,8 +162,7 @@ export function AccountCard() {
               Usage analytics
             </Label>
             <p className="text-xs text-muted-foreground">
-              Sends counts, durations and model names — never your content. See{' '}
-              <span className="font-mono">{status.webUrl}/privacy</span>.
+              Sends counts, durations and model names — never your content. See <span className="font-mono">{status.webUrl}/privacy</span>.
             </p>
           </div>
           <Checkbox
@@ -181,8 +180,7 @@ export function AccountCard() {
 
         {status.refreshTokenEncrypted === false && (
           <p className="pt-3 text-xs text-warning">
-            No OS keyring is available, so your sign-in is stored as plain text in app.db — the same exposure a .env
-            file has.
+            No OS keyring is available, so your sign-in is stored as plain text in app.db — the same exposure a .env file has.
           </p>
         )}
       </CardContent>

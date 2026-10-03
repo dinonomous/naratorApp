@@ -214,9 +214,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
       const priorPanelsBlock = formatPriorPanelsBlock(panelFacts, meaningful[0].panelId)
       const isChapterOpen = meaningful[0].panelId === 1
 
-      const batchPanelDbIds = meaningful
-        .map((pf) => panelIndexToDbId.get(pf.panelId))
-        .filter((id): id is number => id !== undefined)
+      const batchPanelDbIds = meaningful.map((pf) => panelIndexToDbId.get(pf.panelId)).filter((id): id is number => id !== undefined)
       // Only the characters castId actually detected on THIS batch's panels — a
       // 15-character series was otherwise paying for ~13 irrelevant bios per call.
       const batchCharacters = castRepo.listCastMembersOnPanels(ctx.seriesSlug, batchPanelDbIds)
@@ -291,21 +289,23 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     finalChunks.flatMap((chunk) => {
       const panelDbId = panelIndexToDbId.get(chunk.panelId)
       if (!panelDbId) return []
-      return [{
-        panelId: panelDbId,
-        text: chunk.narration,
-        emotion: chunk.emotion,
-        intensity: chunk.intensity,
-        // Dead column: video reads audio_results.durationSeconds, never this. See schema.ts.
-        duration: null,
-        voiceSpeed: chunk.voiceSpeed,
-        voiceTension: chunk.voiceTension,
-        voicePause: chunk.voicePause,
-        exaggeration: null,
-        delivery: null,
-        openHook: chunk.openHook,
-        resolvedHook: chunk.resolvedHook,
-      }]
+      return [
+        {
+          panelId: panelDbId,
+          text: chunk.narration,
+          emotion: chunk.emotion,
+          intensity: chunk.intensity,
+          // Dead column: video reads audio_results.durationSeconds, never this. See schema.ts.
+          duration: null,
+          voiceSpeed: chunk.voiceSpeed,
+          voiceTension: chunk.voiceTension,
+          voicePause: chunk.voicePause,
+          exaggeration: null,
+          delivery: null,
+          openHook: chunk.openHook,
+          resolvedHook: chunk.resolvedHook,
+        },
+      ]
     }),
   )
 

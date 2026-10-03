@@ -16,8 +16,7 @@ export function getTrpc(): CreateTRPCProxyClient<AppRouter> {
     client = createTRPCProxyClient<AppRouter>({ links: [ipcLink()] })
     // Dev-only handle for quick console / e2e testing.
     if (process.env.NODE_ENV !== 'production') {
-      ;(window as unknown as { trpc: CreateTRPCProxyClient<AppRouter> }).trpc =
-        client
+      ;(window as unknown as { trpc: CreateTRPCProxyClient<AppRouter> }).trpc = client
     }
   }
   return client

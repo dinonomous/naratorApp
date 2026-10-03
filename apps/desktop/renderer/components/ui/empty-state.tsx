@@ -20,12 +20,7 @@ export function EmptyState({
   className?: string
 }) {
   return (
-    <div
-      className={cn(
-        'screentone flex flex-col items-center justify-center rounded-xl border px-6 py-10 text-center',
-        className,
-      )}
-    >
+    <div className={cn('screentone flex flex-col items-center justify-center rounded-xl border px-6 py-10 text-center', className)}>
       {Icon && (
         <span className="mb-3 grid size-9 place-items-center rounded-full border bg-card text-muted-foreground">
           <Icon className="size-4" aria-hidden="true" />

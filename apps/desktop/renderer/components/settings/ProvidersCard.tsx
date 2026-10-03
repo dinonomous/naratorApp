@@ -122,8 +122,7 @@ export function ProvidersCard({ keys, onChange }: { keys: Record<Provider, KeySt
         ))}
         {unencrypted && (
           <p className="pt-3 text-xs text-warning">
-            No OS keyring is available, so keys marked NOT encrypted are stored as plain text in app.db — the
-            same exposure a .env file has.
+            No OS keyring is available, so keys marked NOT encrypted are stored as plain text in app.db — the same exposure a .env file has.
           </p>
         )}
       </CardContent>

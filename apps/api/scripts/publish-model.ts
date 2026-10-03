@@ -23,7 +23,7 @@ import { AwsClient } from "aws4fetch";
 import { encryptModel, modelAad, wrapKey } from "../../desktop/main/ml/modelFormat.ts";
 
 const NAME_RE = /^[a-z0-9-]+$/;
-// Numeric dot-separated only: the API compares versions number by number (routes/models.ts).
+// Numeric dot-separated only: the API compares versions number by number (src/utils/version.ts).
 const VERSION_RE = /^\d+(\.\d+)*$/;
 const LOCAL_UPLOAD_LIMIT = 300 * 1024 * 1024; // wrangler r2 object put's MAX_UPLOAD_SIZE_BYTES
 const PART_SIZE = 64 * 1024 * 1024;
@@ -54,7 +54,17 @@ function sqlString(value: string): string {
 function runD1(sql: string, remote: boolean) {
   execFileSync(
     "pnpm",
-    ["exec", "wrangler", "d1", "execute", "narator", ...(remote ? ["--remote", "--env", "production"] : ["--local"]), "--command", sql, "-y"],
+    [
+      "exec",
+      "wrangler",
+      "d1",
+      "execute",
+      "narator",
+      ...(remote ? ["--remote", "--env", "production"] : ["--local"]),
+      "--command",
+      sql,
+      "-y",
+    ],
     { stdio: "inherit", cwd: apiDir },
   );
 }

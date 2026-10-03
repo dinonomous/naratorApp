@@ -15,5 +15,5 @@
     // literal .ts extension — Node's own module resolution requires it (no bundler).
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "test", "scripts", "drizzle.config.ts", "vitest.config.ts", "worker-configuration.d.ts"]
+  "include": ["src", "tests", "scripts", "drizzle.config.ts", "vitest.config.ts", "worker-configuration.d.ts"]
 }

@@ -7,6 +7,7 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { getLatestArtifact } from '~/shared/db/repository/artifacts'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import { getSource } from '~/features/sources/registry'
+import { ensureSeriesCover } from '~/features/sources/cover'
 import { deleteAsset } from '~/shared/storage'
 import { deleteChapterCascade } from '~/features/library/chapterMaintenance'
 import * as castRepo from '~/shared/db/repository/castMembers'
@@ -32,6 +33,7 @@ const seriesFields = {
 const withUrl = (s: Series) => ({
   ...s,
   thumbnailUrl: mediaUrlOrNull(s.thumbnailAssetId),
+  coverUrl: mediaUrlOrNull(s.coverAssetId),
   fullRecapUrl: mediaUrlOrNull(getLatestArtifact('series', s.slug, 'full_recap')?.assetId ?? null),
   endCreditsUrl: mediaUrlOrNull(s.endCreditsAssetId),
 })
@@ -43,9 +45,17 @@ function requireSeries(slug: string) {
 }
 
 export const seriesRouter = router({
-  create: publicProcedure
-    .input(z.object({ slug: z.string(), ...seriesFields }))
-    .mutation(({ input }) => withUrl(seriesRepo.insertSeries(input))),
+  create: publicProcedure.input(z.object({ slug: z.string(), ...seriesFields })).mutation(({ input }) => {
+    const created = seriesRepo.insertSeries(input)
+    void ensureSeriesCover(created.slug) // background: the library picks it up on its next load
+    return withUrl(created)
+  }),
+
+  // Downloads the source cover if this series has none yet (older series, or a failed first try).
+  ensureCover: publicProcedure.input(z.string()).mutation(async ({ input: slug }) => {
+    requireSeries(slug)
+    return withUrl((await ensureSeriesCover(slug)) ?? requireSeries(slug))
+  }),
 
   // Chapter tallies are folded in here (one grouped query for all series) so
   // the library grid can show progress without an N+1 of `chapters.list`.
@@ -61,12 +71,10 @@ export const seriesRouter = router({
 
   get: publicProcedure.input(z.string()).query(({ input }) => withUrl(requireSeries(input))),
 
-  update: publicProcedure
-    .input(z.object({ slug: z.string(), ...seriesFields }))
-    .mutation(({ input: { slug, ...values } }) => {
-      requireSeries(slug)
-      return withUrl(seriesRepo.updateSeries(slug, values)!)
-    }),
+  update: publicProcedure.input(z.object({ slug: z.string(), ...seriesFields })).mutation(({ input: { slug, ...values } }) => {
+    requireSeries(slug)
+    return withUrl(seriesRepo.updateSeries(slug, values)!)
+  }),
 
   // Uploads/replaces the series' end-credits background loop — see
   // main/features/video/videoRender.ts::renderEndCredits. One file per series, reused
@@ -114,9 +122,7 @@ export const seriesRouter = router({
   // and a manual upload has no such provenance, so a later Regenerate must
   // not treat it as already up to date.
   setThumbnail: publicProcedure
-    .input(
-      z.object({ slug: z.string(), filePath: z.string().optional(), assetId: z.string().optional() }),
-    )
+    .input(z.object({ slug: z.string(), filePath: z.string().optional(), assetId: z.string().optional() }))
     .mutation(async ({ input }) => {
       const series = requireSeries(input.slug)
       const clearFingerprint = { thumbnailFingerprint: null }
@@ -158,66 +164,65 @@ export const seriesRouter = router({
    * Rows are deleted before the assets they reference throughout, so an asset
    * is never removed while something still FKs into it.
    */
-  remove: publicProcedure
-    .input(z.object({ slug: z.string(), confirmSlug: z.string() }))
-    .mutation(async ({ input }) => {
-      const series = requireSeries(input.slug)
-      if (input.confirmSlug !== input.slug) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'Confirmation did not match the series slug.',
-        })
-      }
+  remove: publicProcedure.input(z.object({ slug: z.string(), confirmSlug: z.string() })).mutation(async ({ input }) => {
+    const series = requireSeries(input.slug)
+    if (input.confirmSlug !== input.slug) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Confirmation did not match the series slug.',
+      })
+    }
 
-      for (const chapter of chaptersRepo.listChaptersBySeries(input.slug)) {
-        await deleteChapterCascade(chapter.id)
-      }
+    for (const chapter of chaptersRepo.listChaptersBySeries(input.slug)) {
+      await deleteChapterCascade(chapter.id)
+    }
 
-      for (const range of chapterRangesRepo.listChapterRangesBySeries(input.slug)) {
-        chapterRangesRepo.deleteChapterRange(range.id)
-        if (range.videoAssetId) await deleteAsset(range.videoAssetId)
-        if (range.thumbnailAssetId) await deleteAsset(range.thumbnailAssetId)
-      }
+    for (const range of chapterRangesRepo.listChapterRangesBySeries(input.slug)) {
+      chapterRangesRepo.deleteChapterRange(range.id)
+      if (range.videoAssetId) await deleteAsset(range.videoAssetId)
+      if (range.thumbnailAssetId) await deleteAsset(range.thumbnailAssetId)
+    }
 
-      for (const member of castRepo.listCastMembersBySeries(input.slug)) {
-        const assetIds = castRepo.listRefs(member.id).map((r) => r.assetId)
-        castRepo.deleteRefsByCastMember(member.id)
-        castRepo.deleteCastMember(member.id)
-        for (const assetId of assetIds) await deleteAsset(assetId)
-      }
+    for (const member of castRepo.listCastMembersBySeries(input.slug)) {
+      const assetIds = castRepo.listRefs(member.id).map((r) => r.assetId)
+      castRepo.deleteRefsByCastMember(member.id)
+      castRepo.deleteCastMember(member.id)
+      for (const assetId of assetIds) await deleteAsset(assetId)
+    }
 
-      // deleteStoryState, NOT clearStoryState: the latter is an upsert that
-      // leaves a live row whose series_slug still FKs into the series below.
-      storyStateRepo.deleteStoryState(input.slug)
-      artifactsRepo.deleteByEntity('series', input.slug)
-      jobsRepo.deleteByEntity('series', input.slug)
+    // deleteStoryState, NOT clearStoryState: the latter is an upsert that
+    // leaves a live row whose series_slug still FKs into the series below.
+    storyStateRepo.deleteStoryState(input.slug)
+    artifactsRepo.deleteByEntity('series', input.slug)
+    jobsRepo.deleteByEntity('series', input.slug)
 
-      seriesRepo.deleteSeries(input.slug)
-      if (series.thumbnailAssetId) await deleteAsset(series.thumbnailAssetId)
-      if (series.endCreditsAssetId) await deleteAsset(series.endCreditsAssetId)
-      return true
-    }),
+    seriesRepo.deleteSeries(input.slug)
+    if (series.thumbnailAssetId) await deleteAsset(series.thumbnailAssetId)
+    if (series.coverAssetId) await deleteAsset(series.coverAssetId)
+    if (series.endCreditsAssetId) await deleteAsset(series.endCreditsAssetId)
+    return true
+  }),
 
-  syncChapters: publicProcedure
-    .input(z.string())
-    .mutation(async ({ input: slug }) => {
-      const series = requireSeries(slug)
-      if (!series.sourceId || !series.sourceExternalId) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'This series has no linked source to sync from.',
-        })
-      }
-      const sourceChapters = await getSource(series.sourceId).getChapters(series.sourceExternalId)
-      const existingNumbers = new Set(chaptersRepo.listChaptersBySeries(slug).map((c) => c.chapterNumber))
-      const registered: number[] = []
-      for (const ch of sourceChapters) {
-        if (existingNumbers.has(ch.number)) continue
-        chaptersRepo.insertChapter({ seriesSlug: slug, chapterNumber: ch.number, sourceUrl: ch.viewerUrl })
-        registered.push(ch.number)
-      }
-      return { registered, alreadyPresent: sourceChapters.length - registered.length }
-    }),
+  syncChapters: publicProcedure.input(z.string()).mutation(async ({ input: slug }) => {
+    const series = requireSeries(slug)
+    if (!series.sourceId || !series.sourceExternalId) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'This series has no linked source to sync from.',
+      })
+    }
+    const sourceChapters = await getSource(series.sourceId).getChapters(series.sourceExternalId)
+    const existingNumbers = new Set(chaptersRepo.listChaptersBySeries(slug).map((c) => c.chapterNumber))
+    const registered: number[] = []
+    for (const ch of sourceChapters) {
+      if (existingNumbers.has(ch.number)) continue
+      chaptersRepo.insertChapter({ seriesSlug: slug, chapterNumber: ch.number, sourceUrl: ch.viewerUrl })
+      // A source may list one number twice; the second must not hit the unique index.
+      existingNumbers.add(ch.number)
+      registered.push(ch.number)
+    }
+    return { registered, alreadyPresent: sourceChapters.length - registered.length }
+  }),
 
   // Story memory keeps its own sub-router rather than being flattened onto series.*.
   story: router({
@@ -254,8 +259,6 @@ export const seriesRouter = router({
         return storyStateRepo.getStoryState(slug)
       }),
 
-    clear: publicProcedure
-      .input(z.string())
-      .mutation(({ input }) => storyStateRepo.clearStoryState(input)),
+    clear: publicProcedure.input(z.string()).mutation(({ input }) => storyStateRepo.clearStoryState(input)),
   }),
 })

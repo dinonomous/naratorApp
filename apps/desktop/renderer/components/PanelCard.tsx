@@ -61,12 +61,7 @@ export function PanelCard({
   }
 
   /** Shared by both FaceTagMenu branches — only `name`/`description`/`mode` differ. */
-  const submitFaceAssignment = async (
-    name: string,
-    description: string | undefined,
-    mode: 'replace' | 'add',
-    successMessage: string,
-  ) => {
+  const submitFaceAssignment = async (name: string, description: string | undefined, mode: 'replace' | 'add', successMessage: string) => {
     if (!activeFace) return
     setAssigning(true)
     try {
@@ -148,7 +143,12 @@ export function PanelCard({
           </div>
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button size="icon" variant="ghost" className="size-6 text-white hover:bg-white/20 hover:text-white" aria-label={`Delete panel ${panel.panelIndex}`}>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-6 text-white hover:bg-white/20 hover:text-white"
+                aria-label={`Delete panel ${panel.panelIndex}`}
+              >
                 <Trash2 className="size-3.5" />
               </Button>
             </AlertDialogTrigger>
@@ -156,8 +156,7 @@ export function PanelCard({
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete panel {panel.panelIndex}?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This removes the panel and every vision/narration/audio result for it. This can&apos;t
-                  be undone.
+                  This removes the panel and every vision/narration/audio result for it. This can&apos;t be undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

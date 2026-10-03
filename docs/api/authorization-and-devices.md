@@ -1,17 +1,19 @@
 # Authorization, devices and the beta gate
 
-This document covers what happens after a caller is identified: the two middlewares in `apps/api/src/middleware.ts`, per-user rate limiting, the country-jump flag, device limits and the swap cap in `apps/api/src/routes/devices.ts`, the `BETA_CLOSED` gate and roles.
+This document covers what happens after a caller is identified: the middlewares in `apps/api/src/middlewares/` (`auth.ts`, `device.ts`), per-user rate limiting, the country-jump flag, device limits and the swap cap in `apps/api/src/services/devices.ts`, the `BETA_CLOSED` gate and roles.
 
 ## Key files
 
 | Path | Role |
 |---|---|
-| `apps/api/src/middleware.ts` | `requireUser`, `requireDevice`, JWKS cache, rate-limit call |
-| `apps/api/src/routes/devices.ts` | Device list, register, remove; limits |
-| `apps/api/src/routes/beta.ts` | `requireAdmin` (local to this file), invite flow |
+| `apps/api/src/middlewares/auth.ts` | `requireUser`, `requireAdmin`, JWKS cache, rate-limit call |
+| `apps/api/src/middlewares/device.ts` | `requireDevice` (the checks themselves are `checkDevice` in `services/devices.ts`) |
+| `apps/api/src/routes/devices.ts` | Device list, register, remove (HTTP) |
+| `apps/api/src/services/devices.ts` | Device limits, swap cap, country-jump flag |
+| `apps/api/src/routes/beta.ts` | Invite flow (behind `requireAdmin`) |
 | `apps/api/wrangler.toml` | `API_LIMIT` rate-limit binding, `BETA_CLOSED`, `MIN_APP_VERSION` |
-| `apps/api/test/me.test.ts` | Tests for auth, device, swap, JWKS rotation |
-| `apps/api/test/beta.test.ts` | Tests for the closed-beta gate and admin routes |
+| `apps/api/tests/me.test.ts` | Tests for auth, device, swap, JWKS rotation |
+| `apps/api/tests/beta.test.ts` | Tests for the closed-beta gate and admin routes |
 
 ## `requireUser`
 
@@ -45,7 +47,7 @@ Important properties:
 | Cache TTL | 10 minutes (`JWKS_CACHE_MS`), per isolate | Avoid a D1 read on every request; keys rotate every 90 days |
 | Forced refetch | only when `jwtVerify` throws `JWKSNoMatchingKey`, and only if the last forced refetch was at least 60 s ago (`FORCED_REFETCH_MIN_MS`) | A rotation may make the cache stale, but the throttle is on time since the last **forced** refetch, not cache age, so an attacker sending forged `kid`s cannot buy one unauthenticated D1 read per request |
 | Source | `auth.api.getJwks()` (calls the plugin in-process, no HTTP hop) | |
-| Test seam | `__setJwksFetcherForTests(fn)` replaces the fetcher and clears the cache and the throttle | `apps/api/test/helpers.ts` uses it to mint tokens without running the real OAuth flow |
+| Test seam | `__setJwksFetcherForTests(fn)` replaces the fetcher and clears the cache and the throttle | `apps/api/tests/helpers.ts` uses it to mint tokens without running the real OAuth flow |
 
 Consequence: within 60 s of a forced refetch, a legitimately rotated key that appears afterwards will 401 until the throttle lapses or the TTL expires.
 
@@ -71,7 +73,7 @@ Why the country-jump rule: two devices of one account in different countries wit
 
 ## Devices
 
-Constants in `apps/api/src/routes/devices.ts`: `MAX_UNREVOKED_DEVICES = 2`, `MAX_DEVICE_REMOVALS_PER_WINDOW = 3`, `DEVICE_REMOVAL_WINDOW_MS = 30 days`.
+Constants in `apps/api/src/services/devices.ts`: `MAX_UNREVOKED_DEVICES = 2`, `MAX_DEVICE_REMOVALS_PER_WINDOW = 3`, `DEVICE_REMOVAL_WINDOW_MS = 30 days`.
 
 | Rule | Behaviour |
 |---|---|
@@ -106,6 +108,6 @@ The desktop maps the 403 to a `not_invited` state; after an invite it must refre
 | `beta` | set by `POST /v1/admin/beta/:userId/invite` | May register devices in the closed beta |
 | `admin` | set by SQL only (`UPDATE user SET role='admin' WHERE email=...`, see [operations.md](operations.md)) | Everything `beta` can do, plus `GET /v1/admin/beta` and the invite route. Invite never downgrades an admin |
 
-`requireAdmin` (defined inside `apps/api/src/routes/beta.ts`) is `role === "admin"` from the context set by `requireUser`; it answers `403 {error:"forbidden"}`. It works on both bearer and cookie callers.
+`requireAdmin` (in `apps/api/src/middlewares/auth.ts`) is `role === "admin"` from the context set by `requireUser`; it answers `403 {error:"forbidden"}`. It works on both bearer and cookie callers.
 
 Roles are stored in `user.role` (Better Auth admin plugin column) and copied into the JWT at issue and refresh time.

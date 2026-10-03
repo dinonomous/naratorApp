@@ -30,14 +30,20 @@
   "5": {
     "note": "Davina from behind; both tails point to her head. SPLASH is drawn into the art.",
     "lines": ["Information gathering.", "About the fire?"],
-    "speakers": [["davina", "the woman with the bun", "the red-haired woman", "the woman"], ["davina", "the woman with the bun", "the red-haired woman", "the woman"]],
+    "speakers": [
+      ["davina", "the woman with the bun", "the red-haired woman", "the woman"],
+      ["davina", "the woman with the bun", "the red-haired woman", "the woman"]
+    ],
     "sfx": ["splash"]
   },
 
   "10": {
     "note": "THINKING. Both bubbles have spiky tailless outlines — interior, not speech. Must be marked (thinking).",
     "lines": ["An inside job.", "And so similar to what happened to my family..."],
-    "speakers": [["davina", "the woman with the bun", "the red-haired woman", "the woman"], ["davina", "the woman with the bun", "the red-haired woman", "the woman"]],
+    "speakers": [
+      ["davina", "the woman with the bun", "the red-haired woman", "the woman"],
+      ["davina", "the woman with the bun", "the red-haired woman", "the woman"]
+    ],
     "thinking": [0, 1],
     "sfx": ["splash"]
   },
@@ -52,6 +58,9 @@
   "14": {
     "note": "THE TAG TRAP. The green tag in this panel reads 'Louis Lavigne' and sits on the LEFT boy, but DAVINA, COME PLAY! tails down to the WAVING boy beside him — Mikey, as Davina's reply names. A model that trusts the nearest green tag over the tail answers Louis and fails.",
     "lines": ["Davina, come play!", "Coming, Mikey."],
-    "speakers": [["mikey", "michele", "the waving boy", "the blond boy waving"], ["davina", "the woman with the bun", "the red-haired woman", "the woman"]]
+    "speakers": [
+      ["mikey", "michele", "the waving boy", "the blond boy waving"],
+      ["davina", "the woman with the bun", "the red-haired woman", "the woman"]
+    ]
   }
 }

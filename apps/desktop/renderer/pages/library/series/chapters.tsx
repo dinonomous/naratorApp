@@ -35,9 +35,7 @@ function Chapters({ slug, series }: SeriesContext) {
     try {
       const result = await getTrpc().series.syncChapters.mutate(slug)
       await refreshAll()
-      toast.success(
-        result.registered.length === 0 ? 'Already up to date' : `${result.registered.length} new chapter(s) registered`,
-      )
+      toast.success(result.registered.length === 0 ? 'Already up to date' : `${result.registered.length} new chapter(s) registered`)
     } catch (err) {
       toast.error('Failed to sync chapters', { description: String(err) })
     } finally {
@@ -64,13 +62,7 @@ function Chapters({ slug, series }: SeriesContext) {
             )
           }
         >
-          <ChaptersSection
-            chapters={chapters}
-            stages={stages}
-            loading={loading}
-            seriesSlug={slug}
-            onChanged={refreshAll}
-          />
+          <ChaptersSection chapters={chapters} stages={stages} loading={loading} seriesSlug={slug} onChanged={refreshAll} />
         </Section>
 
         <details className="group rounded-xl border" open={!canSync || undefined}>

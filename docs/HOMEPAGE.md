@@ -256,7 +256,7 @@ Drop the files in `apps/web/public/home/` and I'll switch `data.ts` over to them
 
 `apps/web` is Next 16 and React 19. **Read `node_modules/next/dist/docs/` first**, as the web app's `AGENTS.md` asks.
 
-1. **Tokens.** Add the stage colours, `--cap`, `--tone` and the Dela Gothic One and Geist Mono fonts to `app/globals.css` and `app/layout.tsx` (`next/font/google`). The site stays light-only apart from the dark editing-room band, which uses local tokens.
+1. **Tokens.** Add the stage colours, `--cap`, `--tone` and the Dela Gothic One and Geist Mono fonts to `styles/globals.css` and `app/layout.tsx` (`next/font/google`). The site stays light-only apart from the dark editing-room band, which uses local tokens.
 2. **Structure.** Keep everything in `app/page.tsx` as server components, one component per section in `app/(home)/`. Only three need client islands:
    - `HeroMachine` (the phase loop);
    - `NarratorTabs`;
@@ -328,7 +328,7 @@ No new email or auth code is needed.
 
 ### 6.4 Tests
 
-In `apps/api/test` (vitest, pool-workers):
+In `apps/api/tests` (vitest, pool-workers):
 
 - a signed-out POST is rejected with 401;
 - invalid answers get a 400;

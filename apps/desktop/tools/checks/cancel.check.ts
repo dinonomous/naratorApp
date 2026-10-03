@@ -6,13 +6,19 @@ import { CancelledError, interruptibleSleep, isCancelled } from '../../main/shar
 
 const c = new AbortController()
 c.abort(new CancelledError())
-assert.throws(() => c.signal.throwIfAborted(), (e) => isCancelled(e))
+assert.throws(
+  () => c.signal.throwIfAborted(),
+  (e) => isCancelled(e),
+)
 
 assert.equal(isCancelled(new Error('cancelled')), false)
 assert.equal(isCancelled(new DOMException('aborted', 'AbortError')), false)
 const t = new AbortController()
 t.abort()
-assert.throws(() => t.signal.throwIfAborted(), (e) => !isCancelled(e))
+assert.throws(
+  () => t.signal.throwIfAborted(),
+  (e) => !isCancelled(e),
+)
 
 async function main() {
   const ac = new AbortController()

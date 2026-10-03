@@ -5,12 +5,16 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dist = join(import.meta.dirname, '..', '..', 'dist')
-const candidates = {
-  // Linux names the binary after package.json `name`; mac and win after `productName`.
-  linux: [join(dist, 'linux-unpacked', 'my-nextron-app')],
-  darwin: [join(dist, 'mac-arm64', 'Narator.app', 'Contents', 'MacOS', 'Narator'), join(dist, 'mac', 'Narator.app', 'Contents', 'MacOS', 'Narator')],
-  win32: [join(dist, 'win-unpacked', 'Narator.exe')],
-}[process.platform] ?? []
+const candidates =
+  {
+    // Linux names the binary after package.json `name`; mac and win after `productName`.
+    linux: [join(dist, 'linux-unpacked', 'my-nextron-app')],
+    darwin: [
+      join(dist, 'mac-arm64', 'Narator.app', 'Contents', 'MacOS', 'Narator'),
+      join(dist, 'mac', 'Narator.app', 'Contents', 'MacOS', 'Narator'),
+    ],
+    win32: [join(dist, 'win-unpacked', 'Narator.exe')],
+  }[process.platform] ?? []
 
 const exe = candidates.find(existsSync)
 if (!exe) {

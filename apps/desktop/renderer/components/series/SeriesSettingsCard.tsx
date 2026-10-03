@@ -5,13 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -33,15 +27,7 @@ const NARRATION_PERSONS = [
 ]
 
 /** Everything that shapes how this series is narrated. Saved to the `series` row. */
-export function SeriesSettingsCard({
-  slug,
-  series,
-  onSaved,
-}: {
-  slug: string
-  series: Series
-  onSaved: () => void | Promise<void>
-}) {
+export function SeriesSettingsCard({ slug, series, onSaved }: { slug: string; series: Series; onSaved: () => void | Promise<void> }) {
   const [genre, setGenre] = useState(series.genre || '')
   const [defaultTone, setDefaultTone] = useState(series.defaultTone || '')
   const [userHints, setUserHints] = useState(series.userHints || '')
@@ -91,8 +77,7 @@ export function SeriesSettingsCard({
       <CardHeader>
         <CardTitle>Narrator</CardTitle>
         <CardDescription>
-          Steers every vision and narration call for this series. Changes apply from the next run;
-          narration already written is untouched.
+          Steers every vision and narration call for this series. Changes apply from the next run; narration already written is untouched.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -136,22 +121,12 @@ export function SeriesSettingsCard({
 
         <div className="space-y-1.5">
           <Label htmlFor="s-genre">Genre</Label>
-          <Input
-            id="s-genre"
-            value={genre}
-            onChange={(e) => setGenre(e.target.value)}
-            placeholder="action, comedy, romance…"
-          />
+          <Input id="s-genre" value={genre} onChange={(e) => setGenre(e.target.value)} placeholder="action, comedy, romance…" />
         </div>
 
         <div className="space-y-1.5">
           <Label htmlFor="s-tone">Default tone</Label>
-          <Input
-            id="s-tone"
-            value={defaultTone}
-            onChange={(e) => setDefaultTone(e.target.value)}
-            placeholder="tense military prologue"
-          />
+          <Input id="s-tone" value={defaultTone} onChange={(e) => setDefaultTone(e.target.value)} placeholder="tense military prologue" />
         </div>
 
         <div className="space-y-1.5 sm:col-span-2">
@@ -164,8 +139,8 @@ export function SeriesSettingsCard({
             placeholder="Spoiler-safe context for the narrator"
           />
           <p className="text-[12px] text-muted-foreground">
-            Anything the narrator should know but the panels don&apos;t show. Keep it spoiler-safe —
-            it is in scope for every chapter, including ones before the reveal.
+            Anything the narrator should know but the panels don&apos;t show. Keep it spoiler-safe — it is in scope for every chapter,
+            including ones before the reveal.
           </p>
         </div>
 

@@ -64,7 +64,8 @@ async function forceImageLoad(page: Page, selector: string): Promise<void> {
 }
 
 async function waitForImages(page: Page, selector: string): Promise<void> {
-  await page.waitForFunction(`
+  await page.waitForFunction(
+    `
     (function() {
       const imgs = document.querySelectorAll(${JSON.stringify(selector)});
       if (imgs.length === 0) return false;
@@ -73,7 +74,9 @@ async function waitForImages(page: Page, selector: string): Promise<void> {
       }
       return true;
     })()
-  `, { timeout: cfg.imageLoadWait })
+  `,
+    { timeout: cfg.imageLoadWait },
+  )
 }
 
 async function extractImageUrls(page: Page, selector: string): Promise<string[]> {
@@ -124,13 +127,14 @@ export async function scrapeEpisode(url: string): Promise<{ urls: string[]; titl
     await new Promise((r) => setTimeout(r, cfg.pageLoadWait))
 
     const titleText = await page.evaluate(() => {
-      const titleTag = document.querySelector(
-        '.subj_info .subj, .viewer_header .title, .title_area .title, title',
-      )
+      const titleTag = document.querySelector('.subj_info .subj, .viewer_header .title, .title_area .title, title')
       return titleTag ? titleTag.textContent : null
     })
     const title = titleText
-      ? titleText.trim().replace(/[^a-z0-9]/gi, '_').toLowerCase()
+      ? titleText
+          .trim()
+          .replace(/[^a-z0-9]/gi, '_')
+          .toLowerCase()
       : 'webtoon'
     log.info(`[scrape] Series: ${title}`)
 

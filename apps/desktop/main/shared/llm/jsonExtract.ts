@@ -51,10 +51,7 @@ export function* jsonObjectCandidates(text: string): Generator<string> {
  * validates" rather than "first that parses" because a reply can legitimately
  * contain a smaller unrelated object before the real one.
  */
-export function extractJson<T extends Record<string, unknown>>(
-  schema: InteropZodType<T>,
-  text: string,
-): T | null {
+export function extractJson<T extends Record<string, unknown>>(schema: InteropZodType<T>, text: string): T | null {
   const body = text.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '')
   for (const candidate of jsonObjectCandidates(body)) {
     try {
@@ -93,10 +90,7 @@ function formatIssues(error: unknown, limit = 8): string {
  * the format), and a structurally valid but schema-invalid body (a real shape
  * bug worth enumerating).
  */
-export function describeSchemaViolation<T extends Record<string, unknown>>(
-  schema: InteropZodType<T>,
-  text: string,
-): string {
+export function describeSchemaViolation<T extends Record<string, unknown>>(schema: InteropZodType<T>, text: string): string {
   const trimmed = text.trim()
   if (trimmed.length === 0) {
     return 'the response body was completely empty — no JSON and no text was returned'
@@ -113,9 +107,7 @@ export function describeSchemaViolation<T extends Record<string, unknown>>(
     const parsed = interopSafeParse(schema, value)
     if (parsed.success) return 'the response actually matched the schema on re-check'
     const detail = formatIssues((parsed as { error?: unknown }).error)
-    return detail
-      ? `the JSON parsed but did not match the schema:\n${detail}`
-      : 'the JSON parsed but did not match the schema'
+    return detail ? `the JSON parsed but did not match the schema:\n${detail}` : 'the JSON parsed but did not match the schema'
   }
 
   // No balanced object at all. Empty first: a model that burned its budget on

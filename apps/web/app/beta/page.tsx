@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BetaForm } from "./BetaForm";
+import { BetaForm } from "@/components/beta/BetaForm";
 
 export const metadata: Metadata = {
   title: "Join the Narrator beta",

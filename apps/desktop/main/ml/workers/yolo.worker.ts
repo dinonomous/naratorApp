@@ -45,12 +45,7 @@ export interface YoloDetectInput {
 /** Boxes in `input.image`'s own pixel space, confidence-filtered and NMS'd. */
 export default async function detect(input: YoloDetectInput): Promise<ScoredBox[]> {
   const session = await getSession()
-  const tensor = new Tensor('float32', await letterboxTensor(input.image, input.imgsz), [
-    1,
-    input.image.channels,
-    input.imgsz,
-    input.imgsz,
-  ])
+  const tensor = new Tensor('float32', await letterboxTensor(input.image, input.imgsz), [1, input.image.channels, input.imgsz, input.imgsz])
 
   const results = await session.run({ [session.inputNames[0]]: tensor })
   const output = results[session.outputNames[0]]

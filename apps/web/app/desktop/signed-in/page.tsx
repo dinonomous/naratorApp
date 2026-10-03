@@ -1,4 +1,4 @@
-import { AuthShell } from "@/components/AuthShell";
+import { AuthShell } from "@/components/auth/AuthShell";
 
 export default function DesktopSignedIn() {
   return (

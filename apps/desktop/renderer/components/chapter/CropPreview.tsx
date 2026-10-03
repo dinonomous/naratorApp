@@ -6,17 +6,7 @@ import { normalizeBox, boxSize, type Box, type NatSize } from './bboxGeometry'
  * No http route needed for a face: the panel's own URL plus the face box is
  * enough, so face thumbnails cost nothing beyond the panel image already loaded.
  */
-export function CropPreview({
-  imageUrl,
-  box,
-  natSize,
-  size = 72,
-}: {
-  imageUrl: string
-  box: Box
-  natSize: NatSize
-  size?: number
-}) {
+export function CropPreview({ imageUrl, box, natSize, size = 72 }: { imageUrl: string; box: Box; natSize: NatSize; size?: number }) {
   const n = normalizeBox(box)
   const { w, h } = boxSize(n)
   if (!w || !h || !natSize.w) return null

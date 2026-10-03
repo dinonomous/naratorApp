@@ -49,8 +49,7 @@ export default function EditorPage() {
   const { series } = useSeries(slug)
   const { panels, refetch: refetchPanels } = usePanels(chapter?.id)
   const { characters, refetch: refetchCharacters } = useCharacters(slug)
-  const { layers: layerRows, refetch: refetchLayers, patch: patchLayer, remove: removeLayer } =
-    useAudioLayers(chapter?.id)
+  const { layers: layerRows, refetch: refetchLayers, patch: patchLayer, remove: removeLayer } = useAudioLayers(chapter?.id)
   // Only what the user imported. Global — import once, use in any chapter.
   const { items: importedAssets, loading: assetsLoading, refetch: refetchAssets } = useAssets(BIN_QUERY)
   // Which of those imports are music, and for which moods.
@@ -130,11 +129,7 @@ export default function EditorPage() {
   )
   const timelineTotal = mixDuration(total, layers)
 
-  const { playhead, playing, currentIndex, current, seek, toggle, step } = usePlayback(
-    clips,
-    timelineTotal,
-    layers,
-  )
+  const { playhead, playing, currentIndex, current, seek, toggle, step } = usePlayback(clips, timelineTotal, layers)
   const selectedLayer = layerRows.find((l) => l.id === selectedLayerId) ?? null
 
   /** Places a bin item on the timeline: `where` from a drop, else the playhead. */
@@ -258,9 +253,7 @@ export default function EditorPage() {
           {excluded.length > 0 && (
             <span
               className="text-[12px] text-muted-foreground"
-              title={excluded
-                .map((e) => `panel ${e.panelIndex}: ${e.reason === 'no-bbox' ? 'no bbox' : 'no narration'}`)
-                .join('\n')}
+              title={excluded.map((e) => `panel ${e.panelIndex}: ${e.reason === 'no-bbox' ? 'no bbox' : 'no narration'}`).join('\n')}
             >
               {excluded.length} panel{excluded.length === 1 ? '' : 's'} excluded
             </span>
@@ -359,12 +352,7 @@ export default function EditorPage() {
                     }}
                   />
                 ) : (
-                  <EditorInspector
-                    panel={currentPanel}
-                    seriesSlug={slug}
-                    chapterNumber={chapterNumber}
-                    onNarrationSaved={refetchPanels}
-                  />
+                  <EditorInspector panel={currentPanel} seriesSlug={slug} chapterNumber={chapterNumber} onNarrationSaved={refetchPanels} />
                 )}
               </div>
             </div>

@@ -8,12 +8,7 @@ import { getDb } from '../db/connection'
 import { assets, type Asset } from '../db/schema'
 import { deleteMusicAnalysis } from '../db/repository/musicAnalysis'
 import type { AssetOrigin } from '../db/schema'
-import {
-  absFromRel,
-  kindFromMime,
-  relPathFor,
-  storageDirs,
-} from './paths'
+import { absFromRel, kindFromMime, relPathFor, storageDirs } from './paths'
 
 /**
  * Imports a file from an arbitrary source path into the managed library:

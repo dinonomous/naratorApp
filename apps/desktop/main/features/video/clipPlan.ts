@@ -31,8 +31,6 @@ export function getTransition(emotion: string): number {
 /** Kokoro's measured speaking rate — see `narrationWordsPerPanel` in main/core/config.ts. */
 const KOKORO_WPM = 164
 
-
-
 export interface ClipInput {
   panelId: number
   panelIndex: number

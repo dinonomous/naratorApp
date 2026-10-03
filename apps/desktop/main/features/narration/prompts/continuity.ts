@@ -20,25 +20,15 @@ export interface VisionPanelFacts extends PanelFactsLike {
   skipReason: string | null
 }
 
-function priorPanelFacts(
-  panelFacts: PanelFactsLike[],
-  beforePanelId: number,
-  window: number = DEFAULT_LOOKBACK,
-): PanelFactsLike[] {
+function priorPanelFacts(panelFacts: PanelFactsLike[], beforePanelId: number, window: number = DEFAULT_LOOKBACK): PanelFactsLike[] {
   if (beforePanelId <= 1 || panelFacts.length === 0) return []
   const lo = Math.max(1, beforePanelId - window)
   const hi = beforePanelId - 1
-  return panelFacts
-    .filter((pf) => pf.panelId >= lo && pf.panelId <= hi)
-    .sort((a, b) => a.panelId - b.panelId)
+  return panelFacts.filter((pf) => pf.panelId >= lo && pf.panelId <= hi).sort((a, b) => a.panelId - b.panelId)
 }
 
 /** Structured lookback for narration batches. */
-export function formatPriorPanelsBlock(
-  panelFacts: PanelFactsLike[],
-  beforePanelId: number,
-  window: number = DEFAULT_LOOKBACK,
-): string {
+export function formatPriorPanelsBlock(panelFacts: PanelFactsLike[], beforePanelId: number, window: number = DEFAULT_LOOKBACK): string {
   const prior = priorPanelFacts(panelFacts, beforePanelId, window)
   if (prior.length === 0) return ''
 

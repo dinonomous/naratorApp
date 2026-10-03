@@ -106,8 +106,7 @@ export function CharactersSection({
                 <AlertDialogHeader>
                   <AlertDialogTitle>Delete the whole cast?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Every character and their reference faces for this series are removed. This can&apos;t be
-                    undone.
+                    Every character and their reference faces for this series are removed. This can&apos;t be undone.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -152,9 +151,7 @@ export function CharactersSection({
                   Clear
                 </Button>
               )}
-              <span className="text-[12px] text-muted-foreground">
-                Optional, but it helps vision tell similar characters apart.
-              </span>
+              <span className="text-[12px] text-muted-foreground">Optional, but it helps vision tell similar characters apart.</span>
               <Button size="sm" className="ml-auto" onClick={addCharacter} disabled={adding || !name.trim()}>
                 {adding && <Loader2 className="animate-spin" />}
                 Add

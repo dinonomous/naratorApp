@@ -4,13 +4,24 @@
     {
       "name": "renderer",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "cd renderer && ../node_modules/.bin/next dev -p 8888"],
+      "runtimeArgs": [
+        "-c",
+        "cd renderer && ../node_modules/.bin/next dev -p 8888"
+      ],
       "port": 8888
     },
     {
       "name": "cut-labeller",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8890", "--bind", "127.0.0.1", "--directory", "tools/eval-out/cuts"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8890",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "tools/eval-out/cuts"
+      ],
       "port": 8890
     }
   ]

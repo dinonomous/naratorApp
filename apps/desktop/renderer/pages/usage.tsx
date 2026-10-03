@@ -35,9 +35,7 @@ const cost = (usd: number | null) => (usd == null ? '—' : `$${usd < 0.01 ? usd
 
 function when(createdAt: string): string {
   const ms = parseSqliteTs(createdAt)
-  return ms === null
-    ? '—'
-    : new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return ms === null ? '—' : new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 function chapterLabel(key: ChapterKey, titles: Map<string, string>): string {
@@ -76,11 +74,7 @@ function Breakdown({ rows, grandTotal }: { rows: GroupRow[]; grandTotal: number 
           </TableHeader>
           <TableBody>
             {rows.slice(page * GROUP_PAGE, (page + 1) * GROUP_PAGE).map((r) => (
-              <TableRow
-                key={r.key}
-                onClick={r.onClick}
-                className={cn(r.onClick && 'cursor-pointer', r.active && 'bg-fill')}
-              >
+              <TableRow key={r.key} onClick={r.onClick} className={cn(r.onClick && 'cursor-pointer', r.active && 'bg-fill')}>
                 <TableCell className="max-w-0">
                   <div className="truncate">{r.name}</div>
                 </TableCell>
@@ -305,15 +299,11 @@ export default function UsagePage() {
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {fmt(c.inputTokens)}
-                          {c.cachedTokens > 0 && (
-                            <div className="text-[12px] text-muted-foreground">{fmt(c.cachedTokens)} cached</div>
-                          )}
+                          {c.cachedTokens > 0 && <div className="text-[12px] text-muted-foreground">{fmt(c.cachedTokens)} cached</div>}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{fmt(c.outputTokens)}</TableCell>
                         <TableCell className="text-right tabular-nums text-muted-foreground">{cost(c.costUsd)}</TableCell>
-                        <TableCell className="text-right tabular-nums text-muted-foreground">
-                          {(c.latencyMs / 1000).toFixed(1)}s
-                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-muted-foreground">{(c.latencyMs / 1000).toFixed(1)}s</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

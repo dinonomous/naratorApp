@@ -99,7 +99,9 @@ export const oauthClient = sqliteTable("oauth_client", {
   enableEndSession: integer("enable_end_session", { mode: "boolean" }),
   subjectType: text("subject_type"),
   scopes: text("scopes", { mode: "json" }).$type<string[]>(),
-  clientCredentialsScopes: text("client_credentials_scopes", { mode: "json" }).$type<string[]>().default(sql`'[]'`),
+  clientCredentialsScopes: text("client_credentials_scopes", { mode: "json" })
+    .$type<string[]>()
+    .default(sql`'[]'`),
   userId: text("user_id").references(() => user.id),
   createdAt: timestamp("created_at"),
   updatedAt: timestamp("updated_at"),
@@ -228,37 +230,42 @@ export const oauthClientAssertion = sqliteTable("oauth_client_assertion", {
 
 // --- ours ---
 
-export const devices = sqliteTable("devices", {
-  id: text("id").primaryKey(), // client-generated UUID
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  name: text("name").notNull(),
-  platform: text("platform").notNull(),
-  arch: text("arch").notNull(),
-  appVersion: text("app_version").notNull(),
-  firstSeen: timestamp("first_seen").notNull(),
-  lastSeen: timestamp("last_seen").notNull(),
-  lastIp: text("last_ip"),
-  lastCountry: text("last_country"),
-  revokedAt: timestamp("revoked_at"),
-}, (t) => [index("devices_user_id").on(t.userId)]);
+export const devices = sqliteTable(
+  "devices",
+  {
+    id: text("id").primaryKey(), // client-generated UUID
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    platform: text("platform").notNull(),
+    arch: text("arch").notNull(),
+    appVersion: text("app_version").notNull(),
+    firstSeen: timestamp("first_seen").notNull(),
+    lastSeen: timestamp("last_seen").notNull(),
+    lastIp: text("last_ip"),
+    lastCountry: text("last_country"),
+    revokedAt: timestamp("revoked_at"),
+  },
+  (t) => [index("devices_user_id").on(t.userId)],
+);
 
-export const auditLog = sqliteTable("audit_log", {
-  id: text("id").primaryKey(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  deviceId: text("device_id"),
-  kind: text("kind").notNull(),
-  ip: text("ip"),
-  country: text("country"),
-  at: timestamp("at").notNull(),
-  meta: text("meta", { mode: "json" }).$type<Record<string, unknown>>(),
-}, (t) => [
-  index("audit_log_user_id").on(t.userId),
-  index("audit_log_user_kind_at").on(t.userId, t.kind, t.at),
-]);
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    deviceId: text("device_id"),
+    kind: text("kind").notNull(),
+    ip: text("ip"),
+    country: text("country"),
+    at: timestamp("at").notNull(),
+    meta: text("meta", { mode: "json" }).$type<Record<string, unknown>>(),
+  },
+  (t) => [index("audit_log_user_id").on(t.userId), index("audit_log_user_kind_at").on(t.userId, t.kind, t.at)],
+);
 
 export const betaApplications = sqliteTable("beta_applications", {
   id: text("id").primaryKey(),
@@ -292,14 +299,18 @@ export const modelVersions = sqliteTable(
   (t) => [uniqueIndex("model_versions_name_version").on(t.name, t.version), index("model_versions_name").on(t.name)],
 );
 
-export const events = sqliteTable("events", {
-  id: text("id").primaryKey(), // client-generated UUID; retries dedupe on this
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  deviceId: text("device_id").notNull(),
-  name: text("name").notNull(),
-  props: text("props", { mode: "json" }).$type<Record<string, unknown>>(),
-  clientTs: timestamp("client_ts").notNull(),
-  receivedAt: timestamp("received_at").notNull(),
-}, (t) => [index("events_user_id").on(t.userId)]);
+export const events = sqliteTable(
+  "events",
+  {
+    id: text("id").primaryKey(), // client-generated UUID; retries dedupe on this
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    deviceId: text("device_id").notNull(),
+    name: text("name").notNull(),
+    props: text("props", { mode: "json" }).$type<Record<string, unknown>>(),
+    clientTs: timestamp("client_ts").notNull(),
+    receivedAt: timestamp("received_at").notNull(),
+  },
+  (t) => [index("events_user_id").on(t.userId)],
+);

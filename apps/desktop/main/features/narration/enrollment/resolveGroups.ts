@@ -25,38 +25,32 @@ export * from './state'
  */
 
 /** Reads the chapter and asks the model. Returns one decision per group. */
-export async function resolveChapterGroups(
-  chapterId: number,
-  seriesSlug: string,
-  signal?: AbortSignal,
-): Promise<Decision[]> {
+export async function resolveChapterGroups(chapterId: number, seriesSlug: string, signal?: AbortSignal): Promise<Decision[]> {
   const panels = panelsRepo.listPanelsByChapter(chapterId)
   const indexById = new Map(panels.map((p) => [p.id, p.panelIndex]))
 
-  const unresolved = faceGroupsRepo
-    .listByChapter(chapterId)
-    .filter(({ group, faces }) => group.status === 'unresolved' && faces.length > 0)
+  const unresolved = faceGroupsRepo.listByChapter(chapterId).filter(({ group, faces }) => group.status === 'unresolved' && faces.length > 0)
   if (unresolved.length === 0) return []
 
   const facesByPanel = new Map<number, { id: number; name: string | null }[]>()
   for (const [panelId, faces] of panelFacesRepo.listByPanelIds(panels.map((p) => p.id))) {
     const index = indexById.get(panelId)
-    if (index !== undefined) facesByPanel.set(index, faces.map((f) => ({ id: f.id, name: f.name })))
+    if (index !== undefined)
+      facesByPanel.set(
+        index,
+        faces.map((f) => ({ id: f.id, name: f.name })),
+      )
   }
 
   const state = buildResolutionState({
-    knownCast: castRepo
-      .listCastMembersBySeries(seriesSlug)
-      .map((m) => ({ name: m.name, description: m.description })),
+    knownCast: castRepo.listCastMembersBySeries(seriesSlug).map((m) => ({ name: m.name, description: m.description })),
     groups: unresolved.map(({ group, faces }) => ({
       id: group.id,
       faceIds: faces.map((f) => f.id),
       panelIndexes: faces.map((f) => indexById.get(f.panelId)).filter((i): i is number => i !== undefined),
     })),
     facesByPanel,
-    narrationByPanel: new Map(
-      narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n.text]),
-    ),
+    narrationByPanel: new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n.text])),
     visionByPanel: new Map(
       visionResultsRepo
         .listLatestVisionResultsByChapter(chapterId)
@@ -87,10 +81,7 @@ export async function resolveChapterGroups(
     // is what needs shrinking, not the model's room to answer.
     thinking: 'off',
   })
-  const answer = await llm.generateParsed(
-    `${RESOLVE_GROUPS_SYSTEM}\n\n## Chapter\n${JSON.stringify(state, null, 1)}`,
-    ResolveGroupsSchema,
-  )
+  const answer = await llm.generateParsed(`${RESOLVE_GROUPS_SYSTEM}\n\n## Chapter\n${JSON.stringify(state, null, 1)}`, ResolveGroupsSchema)
   const decisions = reconcileDecisions(state, answer)
   const returned = Array.isArray(answer.decisions) ? answer.decisions.length : 0
   if (returned < state.groups.length) {

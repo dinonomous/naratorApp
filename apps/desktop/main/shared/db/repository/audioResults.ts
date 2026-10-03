@@ -11,13 +11,7 @@ export function insertAudioResult(values: NewAudioResult): AudioResult {
 }
 
 export function getLatestAudioResult(panelId: number): AudioResult | undefined {
-  return getDb()
-    .select()
-    .from(audioResults)
-    .where(eq(audioResults.panelId, panelId))
-    .orderBy(desc(audioResults.id))
-    .limit(1)
-    .get()
+  return getDb().select().from(audioResults).where(eq(audioResults.panelId, panelId)).orderBy(desc(audioResults.id)).limit(1).get()
 }
 
 /** Row delete only — the panel's scratch wav is removed by the caller (see chapterMaintenance.ts). */

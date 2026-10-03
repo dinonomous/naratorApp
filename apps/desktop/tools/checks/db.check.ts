@@ -90,7 +90,10 @@ assert.deepEqual(
   ['p1-v2', 'p2-v3', 'p3-only', 'p4-v1'],
   'newest row per panel, ascending by panel_index, panel with no result omitted',
 )
-assert.deepEqual(vision.map((r) => r.panelIndex), [1, 2, 3, 4])
+assert.deepEqual(
+  vision.map((r) => r.panelIndex),
+  [1, 2, 3, 4],
+)
 // Agrees with the single-panel function it has to stay consistent with.
 for (const r of vision) {
   assert.equal(r.id, visionRepo.getLatestVisionResult(r.panelId)!.id)
@@ -210,17 +213,23 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
   jobsRepo.deleteByEntity('series', seriesSlug)
 
   // The row this whole block exists for. Throws on a missed table.
-  assert.doesNotThrow(
-    () => seriesRepo.deleteSeries(seriesSlug),
-    'deleting the series must not violate a foreign key',
-  )
+  assert.doesNotThrow(() => seriesRepo.deleteSeries(seriesSlug), 'deleting the series must not violate a foreign key')
 
-  const left = (t: string) =>
-    (sqlite.prepare(`SELECT count(*) n FROM ${t} WHERE rowid >= 900`).get() as { n: number }).n
+  const left = (t: string) => (sqlite.prepare(`SELECT count(*) n FROM ${t} WHERE rowid >= 900`).get() as { n: number }).n
   for (const t of [
-    'chapters', 'scenes', 'panels', 'vision_results', 'narration_results',
-    'audio_results', 'panel_faces', 'chapter_summaries', 'cast_members',
-    'cast_member_refs', 'chapter_ranges', 'jobs', 'artifacts',
+    'chapters',
+    'scenes',
+    'panels',
+    'vision_results',
+    'narration_results',
+    'audio_results',
+    'panel_faces',
+    'chapter_summaries',
+    'cast_members',
+    'cast_member_refs',
+    'chapter_ranges',
+    'jobs',
+    'artifacts',
   ])
     assert.equal(left(t), 0, `${t} still has rows after the series was deleted`)
 
@@ -252,7 +261,10 @@ assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 2, 2), [{ chapterN
 
 // A range's member chapters come back in one statement; order is the caller's job.
 assert.deepEqual(
-  chaptersRepo.listChaptersByIds([4, 1, 9, 404]).map((c) => c.id).sort(),
+  chaptersRepo
+    .listChaptersByIds([4, 1, 9, 404])
+    .map((c) => c.id)
+    .sort(),
   [1, 4, 9],
   'unknown ids are simply absent',
 )
@@ -319,13 +331,18 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   summaryRepo.insertChapterSummary({ chapterId: 1, type: 'story', text: 'story-v2' })
   summaryRepo.insertChapterSummary({ chapterId: 1, type: 'narration', text: 'narr-v1' })
   summaryRepo.insertChapterSummary({ chapterId: 1, type: 'narration', text: 'narr-v2' })
-  const summaries = sqlite
-    .prepare('SELECT type, text FROM chapter_summaries WHERE chapter_id = 1 ORDER BY type')
-    .all() as { type: string; text: string }[]
-  assert.deepEqual(summaries, [
-    { type: 'narration', text: 'narr-v2' },
-    { type: 'story', text: 'story-v2' },
-  ], 'each type keeps exactly one row and does not evict the other')
+  const summaries = sqlite.prepare('SELECT type, text FROM chapter_summaries WHERE chapter_id = 1 ORDER BY type').all() as {
+    type: string
+    text: string
+  }[]
+  assert.deepEqual(
+    summaries,
+    [
+      { type: 'narration', text: 'narr-v2' },
+      { type: 'story', text: 'story-v2' },
+    ],
+    'each type keeps exactly one row and does not evict the other',
+  )
 }
 
 // A re-run must not leave the previous run's lines on panels it skipped.
@@ -396,7 +413,9 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   sqlite.exec(`INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
                VALUES (951,'chapter','950','chapter_video','u-vid')`)
   assert.deepEqual(
-    listAssetUsage().get('u-vid')!.map((u) => u.label),
+    listAssetUsage()
+      .get('u-vid')!
+      .map((u) => u.label),
     ['Chapter 7 video'],
     'a chapter video is both a column and an artifact — it must be listed once',
   )
@@ -434,7 +453,11 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   )
 
   const removed = audioLayersRepo.deleteMusicByChapter(950)
-  assert.deepEqual(removed.map((l) => l.id), [961], 'only generated beds are replaced')
+  assert.deepEqual(
+    removed.map((l) => l.id),
+    [961],
+    'only generated beds are replaced',
+  )
   assert.equal(removed[0].clipSeconds, 40)
   assert.equal(removed[0].fadeSeconds, 1.5)
   assert.deepEqual(
@@ -454,10 +477,7 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   // A tagged track is a REFERENCE even with no bed placed anywhere. Miss this
   // and the manager offers to delete music the library still lists (the same
   // set sweepOrphanedAssets reads — see the invariant above).
-  assert.deepEqual(
-    (listAssetUsage().get('m-dark') ?? []).map((u) => u.label).sort(),
-    ['Music — sadness', 'Music — tension'],
-  )
+  assert.deepEqual((listAssetUsage().get('m-dark') ?? []).map((u) => u.label).sort(), ['Music — sadness', 'Music — tension'])
 
   musicRepo.deleteMusicTrack('m-dark', 'sadness')
   assert.equal(musicRepo.countByAsset('m-dark'), 1, 'untagging drops one mood, not the file')
@@ -494,13 +514,21 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
 // face_groups.cast_member_id into cast_members. Both need a clear-first order
 // that compiles perfectly if you get it wrong and fails only at runtime.
 {
-  const faceIds = (groupId: number) => faceGroupsRepo.listFaces(groupId).map((f) => f.id).sort()
+  const faceIds = (groupId: number) =>
+    faceGroupsRepo
+      .listFaces(groupId)
+      .map((f) => f.id)
+      .sort()
   const meta = { simThreshold: 0.5, embeddingModel: 'clip-test' }
 
   faceGroupsRepo.replaceForChapter(1, [[1, 2], [3]], meta)
   let groups = faceGroupsRepo.listByChapter(1)
   assert.equal(groups.length, 2)
-  assert.deepEqual(groups.map((g) => g.faces.map((f) => f.id).sort()), [[1, 2], [3]], 'faces stamped with their group')
+  assert.deepEqual(
+    groups.map((g) => g.faces.map((f) => f.id).sort()),
+    [[1, 2], [3]],
+    'faces stamped with their group',
+  )
   assert.equal(groups[0].group.simThreshold, 0.5, 'provenance stored')
 
   // Replacing is atomic: the old groups are gone AND their faces released, so a
@@ -584,7 +612,10 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   faceGroupsRepo.replaceForChapter(3, [[33]], meta)
   assert.equal(faceGroupsRepo.getGroup(scenery)?.status, 'ignored', 'an ignored group survives a re-run')
   assert.deepEqual(
-    faceGroupsRepo.listFaces(scenery).map((f) => f.id).sort(),
+    faceGroupsRepo
+      .listFaces(scenery)
+      .map((f) => f.id)
+      .sort(),
     [30, 31],
     'and keeps its faces, so they are not re-clustered as unresolved',
   )
@@ -651,8 +682,14 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
 // --- llm_calls: the Usage page's aggregates ---------------------------------
 {
   const call = (over: Partial<schema.NewLlmCall>): schema.NewLlmCall => ({
-    label: 'narrate', provider: 'openrouter', model: 'm/a', ok: true,
-    inputTokens: 100, outputTokens: 10, totalTokens: 110, ...over,
+    label: 'narrate',
+    provider: 'openrouter',
+    model: 'm/a',
+    ok: true,
+    inputTokens: 100,
+    outputTokens: 10,
+    totalTokens: 110,
+    ...over,
   })
   llmCallsRepo.insertLlmCall(call({ seriesSlug: 's', chapterNumber: 1, costUsd: 0.5 }))
   llmCallsRepo.insertLlmCall(call({ seriesSlug: 's', chapterNumber: 1, model: 'm/b', provider: 'gemini' }))
@@ -681,9 +718,15 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   assert.equal(page.rows.length, 2)
   assert.ok(page.rows[0].id > page.rows[1].id, 'newest first')
   const seriesLevel = llmCallsRepo.listLlmCalls({ chapter: { seriesSlug: 's', chapterNumber: null }, limit: 10, offset: 0 })
-  assert.deepEqual(seriesLevel.rows.map((r) => r.label), ['outro'])
+  assert.deepEqual(
+    seriesLevel.rows.map((r) => r.label),
+    ['outro'],
+  )
   const stray = llmCallsRepo.listLlmCalls({ chapter: { seriesSlug: null, chapterNumber: null }, limit: 10, offset: 0 })
-  assert.deepEqual(stray.rows.map((r) => r.label), ['stray'])
+  assert.deepEqual(
+    stray.rows.map((r) => r.label),
+    ['stray'],
+  )
 }
 
 // --- analytics_outbox: ordering, targeted delete, the 10,000-row cap -------
@@ -695,11 +738,19 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
       ('e-b','b','{"x":1}',200),('e-a','a',NULL,100),('e-c','c',NULL,300);
   `)
   const batch = outboxRepo.takeBatch(2)
-  assert.deepEqual(batch.map((r) => r.name), ['a', 'b'], 'oldest client_ts first, respects limit')
+  assert.deepEqual(
+    batch.map((r) => r.name),
+    ['a', 'b'],
+    'oldest client_ts first, respects limit',
+  )
   assert.deepEqual(JSON.parse(batch.find((r) => r.name === 'b')!.props!), { x: 1 })
 
   outboxRepo.deleteIds(['e-a'])
-  assert.deepEqual(outboxRepo.takeBatch(10).map((r) => r.name), ['b', 'c'], 'deleteIds removes exactly those rows')
+  assert.deepEqual(
+    outboxRepo.takeBatch(10).map((r) => r.name),
+    ['b', 'c'],
+    'deleteIds removes exactly those rows',
+  )
   outboxRepo.deleteIds([])
   assert.equal(outboxRepo.takeBatch(10).length, 2, 'deleteIds([]) is a no-op')
   sqlite.exec('DELETE FROM analytics_outbox')
@@ -733,6 +784,33 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   )
   sqlite.exec('DELETE FROM analytics_outbox')
 }
+
+// ── panel renumber after a delete ──────────────────────────────────────────
+// Rowid order != index order (panel 403 was added by hand at index 2), which is
+// what made the old in-place `index - 1` shift collide on the unique index.
+// Chapter 4 also starts with a gap at index 1, as a failed delete left real chapters.
+sqlite.exec(
+  `INSERT INTO scenes (id,chapter_id,scene_index) VALUES (4,4,1); INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (400,4,4,2),(401,4,4,4),(402,4,4,5),(403,4,4,3)`,
+)
+panelsRepo.deletePanel(401)
+assert.equal(panelsRepo.renumberPanels(4), 3)
+assert.deepEqual(
+  sqlite.prepare('SELECT id, panel_index FROM panels WHERE chapter_id = 4 ORDER BY panel_index').all(),
+  [
+    { id: 400, panel_index: 1 },
+    { id: 403, panel_index: 2 },
+    { id: 402, panel_index: 3 },
+  ],
+  'renumber keeps reading order, closes every gap, never collides',
+)
+assert.deepEqual(
+  sqlite
+    .prepare('SELECT panel_index FROM panels WHERE chapter_id = 1 ORDER BY panel_index')
+    .all()
+    .map((r: any) => r.panel_index),
+  [1, 2, 3, 4, 5],
+  'other chapters untouched',
+)
 
 // ── panel bubbles: replace, group, clear, cascade ──────────────────────────
 // `bubbles_model` is the only proof the detector ran on a panel with zero bubbles, so it has to

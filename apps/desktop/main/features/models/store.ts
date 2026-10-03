@@ -235,7 +235,9 @@ async function downloadOne(name: string): Promise<void> {
         onStart: (resumeFrom) => {
           fetchingBytes = true
           updateEntry(name, { status: 'downloading' })
-          log.info(`[models] downloading ${entry.name}@${entry.version} (${entry.size} bytes${resumeFrom > 0 ? `, resuming at ${resumeFrom}` : ''})`)
+          log.info(
+            `[models] downloading ${entry.name}@${entry.version} (${entry.size} bytes${resumeFrom > 0 ? `, resuming at ${resumeFrom}` : ''})`,
+          )
         },
         onProgress: (received) => updateEntry(name, { received }),
         onVerifying: (received) => updateEntry(name, { received, status: 'verifying' }),
@@ -337,7 +339,8 @@ export async function retryModels(): Promise<void> {
 export function requireModelsReady(): void {
   if (!MODELS_REMOTE) return
   if (overallState === 'signed_out') throw new Error('Sign in to download models.')
-  if (overallState === 'update_required') throw new Error(`This version of Narator is no longer supported — download the new version at ${WEB_URL}/download.`)
+  if (overallState === 'update_required')
+    throw new Error(`This version of Narator is no longer supported — download the new version at ${WEB_URL}/download.`)
 }
 
 /**
@@ -348,7 +351,8 @@ export function requireModelsReady(): void {
  */
 export function resolveModelSource(name: ModelName): ModelSource {
   if (!MODELS_REMOTE) return { path: modelPath(MODEL_FILES[name]) }
-  if (overallState === 'update_required') throw new Error(`This version of Narator is no longer supported — download the new version at ${WEB_URL}/download.`)
+  if (overallState === 'update_required')
+    throw new Error(`This version of Narator is no longer supported — download the new version at ${WEB_URL}/download.`)
   if (overallState === 'signed_out') throw new Error('Sign in to download models.')
 
   const entry = entries.get(name)

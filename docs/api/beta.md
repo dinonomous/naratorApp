@@ -1,15 +1,16 @@
 # Closed beta
 
-This document covers `apps/api/src/routes/beta.ts`: how applications are submitted and stored, how an admin reviews and invites, the notification emails, and how all of it connects to roles and the device gate.
+This document covers `apps/api/src/routes/beta.ts` and `apps/api/src/services/beta.ts`: how applications are submitted and stored, how an admin reviews and invites, the notification emails, and how all of it connects to roles and the device gate.
 
 ## Key files
 
 | Path | Role |
 |---|---|
-| `apps/api/src/routes/beta.ts` | Application, admin list and invite routes; `sendOrLog`; `requireAdmin` |
+| `apps/api/src/routes/beta.ts` | Application, admin list and invite routes (HTTP) |
+| `apps/api/src/services/beta.ts` | `answerSchema`, upsert, invite, emails; `sendOrLog` (best-effort wrapper over `services/mail.ts` `sendMail`) |
 | `apps/api/src/routes/devices.ts` | The `BETA_CLOSED` gate on `POST /v1/devices` |
 | `apps/api/src/db/schema.ts` | `beta_applications`, `user.role` |
-| `apps/api/test/beta.test.ts` | Validation, upsert, email, admin and gate tests |
+| `apps/api/tests/beta.test.ts` | Validation, upsert, email, admin and gate tests |
 | `apps/web` (beta form and admin page) | The callers; the answer contract is in `../HOMEPAGE.md` section 7 |
 
 ## How the pieces fit

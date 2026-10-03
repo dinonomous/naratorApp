@@ -43,11 +43,7 @@ export function panelFacesToTags(panel: PanelBbox, faces: NamedFaceBox[]): FaceT
 }
 
 function esc(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n))

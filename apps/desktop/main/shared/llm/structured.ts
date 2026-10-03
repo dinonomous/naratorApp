@@ -151,10 +151,7 @@ export async function generateNativeStructured<T extends Record<string, unknown>
     const salvaged = extractJson(schema, rawText)
     if (usable(salvaged, options.accept)) return salvaged
 
-    violation =
-      result.parsed !== null || salvaged !== null
-        ? EMPTY_RESULT_VIOLATION
-        : describeSchemaViolation(schema, rawText)
+    violation = result.parsed !== null || salvaged !== null ? EMPTY_RESULT_VIOLATION : describeSchemaViolation(schema, rawText)
     const repaired = await repairStructuredOutput(ctx, schema, rawText, violation)
     if (usable(repaired, options.accept)) return repaired
 
@@ -164,8 +161,7 @@ export async function generateNativeStructured<T extends Record<string, unknown>
     // -zero rawText next to a large `out=` in the usage log means the
     // completion went to reasoning tokens and content came back empty.
     console.warn(
-      `[llm] structured output rejected (attempt ${attempt}/${ctx.validationAttempts}, ` +
-        `rawText ${rawText.length} chars): ${violation}`,
+      `[llm] structured output rejected (attempt ${attempt}/${ctx.validationAttempts}, ` + `rawText ${rawText.length} chars): ${violation}`,
     )
   }
 
@@ -203,8 +199,7 @@ export async function generateSchemaInPrompt<T extends Record<string, unknown>>(
     // Same distinction as the native path: a well-formed but empty answer is
     // a content failure, not a shape one, and must not be reported as a shape
     // one or the repair call is sent to fix the wrong thing.
-    const violation =
-      parsed !== null ? EMPTY_RESULT_VIOLATION : describeSchemaViolation(schema, rawText)
+    const violation = parsed !== null ? EMPTY_RESULT_VIOLATION : describeSchemaViolation(schema, rawText)
     const repaired = await repairStructuredOutput(ctx, schema, rawText, violation)
     if (usable(repaired, options.accept)) return repaired
     throw new Error(`zod validation error: ${violation}`)

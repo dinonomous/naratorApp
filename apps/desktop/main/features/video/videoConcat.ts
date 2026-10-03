@@ -36,10 +36,7 @@ async function sameVideoParams(filePaths: string[], signal?: AbortSignal): Promi
  * Returns the original array unchanged when nothing needs doing (so callers can
  * compare by identity), plus any temp files for the caller to delete.
  */
-async function alignAudioForConcat(
-  filePaths: string[],
-  signal?: AbortSignal,
-): Promise<{ paths: string[]; temps: string[] }> {
+async function alignAudioForConcat(filePaths: string[], signal?: AbortSignal): Promise<{ paths: string[]; temps: string[] }> {
   const infos = await Promise.all(filePaths.map((p) => probeStreams(p, signal)))
   // Unreadable, or the video itself differs — neither is repairable by
   // re-encoding audio, so leave it to the caller's filter-path fallback.
@@ -67,16 +64,30 @@ async function alignAudioForConcat(
       continue
     }
     const fixed = tmpFile('.mp4')
-    await runFfmpeg([
-      '-y', '-hide_banner', '-v', 'error',
-      '-i', filePaths[i],
-      '-c:v', 'copy', // the whole point: not one video frame is re-encoded
-      '-c:a', 'aac', '-b:a', '192k',
-      '-ar', targetInfo.sampleRate,
-      '-ac', targetInfo.channels,
-      '-movflags', '+faststart',
-      fixed,
-    ], { signal })
+    await runFfmpeg(
+      [
+        '-y',
+        '-hide_banner',
+        '-v',
+        'error',
+        '-i',
+        filePaths[i],
+        '-c:v',
+        'copy', // the whole point: not one video frame is re-encoded
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-ar',
+        targetInfo.sampleRate,
+        '-ac',
+        targetInfo.channels,
+        '-movflags',
+        '+faststart',
+        fixed,
+      ],
+      { signal },
+    )
     paths.push(fixed)
     temps.push(fixed)
   }
@@ -108,26 +119,29 @@ export async function ffmpegConcat(tempPaths: string[], outputPath: string, sign
       // A Stop must not fall through to the re-encode below.
       if (signal?.aborted) throw err
       const { preset, crf } = videoEncodeSettings()
-      await runFfmpeg([
-        '-y',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        listPath,
-        '-c:v',
-        'libx264',
-        '-preset',
-        preset,
-        '-crf',
-        String(crf),
-        '-c:a',
-        'aac',
-        '-threads',
-        '0',
-        outputPath,
-      ], { signal })
+      await runFfmpeg(
+        [
+          '-y',
+          '-f',
+          'concat',
+          '-safe',
+          '0',
+          '-i',
+          listPath,
+          '-c:v',
+          'libx264',
+          '-preset',
+          preset,
+          '-crf',
+          String(crf),
+          '-c:a',
+          'aac',
+          '-threads',
+          '0',
+          outputPath,
+        ],
+        { signal },
+      )
     }
   } finally {
     await fsp.rm(listPath, { force: true })
@@ -156,11 +170,7 @@ export async function ffmpegConcat(tempPaths: string[], outputPath: string, sign
  * so a future clip that genuinely doesn't match (different resolution,
  * codec) still produces a correct file, just not the fast way.
  */
-export async function rebuildFullRecapVideo(
-  chapterVideoPaths: string[],
-  outputPath: string,
-  signal?: AbortSignal,
-): Promise<void> {
+export async function rebuildFullRecapVideo(chapterVideoPaths: string[], outputPath: string, signal?: AbortSignal): Promise<void> {
   if (chapterVideoPaths.length === 1) {
     await fsp.copyFile(chapterVideoPaths[0], outputPath)
     return
@@ -172,31 +182,34 @@ export async function rebuildFullRecapVideo(
   const listPath = await writeConcatList(concatPaths)
   try {
     if (concatPaths !== chapterVideoPaths || (await sameVideoParams(chapterVideoPaths, signal))) {
-      await runFfmpeg([
-        '-y',
-        '-hide_banner',
-        '-v',
-        'error',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        listPath,
-        '-c:v',
-        'copy',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        '-ar',
-        '44100',
-        '-ac',
-        '2',
-        '-movflags',
-        '+faststart',
-        outputPath,
-      ], { signal })
+      await runFfmpeg(
+        [
+          '-y',
+          '-hide_banner',
+          '-v',
+          'error',
+          '-f',
+          'concat',
+          '-safe',
+          '0',
+          '-i',
+          listPath,
+          '-c:v',
+          'copy',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '192k',
+          '-ar',
+          '44100',
+          '-ac',
+          '2',
+          '-movflags',
+          '+faststart',
+          outputPath,
+        ],
+        { signal },
+      )
       return
     }
     console.info(
@@ -213,47 +226,47 @@ export async function rebuildFullRecapVideo(
     // resampler cannot reliably renegotiate mono<->stereo / 24k<->44.1k mid-graph —
     // that failure is what corrupts the AAC encoder output. Normalizing each audio
     // input to the final output format before concat avoids the renegotiation entirely.
-    const audioNorm = Array.from(
-      { length: n },
-      (_, i) => `[${i}:a:0]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`,
-    ).join(';')
+    const audioNorm = Array.from({ length: n }, (_, i) => `[${i}:a:0]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`).join(';')
     const concatSrc = Array.from({ length: n }, (_, i) => `[${i}:v:0][a${i}]`).join('')
     const filtergraph = `${audioNorm};${concatSrc}concat=n=${n}:v=1:a=1[v][a]`
 
-    await runFfmpeg([
-      '-y',
-      '-hide_banner',
-      '-v',
-      'error',
-      ...inputs,
-      '-filter_complex',
-      filtergraph,
-      '-map',
-      '[v]',
-      '-map',
-      '[a]',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'veryfast',
-      '-crf',
-      '20',
-      '-pix_fmt',
-      'yuv420p',
-      '-r',
-      '24',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '192k',
-      '-ar',
-      '44100',
-      '-ac',
-      '2',
-      '-movflags',
-      '+faststart',
-      outputPath,
-    ], { signal })
+    await runFfmpeg(
+      [
+        '-y',
+        '-hide_banner',
+        '-v',
+        'error',
+        ...inputs,
+        '-filter_complex',
+        filtergraph,
+        '-map',
+        '[v]',
+        '-map',
+        '[a]',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '20',
+        '-pix_fmt',
+        'yuv420p',
+        '-r',
+        '24',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-ar',
+        '44100',
+        '-ac',
+        '2',
+        '-movflags',
+        '+faststart',
+        outputPath,
+      ],
+      { signal },
+    )
   } finally {
     await fsp.rm(listPath, { force: true })
     await Promise.all(temps.map((p) => fsp.rm(p, { force: true }).catch(() => {})))

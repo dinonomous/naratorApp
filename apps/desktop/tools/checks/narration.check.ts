@@ -23,11 +23,7 @@ import {
   validateNarrationPerson,
 } from '../../main/features/narration/prompts/personality'
 import { applyChunkPacing } from '../../main/features/narration/pacing'
-import {
-  buildNarrationPrompt,
-  EMOTIONS,
-  TagChunkOutSchema,
-} from '../../main/features/narration/prompts/narration'
+import { buildNarrationPrompt, EMOTIONS, TagChunkOutSchema } from '../../main/features/narration/prompts/narration'
 
 // ── emotion is pinned by the schema, not by a synonym table ────────────────
 // `warmth` is the one value the original port lacked. Without it the model had
@@ -37,8 +33,7 @@ import {
 // every romantic beat in the chapter.
 assert.ok(EMOTIONS.includes('warmth'), 'warmth must stay in the canonical set')
 
-const parseEmotion = (emotion: unknown): string =>
-  TagChunkOutSchema.parse({ panel_id: 1, emotion }).emotion
+const parseEmotion = (emotion: unknown): string => TagChunkOutSchema.parse({ panel_id: 1, emotion }).emotion
 assert.equal(parseEmotion('warmth'), 'warmth')
 assert.equal(parseEmotion('tension'), 'tension')
 // Degrade, never throw: one bad enum must not cost a whole batch of narration.
@@ -65,8 +60,7 @@ assert.deepEqual(unknown, applyChunkPacing('neutral', 0.5, blushLine))
 // the punch. A long low-intensity setup line must NOT.
 assert.ok(applyChunkPacing('humor', 0.8, 'Wrong.').voicePause > 0, 'punchline needs a pre-roll')
 assert.equal(
-  applyChunkPacing('neutral', 0.4, 'Nothing could possibly go wrong with a job as simple as this one.')
-    .voicePause,
+  applyChunkPacing('neutral', 0.4, 'Nothing could possibly go wrong with a job as simple as this one.').voicePause,
   0,
   'a long low-intensity setup line must stay pauseless',
 )
@@ -104,10 +98,7 @@ assert.notEqual(
 // `Narrator: "..."` is what taught the model to emit screenplay (see the
 // labelDemo pin below). The narrator must still be told what each label means.
 for (const label of ['(thinking)', 'Narrator', 'System', 'Off-panel']) {
-  assert.ok(
-    CHANNEL_DNA_CORE.includes(label),
-    `narration must be told what vision's "${label}" label means`,
-  )
+  assert.ok(CHANNEL_DNA_CORE.includes(label), `narration must be told what vision's "${label}" label means`)
 }
 // Vision states uncertainty explicitly now; the narrator must not resolve it either.
 assert.ok(CHANNEL_DNA_CORE.includes('unresolved for you too'), 'stated-unresolved must stay unresolved')
@@ -128,9 +119,7 @@ assert.equal(validateNarrationPerson('interior_peaks', 'ghost'), 'interior_peaks
 
 // Each mode assembles a distinct system prompt (a missing PROMPTS/MODE_DNA
 // entry would silently yield `undefined` in the middle of the prompt).
-const systems = new Map(
-  ['ghost', 'herald', 'witness', 'descent', 'riot'].map((m) => [m, getNarrationSystem(m, 'third')]),
-)
+const systems = new Map(['ghost', 'herald', 'witness', 'descent', 'riot'].map((m) => [m, getNarrationSystem(m, 'third')]))
 for (const [mode, sys] of systems) {
   assert.ok(sys.length > 1000, `${mode} must assemble a real system prompt`)
   assert.ok(!sys.includes('undefined'), `${mode} has a missing prompt or DNA entry`)
@@ -161,10 +150,7 @@ const built = buildNarrationPrompt('mem', 'chars', [{ panelId: 1, scene: 'he tri
   personalityMode: 'riot',
 })
 assert.ok(built.includes(FINAL_CHECK), 'final check must be present in the prompt')
-assert.ok(
-  built.trimEnd().endsWith(FINAL_CHECK.trimEnd()),
-  'final check must be LAST — anything appended after it defeats the point',
-)
+assert.ok(built.trimEnd().endsWith(FINAL_CHECK.trimEnd()), 'final check must be LAST — anything appended after it defeats the point')
 assert.ok(built.indexOf(FINAL_CHECK) > built.indexOf('Panel facts'), 'must come after the facts')
 
 // ── the shared rule that dialogue is REPORTED, never quoted ────────────────
@@ -178,23 +164,16 @@ assert.ok(built.indexOf(FINAL_CHECK) > built.indexOf('Panel facts'), 'must come 
 // and leaked the label itself into the prose ("The narrator answers for her:").
 // Describe the labels; never render one followed by a quote.
 const labelDemo = /^\s*\w[\w ()]*: *["\u201c]/m
-assert.ok(
-  !labelDemo.test(CHANNEL_DNA_CORE),
-  'shared DNA must not demonstrate a speaker label followed by a quoted string',
-)
+assert.ok(!labelDemo.test(CHANNEL_DNA_CORE), 'shared DNA must not demonstrate a speaker label followed by a quoted string')
 
 // (2) The rule has to be SHARED. It used to live only in ghost and witness, so
 // herald, descent and riot never received it at all.
 for (const [mode, sys] of systems) {
-  const heading = '\u2501\u2501 CARRY THE LINE, DON\'T QUOTE IT \u2501\u2501'
+  const heading = "\u2501\u2501 CARRY THE LINE, DON'T QUOTE IT \u2501\u2501"
   assert.ok(sys.includes(heading), `${mode} must inherit the reported-speech rule`)
   // The decorated heading, not the bare phrase: a mode CROSS-REFERENCING the
   // rule by name is fine and wanted; a second copy of the block is not.
-  assert.equal(
-    sys.split(heading).length - 1,
-    1,
-    `${mode} must carry exactly one copy of the rule, not a mode-local duplicate`,
-  )
+  assert.equal(sys.split(heading).length - 1, 1, `${mode} must carry exactly one copy of the rule, not a mode-local duplicate`)
 }
 
 // ── riot's ban list tracks the reference channel it is modelled on ─────────
@@ -221,17 +200,12 @@ for (const lifted of ['"bro"', '"unhinged"', '"our guy"']) {
 
   // It scales, rather than being a fixed string that happens to contain a number.
   assert.ok(buildNarrationPrompt('m', 'c', facts, { wordsPerPanel: 25 }).includes('250 words'))
-  assert.ok(
-    buildNarrationPrompt('m', 'c', facts.slice(0, 4), { wordsPerPanel: 13 }).includes('52 words'),
-  )
+  assert.ok(buildNarrationPrompt('m', 'c', facts.slice(0, 4), { wordsPerPanel: 13 }).includes('52 words'))
 
   // Budget sits AFTER the panel facts and before FINAL_CHECK — a length rule
   // stated up in the system block is the one instruction that reliably goes
   // missing, which is how the 8-minute chapter happened.
-  assert.ok(
-    withBudget.indexOf('## Length') > withBudget.indexOf('## Panel facts'),
-    'the budget must come after the facts',
-  )
+  assert.ok(withBudget.indexOf('## Length') > withBudget.indexOf('## Panel facts'), 'the budget must come after the facts')
   assert.ok(withBudget.indexOf('## Length') < withBudget.indexOf(FINAL_CHECK), 'FINAL_CHECK stays last')
 }
 
@@ -240,10 +214,7 @@ for (const lifted of ['"bro"', '"unhinged"', '"our guy"']) {
 // lifted verbatim out of witness.ts's own examples — narration about an
 // acceptance letter and a job interview, in a mafia chapter, one step from TTS.
 for (const [mode, sys] of systems) {
-  assert.ok(
-    sys.includes('THE EXAMPLES ARE SHAPES, NOT CONTENT'),
-    `${mode} must forbid reusing the prompt's example lines`,
-  )
+  assert.ok(sys.includes('THE EXAMPLES ARE SHAPES, NOT CONTENT'), `${mode} must forbid reusing the prompt's example lines`)
 }
 assert.ok(FINAL_CHECK.includes('appear in these instructions'), 'the tail must re-check it')
 

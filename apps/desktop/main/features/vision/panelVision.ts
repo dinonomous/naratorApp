@@ -5,9 +5,7 @@ import { z } from 'zod'
  * panelLayout.check.ts runs under plain tsc, where a `~/` import won't resolve.
  * Structural typing still lets these flow into ContentPart[] at the call site.
  */
-export type PromptPart =
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string } }
+export type PromptPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
 
 /**
  * Schema keys stay snake_case: they are what structured output emits, and the
@@ -244,15 +242,9 @@ function panelLabel(item: BatchInfoItem, idx: number, hasContext: boolean): stri
  * which Gemini survives and most models do not. Measured on mafia-nanny ch.1:
  * minimax went from every panel wrong to every panel correct, +2.5% tokens.
  */
-export function buildBatchParts(
-  batchInfo: BatchInfoItem[],
-  context: BatchInfoItem | null,
-  isChapterOpen: boolean,
-): PromptPart[] {
+export function buildBatchParts(batchInfo: BatchInfoItem[], context: BatchInfoItem | null, isChapterOpen: boolean): PromptPart[] {
   const hasContext = !!context?.dataUrl
-  const parts: PromptPart[] = [
-    { type: 'text', text: buildPreamble(batchInfo, hasContext, isChapterOpen) },
-  ]
+  const parts: PromptPart[] = [{ type: 'text', text: buildPreamble(batchInfo, hasContext, isChapterOpen) }]
 
   // The previous batch's last panel, as an IMAGE rather than that batch's output,
   // so batches don't wait on each other and the seam panel still sees what led in.

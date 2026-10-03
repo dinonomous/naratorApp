@@ -113,9 +113,6 @@ export function settingsForUi() {
     }
     keys[provider] = { set: Boolean(stored), encrypted: stored?.encrypted ?? false, last4, unreadable }
   }
-  const models = Object.fromEntries(SLOT_IDS.map((slot) => [slot, readChoice(slot)])) as Record<
-    ModelSlot,
-    ModelChoice | null
-  >
+  const models = Object.fromEntries(SLOT_IDS.map((slot) => [slot, readChoice(slot)])) as Record<ModelSlot, ModelChoice | null>
   return { keys, models }
 }

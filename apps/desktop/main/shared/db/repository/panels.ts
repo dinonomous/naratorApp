@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, lt, sql } from 'drizzle-orm'
+import { and, eq, gte, lt, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { panels, type NewPanel, type Panel } from '../schema'
 
@@ -17,18 +17,10 @@ export function getPanel(id: number): Panel | undefined {
 }
 
 export function listPanelsByChapter(chapterId: number): Panel[] {
-  return getDb()
-    .select()
-    .from(panels)
-    .where(eq(panels.chapterId, chapterId))
-    .orderBy(panels.panelIndex)
-    .all()
+  return getDb().select().from(panels).where(eq(panels.chapterId, chapterId)).orderBy(panels.panelIndex).all()
 }
 
-export function updatePanelBbox(
-  id: number,
-  bbox: { bboxX1: number; bboxY1: number; bboxX2: number; bboxY2: number },
-): Panel | undefined {
+export function updatePanelBbox(id: number, bbox: { bboxX1: number; bboxY1: number; bboxX2: number; bboxY2: number }): Panel | undefined {
   return getDb().update(panels).set(bbox).where(eq(panels.id, id)).returning().get()
 }
 
@@ -103,15 +95,31 @@ export function shiftPanelIndexesUp(chapterId: number, fromIndex: number): void 
 }
 
 /**
- * Closes the gap left by a deleted panel: every panel after it shifts down by
- * one to keep indices contiguous. Safe
- * without the two-phase offset dance since shifting down never collides
- * (the deleted row's slot is already vacated).
+ * Renumbers a chapter's panels 1..n in their current order, closing any gap a
+ * deleted panel left, and returns n. Shifting down by one in place is NOT safe:
+ * SQLite checks the `(chapter_id, panel_index)` unique index row by row in
+ * scan order, and once a panel has been added by hand rowid order no longer
+ * matches index order, so `index - 1` can land on a row not yet moved. Hence
+ * the same offset-first dance as `shiftPanelIndexesUp`. Renumbering the whole
+ * chapter (rather than "everything after X") also heals chapters an earlier
+ * failed delete left with a gap.
  */
-export function shiftPanelIndexesDown(chapterId: number, afterIndex: number): void {
-  getDb()
-    .update(panels)
-    .set({ panelIndex: sql`${panels.panelIndex} - 1` })
-    .where(and(eq(panels.chapterId, chapterId), gt(panels.panelIndex, afterIndex)))
-    .run()
+export function renumberPanels(chapterId: number): number {
+  return getDb().transaction((tx) => {
+    tx.update(panels)
+      .set({ panelIndex: sql`${panels.panelIndex} + 100000` })
+      .where(eq(panels.chapterId, chapterId))
+      .run()
+    tx.run(sql`
+      UPDATE panels SET panel_index = r.rn
+      FROM (SELECT id, row_number() OVER (ORDER BY panel_index) AS rn FROM panels WHERE chapter_id = ${chapterId}) AS r
+      WHERE panels.id = r.id`)
+    return (
+      tx
+        .select({ n: sql<number>`count(*)` })
+        .from(panels)
+        .where(eq(panels.chapterId, chapterId))
+        .get()?.n ?? 0
+    )
+  })
 }

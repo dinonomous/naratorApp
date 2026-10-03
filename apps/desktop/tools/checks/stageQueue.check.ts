@@ -18,15 +18,17 @@ async function main() {
   let live = 0
   let maxLive = 0
 
-  const task = (name: string, ms: number, fail = false) => async () => {
-    live++
-    maxLive = Math.max(maxLive, live)
-    await new Promise((r) => setTimeout(r, ms))
-    live--
-    order.push(name)
-    if (fail) throw new Error(`${name} failed`)
-    return name
-  }
+  const task =
+    (name: string, ms: number, fail = false) =>
+    async () => {
+      live++
+      maxLive = Math.max(maxLive, live)
+      await new Promise((r) => setTimeout(r, ms))
+      live--
+      order.push(name)
+      if (fail) throw new Error(`${name} failed`)
+      return name
+    }
 
   // Same key: strictly one at a time, in the order they were queued — even
   // though the first is the slowest.

@@ -51,4 +51,3 @@ console.log(
   `  dev ${count((b) => b.split === 'dev')} / test ${count((b) => b.split === 'test')} · ` +
     `unknown ${count((b) => b.label.startsWith('__'))} · hard angle ${count((b) => b.hardAngle)} · occluded ${count((b) => b.occluded)}`,
 )
-

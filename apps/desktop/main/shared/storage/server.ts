@@ -107,10 +107,7 @@ export function assetThumbUrl(id: string): string {
   return `${base}/thumb/${encodeURIComponent(id)}?t=${token}`
 }
 
-async function handleRequest(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-): Promise<void> {
+async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   res.setHeader('Access-Control-Allow-Origin', '*') // allow fetch() from the renderer
 
   const url = new URL(req.url ?? '/', base)
@@ -142,10 +139,12 @@ async function handleRequest(
  */
 async function servePanelCrop(res: http.ServerResponse, panelId: number, framed: boolean): Promise<void> {
   const panel = Number.isFinite(panelId) ? panelsRepo.getPanel(panelId) : undefined
-  const cropPath = panel ? await panelCropCachedFile(panel, { framed }).catch((err) => {
+  const cropPath = panel
+    ? await panelCropCachedFile(panel, { framed }).catch((err) => {
         log.warn(`[media] panel ${panelId} crop failed: ${(err as Error).message}`)
         return null
-      }) : null
+      })
+    : null
   if (!cropPath) {
     res.writeHead(404).end('not found')
     return
@@ -162,11 +161,7 @@ async function servePanelCrop(res: http.ServerResponse, panelId: number, framed:
 }
 
 /** Downscaled chapter strip for the bbox canvas — see chapterPreviewFile. */
-async function serveChapterPreview(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  chapterId: number,
-): Promise<void> {
+async function serveChapterPreview(req: http.IncomingMessage, res: http.ServerResponse, chapterId: number): Promise<void> {
   // Logged, not swallowed: a failing preview degrades to the raw PNG in the
   // canvas, which looks like a broken image rather than an error.
   const previewPath = Number.isFinite(chapterId)
@@ -223,15 +218,13 @@ async function serveAssetThumb(res: http.ServerResponse, assetId: string): Promi
   res.end(buf)
 }
 
-async function servePanelAudio(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  panelId: number,
-): Promise<void> {
-  const wavPath = Number.isFinite(panelId) ? await resolvePanelAudio(panelId).catch((err) => {
+async function servePanelAudio(req: http.IncomingMessage, res: http.ServerResponse, panelId: number): Promise<void> {
+  const wavPath = Number.isFinite(panelId)
+    ? await resolvePanelAudio(panelId).catch((err) => {
         log.warn(`[media] panel ${panelId} audio failed: ${(err as Error).message}`)
         return null
-      }) : null
+      })
+    : null
   if (!wavPath) {
     res.writeHead(404).end('not found')
     return
@@ -239,12 +232,7 @@ async function servePanelAudio(
   return streamFile(req, res, wavPath, 'audio/wav')
 }
 
-async function streamFile(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  abs: string,
-  mime: string,
-): Promise<void> {
+async function streamFile(req: http.IncomingMessage, res: http.ServerResponse, abs: string, mime: string): Promise<void> {
   let size: number
   try {
     size = (await fsp.stat(abs)).size

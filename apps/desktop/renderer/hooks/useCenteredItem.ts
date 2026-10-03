@@ -8,11 +8,7 @@ import { useEffect, useState, type RefObject } from 'react'
  *
  * Null until something crosses the middle; callers fall back to the first item.
  */
-export function useCenteredItem(
-  scrollerRef: RefObject<HTMLElement | null>,
-  selector: string,
-  items: unknown,
-): string | null {
+export function useCenteredItem(scrollerRef: RefObject<HTMLElement | null>, selector: string, items: unknown): string | null {
   const [id, setId] = useState<string | null>(null)
 
   useEffect(() => {

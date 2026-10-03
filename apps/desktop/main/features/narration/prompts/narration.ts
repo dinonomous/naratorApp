@@ -70,7 +70,10 @@ export function splitIntoSegments(text: string): string[] {
 /** Join a 1-based inclusive segment range. Out-of-range values yield ''. */
 export function joinSegments(segments: string[], from: number, to: number): string {
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) return ''
-  return segments.slice(from - 1, Math.min(to, segments.length)).join('').trim()
+  return segments
+    .slice(from - 1, Math.min(to, segments.length))
+    .join('')
+    .trim()
 }
 
 export interface SeriesContextLike {
@@ -80,10 +83,7 @@ export interface SeriesContextLike {
   userHints?: string | null
 }
 
-export function formatSeriesContext(
-  meta: SeriesContextLike | null | undefined,
-  chapter = 0,
-): string {
+export function formatSeriesContext(meta: SeriesContextLike | null | undefined, chapter = 0): string {
   const parts: string[] = []
   if (chapter) parts.push(`Chapter: ${chapter}`)
   if (!meta) return parts.join('\n')
@@ -100,9 +100,7 @@ export function formatSeriesContext(
   return parts.join('\n')
 }
 
-export function formatResolvedCastFromStore(
-  characters: { name: string; description?: string | null }[],
-): string {
+export function formatResolvedCastFromStore(characters: { name: string; description?: string | null }[]): string {
   if (characters.length === 0) return ''
   const lines: string[] = []
   for (const c of characters) {
@@ -141,10 +139,7 @@ function dynamicPanelTemplate(p: {
   const blocks = [`## Prior context (pick up mid-beat if earned)\n${p.memoryContext}`]
   if (p.priorPanelsBlock) blocks.push(p.priorPanelsBlock)
   blocks.push(`## Character arcs this batch\n${p.characterContext}`)
-  blocks.push(
-    '## Panel facts — read this as source material for ONE story, not a list of things to answer\n' +
-      p.factsBlock,
-  )
+  blocks.push('## Panel facts — read this as source material for ONE story, not a list of things to answer\n' + p.factsBlock)
   // Stated with the facts, in words, because that is the unit being written.
   // A panel is on screen exactly as long as its line takes to say, so this is
   // the running time of this stretch of video, not a style preference.
@@ -241,8 +236,7 @@ export function buildNarrationPrompt(
 
   const systemBlock = getNarrationSystem(personalityMode, narrationPerson)
   const seriesBlock = seriesContext.trim() || '(No series profile.)'
-  const castBlock =
-    resolvedCastContext.trim() || '(No cast registered yet.)'
+  const castBlock = resolvedCastContext.trim() || '(No cast registered yet.)'
 
   const memoryParts: string[] = []
   if (memoryContext.trim()) memoryParts.push(memoryContext.trim())
@@ -287,9 +281,7 @@ export function buildNarrationPrompt(
  */
 export function buildTagPrompt(narration: string, panelFacts: NarrationPanelFacts[], openHooks: string[] = []): string {
   const hooksBlock =
-    openHooks.length > 0
-      ? `### Open Story Threads\n${openHooks.map((h) => `- ${h}`).join('\n')}`
-      : '### Open Story Threads\n(none)'
+    openHooks.length > 0 ? `### Open Story Threads\n${openHooks.map((h) => `- ${h}`).join('\n')}` : '### Open Story Threads\n(none)'
 
   const factsBlock = panelFacts.map(toFactsLine).join('\n\n')
 

@@ -7,8 +7,9 @@ This folder documents the Narrator API, a Cloudflare Worker (Hono + Better Auth 
 | Path | Role |
 |---|---|
 | `apps/api/src/index.ts` | Worker entry: middleware order, route mounting |
-| `apps/api/src/auth.ts` | Better Auth configuration (OAuth provider, JWT, OTP, captcha, admin) |
-| `apps/api/src/middleware.ts` | `requireUser` / `requireDevice` |
+| `apps/api/src/services/auth.ts` | Better Auth configuration (OAuth provider, JWT, OTP, captcha, admin) |
+| `apps/api/src/middlewares/` | `requireUser` / `requireAdmin` (`auth.ts`), `requireDevice`, `requireSameOrigin`, `requireSecrets` |
+| `apps/api/src/services/` | Business logic + D1 queries per domain |
 | `apps/api/src/routes/*.ts` | The `/v1` route modules: `me`, `devices`, `events`, `beta`, `models` |
 | `apps/api/src/db/schema.ts` | Drizzle schema (Better Auth tables + ours) |
 | `apps/api/wrangler.toml` | Bindings, vars, `[env.production]` |

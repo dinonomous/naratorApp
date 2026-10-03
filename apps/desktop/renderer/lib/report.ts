@@ -19,7 +19,9 @@ export function logToMain(level: 'error' | 'warn' | 'info', message: string): vo
   if (sinking) return
   sinking = true
   try {
-    getTrpc().system.log.mutate({ level, message: message.slice(0, 4000) }).catch(() => {})
+    getTrpc()
+      .system.log.mutate({ level, message: message.slice(0, 4000) })
+      .catch(() => {})
   } catch {
     // The preload is absent (SSR, a test page): there is nowhere to log to.
   } finally {

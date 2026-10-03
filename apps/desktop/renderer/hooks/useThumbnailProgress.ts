@@ -75,7 +75,7 @@ export function useThumbnailProgress() {
     return () => open.forEach((s) => s.unsubscribe())
   }, [])
 
-  const track = useCallback(async <T,>(key: string, work: () => Promise<T>): Promise<T> => {
+  const track = useCallback(async <T>(key: string, work: () => Promise<T>): Promise<T> => {
     subs.current.get(key)?.unsubscribe()
     setRuns((prev) => ({ ...prev, [key]: freshRun() }))
     subs.current.set(

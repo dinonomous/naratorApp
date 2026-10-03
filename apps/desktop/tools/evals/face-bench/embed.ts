@@ -51,7 +51,8 @@ const ENCODERS: Record<string, Encoder> = {
     size: 224,
     mean: [0.485, 0.456, 0.406],
     std: [0.229, 0.224, 0.225],
-    shape: (img) => img.resize(256, 256, { fit: 'cover', position: 'centre', kernel: 'cubic' }).extract({ left: 16, top: 16, width: 224, height: 224 }),
+    shape: (img) =>
+      img.resize(256, 256, { fit: 'cover', position: 'centre', kernel: 'cubic' }).extract({ left: 16, top: 16, width: 224, height: 224 }),
     read: (out, batch) => {
       if (out.pooler_output) return split(out.pooler_output.data as Float32Array, batch)
       const h = out.last_hidden_state
@@ -79,7 +80,11 @@ async function main() {
     const chunk = items.slice(i, i + BATCH)
     const planes = await Promise.all(
       chunk.map(async (it) => {
-        const { data, info } = await enc.shape(sharp(path.join(CROPS_DIR, it.crop))).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+        const { data, info } = await enc
+          .shape(sharp(path.join(CROPS_DIR, it.crop)))
+          .removeAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true })
         return packCHW({ data, width: info.width, height: info.height, channels: info.channels }, enc.mean, enc.std)
       }),
     )

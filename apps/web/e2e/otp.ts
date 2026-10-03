@@ -12,11 +12,10 @@ export const LOG_PATH = path.join(API_DIR, ".wrangler-e2e.log");
 export const API_ORIGIN = "http://localhost:8787";
 
 export function dbExec(sql: string): Record<string, unknown>[] {
-  const out = execFileSync(
-    "pnpm",
-    ["exec", "wrangler", "d1", "execute", "narator", "--local", "--json", "--command", sql],
-    { cwd: API_DIR, encoding: "utf8" },
-  );
+  const out = execFileSync("pnpm", ["exec", "wrangler", "d1", "execute", "narator", "--local", "--json", "--command", sql], {
+    cwd: API_DIR,
+    encoding: "utf8",
+  });
   const [{ results }] = JSON.parse(out) as { results: Record<string, unknown>[] }[];
   return results;
 }

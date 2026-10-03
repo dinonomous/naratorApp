@@ -48,9 +48,7 @@ const COMPILED = path.join(ROOT, 'node_modules/.cache/checks/main')
 
 // The production prompt and encoder, not a copy of them. If this import fails,
 // run `pnpm exec tsc -p tools/checks/tsconfig.json` first.
-const { PANEL_VISION_SYSTEM, buildBatchParts, PanelVisionBatchSchema } = await import(
-  path.join(COMPILED, 'features/vision/panelVision.js')
-)
+const { PANEL_VISION_SYSTEM, buildBatchParts, PanelVisionBatchSchema } = await import(path.join(COMPILED, 'features/vision/panelVision.js'))
 const { panelFacesToTags } = await import(path.join(COMPILED, 'shared/media/panelAnnotate.js'))
 const { extractJson } = await import(path.join(COMPILED, 'shared/llm/jsonExtract.js'))
 const { z } = await import('zod')
@@ -66,10 +64,7 @@ const JSON_SCHEMA = z.toJSONSchema(PanelVisionBatchSchema, { io: 'input' })
 
 // ── config ─────────────────────────────────────────────────────────────────
 
-const USERDATA = path.join(
-  process.env.HOME,
-  '.config/my-nextron-app (development)',
-)
+const USERDATA = path.join(process.env.HOME, '.config/my-nextron-app (development)')
 const DB_PATH = path.join(USERDATA, 'app.db')
 const STORAGE = path.join(USERDATA, 'storage')
 const OUT_DIR = path.join(ROOT, 'tools', 'eval-out')
@@ -135,7 +130,9 @@ const SERIES = flag('series', 'the-mafia-nanny-legacy')
 const CHAPTER = Number(flag('chapter', 28))
 const LIMIT = Number(flag('limit', 12))
 const MODELS = flag('models', '')
-  ? flag('models', '').split(',').map((s) => s.trim())
+  ? flag('models', '')
+      .split(',')
+      .map((s) => s.trim())
   : CANDIDATES
 
 // ── env ────────────────────────────────────────────────────────────────────
@@ -162,18 +159,14 @@ if (!KEY && MODELS.some((m) => !isLocal(m))) {
 
 const db = new Database(DB_PATH, { readonly: true })
 
-const chapter = db
-  .prepare('select * from chapters where series_slug = ? and chapter_number = ?')
-  .get(SERIES, CHAPTER)
+const chapter = db.prepare('select * from chapters where series_slug = ? and chapter_number = ?').get(SERIES, CHAPTER)
 if (!chapter) throw new Error(`no chapter ${CHAPTER} for ${SERIES}`)
 if (!chapter.raw_image_asset_id) throw new Error('chapter has no raw image')
 
 const rawAsset = db.prepare('select * from assets where id = ?').get(chapter.raw_image_asset_id)
 const RAW_PATH = path.join(STORAGE, rawAsset.rel_path)
 
-const allPanels = db
-  .prepare('select * from panels where chapter_id = ? order by panel_index')
-  .all(chapter.id)
+const allPanels = db.prepare('select * from panels where chapter_id = ? order by panel_index').all(chapter.id)
 
 /** camelCase view of a panel row — the compiled main/ helpers expect that shape. */
 const asPanel = (r) => ({
@@ -228,10 +221,7 @@ const chosen = [
 
 if (chosen.length === 0) throw new Error('no panels with dialogue — has vision run on this chapter?')
 
-console.log(
-  `${SERIES} #${CHAPTER}: ${chosen.length} dialogue panels ` +
-    `(indexes ${chosen.map((p) => p.panelIndex).join(', ')})`,
-)
+console.log(`${SERIES} #${CHAPTER}: ${chosen.length} dialogue panels ` + `(indexes ${chosen.map((p) => p.panelIndex).join(', ')})`)
 
 // ── encode exactly as production does ──────────────────────────────────────
 
@@ -245,10 +235,7 @@ async function encodePanel(panel) {
   const height = Math.min(meta.height, panel.bboxY2) - top
   if (!(width > 0 && height > 0)) return null
 
-  const cropped = await sharp(RAW_PATH, { limitInputPixels: false })
-    .extract({ left, top, width, height })
-    .png()
-    .toBuffer()
+  const cropped = await sharp(RAW_PATH, { limitInputPixels: false }).extract({ left, top, width, height }).png().toBuffer()
 
   // Same resize + tag composite as shared/llm/imageEncoding.ts.
   const { data, info } = await sharp(cropped)
@@ -260,7 +247,10 @@ async function encodePanel(panel) {
   const tags = panelFacesToTags(panel, faces)
   const svg = buildFaceTagSvg(info.width, info.height, tags)
   const bytes = svg
-    ? await sharp(data).composite([{ input: Buffer.from(svg), top: 0, left: 0 }]).jpeg({ quality: 85 }).toBuffer()
+    ? await sharp(data)
+        .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
+        .jpeg({ quality: 85 })
+        .toBuffer()
     : data
 
   return {
@@ -326,15 +316,10 @@ function looseParse(text) {
 
 /** buildBatchParts' PromptPart[] -> OpenAI-shaped content array. */
 const toContent = (parts) =>
-  parts.map((p) =>
-    p.type === 'text' ? { type: 'text', text: p.text } : { type: 'image_url', image_url: { url: p.image_url.url } },
-  )
+  parts.map((p) => (p.type === 'text' ? { type: 'text', text: p.text } : { type: 'image_url', image_url: { url: p.image_url.url } }))
 
 async function runModel(model, batch, structured = true, attempt = 0) {
-  const parts = [
-    { type: 'text', text: PANEL_VISION_SYSTEM },
-    ...buildBatchParts(batch, '', false),
-  ]
+  const parts = [{ type: 'text', text: PANEL_VISION_SYSTEM }, ...buildBatchParts(batch, '', false)]
   const started = Date.now()
   let res
   // A hung request must not cost the run. o4-mini sat on a 2-panel batch for
@@ -349,7 +334,9 @@ async function runModel(model, batch, structured = true, attempt = 0) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(local ? {} : { Authorization: `Bearer ${KEY}`, 'HTTP-Referer': 'https://github.com/naratorApp', 'X-Title': 'naratorApp vision eval' }),
+        ...(local
+          ? {}
+          : { Authorization: `Bearer ${KEY}`, 'HTTP-Referer': 'https://github.com/naratorApp', 'X-Title': 'naratorApp vision eval' }),
       },
       body: JSON.stringify({
         model: local ? model.slice('local/'.length) : model,
@@ -450,7 +437,11 @@ function speakersOf(dialogue) {
   return out
 }
 
-const norm = (s) => String(s).trim().toLowerCase().replace(/^(mr|mrs|ms|signore?a?|don)\.?\s+/, '')
+const norm = (s) =>
+  String(s)
+    .trim()
+    .toLowerCase()
+    .replace(/^(mr|mrs|ms|signore?a?|don)\.?\s+/, '')
 
 /** A truth entry is one label or a list of acceptable ones (unnamed figures). */
 const accepts = (want, got) =>
@@ -621,9 +612,7 @@ const panelsRun = encoded.length
 const chapterPanels = allPanels.length
 
 console.log(`\n${'='.repeat(112)}`)
-console.log(
-  `vision model eval — ${SERIES} #${CHAPTER}, ${panelsRun} dialogue panels, batches of ${BATCH_SIZE}, ${PANEL_MAX_PX}px`,
-)
+console.log(`vision model eval — ${SERIES} #${CHAPTER}, ${panelsRun} dialogue panels, batches of ${BATCH_SIZE}, ${PANEL_MAX_PX}px`)
 console.log(`ground truth: ${Object.keys(truth).length} labelled panels`)
 console.log('='.repeat(112))
 console.log(
@@ -640,9 +629,7 @@ const sorted = [...results].sort((a, b) => {
 for (const r of sorted) {
   const acc = r.scored.expected ? ((r.scored.hit / r.scored.expected) * 100).toFixed(0) + '%' : '—'
   const spur = r.scored.panels ? (r.scored.spurious / r.scored.panels).toFixed(2) : '—'
-  const dlg = r.dialogueRecall.panels
-    ? ((r.dialogueRecall.withDialogue / r.dialogueRecall.panels) * 100).toFixed(0) + '%'
-    : '—'
+  const dlg = r.dialogueRecall.panels ? ((r.dialogueRecall.withDialogue / r.dialogueRecall.panels) * 100).toFixed(0) + '%' : '—'
   // Scale the measured cost to a whole chapter of this size.
   const perChapter = r.listCost != null ? (r.listCost / Math.max(1, panelsRun)) * chapterPanels : null
   const note = r.errors.length ? `${r.errors.length} error(s): ${r.errors[0].slice(0, 40)}` : ''

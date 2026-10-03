@@ -183,11 +183,7 @@ async function exchangeCode(params: {
   return (await postForm(`${params.apiUrl}/api/auth/oauth2/token`, body)) as TokenResponse
 }
 
-export async function refreshTokens(opts: {
-  apiUrl: string
-  clientId: string
-  refreshToken: string
-}): Promise<TokenResponse> {
+export async function refreshTokens(opts: { apiUrl: string; clientId: string; refreshToken: string }): Promise<TokenResponse> {
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: opts.refreshToken,

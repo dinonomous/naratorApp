@@ -17,18 +17,13 @@ export const STORY_SUMMARY = 'story'
 export function insertChapterSummary(values: NewChapterSummary): ChapterSummary {
   return getDb().transaction((tx) => {
     tx.delete(chapterSummaries)
-      .where(
-        and(eq(chapterSummaries.chapterId, values.chapterId), eq(chapterSummaries.type, values.type)),
-      )
+      .where(and(eq(chapterSummaries.chapterId, values.chapterId), eq(chapterSummaries.type, values.type)))
       .run()
     return tx.insert(chapterSummaries).values(values).returning().get()
   })
 }
 
-export function getLatestChapterSummary(
-  chapterId: number,
-  type: string,
-): ChapterSummary | undefined {
+export function getLatestChapterSummary(chapterId: number, type: string): ChapterSummary | undefined {
   return getDb()
     .select()
     .from(chapterSummaries)
@@ -82,22 +77,12 @@ export function listLatestBySeries(
  * chapter number used to resolve it themselves with a separate
  * `getChapterByNumber` call first — that lookup is this join.
  */
-export function getLatestByChapterNumber(
-  seriesSlug: string,
-  chapterNumber: number,
-  type: string,
-): string {
+export function getLatestByChapterNumber(seriesSlug: string, chapterNumber: number, type: string): string {
   const row = getDb()
     .select({ text: chapterSummaries.text })
     .from(chapterSummaries)
     .innerJoin(chapters, eq(chapters.id, chapterSummaries.chapterId))
-    .where(
-      and(
-        eq(chapters.seriesSlug, seriesSlug),
-        eq(chapters.chapterNumber, chapterNumber),
-        eq(chapterSummaries.type, type),
-      ),
-    )
+    .where(and(eq(chapters.seriesSlug, seriesSlug), eq(chapters.chapterNumber, chapterNumber), eq(chapterSummaries.type, type)))
     .orderBy(desc(chapterSummaries.id))
     .limit(1)
     .get()

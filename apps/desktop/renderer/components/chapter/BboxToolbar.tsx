@@ -67,12 +67,7 @@ export function BboxToolbar({
   // One row: tools on the left, what's selected / unsaved on the right. Wraps rather than overflows, since this
   // pane is narrow. As a side column the same pieces stack instead.
   return (
-    <div
-      className={cn(
-        'flex flex-col',
-        side ? 'order-last w-60 shrink-0 gap-3 p-3' : 'gap-1.5 border-b px-2 py-1.5',
-      )}
-    >
+    <div className={cn('flex flex-col', side ? 'order-last w-60 shrink-0 gap-3 p-3' : 'gap-1.5 border-b px-2 py-1.5')}>
       <div className="flex flex-wrap items-center gap-1.5">
         {/* Mode switcher — icon-only; the hint line below names the mode. */}
         <div className="flex items-center gap-0.5 rounded-md border bg-background/60 p-0.5">
@@ -87,10 +82,7 @@ export function BboxToolbar({
                 aria-pressed={active}
                 title={`${m.label} (${m.shortcut})`}
                 onClick={() => onMode(m.id)}
-                className={cn(
-                  'size-7 text-muted-foreground',
-                  active && 'bg-primary/15 text-foreground shadow-xs hover:bg-primary/15',
-                )}
+                className={cn('size-7 text-muted-foreground', active && 'bg-primary/15 text-foreground shadow-xs hover:bg-primary/15')}
               >
                 <Icon className="size-3.5" />
               </Button>

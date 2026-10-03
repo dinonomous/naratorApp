@@ -38,12 +38,8 @@ import type { Panel } from '~/shared/db/schema'
 
 /** Narration + vision for one chapter, joined on panelIndex. */
 function chapterPanelFacts(chapterId: number, chapterNumber: number): ThumbnailPanelFacts[] {
-  const vision = new Map(
-    visionResultsRepo.listLatestVisionResultsByChapter(chapterId).map((v) => [v.panelIndex, v]),
-  )
-  const narration = new Map(
-    narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n]),
-  )
+  const vision = new Map(visionResultsRepo.listLatestVisionResultsByChapter(chapterId).map((v) => [v.panelIndex, v]))
+  const narration = new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n]))
 
   const indexes = [...new Set([...vision.keys(), ...narration.keys()])].sort((a, b) => a - b)
   return indexes.map((panelIndex) => {
@@ -212,10 +208,7 @@ async function renderThumbnail(input: GenerateThumbnailInput): Promise<GenerateT
 async function encodeBaseImage(assetId: string): Promise<string> {
   const path = resolvePath(assetId)
   if (!path) throw new Error('That image is no longer on disk.')
-  const png = await sharp(path)
-    .resize(thumbnailConfig.width, thumbnailConfig.height, { fit: 'cover' })
-    .png()
-    .toBuffer()
+  const png = await sharp(path).resize(thumbnailConfig.width, thumbnailConfig.height, { fit: 'cover' }).png().toBuffer()
   return `data:image/png;base64,${png.toString('base64')}`
 }
 

@@ -69,6 +69,7 @@ pnpm check        # compile + run every assert script in tools/checks/ (no API/D
 pnpm -C apps/desktop smoke  # build the unpacked app and boot it with --smoke (stop `pnpm dev` first)
 pnpm lint         # eslint on renderer/ — ONLY the react-hooks rules (rules-of-hooks, exhaustive-deps)
 pnpm db:generate  # generate a Drizzle SQL migration from main/shared/db/schema.ts
+pnpm format       # prettier --write over every app (CI runs format:check); per-app .prettierrc.json
 ```
 
 ## Layout

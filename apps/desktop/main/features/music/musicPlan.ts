@@ -69,10 +69,7 @@ export interface MusicCue {
  * single model call that sees the chapter's whole arc. Swapping it changes
  * nothing about placement, crop, loop, gain or fade.
  */
-export type ChooseTracks = (
-  runs: ScoredRun[],
-  library: MusicTrackChoice[],
-) => Array<MusicTrackChoice | null>
+export type ChooseTracks = (runs: ScoredRun[], library: MusicTrackChoice[]) => Array<MusicTrackChoice | null>
 
 export interface MusicOptions {
   minCueSeconds?: number
@@ -136,13 +133,7 @@ function mergeShortRuns(runs: Run[], min: number): Run[] {
 
     const prev = merged[shortest - 1]
     const next = merged[shortest + 1]
-    const target = !prev
-      ? shortest + 1
-      : !next
-        ? shortest - 1
-        : runLength(prev) >= runLength(next)
-          ? shortest - 1
-          : shortest + 1
+    const target = !prev ? shortest + 1 : !next ? shortest - 1 : runLength(prev) >= runLength(next) ? shortest - 1 : shortest + 1
     merged[target].start = Math.min(merged[target].start, merged[shortest].start)
     merged[target].end = Math.max(merged[target].end, merged[shortest].end)
     merged[target].weighted += merged[shortest].weighted
@@ -176,14 +167,8 @@ export const chooseByRules: ChooseTracks = (runs, library) => {
 
     for (const candidate of pool) {
       const playable = playableSeconds(candidate)
-      const energyCost =
-        candidate.energy === null ? UNKNOWN_ENERGY_COST : Math.abs(candidate.energy - run.intensity)
-      const fitCost =
-        playable === null || playable >= run.length
-          ? 0
-          : playable >= MUSIC.loop.minRegionSeconds
-            ? LOOP_COST
-            : TOO_SHORT_COST
+      const energyCost = candidate.energy === null ? UNKNOWN_ENERGY_COST : Math.abs(candidate.energy - run.intensity)
+      const fitCost = playable === null || playable >= run.length ? 0 : playable >= MUSIC.loop.minRegionSeconds ? LOOP_COST : TOO_SHORT_COST
       const cost = energyCost + fitCost
       const used = lastUsed.get(candidate.assetId) ?? -1
 
@@ -199,11 +184,7 @@ export const chooseByRules: ChooseTracks = (runs, library) => {
   })
 }
 
-export function planMusic(
-  clips: MusicClip[],
-  tracks: MusicTrackChoice[],
-  options: MusicOptions = {},
-): MusicCue[] {
+export function planMusic(clips: MusicClip[], tracks: MusicTrackChoice[], options: MusicOptions = {}): MusicCue[] {
   const minCueSeconds = options.minCueSeconds ?? MUSIC.minCueSeconds
   const choose = options.choose ?? chooseByRules
   if (clips.length === 0 || tracks.length === 0) return []

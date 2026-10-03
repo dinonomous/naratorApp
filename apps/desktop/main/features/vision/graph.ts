@@ -108,10 +108,7 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
   }
 
   /** Writes the facts on success and returns how many are placeholders; null on whole-batch failure. */
-  async function tryAnalyze(
-    items: EncodedPanel[],
-    context: EncodedPanel | null,
-  ): Promise<{ failedPanels: number } | { error: string }> {
+  async function tryAnalyze(items: EncodedPanel[], context: EncodedPanel | null): Promise<{ failedPanels: number } | { error: string }> {
     try {
       const facts = await deps.analyze(items, context, items[0].panelId === 1)
       deps.persist(facts)
@@ -160,9 +157,7 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
   }
 
   async function retryFailedNode(state: State): Promise<Partial<State>> {
-    const pending = state.outcomes
-      .flatMap((o) => (o.pending ? [o.pending] : []))
-      .sort((a, b) => a.batchNo - b.batchNo)
+    const pending = state.outcomes.flatMap((o) => (o.pending ? [o.pending] : [])).sort((a, b) => a.batchNo - b.batchNo)
     if (pending.length === 0) return { stillFailed: [], retriedFailedPanels: 0 }
 
     deps.onRetry(pending.length)

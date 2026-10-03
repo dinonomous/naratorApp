@@ -10,7 +10,10 @@ export function useModelStatus() {
   const [status, setStatus] = useState<ModelsStatus | null>(null)
   useEffect(() => {
     const trpc = getTrpc()
-    trpc.models.status.query().then(setStatus).catch((err) => reportError('Could not read model download status', err))
+    trpc.models.status
+      .query()
+      .then(setStatus)
+      .catch((err) => reportError('Could not read model download status', err))
     const sub = trpc.models.events.subscribe(undefined, {
       onData: setStatus,
       onError: (err) => reportError('Lost model download updates', err),

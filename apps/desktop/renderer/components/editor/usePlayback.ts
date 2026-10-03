@@ -106,28 +106,25 @@ export function usePlayback(clips: PlaybackClip[], total: number, layers: Playba
   }, [])
 
   /** Starts (or reseeks) the audio for whichever clip the playhead is inside. */
-  const syncAudio = useCallback(
-    (index: number) => {
-      const clip = clipsRef.current[index]
-      const el = (activeIsA.current ? audioA : audioB).current
-      if (!el || !clip?.audioUrl) return
-      const into = playheadRef.current - clip.start - clip.pause
-      if (into < 0) {
-        // Still inside the clip's leading silence — nothing to play yet.
-        el.pause()
-        return
-      }
-      if (el.src !== clip.audioUrl) el.src = clip.audioUrl
-      el.currentTime = Math.max(0, into)
-      el.play().catch(() => {})
+  const syncAudio = useCallback((index: number) => {
+    const clip = clipsRef.current[index]
+    const el = (activeIsA.current ? audioA : audioB).current
+    if (!el || !clip?.audioUrl) return
+    const into = playheadRef.current - clip.start - clip.pause
+    if (into < 0) {
+      // Still inside the clip's leading silence — nothing to play yet.
+      el.pause()
+      return
+    }
+    if (el.src !== clip.audioUrl) el.src = clip.audioUrl
+    el.currentTime = Math.max(0, into)
+    el.play().catch(() => {})
 
-      // Warm the other element with whatever comes next.
-      const next = clipsRef.current[index + 1]
-      const other = (activeIsA.current ? audioB : audioA).current
-      if (other && next?.audioUrl && other.src !== next.audioUrl) other.src = next.audioUrl
-    },
-    [],
-  )
+    // Warm the other element with whatever comes next.
+    const next = clipsRef.current[index + 1]
+    const other = (activeIsA.current ? audioB : audioA).current
+    if (other && next?.audioUrl && other.src !== next.audioUrl) other.src = next.audioUrl
+  }, [])
 
   useEffect(() => {
     if (!playing) {

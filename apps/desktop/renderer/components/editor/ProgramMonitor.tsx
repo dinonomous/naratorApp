@@ -80,9 +80,7 @@ export function ProgramMonitor({
   // frame would dominate everything else the monitor does.
   useEffect(() => {
     let cancelled = false
-    const wanted = [clip, clips[currentIndex + 1], clips[currentIndex + 2]]
-      .map((c) => c?.imageUrl)
-      .filter((u): u is string => !!u)
+    const wanted = [clip, clips[currentIndex + 1], clips[currentIndex + 2]].map((c) => c?.imageUrl).filter((u): u is string => !!u)
 
     for (const url of wanted) {
       if (bitmaps.current.has(url) || pending.current.has(url)) continue
@@ -172,18 +170,10 @@ export function ProgramMonitor({
           <video src={videoUrl} controls className="max-h-full max-w-full" />
         ) : (
           <>
-            <canvas
-              ref={canvasRef}
-              className="max-h-full max-w-full bg-black"
-              style={{ aspectRatio: `${OUT_W} / ${OUT_H}` }}
-            />
-            {waiting && (
-              <Loader2 className="absolute size-5 animate-spin text-muted-foreground" aria-label="Loading panel" />
-            )}
+            <canvas ref={canvasRef} className="max-h-full max-w-full bg-black" style={{ aspectRatio: `${OUT_W} / ${OUT_H}` }} />
+            {waiting && <Loader2 className="absolute size-5 animate-spin text-muted-foreground" aria-label="Loading panel" />}
             {clips.length === 0 && (
-              <p className="absolute text-sm text-muted-foreground">
-                Nothing to preview — no panel in this chapter has narration yet.
-              </p>
+              <p className="absolute text-sm text-muted-foreground">Nothing to preview — no panel in this chapter has narration yet.</p>
             )}
           </>
         )}

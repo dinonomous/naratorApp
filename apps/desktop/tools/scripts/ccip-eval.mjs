@@ -74,9 +74,7 @@ function loadRefs() {
     .all()
   db.close()
 
-  const live = rows
-    .map((r) => ({ ...r, file: path.join(USER_DATA, 'storage', r.rel) }))
-    .filter((r) => fs.existsSync(r.file))
+  const live = rows.map((r) => ({ ...r, file: path.join(USER_DATA, 'storage', r.rel) })).filter((r) => fs.existsSync(r.file))
   for (const r of live) r.hash = crypto.createHash('md5').update(fs.readFileSync(r.file)).digest('hex')
 
   // Byte-identical images enrolled twice. Within a member they are wasted refs that
@@ -98,8 +96,7 @@ function loadRefs() {
 function packCHW({ data, width, height }) {
   const plane = width * height
   const out = new Float32Array(3 * plane)
-  for (let i = 0; i < plane; i++)
-    for (let c = 0; c < 3; c++) out[c * plane + i] = (data[i * 3 + c] / 255 - MEAN[c]) / STD[c]
+  for (let i = 0; i < plane; i++) for (let c = 0; c < 3; c++) out[c * plane + i] = (data[i * 3 + c] / 255 - MEAN[c]) / STD[c]
   return out
 }
 
@@ -162,8 +159,14 @@ const meanVector = (vs) => {
 const centre = (v, m) => l2(v.map((x, i) => x - m[i]))
 const centroidOf = (vs, m) => l2(meanVector(vs.map((v) => centre(v, m))))
 const cos = (a, b) => {
-  let d = 0, na = 0, nb = 0
-  for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+  let d = 0,
+    na = 0,
+    nb = 0
+  for (let i = 0; i < a.length; i++) {
+    d += a[i] * b[i]
+    na += a[i] * a[i]
+    nb += b[i] * b[i]
+  }
   const q = Math.sqrt(na) * Math.sqrt(nb)
   return q > 0 ? d / q : 0
 }
@@ -176,16 +179,25 @@ async function evaluate(refs, decide) {
   const idxOf = (mid) => refs.flatMap((r, i) => (r.memberId === mid ? [i] : []))
   const all = refs.map((_, i) => i)
 
-  let knownNamed = 0, knownRight = 0, knownTotal = 0
-  let unknownAbstained = 0, unknownTotal = 0
+  let knownNamed = 0,
+    knownRight = 0,
+    knownTotal = 0
+  let unknownAbstained = 0,
+    unknownTotal = 0
 
   for (const mid of members) {
     const own = idxOf(mid)
     if (own.length < 2) continue
     for (const i of own) {
-      const name = await decide(i, all.filter((j) => j !== i))
+      const name = await decide(
+        i,
+        all.filter((j) => j !== i),
+      )
       knownTotal++
-      if (name !== null) { knownNamed++; if (name === refs[i].member) knownRight++ }
+      if (name !== null) {
+        knownNamed++
+        if (name === refs[i].member) knownRight++
+      }
     }
   }
   for (const mid of members) {
@@ -201,11 +213,16 @@ async function evaluate(refs, decide) {
   const recall = knownTotal ? knownRight / knownTotal : 0
   const reject = unknownTotal ? unknownAbstained / unknownTotal : 0
   return {
-    precision, recall, reject,
+    precision,
+    recall,
+    reject,
     f1: precision + recall ? (2 * precision * recall) / (precision + recall) : 0,
     abstain: knownTotal ? 1 - knownNamed / knownTotal : 0,
     balanced: (recall + reject) / 2,
-    knownRight, knownTotal, unknownAbstained, unknownTotal,
+    knownRight,
+    knownTotal,
+    unknownAbstained,
+    unknownTotal,
   }
 }
 
@@ -216,16 +233,22 @@ const groupByMember = (refs, allowed) => {
 }
 
 /** Rule A: centre -> per-member centroid -> cosine -> runner-up gap. */
-const ruleA = (refs, vectors, minGap = MIN_GAP) => (i, allowed) => {
-  const mean = meanVector(allowed.map((j) => vectors[j]))
-  const gallery = [...groupByMember(refs, allowed)].map(([name, js]) => ({
-    name, centroid: centroidOf(js.map((j) => vectors[j]), mean),
-  }))
-  if (gallery.length < 2) return null
-  const q = centre(vectors[i], mean)
-  const ranked = gallery.map((g) => ({ name: g.name, score: cos(q, g.centroid) })).sort((a, b) => b.score - a.score)
-  return ranked[0].score - ranked[1].score >= minGap ? ranked[0].name : null
-}
+const ruleA =
+  (refs, vectors, minGap = MIN_GAP) =>
+  (i, allowed) => {
+    const mean = meanVector(allowed.map((j) => vectors[j]))
+    const gallery = [...groupByMember(refs, allowed)].map(([name, js]) => ({
+      name,
+      centroid: centroidOf(
+        js.map((j) => vectors[j]),
+        mean,
+      ),
+    }))
+    if (gallery.length < 2) return null
+    const q = centre(vectors[i], mean)
+    const ranked = gallery.map((g) => ({ name: g.name, score: cos(q, g.centroid) })).sort((a, b) => b.score - a.score)
+    return ranked[0].score - ranked[1].score >= minGap ? ranked[0].name : null
+  }
 
 /** Rules B/C: CCIP's metric against each stored ref, aggregated per member. */
 const ruleRefDist = (refs, diffs, threshold, agg) => (i, allowed) => {
@@ -247,7 +270,10 @@ const ruleCentroidDist = (refs, vectors, threshold, minGap) => async (i, allowed
 }
 
 const min = (ds) => Math.min(...ds)
-const median = (ds) => { const s = [...ds].sort((a, b) => a - b); return s[Math.floor(s.length / 2)] }
+const median = (ds) => {
+  const s = [...ds].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
 
 // ---------- report -----------------------------------------------------------
 
@@ -283,14 +309,17 @@ const ccip = await encode(CCIP_DIR, path.join(MODELS, CCIP_DIR, 'model_feat.onnx
 const diffs = await ccipDifferences(ccip)
 const { threshold } = JSON.parse(fs.readFileSync(path.join(MODELS, CCIP_DIR, 'metrics.json'), 'utf8'))
 
-const same = [], diff = []
+const same = [],
+  diff = []
 for (let i = 0; i < refs.length; i++)
   for (let j = i + 1; j < refs.length; j++) (refs[i].member === refs[j].member ? same : diff).push(diffs[i][j])
 const stat = (a) => {
   const s = [...a].sort((x, y) => x - y)
   return `n=${a.length} min=${s[0].toFixed(3)} p25=${s[(a.length * 0.25) | 0].toFixed(3)} median=${s[(a.length / 2) | 0].toFixed(3)} p75=${s[(a.length * 0.75) | 0].toFixed(3)} max=${s.at(-1).toFixed(3)}`
 }
-console.log(`\nCCIP pairwise distances   (published threshold ${threshold.toFixed(4)}, dims clip ${clip[0].length} / ccip ${ccip[0].length})`)
+console.log(
+  `\nCCIP pairwise distances   (published threshold ${threshold.toFixed(4)}, dims clip ${clip[0].length} / ccip ${ccip[0].length})`,
+)
 console.log(`  same character: ${stat(same)}`)
 console.log(`  diff character: ${stat(diff)}\n`)
 
@@ -302,13 +331,13 @@ report('D/ccip mean', await evaluate(refs, ruleCentroidDist(refs, ccip, threshol
 
 // The published threshold is tuned on full character images, not tight face crops.
 console.log('\n  rule A gap sweep — 0.15 was measured for CLIP; a different encoder needs its own:')
-for (const g of [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40]) {
+for (const g of [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4]) {
   report(`  clip gap=${g.toFixed(2)}`, await evaluate(refs, ruleA(refs, clip, g)))
   report(`  ccip gap=${g.toFixed(2)}`, await evaluate(refs, ruleA(refs, ccip, g)))
 }
 
 console.log('\n  rule D threshold sweep:')
-for (const t of [0.10, 0.13, 0.16, threshold, 0.20, 0.24, 0.28])
+for (const t of [0.1, 0.13, 0.16, threshold, 0.2, 0.24, 0.28])
   report(`  t=${t.toFixed(3)}`, await evaluate(refs, ruleCentroidDist(refs, ccip, t, null)))
 
 // Is the encoder the bottleneck, or the size of the gallery it is matching against?
@@ -336,11 +365,12 @@ console.log('\n  recall by references-per-member (rule A/clip, gap 0.15 — the 
   for (const b of ['2', '3', '4', '5+']) {
     const e = buckets.get(b)
     if (!e) continue
-    console.log(`    ${b.padEnd(3)} refs (${String(e.total).padStart(2)} faces):  clip ${pct(e.clip / e.total)}   ccip ${pct(e.ccip / e.total)}`)
+    console.log(
+      `    ${b.padEnd(3)} refs (${String(e.total).padStart(2)} faces):  clip ${pct(e.clip / e.total)}   ccip ${pct(e.ccip / e.total)}`,
+    )
   }
 }
 
 console.log('\n  rule E — threshold 0.20 plus a runner-up gap:')
-for (const g of [0.02, 0.04, 0.06, 0.10])
-  report(`  gap=${g.toFixed(2)}`, await evaluate(refs, ruleCentroidDist(refs, ccip, 0.20, g)))
+for (const g of [0.02, 0.04, 0.06, 0.1]) report(`  gap=${g.toFixed(2)}`, await evaluate(refs, ruleCentroidDist(refs, ccip, 0.2, g)))
 console.log()

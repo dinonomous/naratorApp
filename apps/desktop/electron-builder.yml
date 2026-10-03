@@ -14,8 +14,8 @@ npmRebuild: false
 # sharp dlopen()s libvips from @img/sharp-libvips-*, and dlopen cannot read
 # inside an asar (sharp's documented Electron setup).
 asarUnpack:
-  - "**/node_modules/sharp/**/*"
-  - "**/node_modules/@img/**/*"
+  - '**/node_modules/sharp/**/*'
+  - '**/node_modules/@img/**/*'
 # Ship the generated Drizzle migrations so they can be applied at runtime.
 extraResources:
   - from: drizzle
@@ -53,13 +53,13 @@ mac:
         - package.json
         - app
         # Source maps stay in the local app/ (to decode a stack trace from this build) but never ship.
-        - "!app/**/*.map"
+        - '!app/**/*.map'
         # better-sqlite3 loads prebuilds/<os>-<arch>.node; its bundled SQLite C source is build-only.
-        - "!**/node_modules/better-sqlite3/{deps,src}/**"
+        - '!**/node_modules/better-sqlite3/{deps,src}/**'
         # Only this OS's native binaries: onnxruntime-node and better-sqlite3 ship every platform's
         # (~300 MB of Linux CUDA libs alone), and a foreign-OS binary can never load.
-        - "!**/node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**"
-        - "!**/node_modules/better-sqlite3/prebuilds/{linux,linuxmusl,win32}-*.node"
+        - '!**/node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**'
+        - '!**/node_modules/better-sqlite3/prebuilds/{linux,linuxmusl,win32}-*.node'
 # Single-click installer. `oneClick: false` would add a directory chooser, which
 # is the kind of thing this build deliberately does not have.
 win:
@@ -70,13 +70,13 @@ win:
         - package.json
         - app
         # Source maps stay in the local app/ (to decode a stack trace from this build) but never ship.
-        - "!app/**/*.map"
+        - '!app/**/*.map'
         # better-sqlite3 loads prebuilds/<os>-<arch>.node; its bundled SQLite C source is build-only.
-        - "!**/node_modules/better-sqlite3/{deps,src}/**"
+        - '!**/node_modules/better-sqlite3/{deps,src}/**'
         # Only this OS's native binaries: onnxruntime-node and better-sqlite3 ship every platform's
         # (~300 MB of Linux CUDA libs alone), and a foreign-OS binary can never load.
-        - "!**/node_modules/onnxruntime-node/bin/napi-v6/{linux,darwin}/**"
-        - "!**/node_modules/better-sqlite3/prebuilds/{linux,linuxmusl,darwin}-*.node"
+        - '!**/node_modules/onnxruntime-node/bin/napi-v6/{linux,darwin}/**'
+        - '!**/node_modules/better-sqlite3/prebuilds/{linux,linuxmusl,darwin}-*.node'
 # icon.icns holds only legacy bitmaps (no PNG frame), which electron-builder 26
 # can't convert for Linux. icon.png is the 256px frame of icon.ico.
 linux:
@@ -87,10 +87,10 @@ linux:
         - package.json
         - app
         # Source maps stay in the local app/ (to decode a stack trace from this build) but never ship.
-        - "!app/**/*.map"
+        - '!app/**/*.map'
         # better-sqlite3 loads prebuilds/<os>-<arch>.node; its bundled SQLite C source is build-only.
-        - "!**/node_modules/better-sqlite3/{deps,src}/**"
+        - '!**/node_modules/better-sqlite3/{deps,src}/**'
         # Only this OS's native binaries: onnxruntime-node and better-sqlite3 ship every platform's
         # (~300 MB of Linux CUDA libs alone), and a foreign-OS binary can never load.
-        - "!**/node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**"
-        - "!**/node_modules/better-sqlite3/prebuilds/{darwin,win32}-*.node"
+        - '!**/node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**'
+        - '!**/node_modules/better-sqlite3/prebuilds/{darwin,win32}-*.node'

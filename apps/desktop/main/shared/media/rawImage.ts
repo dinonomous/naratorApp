@@ -37,10 +37,7 @@ export async function decodeImage(
   window?: { left: number; top: number; width: number; height: number },
 ): Promise<RawImage> {
   const pipeline = sharp(src, { sequentialRead: true, limitInputPixels: false })
-  const { data, info } = await (window ? pipeline.extract(window) : pipeline)
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true })
+  const { data, info } = await (window ? pipeline.extract(window) : pipeline).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   return { data, width: info.width, height: info.height, channels: info.channels }
 }
 
@@ -70,11 +67,7 @@ export function cropRaw(img: RawImage, box: { left: number; top: number; width: 
  * y/x/c triple loop: same result, but the hot array is written in order instead
  * of strided across three planes.
  */
-export function packCHW(
-  img: RawImage,
-  mean: readonly number[] = [0, 0, 0],
-  std: readonly number[] = [1, 1, 1],
-): Float32Array {
+export function packCHW(img: RawImage, mean: readonly number[] = [0, 0, 0], std: readonly number[] = [1, 1, 1]): Float32Array {
   const { data, width, height, channels } = img
   const plane = width * height
   const out = new Float32Array(channels * plane)

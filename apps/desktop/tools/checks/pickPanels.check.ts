@@ -7,7 +7,12 @@ import assert from 'node:assert/strict'
 import { pickPanels, type RawBox } from '../../main/shared/media/panelGeometry'
 
 const box = (x1: number, y1: number, x2: number, y2: number, conf: number, edgeClipped = false): RawBox => ({
-  x1, y1, x2, y2, conf, edgeClipped,
+  x1,
+  y1,
+  x2,
+  y2,
+  conf,
+  edgeClipped,
 })
 
 // 1. Seam at y=20000 (ch38). The window starting at 20000 draws the panel from

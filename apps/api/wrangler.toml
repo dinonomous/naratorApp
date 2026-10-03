@@ -3,6 +3,12 @@ main = "src/index.ts"
 compatibility_date = "2026-08-22"
 compatibility_flags = ["nodejs_compat"]
 
+# Workers Logs: keeps console output (and index.ts's JSON error lines) searchable in the dashboard.
+# Inheritable, so [env.production] gets it too. Sample everything while traffic is beta-sized.
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 # Local dev / wrangler-pool-workers tests. Left exactly as-is — tests depend
 # on these values. Production overrides live in [env.production] below.
 [[d1_databases]]

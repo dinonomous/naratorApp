@@ -40,7 +40,9 @@ export function NewRangeCard({
   const suggestedLabel = !bounded ? '' : lo === hi ? `Chapter ${lo}` : `Chapters ${lo}-${hi}`
 
   const preview = !bounded
-    ? from !== '' && to !== '' ? 'The first chapter must come before the last.' : 'Pick the first and last chapter.'
+    ? from !== '' && to !== ''
+      ? 'The first chapter must come before the last.'
+      : 'Pick the first and last chapter.'
     : inRange.length === 0
       ? 'No chapters in that range.'
       : missing.length > 0
@@ -70,58 +72,58 @@ export function NewRangeCard({
   }
 
   return (
-      <div className="flex flex-col rounded-xl border border-dashed bg-card p-4">
-        <p className="title-serif text-[16px]">New video</p>
-        <p className="mt-0.5 text-[12px] text-muted-foreground">Join rendered chapters into one upload.</p>
-        {readyChapters.length === 0 ? (
-          <p className="mt-auto pt-6 text-[12px] text-muted-foreground">
-            No chapter has a rendered video yet. Run one through the video stage first.
-          </p>
-        ) : (
-          <div className="mt-4 flex flex-1 flex-col gap-3">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="range-from">From chapter</Label>
-                <Input
-                  id="range-from"
-                  type="number"
-                  min={1}
-                  placeholder={String(readyChapters[0].chapterNumber)}
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="range-to">To chapter</Label>
-                <Input
-                  id="range-to"
-                  type="number"
-                  min={1}
-                  placeholder={String(readyChapters[readyChapters.length - 1].chapterNumber)}
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                />
-              </div>
-            </div>
+    <div className="flex flex-col rounded-xl border border-dashed bg-card p-4">
+      <p className="title-serif text-[16px]">New video</p>
+      <p className="mt-0.5 text-[12px] text-muted-foreground">Join rendered chapters into one upload.</p>
+      {readyChapters.length === 0 ? (
+        <p className="mt-auto pt-6 text-[12px] text-muted-foreground">
+          No chapter has a rendered video yet. Run one through the video stage first.
+        </p>
+      ) : (
+        <div className="mt-4 flex flex-1 flex-col gap-3">
+          <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1.5">
-              <Label htmlFor="range-label">Title</Label>
+              <Label htmlFor="range-from">From chapter</Label>
               <Input
-                id="range-label"
-                placeholder={suggestedLabel || 'Chapters 7-12'}
-                value={labelTouched ? label : suggestedLabel}
-                onChange={(e) => {
-                  setLabel(e.target.value)
-                  setLabelTouched(true)
-                }}
+                id="range-from"
+                type="number"
+                min={1}
+                placeholder={String(readyChapters[0].chapterNumber)}
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
               />
             </div>
-            <p className={`text-[12px] ${missing.length > 0 ? 'text-warning' : 'text-muted-foreground'}`}>{preview}</p>
-            <Button className="mt-auto" onClick={createRange} disabled={!canCreate || creating}>
-              {creating ? <Loader2 className="animate-spin" /> : <Plus />}
-              Create video
-            </Button>
+            <div className="space-y-1.5">
+              <Label htmlFor="range-to">To chapter</Label>
+              <Input
+                id="range-to"
+                type="number"
+                min={1}
+                placeholder={String(readyChapters[readyChapters.length - 1].chapterNumber)}
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </div>
           </div>
-        )}
-      </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="range-label">Title</Label>
+            <Input
+              id="range-label"
+              placeholder={suggestedLabel || 'Chapters 7-12'}
+              value={labelTouched ? label : suggestedLabel}
+              onChange={(e) => {
+                setLabel(e.target.value)
+                setLabelTouched(true)
+              }}
+            />
+          </div>
+          <p className={`text-[12px] ${missing.length > 0 ? 'text-warning' : 'text-muted-foreground'}`}>{preview}</p>
+          <Button className="mt-auto" onClick={createRange} disabled={!canCreate || creating}>
+            {creating ? <Loader2 className="animate-spin" /> : <Plus />}
+            Create video
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }

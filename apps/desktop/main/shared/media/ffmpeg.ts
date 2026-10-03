@@ -121,12 +121,7 @@ export interface StreamInfo {
  * matches while audio follows whatever the source used.
  */
 export async function probeStreams(filePath: string, signal?: AbortSignal): Promise<StreamInfo | null> {
-  const args = [
-    '-v', 'error',
-    '-show_entries', 'stream=codec_type,codec_name,width,height,sample_rate,channels',
-    '-of', 'json',
-    filePath,
-  ]
+  const args = ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,sample_rate,channels', '-of', 'json', filePath]
   const res = await probeExec(args, signal)
   if (!res || res.code !== 0) return null
   const { stdout } = res
@@ -167,11 +162,7 @@ export async function probeDuration(filePath: string, signal?: AbortSignal): Pro
  * Only for the concurrent path. A lone re-encode (the recap-rebuild fallback)
  * should keep every core it can get.
  */
-export const CONCURRENT_FFMPEG_FLAGS = [
-  '-threads', '1',
-  '-filter_threads', '1',
-  '-filter_complex_threads', '1',
-]
+export const CONCURRENT_FFMPEG_FLAGS = ['-threads', '1', '-filter_threads', '1', '-filter_complex_threads', '1']
 
 /**
  * Runs ffmpeg and resolves with its STDERR, where the analysis filters report.

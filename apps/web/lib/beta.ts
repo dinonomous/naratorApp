@@ -1,21 +1,12 @@
 // The beta application answer contract (docs/HOMEPAGE.md §7 "Answer
-// contract", enforced server-side by apps/api/src/routes/beta.ts's zod
+// contract", enforced server-side by apps/api/src/services/beta.ts's zod
 // schema). Shared by /beta (which sends it) and /admin/beta (which displays
 // it) so the enum keys and their human labels never drift apart.
 
 export type Platform = "youtube" | "shorts" | "tiktok" | "reels" | "facebook" | "other";
 export type Size = "idea" | "lt1k" | "1k_10k" | "10k_100k" | "100k_plus";
 export type Method = "by_hand" | "editor" | "ai_tool" | "not_started";
-export type Genre =
-  | "action"
-  | "power_fantasy"
-  | "murim"
-  | "romance"
-  | "drama"
-  | "horror"
-  | "comedy"
-  | "isekai"
-  | "other";
+export type Genre = "action" | "power_fantasy" | "murim" | "romance" | "drama" | "horror" | "comedy" | "isekai" | "other";
 export type Volume = "1_5" | "5_20" | "20_50" | "50_plus";
 export type Lang = "en" | "hi" | "both" | "other";
 export type Os = "windows" | "macos" | "linux" | "unsure";

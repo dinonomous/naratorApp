@@ -73,10 +73,7 @@ export function NavUser({ onOpenChange }: { onOpenChange: (open: boolean) => voi
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {signedIn ? (
-          <DropdownMenuItem
-            variant="destructive"
-            onSelect={() => run(() => getTrpc().account.logout.mutate(), 'Could not sign out')}
-          >
+          <DropdownMenuItem variant="destructive" onSelect={() => run(() => getTrpc().account.logout.mutate(), 'Could not sign out')}>
             <LogOut />
             Log out
           </DropdownMenuItem>

@@ -25,8 +25,7 @@ import { planClips, estimateSpeechSeconds, type ClipInput } from '../../main/fea
 import { VIDEO_EFFECTS, type VideoEffect } from '../../main/features/video/effects'
 
 /** ffmpeg's expression evaluator, for the subset these expressions use. */
-const evalExpr = (expr: string, t: number): number =>
-  (new Function('t', `return ${expr}`) as (t: number) => number)(t)
+const evalExpr = (expr: string, t: number): number => (new Function('t', `return ${expr}`) as (t: number) => number)(t)
 
 const clip = (over: Partial<SceneClip> = {}): SceneClip => ({
   duration: 2.5,
@@ -90,10 +89,7 @@ for (const [imgW, imgH, shape] of SHAPES) {
             ]
             for (const [axis, sampled, e] of pairs) {
               const fromFfmpeg = evalExpr(e, t)
-              assert.ok(
-                Math.abs(sampled - fromFfmpeg) < 1e-9,
-                `${label}: monitor ${axis}=${sampled} but ffmpeg evaluates ${fromFfmpeg}`,
-              )
+              assert.ok(Math.abs(sampled - fromFfmpeg) < 1e-9, `${label}: monitor ${axis}=${sampled} but ffmpeg evaluates ${fromFfmpeg}`)
               compared++
             }
           }
@@ -109,10 +105,7 @@ for (const [imgW, imgH, shape] of SHAPES) {
   const f = sampleScene(scene, 1.25)
   const pad = scene.panel.shadow.pad * f.zoom
   assert.ok(Math.abs(f.content.x - (f.layer.x + pad)) < 1e-9, 'panel must be inset by the shadow pad')
-  assert.ok(
-    Math.abs(f.content.width - scene.panel.content.width * f.zoom) < 1e-9,
-    'panel content scales with the layer',
-  )
+  assert.ok(Math.abs(f.content.width - scene.panel.content.width * f.zoom) < 1e-9, 'panel content scales with the layer')
 }
 
 // ── Transitions ────────────────────────────────────────────────────────────
@@ -290,9 +283,7 @@ assert.equal(planClips([panel({ panelIndex: 1, emotion: 'humor' })]).clips[0].em
 
 // No wav yet (TTS hasn't run): the panel still renders, on an estimate.
 {
-  const [c] = planClips([
-    panel({ panelIndex: 1, audioDurationSeconds: null, appliedPause: null, narration: 'one two three four' }),
-  ]).clips
+  const [c] = planClips([panel({ panelIndex: 1, audioDurationSeconds: null, appliedPause: null, narration: 'one two three four' })]).clips
   assert.equal(c.estimated, true, 'an estimated duration must be flagged for the UI')
   assert.ok(Math.abs(c.duration - estimateSpeechSeconds('one two three four')) < 1e-9)
   assert.ok(c.duration > 1 && c.duration < 2.5, `4 words at 164wpm, got ${c.duration}s`)

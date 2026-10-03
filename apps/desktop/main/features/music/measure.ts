@@ -72,13 +72,10 @@ export function parseMusicAnalysis(stderr: string, durationSeconds: number | nul
 
   const silences = parseSilence(stderr)
   const head = silences.find((s) => s.start <= EDGE_TOLERANCE)
-  const tail = silences.find(
-    (s) => s.end === null || (durationSeconds !== null && durationSeconds - s.end <= EDGE_TOLERANCE),
-  )
+  const tail = silences.find((s) => s.end === null || (durationSeconds !== null && durationSeconds - s.end <= EDGE_TOLERANCE))
 
   let leadInSeconds = head ? Math.max(0, (head.end ?? durationSeconds ?? 0) - head.start) : 0
-  let tailSeconds =
-    tail && tail !== head && durationSeconds !== null ? Math.max(0, durationSeconds - tail.start) : 0
+  let tailSeconds = tail && tail !== head && durationSeconds !== null ? Math.max(0, durationSeconds - tail.start) : 0
 
   // A silent file would otherwise report a lead-in and tail that overlap,
   // leaving the loop a negative region to seam.

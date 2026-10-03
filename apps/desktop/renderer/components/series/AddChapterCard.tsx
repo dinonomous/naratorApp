@@ -11,13 +11,7 @@ import { getTrpc } from '@/lib/trpc'
  * chapter the listing missed). The bulk path is Browse → import, and the
  * refresh path is "Sync chapters" on the chapters page.
  */
-export function AddChapterCard({
-  seriesSlug,
-  onAdded,
-}: {
-  seriesSlug: string
-  onAdded: () => void | Promise<void>
-}) {
+export function AddChapterCard({ seriesSlug, onAdded }: { seriesSlug: string; onAdded: () => void | Promise<void> }) {
   const [url, setUrl] = useState('')
   const [number, setNumber] = useState('')
   const [scraping, setScraping] = useState(false)
@@ -34,10 +28,9 @@ export function AddChapterCard({
       await onAdded()
       setNumber('')
       setUrl('')
-      toast.success(
-        `Chapter ${result.chapter.chapterNumber} scraped (${result.panelCount} panels)`,
-        { description: 'Open it to run chunk and the rest of the pipeline.' },
-      )
+      toast.success(`Chapter ${result.chapter.chapterNumber} scraped (${result.panelCount} panels)`, {
+        description: 'Open it to run chunk and the rest of the pipeline.',
+      })
     } catch (err) {
       toast.error('Failed to scrape chapter', { description: String(err) })
     } finally {
@@ -48,8 +41,7 @@ export function AddChapterCard({
   return (
     <div className="space-y-2">
       <p className="text-[12px] text-muted-foreground">
-        For a chapter the source listing missed, or a source with no listing. Scrapes and stitches the page;
-        this can take up to a minute.
+        For a chapter the source listing missed, or a source with no listing. Scrapes and stitches the page; this can take up to a minute.
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-60 flex-1 space-y-1.5">
@@ -58,14 +50,7 @@ export function AddChapterCard({
         </div>
         <div className="w-24 space-y-1.5">
           <Label htmlFor="ch-num">Number</Label>
-          <Input
-            id="ch-num"
-            placeholder="1"
-            type="number"
-            min={1}
-            value={number}
-            onChange={(e) => setNumber(e.target.value)}
-          />
+          <Input id="ch-num" placeholder="1" type="number" min={1} value={number} onChange={(e) => setNumber(e.target.value)} />
         </div>
         <Button onClick={add} disabled={scraping || !number || !url.trim()}>
           {scraping ? <Loader2 className="animate-spin" /> : <Plus />}

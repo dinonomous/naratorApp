@@ -43,7 +43,9 @@ export async function runSmoke(win: BrowserWindow, startupError: unknown): Promi
   })
   await check('sharp', async () => {
     const sharp = (await import('sharp')).default
-    await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
+    await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } })
+      .png()
+      .toBuffer()
   })
   await check('onnxruntime', async () => {
     const ort = await import('onnxruntime-node')

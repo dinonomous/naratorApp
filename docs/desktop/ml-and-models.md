@@ -115,7 +115,7 @@ signed_in ──► syncManifest()  GET /v1/models   (header x-app-version)
 - **Pruning** (`foldersToPrune`) runs only on the first successful manifest per process, before any pool could have opened a folder, and never touches folders the manifest names (so a `.part` survives and resumes).
 - **State machine** (`ModelsState`): `idle`, `checking`, `downloading`, `ready`, `update_required`, `error`, `signed_out`. Re-verifying files already on disk reports `checking`, not `downloading`, so the dialog does not pop on every launch (`fetchingBytes` flag).
 - `models.retry` resets `error` entries to `pending` and re-syncs. Sign-out clears the key map and sets `signed_out`.
-- `compareVersions` is numeric dot-by-dot (so `2026.9.1` sorts below `2026.10.1`); it deliberately duplicates `apps/api/src/routes/models.ts` because the two only need to agree on the rule.
+- `compareVersions` is numeric dot-by-dot (so `2026.9.1` sorts below `2026.10.1`); it deliberately duplicates `apps/api/src/utils/version.ts` because the two only need to agree on the rule.
 
 ### Encryption and keys
 

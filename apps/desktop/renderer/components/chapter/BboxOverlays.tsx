@@ -1,14 +1,5 @@
 import { cn } from '@/lib/utils'
-import {
-  boxSize,
-  normalizeBox,
-  pct,
-  HANDLE_PX,
-  PALETTE,
-  type Box,
-  type HandleId,
-  type NatSize,
-} from './bboxGeometry'
+import { boxSize, normalizeBox, pct, HANDLE_PX, PALETTE, type Box, type HandleId, type NatSize } from './bboxGeometry'
 
 const HANDLES: { id: HandleId; cursor: string }[] = [
   { id: 'tl', cursor: 'nwse-resize' },
@@ -49,7 +40,6 @@ export function DraftRect({ box, natSize, showSize = false }: { box: Box; natSiz
     </div>
   )
 }
-
 
 /** One panel's box over the chapter image: its colour, selection ring, corner handles and size tag. */
 export function PanelBox({

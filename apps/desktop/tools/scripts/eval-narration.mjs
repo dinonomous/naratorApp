@@ -106,7 +106,7 @@ console.log(
   `  short lines: ${under6}/${narrated.length} under 6 words, ${under10}/${narrated.length} under 10` +
     (under6 === 0 ? '  <-- NO PUNCHLINES: not one line short enough to land' : ''),
 )
-console.log(`  skip rate: ${empty.length}/${total} (${(100 * empty.length / total).toFixed(0)}%)`)
+console.log(`  skip rate: ${empty.length}/${total} (${((100 * empty.length) / total).toFixed(0)}%)`)
 console.log(
   `  suspicious skips (had dialogue, got no narration): ${suspiciousSkips.length} -> panels [${suspiciousSkips.map((r) => r.panel_index).join(', ')}]`,
 )

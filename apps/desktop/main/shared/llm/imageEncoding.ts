@@ -38,11 +38,7 @@ const MAX_ASPECT = 8
  *   through here. Callers that must see unmodified art (cast enrolment picking a
  *   face) simply omit the argument.
  */
-export async function encodePanelImage(
-  imagePath: string,
-  maxPx = 768,
-  faceTags: FaceTag[] = [],
-): Promise<EncodedImage | null> {
+export async function encodePanelImage(imagePath: string, maxPx = 768, faceTags: FaceTag[] = []): Promise<EncodedImage | null> {
   try {
     const resized = sharp(imagePath).resize({
       width: maxPx,

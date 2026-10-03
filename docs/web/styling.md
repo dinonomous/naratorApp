@@ -6,9 +6,9 @@ The design tokens, fonts, CSS modules and shadcn components in `apps/web`, and h
 
 | Path | Role |
 |---|---|
-| `apps/web/app/globals.css` | Tailwind 4 entry, `:root`/`.dark` tokens, `@theme inline`, base layer |
+| `apps/web/styles/globals.css` | Tailwind 4 entry, `:root`/`.dark` tokens, `@theme inline`, base layer |
 | `apps/web/app/layout.tsx` | `next/font/google` fonts exposed as CSS variables |
-| `apps/web/app/_home/home.module.css` | Homepage styles, scoped tokens under `.site` |
+| `apps/web/components/home/home.module.css` | Homepage styles, scoped tokens under `.site` |
 | `apps/web/app/beta/beta.module.css` | Beta form styles, scoped tokens under `.page` |
 | `apps/web/components/ui/button.tsx`, `apps/web/components/ui/input.tsx` | shadcn components |
 | `apps/web/components.json` | shadcn config (style `radix-nova`, RSC on, lucide icons, `@/` aliases) |

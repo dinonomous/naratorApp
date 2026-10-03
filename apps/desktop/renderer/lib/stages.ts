@@ -1,14 +1,6 @@
 // pipeline/types.ts is import-free, so the renderer reads the real stage order
 // instead of keeping a copy that drifts.
-import {
-  AudioLines,
-  Clapperboard,
-  Eye,
-  Feather,
-  LayoutGrid,
-  ScanFace,
-  type LucideIcon,
-} from 'lucide-react'
+import { AudioLines, Clapperboard, Eye, Feather, LayoutGrid, ScanFace, type LucideIcon } from 'lucide-react'
 import { CHAPTER_STAGES, REVIEW_AFTER, STAGE_ORDER, type ChapterStage, type Stage } from '~/pipeline/types'
 
 export { CHAPTER_STAGES, STAGE_ORDER, type ChapterStage, type Stage }
@@ -74,10 +66,7 @@ export interface ChapterState {
  * not at the first hole. Cast names is left out of "done": it prepares the
  * NEXT chapter, and this one is finished without it.
  */
-export function chapterState(
-  stages: StageStatuses,
-  chapter: { hasImage: boolean; complete: boolean },
-): ChapterState {
+export function chapterState(stages: StageStatuses, chapter: { hasImage: boolean; complete: boolean }): ChapterState {
   if (!chapter.hasImage) return { label: 'Not pulled', tone: 'secondary' }
   const running = CHAPTER_STAGES.find((s) => stages[s] === 'running')
   if (running) return { label: `${STAGE_INFO[running].label} running`, tone: 'brand', running: true }

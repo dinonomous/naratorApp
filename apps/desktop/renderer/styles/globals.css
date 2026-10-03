@@ -1,5 +1,5 @@
-@import "tailwindcss";
-@import "tw-animate-css";
+@import 'tailwindcss';
+@import 'tw-animate-css';
 
 @source "../pages/**/*.{ts,tsx}";
 @source "../components/**/*.{ts,tsx}";
@@ -31,9 +31,9 @@
   color-scheme: light;
   --radius: 10px;
 
-  --typeface-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
-  --typeface-serif: "Newsreader Variable", "Iowan Old Style", Georgia, serif;
-  --typeface-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --typeface-sans: 'Figtree Variable', ui-sans-serif, system-ui, sans-serif;
+  --typeface-serif: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
+  --typeface-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
   --table: #f3f1ed;
   --sidebar: #ffffff;
@@ -266,17 +266,37 @@
   .squiggle {
     height: 6px;
     background-color: currentColor;
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6' viewBox='0 0 12 6'%3E%3Cpath d='M0 3 Q3 0.4 6 3 T12 3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E") repeat-x left center / 12px 6px;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6' viewBox='0 0 12 6'%3E%3Cpath d='M0 3 Q3 0.4 6 3 T12 3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E") repeat-x left center / 12px 6px;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6' viewBox='0 0 12 6'%3E%3Cpath d='M0 3 Q3 0.4 6 3 T12 3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E")
+      repeat-x left center / 12px 6px;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6' viewBox='0 0 12 6'%3E%3Cpath d='M0 3 Q3 0.4 6 3 T12 3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E")
+      repeat-x left center / 12px 6px;
   }
 
   /* Stage tiles: a pastel ground with the stage's own hue, one per stage. */
-  .tile-chunk { background: var(--st-chunk-bg); color: var(--st-chunk); }
-  .tile-castId { background: var(--st-castId-bg); color: var(--st-castId); }
-  .tile-vision { background: var(--st-vision-bg); color: var(--st-vision); }
-  .tile-narration { background: var(--st-narration-bg); color: var(--st-narration); }
-  .tile-tts { background: var(--st-tts-bg); color: var(--st-tts); }
-  .tile-video { background: var(--st-video-bg); color: var(--st-video); }
+  .tile-chunk {
+    background: var(--st-chunk-bg);
+    color: var(--st-chunk);
+  }
+  .tile-castId {
+    background: var(--st-castId-bg);
+    color: var(--st-castId);
+  }
+  .tile-vision {
+    background: var(--st-vision-bg);
+    color: var(--st-vision);
+  }
+  .tile-narration {
+    background: var(--st-narration-bg);
+    color: var(--st-narration);
+  }
+  .tile-tts {
+    background: var(--st-tts-bg);
+    color: var(--st-tts);
+  }
+  .tile-video {
+    background: var(--st-video-bg);
+    color: var(--st-video);
+  }
 }
 
 @layer base {

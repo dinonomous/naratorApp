@@ -9,14 +9,7 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState, LoadingState } from '@/components/ui/empty-state'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { PageBody, PageHeader, Section } from '@/components/layout/Page'
 import { Pager } from '@/components/ui/pager'
 import { ActiveRunsPanel } from '@/components/ActiveRunsPanel'
@@ -149,62 +142,56 @@ export default function ActivityPage() {
               </div>
             )}
 
-          {loading && jobs.length === 0 ? (
-            <LoadingState />
-          ) : jobs.length === 0 ? (
-            <EmptyState
-              icon={ActivityIcon}
-              title="Nothing has run yet"
-              description="Stage runs appear here as soon as you start a pipeline on a chapter."
-            />
-          ) : (
-            <div className="overflow-hidden rounded-xl border">
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-36">When</TableHead>
-                    <TableHead className="w-40">Stage</TableHead>
-                    <TableHead>Target</TableHead>
-                    <TableHead className="w-28">Status</TableHead>
-                    <TableHead className="w-24 text-right">Duration</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {jobs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((job) => (
-                    <TableRow key={job.id}>
-                      <TableCell className="text-[12px] text-muted-foreground">{formatWhen(job)}</TableCell>
-                      <TableCell>
-                        <span className="flex items-center gap-2 font-medium text-primary">
-                          {isChapterStage(job.type) && <StageTile stage={job.type} size="sm" />}
-                          {stageLabel(job.type)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="max-w-0">
-                        <div className="truncate text-muted-foreground">{entityLabel(job, titles)}</div>
-                        {job.error && (
-                          <p
-                            className="mt-0.5 truncate text-[12px] text-destructive"
-                            title={job.error}
-                            data-selectable
-                          >
-                            {job.error}
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusVariant(job.status)}>{job.status}</Badge>
-                      </TableCell>
-                      <TableCell className="text-right text-muted-foreground">
-                        {formatDuration(job)}
-                      </TableCell>
+            {loading && jobs.length === 0 ? (
+              <LoadingState />
+            ) : jobs.length === 0 ? (
+              <EmptyState
+                icon={ActivityIcon}
+                title="Nothing has run yet"
+                description="Stage runs appear here as soon as you start a pipeline on a chapter."
+              />
+            ) : (
+              <div className="overflow-hidden rounded-xl border">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="w-36">When</TableHead>
+                      <TableHead className="w-40">Stage</TableHead>
+                      <TableHead>Target</TableHead>
+                      <TableHead className="w-28">Status</TableHead>
+                      <TableHead className="w-24 text-right">Duration</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+                  </TableHeader>
+                  <TableBody>
+                    {jobs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((job) => (
+                      <TableRow key={job.id}>
+                        <TableCell className="text-[12px] text-muted-foreground">{formatWhen(job)}</TableCell>
+                        <TableCell>
+                          <span className="flex items-center gap-2 font-medium text-primary">
+                            {isChapterStage(job.type) && <StageTile stage={job.type} size="sm" />}
+                            {stageLabel(job.type)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="max-w-0">
+                          <div className="truncate text-muted-foreground">{entityLabel(job, titles)}</div>
+                          {job.error && (
+                            <p className="mt-0.5 truncate text-[12px] text-destructive" title={job.error} data-selectable>
+                              {job.error}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={statusVariant(job.status)}>{job.status}</Badge>
+                        </TableCell>
+                        <TableCell className="text-right text-muted-foreground">{formatDuration(job)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
 
-          <Pager page={page} pageSize={PAGE_SIZE} total={jobs.length} onPageChange={setPage} />
+            <Pager page={page} pageSize={PAGE_SIZE} total={jobs.length} onPageChange={setPage} />
           </div>
         </div>
       </PageBody>

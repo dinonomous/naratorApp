@@ -24,14 +24,7 @@ type ChapterRangesSectionProps = {
  * rendered video can be picked: a range concats existing chapter videos, it
  * doesn't render from panels itself.
  */
-export function ChapterRangesSection({
-  ranges,
-  chapters,
-  loading,
-  seriesSlug,
-  hasEndCredits,
-  onChanged,
-}: ChapterRangesSectionProps) {
+export function ChapterRangesSection({ ranges, chapters, loading, seriesSlug, hasEndCredits, onChanged }: ChapterRangesSectionProps) {
   const thumbProgress = useThumbnailProgress()
   const [playing, setPlaying] = useState<number | null>(null)
   // Newest first: a range just created lands next to the form that made it.

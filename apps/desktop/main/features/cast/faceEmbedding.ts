@@ -63,9 +63,7 @@ export async function embedFacesRaw(sources: EmbedSource[]): Promise<Float32Arra
  * corpus, so adding one reference shifts it and invalidates every member's
  * centroid, not just the one that changed.
  */
-export async function refreshSeriesEmbeddings(
-  seriesSlug: string,
-): Promise<{ embedded: number; centroids: number; skipped: number }> {
+export async function refreshSeriesEmbeddings(seriesSlug: string): Promise<{ embedded: number; centroids: number; skipped: number }> {
   const refs = castRepo.listRefsBySeries(seriesSlug)
   if (refs.length === 0) return { embedded: 0, centroids: 0, skipped: 0 }
 

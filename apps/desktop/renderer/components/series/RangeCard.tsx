@@ -229,9 +229,7 @@ export function RangeCard({
               />
             ) : (
               <div className={cn('screentone flex size-full items-center justify-center', makingThumb && 'animate-pulse')}>
-                <span className="title-serif px-6 text-center text-[22px] text-muted-foreground">
-                  {r.label || `Range #${r.id}`}
-                </span>
+                <span className="title-serif px-6 text-center text-[22px] text-muted-foreground">{r.label || `Range #${r.id}`}</span>
               </div>
             )}
             <Badge variant={statusVariant(r.status)} className="absolute left-2.5 top-2.5 bg-card/90 backdrop-blur">
@@ -333,22 +331,12 @@ export function RangeCard({
                 onChange={(e) => setThumbLabelDraft(e.target.value)}
                 placeholder="CHAPTERS 7-12"
               />
-              <Button
-                variant="secondary"
-                onClick={generateThumbnail}
-                disabled={generatingThumb.isPending(r.id)}
-              >
+              <Button variant="secondary" onClick={generateThumbnail} disabled={generatingThumb.isPending(r.id)}>
                 {generatingThumb.isPending(r.id) && <Loader2 className="animate-spin" />}
                 {generatingThumb.isPending(r.id) ? 'Generating' : r.thumbnailUrl ? 'Regenerate' : 'Generate'}
               </Button>
               {r.thumbnailUrl && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={downloadThumbnail}
-                  title="Save thumbnail"
-                  aria-label="Save thumbnail"
-                >
+                <Button variant="ghost" size="icon" onClick={downloadThumbnail} title="Save thumbnail" aria-label="Save thumbnail">
                   <Download className="size-4" />
                 </Button>
               )}
@@ -368,9 +356,7 @@ export function RangeCard({
                 edit needs a base image, so it only shows once one exists. */}
             <div className="flex items-end gap-1.5">
               <div className="flex-1 space-y-1.5">
-                <Label htmlFor={`thumb-edit-${r.id}`}>
-                  {r.thumbnailUrl ? 'Change this image' : 'Or start from your own image'}
-                </Label>
+                <Label htmlFor={`thumb-edit-${r.id}`}>{r.thumbnailUrl ? 'Change this image' : 'Or start from your own image'}</Label>
                 {r.thumbnailUrl ? (
                   <Input
                     id={`thumb-edit-${r.id}`}
@@ -384,26 +370,16 @@ export function RangeCard({
                     disabled={makingThumb}
                   />
                 ) : (
-                  <p className="text-[12px] text-muted-foreground">
-                    Upload one and you can change it with a prompt.
-                  </p>
+                  <p className="text-[12px] text-muted-foreground">Upload one and you can change it with a prompt.</p>
                 )}
               </div>
               {r.thumbnailUrl && (
-                <Button
-                  variant="secondary"
-                  onClick={editThumbnail}
-                  disabled={makingThumb || !thumbEditDraft.trim()}
-                >
+                <Button variant="secondary" onClick={editThumbnail} disabled={makingThumb || !thumbEditDraft.trim()}>
                   {editing ? <Loader2 className="animate-spin" /> : <Wand2 />}
                   Apply
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                onClick={uploadThumbnail}
-                disabled={makingThumb || uploadingThumb.isPending(r.id)}
-              >
+              <Button variant="ghost" onClick={uploadThumbnail} disabled={makingThumb || uploadingThumb.isPending(r.id)}>
                 {uploadingThumb.isPending(r.id) ? <Loader2 className="animate-spin" /> : <Upload />}
                 Upload
               </Button>
@@ -442,12 +418,7 @@ export function RangeCard({
                   disabled={generatingOutro.isPending(r.id)}
                 />
                 <div className="flex gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={generateOutro}
-                    disabled={generatingOutro.isPending(r.id)}
-                  >
+                  <Button size="sm" variant="secondary" onClick={generateOutro} disabled={generatingOutro.isPending(r.id)}>
                     {generatingOutro.isPending(r.id) ? <Loader2 className="animate-spin" /> : <Sparkles />}
                     {r.outroText ? 'Write another' : 'Write one'}
                   </Button>

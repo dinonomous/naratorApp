@@ -25,11 +25,7 @@ import type { Panel } from '~/shared/db/schema'
  */
 
 /** Runs `worker` over `items` with at most `limit` concurrent in flight. */
-async function runWithConcurrencyLimit<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<void>,
-): Promise<void> {
+async function runWithConcurrencyLimit<T>(items: T[], limit: number, worker: (item: T, index: number) => Promise<void>): Promise<void> {
   let next = 0
   async function runner(): Promise<void> {
     while (next < items.length) {
@@ -67,7 +63,10 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
   // before being queued, so Stop couldn't interrupt the backlog (measured: 14
   // more panels synthesized after clicking Stop). One at a time, `signal` is
   // checked before each.
-  const ready = new Map<number, { panel: Panel; audioPath: string; narration: string; emotion: string; duration: number | null; pause: number | null }>()
+  const ready = new Map<
+    number,
+    { panel: Panel; audioPath: string; narration: string; emotion: string; duration: number | null; pause: number | null }
+  >()
   for (const panel of panels) {
     const narrationResult = narrationResultsRepo.getLatestNarrationResult(panel.id)
     if (!narrationResult) {
@@ -164,7 +163,13 @@ async function applyAudioLayers(chapterId: number, videoPath: string, signal?: A
 
   const mixed = tmpFile('.mp4')
   try {
-    await mixAudioLayers(videoPath, resolved.map((r) => r.path), graph, mixed, signal)
+    await mixAudioLayers(
+      videoPath,
+      resolved.map((r) => r.path),
+      graph,
+      mixed,
+      signal,
+    )
     await fsp.rename(mixed, videoPath)
     console.info(`[video] mixed ${layers.length} audio layer(s) into the chapter`)
   } catch (err) {
@@ -277,9 +282,7 @@ export async function rebuildFullRecap(seriesSlug: string, signal?: AbortSignal)
     .sort((a, b) => a.chapterNumber - b.chapterNumber)
   if (chaptersWithVideo.length === 0) return
 
-  const paths = chaptersWithVideo
-    .map((c) => resolvePath(c.videoAssetId!))
-    .filter((p): p is string => !!p)
+  const paths = chaptersWithVideo.map((c) => resolvePath(c.videoAssetId!)).filter((p): p is string => !!p)
   if (paths.length === 0) return
 
   const tmpPath = tmpFile('.mp4')

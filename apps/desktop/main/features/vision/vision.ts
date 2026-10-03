@@ -56,10 +56,7 @@ async function analyzeBatch(
   context: EncodedPanel | null,
   isChapterOpen: boolean,
 ): Promise<VisionFacts[]> {
-  const contentParts: ContentPart[] = [
-    { type: 'text', text: PANEL_VISION_SYSTEM },
-    ...buildBatchParts(items, context, isChapterOpen),
-  ]
+  const contentParts: ContentPart[] = [{ type: 'text', text: PANEL_VISION_SYSTEM }, ...buildBatchParts(items, context, isChapterOpen)]
 
   // Require every panel of the batch back BY ID. A count check is not enough
   // once a CONTEXT panel rides along: an entry for it plus a dropped real panel
@@ -85,9 +82,7 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
   }
 
   const batches = planBatches(panels, config.panelVisionBatchSize)
-  console.log(
-    `[Vision Stage] ${panels.length} panels in ${batches.length} batches, ${config.visionConcurrency} at a time`,
-  )
+  console.log(`[Vision Stage] ${panels.length} panels in ${batches.length} batches, ${config.visionConcurrency} at a time`)
   ctx.onProgress?.(0, panels.length, `0/${panels.length} panels`)
 
   const llm = new LLMService({ slot: 'vision', signal: ctx.signal })

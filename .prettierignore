@@ -1,0 +1,20 @@
+# Generated or vendored: never hand-formatted.
+**/node_modules
+**/dist
+**/out
+**/.next
+**/.wrangler
+**/drizzle
+apps/desktop/app
+apps/desktop/resources
+apps/api/worker-configuration.d.ts
+apps/web/next-env.d.ts
+apps/web/test-results
+apps/web/playwright-report
+pnpm-lock.yaml
+infra
+# Prose: docs are hand-wrapped, and formatting them would churn every table.
+*.md
+# Measured data (eval vectors, benchmarks, model-output baselines), not code.
+apps/desktop/tools/evals/**/*.json
+apps/desktop/tools/baselines/**/*.json

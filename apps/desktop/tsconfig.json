@@ -12,21 +12,11 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
     "paths": {
-      "~/*": [
-        "./main/*"
-      ],
-      "@/*": [
-        "./renderer/*"
-      ]
+      "~/*": ["./main/*"],
+      "@/*": ["./renderer/*"]
     },
-    "typeRoots": [
-      "node_modules/@types"
-    ],
-    "lib": [
-      "dom",
-      "dom.iterable",
-      "esnext"
-    ],
+    "typeRoots": ["node_modules/@types"],
+    "lib": ["dom", "dom.iterable", "esnext"],
     "incremental": true,
     "isolatedModules": true,
     "jsx": "preserve",
@@ -36,15 +26,6 @@
       }
     ]
   },
-  "include": [
-    "main",
-    "tools/checks",
-    ".next/types/**/*.ts"
-  ],
-  "exclude": [
-    "node_modules",
-    "app",
-    "dist",
-    "renderer"
-  ]
+  "include": ["main", "tools/checks", ".next/types/**/*.ts"],
+  "exclude": ["node_modules", "app", "dist", "renderer"]
 }

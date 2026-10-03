@@ -60,18 +60,14 @@ export const musicRouter = router({
       return musicTracksRepo.upsertMusicTrack(input)
     }),
 
-  untag: publicProcedure
-    .input(z.object({ assetId: z.string(), emotion: z.enum(EMOTIONS) }))
-    .mutation(({ input }) => {
-      musicTracksRepo.deleteMusicTrack(input.assetId, input.emotion)
-      // The file and its analysis stay — dropping a tag is not a delete.
-      return true
-    }),
+  untag: publicProcedure.input(z.object({ assetId: z.string(), emotion: z.enum(EMOTIONS) })).mutation(({ input }) => {
+    musicTracksRepo.deleteMusicTrack(input.assetId, input.emotion)
+    // The file and its analysis stay — dropping a tag is not a delete.
+    return true
+  }),
 
   /** Scores the chapter now. The `music` stage runs exactly this. */
-  score: publicProcedure
-    .input(z.object({ chapterId: z.number() }))
-    .mutation(({ input }) => scoreChapter(input.chapterId)),
+  score: publicProcedure.input(z.object({ chapterId: z.number() })).mutation(({ input }) => scoreChapter(input.chapterId)),
 
   /** Removes every bed from the chapter, leaving hand-placed sounds alone. */
   clear: publicProcedure

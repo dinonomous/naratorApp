@@ -3,12 +3,7 @@ import { getDb } from '../connection'
 import { audioLayers, type AudioLayer, type NewAudioLayer } from '../schema'
 
 export function listByChapter(chapterId: number): AudioLayer[] {
-  return getDb()
-    .select()
-    .from(audioLayers)
-    .where(eq(audioLayers.chapterId, chapterId))
-    .orderBy(asc(audioLayers.startSeconds))
-    .all()
+  return getDb().select().from(audioLayers).where(eq(audioLayers.chapterId, chapterId)).orderBy(asc(audioLayers.startSeconds)).all()
 }
 
 export function getAudioLayer(id: number): AudioLayer | undefined {

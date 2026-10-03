@@ -3,6 +3,7 @@ import Head from 'next/head'
 import { useRouter } from 'next/router'
 import { Check, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { useQueryParam } from '@/hooks/useQueryParam'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -13,13 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { EmptyState, LoadingState } from '@/components/ui/empty-state'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBody, PageHeader } from '@/components/layout/Page'
 
 type SourceSeriesDetails = RouterOutputs['scrapers']['getSeries']
@@ -46,6 +41,7 @@ export default function BrowseSeriesPage() {
 
   const [detail, setDetail] = useState<SourceSeriesDetails | null>(null)
   const [chapters, setChapters] = useState<SourceChapter[]>([])
+  const [chaptersError, setChaptersError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   const [existingSeries, setExistingSeries] = useState<Array<{ slug: string; title: string }>>([])
@@ -74,20 +70,25 @@ export default function BrowseSeriesPage() {
     if (!sourceId || !externalId) return
     const load = async () => {
       setLoading(true)
-      try {
-        const [series, chaptersData] = await Promise.all([
-          getTrpc().scrapers.getSeries.query({ sourceId, externalId }),
-          getTrpc().scrapers.getChapters.query({ sourceId, externalId }),
-        ])
-        setDetail(series)
-        setChapters(chaptersData)
-        setNewSlug(toKebabCase(series.title))
-        setNewTitle(series.title)
-      } catch (err) {
-        toast.error('Failed to load series detail', { description: String(err) })
-      } finally {
-        setLoading(false)
+      setChaptersError(null)
+      // Independent: a failed detail lookup must not hide the chapter list, nor the reverse.
+      const [series, chaptersData] = await Promise.allSettled([
+        getTrpc().scrapers.getSeries.query({ sourceId, externalId }),
+        getTrpc().scrapers.getChapters.query({ sourceId, externalId }),
+      ])
+      if (series.status === 'fulfilled') {
+        setDetail(series.value)
+        setNewSlug(toKebabCase(series.value.title))
+        setNewTitle(series.value.title)
+      } else {
+        reportError('Failed to load series detail', series.reason)
       }
+      if (chaptersData.status === 'fulfilled') {
+        setChapters(chaptersData.value)
+      } else {
+        setChaptersError(chaptersData.reason instanceof Error ? chaptersData.reason.message : String(chaptersData.reason))
+      }
+      setLoading(false)
     }
     load()
   }, [sourceId, externalId])
@@ -185,10 +186,7 @@ export default function BrowseSeriesPage() {
     }
   }
 
-  const targetTitle = useMemo(
-    () => existingSeries.find((s) => s.slug === targetSlug)?.title,
-    [existingSeries, targetSlug],
-  )
+  const targetTitle = useMemo(() => existingSeries.find((s) => s.slug === targetSlug)?.title, [existingSeries, targetSlug])
 
   if (!sourceId || !externalId) {
     return (
@@ -236,16 +234,15 @@ export default function BrowseSeriesPage() {
               <LoadingState className="p-3" count={14} />
             ) : chapters.length === 0 ? (
               <div className="p-4">
-                <EmptyState title="No chapters found" description="This source returned an empty chapter list." />
+                <EmptyState
+                  title={chaptersError ? 'Could not load chapters' : 'No chapters found'}
+                  description={chaptersError ?? 'This source returned an empty chapter list.'}
+                />
               </div>
             ) : (
               <>
                 <div className="flex items-center gap-2 border-b px-4 py-2.5">
-                  <Checkbox
-                    id="select-all"
-                    checked={allSelected}
-                    onCheckedChange={(checked) => toggleAll(checked === true)}
-                  />
+                  <Checkbox id="select-all" checked={allSelected} onCheckedChange={(checked) => toggleAll(checked === true)} />
                   <Label htmlFor="select-all" className="cursor-pointer">
                     All {chapters.length} chapters
                   </Label>
@@ -262,10 +259,7 @@ export default function BrowseSeriesPage() {
                       onKeyDownCapture={(e) => (shiftHeld.current = e.shiftKey)}
                       className="flex h-9 cursor-pointer items-center gap-3 rounded-lg px-2.5 hover:bg-fill/60"
                     >
-                      <Checkbox
-                        checked={selected.has(chapter.number)}
-                        onCheckedChange={(checked) => toggleAt(index, checked === true)}
-                      />
+                      <Checkbox checked={selected.has(chapter.number)} onCheckedChange={(checked) => toggleAt(index, checked === true)} />
                       <span className="title-serif w-12 shrink-0 text-[14px]">{chapter.number}</span>
                       <span className="min-w-0 flex-1 truncate text-muted-foreground">{chapter.title || '—'}</span>
                       <span className="shrink-0 text-[12px] text-faint">
@@ -281,9 +275,7 @@ export default function BrowseSeriesPage() {
           <Card className="lg:sticky lg:top-0">
             <CardHeader>
               <CardTitle>Import into</CardTitle>
-              <CardDescription>
-                Registering records each chapter and its URL. Images are pulled per chapter afterwards.
-              </CardDescription>
+              <CardDescription>Registering records each chapter and its URL. Images are pulled per chapter afterwards.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex gap-1 rounded-full bg-fill p-0.5">

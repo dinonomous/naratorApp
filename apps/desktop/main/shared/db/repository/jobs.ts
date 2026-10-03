@@ -76,17 +76,11 @@ export function reclaimOrphanedRunningJobs(): number {
   return reclaimed.length
 }
 
-export function getLatestJob(
-  entityType: Job['entityType'],
-  entityId: string,
-  type: Job['type'],
-): Job | undefined {
+export function getLatestJob(entityType: Job['entityType'], entityId: string, type: Job['type']): Job | undefined {
   return getDb()
     .select()
     .from(jobs)
-    .where(
-      and(eq(jobs.entityType, entityType), eq(jobs.entityId, entityId), eq(jobs.type, type)),
-    )
+    .where(and(eq(jobs.entityType, entityType), eq(jobs.entityId, entityId), eq(jobs.type, type)))
     .orderBy(desc(jobs.id))
     .limit(1)
     .get()
@@ -117,11 +111,7 @@ export function deleteByEntity(entityType: Job['entityType'], entityId: string):
  * The newest row per (entity, type) across many entities, in one statement —
  * `listLatestJobsForEntity` per chapter was a query per stage per row.
  */
-export function listLatestJobsForEntities(
-  entityType: Job['entityType'],
-  entityIds: string[],
-  types: Job['type'][],
-): Job[] {
+export function listLatestJobsForEntities(entityType: Job['entityType'], entityIds: string[], types: Job['type'][]): Job[] {
   if (entityIds.length === 0 || types.length === 0) return []
   const db = getDb()
   const latest = db
@@ -132,11 +122,7 @@ export function listLatestJobsForEntities(
   return db.select().from(jobs).where(inArray(jobs.id, latest)).all()
 }
 
-export function listLatestJobsForEntity(
-  entityType: Job['entityType'],
-  entityId: string,
-  types: Job['type'][],
-): Job[] {
+export function listLatestJobsForEntity(entityType: Job['entityType'], entityId: string, types: Job['type'][]): Job[] {
   const out: Job[] = []
   for (const type of types) {
     const job = getLatestJob(entityType, entityId, type)

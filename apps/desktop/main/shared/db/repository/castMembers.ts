@@ -59,9 +59,7 @@ export function findByNameOrAlias(seriesSlug: string, name: string): CastMember 
   const needle = name.trim().toLowerCase()
   if (!needle) return undefined
   return listCastMembersBySeries(seriesSlug).find(
-    (m) =>
-      m.name.trim().toLowerCase() === needle ||
-      aliasesOf(m).some((a) => a.trim().toLowerCase() === needle),
+    (m) => m.name.trim().toLowerCase() === needle || aliasesOf(m).some((a) => a.trim().toLowerCase() === needle),
   )
 }
 
@@ -77,7 +75,11 @@ export function addAlias(memberId: number, name: string): boolean {
   const known = [member.name, ...aliasesOf(member)].map((a) => a.trim().toLowerCase())
   if (known.includes(clean.toLowerCase())) return false
   const next = [...aliasesOf(member), clean]
-  getDb().update(castMembers).set({ aliases: JSON.stringify(next) }).where(eq(castMembers.id, memberId)).run()
+  getDb()
+    .update(castMembers)
+    .set({ aliases: JSON.stringify(next) })
+    .where(eq(castMembers.id, memberId))
+    .run()
   return true
 }
 
@@ -100,10 +102,7 @@ export function listCastMembersOnPanels(seriesSlug: string, panelIds: number[]):
     .all()
 }
 
-export function updateCastMember(
-  id: number,
-  values: Partial<Omit<NewCastMember, 'id' | 'seriesSlug'>>,
-): CastMember | undefined {
+export function updateCastMember(id: number, values: Partial<Omit<NewCastMember, 'id' | 'seriesSlug'>>): CastMember | undefined {
   return getDb().update(castMembers).set(values).where(eq(castMembers.id, id)).returning().get()
 }
 
@@ -116,10 +115,7 @@ export function updateCastMember(
 export function deleteCastMember(id: number): void {
   const db = getDb()
   db.transaction((tx) => {
-    tx.update(faceGroups)
-      .set({ status: 'unresolved', castMemberId: null, resolvedBy: null })
-      .where(eq(faceGroups.castMemberId, id))
-      .run()
+    tx.update(faceGroups).set({ status: 'unresolved', castMemberId: null, resolvedBy: null }).where(eq(faceGroups.castMemberId, id)).run()
     tx.delete(castMembers).where(eq(castMembers.id, id)).run()
   })
 }
@@ -131,11 +127,7 @@ export function insertRef(values: NewCastMemberRef): CastMemberRef {
 }
 
 export function listRefs(castMemberId: number): CastMemberRef[] {
-  return getDb()
-    .select()
-    .from(castMemberRefs)
-    .where(eq(castMemberRefs.castMemberId, castMemberId))
-    .all()
+  return getDb().select().from(castMemberRefs).where(eq(castMemberRefs.castMemberId, castMemberId)).all()
 }
 
 /** Every reference in a series, with its owning member — the whole gallery in one query. */
@@ -201,4 +193,3 @@ export function getRef(id: number): CastMemberRef | undefined {
 export function deleteRef(id: number): void {
   getDb().delete(castMemberRefs).where(eq(castMemberRefs.id, id)).run()
 }
-

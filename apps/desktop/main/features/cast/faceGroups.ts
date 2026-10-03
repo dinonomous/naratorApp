@@ -95,7 +95,12 @@ export function groupFaces<T>(
 export function medoidOf<T>(items: T[], embeddingOf: (item: T) => Float32Array, mean: Float32Array): T {
   const centred = items.map((i) => centreVector(embeddingOf(i), mean))
   const sim = centred.map((a) => centred.map((b) => cosineSim(a, b)))
-  return items[medoid(items.map((_, i) => i), sim)]
+  return items[
+    medoid(
+      items.map((_, i) => i),
+      sim,
+    )
+  ]
 }
 
 /** The member with the highest total similarity to its own cluster. */

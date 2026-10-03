@@ -80,10 +80,15 @@ const zeroMean = v(0, 0, 0)
 
 // A clear winner gets named.
 {
-  const m = matchAgainstGallery(v(1, 0, 0), [
-    { name: 'a', centroid: v(1, 0, 0) },
-    { name: 'b', centroid: v(0, 1, 0) },
-  ], zeroMean, 0.15)
+  const m = matchAgainstGallery(
+    v(1, 0, 0),
+    [
+      { name: 'a', centroid: v(1, 0, 0) },
+      { name: 'b', centroid: v(0, 1, 0) },
+    ],
+    zeroMean,
+    0.15,
+  )
   assert.strictEqual(m.name, 'a')
   assert.strictEqual(m.runnerUp, 'b')
   assert.ok(m.gap > 0.15)
@@ -92,10 +97,15 @@ const zeroMean = v(0, 0, 0)
 // A near-tie abstains — but still reports what it would have guessed, so a
 // caller can tell "too close to call" from "nothing resembled this at all".
 {
-  const m = matchAgainstGallery(v(1, 0, 0), [
-    { name: 'a', centroid: v(1, 0, 0) },
-    { name: 'b', centroid: l2Normalize(v(0.999, 0.045, 0)) },
-  ], zeroMean, 0.15)
+  const m = matchAgainstGallery(
+    v(1, 0, 0),
+    [
+      { name: 'a', centroid: v(1, 0, 0) },
+      { name: 'b', centroid: l2Normalize(v(0.999, 0.045, 0)) },
+    ],
+    zeroMean,
+    0.15,
+  )
   assert.strictEqual(m.name, null, 'near-tie must abstain')
   assert.strictEqual(m.best, 'a')
   assert.ok(m.gap < 0.15)
@@ -104,19 +114,29 @@ const zeroMean = v(0, 0, 0)
 // The query is centred before comparison: with a mean that absorbs the shared
 // component, ranking must follow the centred geometry, not the raw vectors.
 {
-  const m = matchAgainstGallery(v(1, 0.5, 0), [
-    { name: 'a', centroid: v(0, 1, 0) },
-    { name: 'b', centroid: v(0, -1, 0) },
-  ], v(1, 0, 0), 0.15)
+  const m = matchAgainstGallery(
+    v(1, 0.5, 0),
+    [
+      { name: 'a', centroid: v(0, 1, 0) },
+      { name: 'b', centroid: v(0, -1, 0) },
+    ],
+    v(1, 0, 0),
+    0.15,
+  )
   assert.strictEqual(m.best, 'a')
 }
 
 // Ranking is by score, not gallery order.
 {
-  const m = matchAgainstGallery(v(1, 0, 0), [
-    { name: 'first', centroid: v(0, 1, 0) },
-    { name: 'second', centroid: v(1, 0, 0) },
-  ], zeroMean, 0.15)
+  const m = matchAgainstGallery(
+    v(1, 0, 0),
+    [
+      { name: 'first', centroid: v(0, 1, 0) },
+      { name: 'second', centroid: v(1, 0, 0) },
+    ],
+    zeroMean,
+    0.15,
+  )
   assert.strictEqual(m.best, 'second')
 }
 

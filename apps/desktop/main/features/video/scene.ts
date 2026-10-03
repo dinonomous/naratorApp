@@ -151,8 +151,7 @@ function effectTracks(
   direction: SceneClip['direction'],
 ): { zoom: Track; x: Track; y: Track } {
   const half = geo.panRange / 2
-  const sweepX =
-    direction === 'right-left' ? track(geo.baseX + half, geo.baseX - half) : track(geo.baseX - half, geo.baseX + half)
+  const sweepX = direction === 'right-left' ? track(geo.baseX + half, geo.baseX - half) : track(geo.baseX - half, geo.baseX + half)
   const verticalY = geo.useVerticalPan ? track(0, OUT_H - geo.fgH) : still(geo.baseY)
 
   switch (effect) {
@@ -183,10 +182,7 @@ export function buildScene(imgW: number, imgH: number, clip: SceneClip): SceneSp
   let y: Track
   if (clip.effect === 'auto') {
     const half = geo.panRange / 2
-    x =
-      clip.direction === 'right-left'
-        ? track(geo.baseX + half, geo.baseX - half)
-        : track(geo.baseX - half, geo.baseX + half)
+    x = clip.direction === 'right-left' ? track(geo.baseX + half, geo.baseX - half) : track(geo.baseX - half, geo.baseX + half)
     // A panel too tall for the frame rides down it; anything else is centred.
     y = geo.useVerticalPan ? track(0, OUT_H - geo.fgH) : still(geo.baseY)
     zoom = track(geo.zoomStart, geo.zoomEnd)

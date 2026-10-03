@@ -52,7 +52,6 @@ const KIND_FILTERS: Array<{ id: Kind | 'all'; label: string }> = [
   { id: 'file', label: 'Other' },
 ]
 
-
 /**
  * Every file the app has on disk, in one place: what it is, how big, and what
  * still points at it.
@@ -198,27 +197,26 @@ export default function AssetsPage() {
           />
         ) : (
           <>
-          <div className="overflow-hidden rounded-xl border">
-            {shown.map((asset, i) => (
-              <AssetRow
-                key={asset.id}
-                asset={asset}
-                first={i === 0}
-                onDelete={() => (asset.uses.length > 0 ? setPendingDelete(asset) : remove(asset))}
-                onReveal={() => getTrpc().files.reveal.mutate(asset.id)}
-                onSaveAs={async () => {
-                  const res = await getTrpc().files.saveAs.mutate({
-                    assetId: asset.id,
-                    suggestedName: asset.originalName ?? undefined,
-                  })
-                  if (res.saved) toast.success('Saved', { description: res.path })
-                }}
-              />
-            ))}
-          </div>
+            <div className="overflow-hidden rounded-xl border">
+              {shown.map((asset, i) => (
+                <AssetRow
+                  key={asset.id}
+                  asset={asset}
+                  first={i === 0}
+                  onDelete={() => (asset.uses.length > 0 ? setPendingDelete(asset) : remove(asset))}
+                  onReveal={() => getTrpc().files.reveal.mutate(asset.id)}
+                  onSaveAs={async () => {
+                    const res = await getTrpc().files.saveAs.mutate({
+                      assetId: asset.id,
+                      suggestedName: asset.originalName ?? undefined,
+                    })
+                    if (res.saved) toast.success('Saved', { description: res.path })
+                  }}
+                />
+              ))}
+            </div>
 
-          <Pager page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
-
+            <Pager page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
           </>
         )}
       </PageBody>
@@ -230,9 +228,8 @@ export default function AssetsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {pendingDelete?.originalName ?? 'this file'}?</AlertDialogTitle>
             <AlertDialogDescription>
-              It is still used by {pendingDelete?.uses.map((u) => u.label).join(', ')}. Detach it there
-              first — deleting it now leaves that reference pointing at nothing, and the next render
-              of it will fail.
+              It is still used by {pendingDelete?.uses.map((u) => u.label).join(', ')}. Detach it there first — deleting it now leaves that
+              reference pointing at nothing, and the next render of it will fail.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -357,10 +354,24 @@ function AssetRow({
         ))}
 
       <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
-        <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" title="Save a copy" aria-label="Save a copy" onClick={onSaveAs}>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-7 text-muted-foreground"
+          title="Save a copy"
+          aria-label="Save a copy"
+          onClick={onSaveAs}
+        >
           <Download className="size-3.5" />
         </Button>
-        <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" title="Show in folder" aria-label="Show in folder" onClick={onReveal}>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-7 text-muted-foreground"
+          title="Show in folder"
+          aria-label="Show in folder"
+          onClick={onReveal}
+        >
           <FolderOpen className="size-3.5" />
         </Button>
         <Button

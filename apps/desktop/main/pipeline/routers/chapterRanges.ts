@@ -75,9 +75,7 @@ function suggestPartLabel(range: ChapterRange): string {
 }
 
 export const chapterRangesRouter = router({
-  list: publicProcedure
-    .input(z.string())
-    .query(({ input }) => chapterRangesRepo.listChapterRangesBySeries(input).map(withUrl)),
+  list: publicProcedure.input(z.string()).query(({ input }) => chapterRangesRepo.listChapterRangesBySeries(input).map(withUrl)),
 
   // Every member chapter must already have a rendered video — a range is a
   // concat of existing chapter videos, not its own render from panels.
@@ -122,28 +120,28 @@ export const chapterRangesRouter = router({
       }),
     )
     .mutation(async ({ input: { id: rangeId, direction } }) => {
-    if (direction !== undefined) chapterRangesRepo.updateChapterRange(rangeId, { outroPrompt: direction.trim() })
-    const range = requireChapterRange(rangeId)
-    const chapters = memberChapters(range)
-    const lastChapter = chapters[chapters.length - 1]
-    const closingLine = lastChapter ? lastNonEmptyNarration(lastChapter.id) : null
-    if (!closingLine) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: `Chapter ${lastChapter?.chapterNumber ?? '?'} has no narration to pivot from yet.`,
-      })
-    }
-    const hasPreviousRanges = chapterRangesRepo
-      .listChapterRangesBySeries(range.seriesSlug)
-      .some((r) => r.id !== rangeId && r.status === 'complete')
+      if (direction !== undefined) chapterRangesRepo.updateChapterRange(rangeId, { outroPrompt: direction.trim() })
+      const range = requireChapterRange(rangeId)
+      const chapters = memberChapters(range)
+      const lastChapter = chapters[chapters.length - 1]
+      const closingLine = lastChapter ? lastNonEmptyNarration(lastChapter.id) : null
+      if (!closingLine) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `Chapter ${lastChapter?.chapterNumber ?? '?'} has no narration to pivot from yet.`,
+        })
+      }
+      const hasPreviousRanges = chapterRangesRepo
+        .listChapterRangesBySeries(range.seriesSlug)
+        .some((r) => r.id !== rangeId && r.status === 'complete')
 
-    console.log(`[chapterRanges] generateOutro #${rangeId}: calling Gemini (hasPreviousRanges=${hasPreviousRanges})`)
-    const text = await withUsageScope({ seriesSlug: range.seriesSlug, stage: 'outro' }, () =>
-      generateOutroText({ closingLine, hasPreviousRanges, direction: range.outroPrompt }),
-    )
-    console.log(`[chapterRanges] generateOutro #${rangeId}: done (${text.length} chars)`)
-    return withUrl(chapterRangesRepo.updateChapterRange(rangeId, { outroText: text })!)
-  }),
+      console.log(`[chapterRanges] generateOutro #${rangeId}: calling Gemini (hasPreviousRanges=${hasPreviousRanges})`)
+      const text = await withUsageScope({ seriesSlug: range.seriesSlug, stage: 'outro' }, () =>
+        generateOutroText({ closingLine, hasPreviousRanges, direction: range.outroPrompt }),
+      )
+      console.log(`[chapterRanges] generateOutro #${rangeId}: done (${text.length} chars)`)
+      return withUrl(chapterRangesRepo.updateChapterRange(rangeId, { outroText: text })!)
+    }),
 
   // Concats the member chapters' existing videos into this range's own video,
   // then — only when both this range has an outro line AND the series has an
@@ -181,7 +179,9 @@ export const chapterRangesRouter = router({
           // viewer out of the recap's pace, not extend it — see prompts/outro.ts.
           const narration = await synthesizeAdHocAudio(range.outroText.trim(), 'hype', 0.7)
           cleanup.push(narration.path)
-          console.log(`[chapterRanges] render #${rangeId}: outro audio ready (${narration.durationSeconds.toFixed(1)}s), building end-credits clip`)
+          console.log(
+            `[chapterRanges] render #${rangeId}: outro audio ready (${narration.durationSeconds.toFixed(1)}s), building end-credits clip`,
+          )
           const creditsPath = tmpFile('.mp4')
           cleanup.push(creditsPath)
           await renderEndCredits(backgroundPath, narration.path, creditsPath)
@@ -269,18 +269,16 @@ export const chapterRangesRouter = router({
    * Stored as `import`, so removing it from the range never deletes a file the
    * user chose (shared/storage: assets.origin).
    */
-  setThumbnail: publicProcedure
-    .input(z.object({ id: z.number(), filePath: z.string() }))
-    .mutation(async ({ input }) => {
-      const range = requireChapterRange(input.id)
-      await replaceAsset(
-        range.thumbnailAssetId,
-        input.filePath,
-        (newAssetId) => chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId }),
-        'import',
-      )
-      return withUrl(requireChapterRange(input.id))
-    }),
+  setThumbnail: publicProcedure.input(z.object({ id: z.number(), filePath: z.string() })).mutation(async ({ input }) => {
+    const range = requireChapterRange(input.id)
+    await replaceAsset(
+      range.thumbnailAssetId,
+      input.filePath,
+      (newAssetId) => chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId }),
+      'import',
+    )
+    return withUrl(requireChapterRange(input.id))
+  }),
 
   /**
    * Changes the image this range already has — uploaded or generated — from a

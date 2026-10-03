@@ -1,17 +1,19 @@
 # Model delivery
 
-This document covers how the API hands ML models to the desktop app: the manifest and version selection in `apps/api/src/routes/models.ts`, wrapped decryption keys, the R2 blob route with Range support, the audit/rate/flag rules, and the publisher script `apps/api/scripts/publish-model.ts`.
+This document covers how the API hands ML models to the desktop app: the manifest and version selection in `apps/api/src/services/models.ts` (served by `routes/models.ts`), wrapped decryption keys, the R2 blob route with Range support, the audit/rate/flag rules, and the publisher script `apps/api/scripts/publish-model.ts`.
 
 ## Key files
 
 | Path | Role |
 |---|---|
-| `apps/api/src/routes/models.ts` | `GET /v1/models` and `GET /v1/models/:name/:version/blob` |
+| `apps/api/src/routes/models.ts` | `GET /v1/models` and `GET /v1/models/:name/:version/blob`, Range handling |
+| `apps/api/src/services/models.ts` | Manifest selection, rate limit, download audit and flag |
+| `apps/api/src/utils/version.ts`, `utils/crypto.ts` | Version compare, key unwrap |
 | `apps/api/scripts/publish-model.ts` | Encrypts, uploads to R2, inserts/deactivates `model_versions` rows |
 | `apps/desktop/main/ml/modelFormat.ts` | `.enc` format, `encryptModel`, `modelAad`, `wrapKey` (the publisher imports it; the desktop decrypts with it) |
 | `apps/desktop/main/features/models/` | The client: manifest fetch, download, sha256, key handling |
 | `apps/api/src/db/schema.ts` | `model_versions` table |
-| `apps/api/test/models.test.ts` | Tests for everything below |
+| `apps/api/tests/models.test.ts` | Tests for everything below |
 | `../LICENSING.md` (section 5) | Why models are encrypted and the format spec |
 | `../INFRA.md` ("Publishing models") | The credential and command runbook |
 

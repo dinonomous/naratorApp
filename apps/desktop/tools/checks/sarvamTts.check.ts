@@ -21,10 +21,7 @@ import { splitIntoSegments, joinSegments } from '../../main/features/narration/p
   assert.strictEqual(samples.length, original.length, 'sample count must survive the round trip')
   for (let i = 0; i < original.length; i++) {
     // PCM16 quantisation: one step is 1/32768.
-    assert.ok(
-      Math.abs(samples[i] - original[i]) < 1e-4,
-      `sample ${i}: expected ~${original[i]}, got ${samples[i]}`,
-    )
+    assert.ok(Math.abs(samples[i] - original[i]) < 1e-4, `sample ${i}: expected ~${original[i]}, got ${samples[i]}`)
   }
 }
 
@@ -113,11 +110,7 @@ assert.throws(() => decodeWavPCM16(Buffer.from('not audio at all, really')), /RI
     chunks.every((c) => c.endsWith('।')),
     'Hindi splits should land on the danda, not mid-sentence',
   )
-  assert.strictEqual(
-    chunks.join(' ').replace(/\s+/g, ' '),
-    hindi.replace(/\s+/g, ' '),
-    'Hindi text must reassemble to the original',
-  )
+  assert.strictEqual(chunks.join(' ').replace(/\s+/g, ' '), hindi.replace(/\s+/g, ' '), 'Hindi text must reassemble to the original')
 }
 
 // --- Hindi: the narration segmenter must split too, or one panel takes all ---

@@ -64,10 +64,7 @@ export function putStoryState(seriesSlug: string, data: StoryStateData): void {
  * select/upsert would silently drop one's change. Narration mutates this after
  * every batch (hooks + recent chunks), so the window was real.
  */
-export function updateStoryState(
-  seriesSlug: string,
-  mutate: (state: StoryStateData) => StoryStateData,
-): void {
+export function updateStoryState(seriesSlug: string, mutate: (state: StoryStateData) => StoryStateData): void {
   getDb().transaction(() => {
     putStoryState(seriesSlug, mutate(getStoryState(seriesSlug)))
   })

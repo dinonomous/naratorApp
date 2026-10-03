@@ -1,17 +1,18 @@
 # Telemetry ingestion
 
-This document covers `apps/api/src/routes/events.ts`: how the desktop app's usage events are accepted and stored, how retries are deduplicated, and what is and is not collected.
+This document covers `apps/api/src/routes/events.ts` and `apps/api/src/services/events.ts`: how the desktop app's usage events are accepted and stored, how retries are deduplicated, and what is and is not collected.
 
 ## Key files
 
 | Path | Role |
 |---|---|
 | `apps/api/src/routes/events.ts` | `POST /v1/events` |
+| `apps/api/src/services/events.ts` | Batch schema, chunked insert (D1's 100-parameter cap) |
 | `apps/api/src/db/schema.ts` | `events` table |
-| `apps/api/src/middleware.ts` | `requireUser` + `requireDevice` in front of the route |
+| `apps/api/src/middlewares/` | `requireUser` + `requireDevice` in front of the route |
 | `apps/desktop/main/features/account/telemetryEvents.ts` | `toLlmCallEvent()`: the client-side allowlist of what may leave the machine |
 | `apps/desktop/main/features/account/telemetry.ts` | The outbox and watermark sync that calls this route |
-| `apps/api/test/me.test.ts` | Dedupe test |
+| `apps/api/tests/me.test.ts` | Dedupe test |
 | `../LICENSING.md` (section 9) | Analytics rules and event catalogue |
 
 ## The route

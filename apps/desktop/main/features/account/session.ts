@@ -163,7 +163,10 @@ async function registerDeviceAndLoadMe(): Promise<void> {
   }
   // Closed beta: the API refuses devices for accounts without the beta role.
   if (devRes.status === 403) {
-    const body = (await devRes.clone().json().catch(() => null)) as { error?: string } | null
+    const body = (await devRes
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: string } | null
     if (body?.error === 'beta_invite_required') {
       const meRes = await authedFetch('/v1/me')
       const me = meRes.ok ? ((await meRes.json()) as { email: string; name: string | null }) : null

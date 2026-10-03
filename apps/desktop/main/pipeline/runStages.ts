@@ -2,7 +2,15 @@
 import { getChapterByNumber } from '../shared/db/repository/chapters'
 import * as jobsRepo from '../shared/db/repository/jobs'
 import { classifyError } from '../features/account/telemetryEvents'
-import { REVIEW_AFTER, STAGE_ORDER, type ChapterStage, type Stage, type StageHandler, type StageNotice, type StageRunContext } from './types'
+import {
+  REVIEW_AFTER,
+  STAGE_ORDER,
+  type ChapterStage,
+  type Stage,
+  type StageHandler,
+  type StageNotice,
+  type StageRunContext,
+} from './types'
 import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
 
 /**
@@ -45,12 +53,7 @@ export interface RunResult {
   pausedAfter?: Stage
 }
 
-export async function runStages(
-  deps: StageDeps,
-  seriesSlug: string,
-  chapterNumber: number,
-  options: RunOptions = {},
-): Promise<RunResult> {
+export async function runStages(deps: StageDeps, seriesSlug: string, chapterNumber: number, options: RunOptions = {}): Promise<RunResult> {
   const chapter = getChapterByNumber(seriesSlug, chapterNumber)
   if (!chapter) throw new Error(`No such chapter: ${seriesSlug} #${chapterNumber}`)
 
@@ -104,7 +107,10 @@ export async function runStages(
         return { status: 'cancelled', ranStages }
       }
       const message = err instanceof Error ? err.message : String(err)
-      console.error(`[pipeline] ${seriesSlug} #${chapterNumber} ${stage} FAILED after ${Math.round((Date.now() - stageStartedAt) / 100) / 10}s:`, err)
+      console.error(
+        `[pipeline] ${seriesSlug} #${chapterNumber} ${stage} FAILED after ${Math.round((Date.now() - stageStartedAt) / 100) / 10}s:`,
+        err,
+      )
       jobsRepo.markFailed(job.id, message)
       options.onStageEvent?.(stage, 'failed', message)
       deps.track('stage_failed', { stage, errorClass: classifyError(message) })

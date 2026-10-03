@@ -43,10 +43,7 @@ const manifest = [
   { name: 'face-detector', version: '2026.9.1' },
 ]
 const stale = foldersToPrune(existing, manifest)
-assert.deepEqual(
-  stale.map((d) => `${d.name}@${d.version}`).sort(),
-  ['ghost-model@1.0', 'panel-detector@2026.9.1'].sort(),
-)
+assert.deepEqual(stale.map((d) => `${d.name}@${d.version}`).sort(), ['ghost-model@1.0', 'panel-detector@2026.9.1'].sort())
 assert.equal(foldersToPrune([], manifest).length, 0, 'nothing on disk -> nothing to prune')
 assert.equal(foldersToPrune(existing, existing).length, 0, 'everything on disk still named -> nothing to prune')
 

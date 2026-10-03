@@ -47,11 +47,7 @@ type PipelineSidebarProps = {
  * primary button always says what it will do, and the stops at each review
  * checkpoint read as "continue", not as something having gone wrong.
  */
-function nextStep(
-  chapter: Chapter | null,
-  panelsCount: number,
-  status: (s: ChapterStage) => string | undefined,
-) {
+function nextStep(chapter: Chapter | null, panelsCount: number, status: (s: ChapterStage) => string | undefined) {
   if (!chapter?.rawImageUrl) {
     return chapter?.sourceUrl
       ? {
@@ -236,8 +232,8 @@ export function PipelineSidebar({
           <AlertDialogHeader>
             <AlertDialogTitle>Detect panels again?</AlertDialogTitle>
             <AlertDialogDescription>
-              All {panelsCount} panels are replaced, including any box you corrected by hand, and everything
-              after chunking has to run again.
+              All {panelsCount} panels are replaced, including any box you corrected by hand, and everything after chunking has to run
+              again.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

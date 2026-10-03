@@ -8,13 +8,7 @@ import type { RouterOutputs } from '@/lib/trpcTypes'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { EmptyState, LoadingState } from '@/components/ui/empty-state'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBody, PageHeader, Section } from '@/components/layout/Page'
 
 type ScraperSource = RouterOutputs['scrapers']['listSources'][number]
@@ -145,9 +139,7 @@ export default function BrowsePage() {
             </Button>
           </div>
 
-          <Section
-            title={showingPopular ? `Popular on ${sourceName}` : `Results for “${query}”`}
-          >
+          <Section title={showingPopular ? `Popular on ${sourceName}` : `Results for “${query}”`}>
             {loading ? (
               <LoadingState shape="covers" />
             ) : results.length === 0 ? (
@@ -177,9 +169,7 @@ export default function BrowsePage() {
                       />
                     ) : (
                       <div className="screentone flex aspect-3/4 w-full items-center justify-center border-b">
-                        <span className="title-serif text-[40px] text-muted-foreground/70">
-                          {result.title.charAt(0).toUpperCase()}
-                        </span>
+                        <span className="title-serif text-[40px] text-muted-foreground/70">{result.title.charAt(0).toUpperCase()}</span>
                       </div>
                     )}
                     <div className="px-2.5 py-2">

@@ -62,8 +62,7 @@ function stubDeps(options: {
     progress: [],
   }
   const summarised = options.summarised ?? (() => true)
-  const shortlist =
-    options.shortlist ?? ((shown: number[]) => ({ picks: shown.slice(0, 3).map((chapter) => ({ chapter, moment: 'm' })) }))
+  const shortlist = options.shortlist ?? ((shown: number[]) => ({ picks: shown.slice(0, 3).map((chapter) => ({ chapter, moment: 'm' })) }))
 
   const deps: ThumbnailDeps = {
     picker: {
@@ -87,7 +86,9 @@ function stubDeps(options: {
       },
     },
     loadSummaries: (chapters) =>
-      chapters.filter((c) => summarised(c.chapterNumber)).map((c) => ({ chapterNumber: c.chapterNumber, text: `summary ${c.chapterNumber}` })),
+      chapters
+        .filter((c) => summarised(c.chapterNumber))
+        .map((c) => ({ chapterNumber: c.chapterNumber, text: `summary ${c.chapterNumber}` })),
     loadDigestInput: (chapters): DigestInput => {
       trace.steps.push('digest')
       trace.digestChapters = chapters.map((c) => c.chapterNumber)
@@ -95,7 +96,14 @@ function stubDeps(options: {
         seriesSlug: 'demo',
         series: undefined,
         characters: [],
-        panels: chapters.map((c) => ({ chapterNumber: c.chapterNumber, panelIndex: 2, scene: 's', environment: '', narration: 'n', emotion: '' })),
+        panels: chapters.map((c) => ({
+          chapterNumber: c.chapterNumber,
+          panelIndex: 2,
+          scene: 's',
+          environment: '',
+          narration: 'n',
+          emotion: '',
+        })),
         panelsPerChapter: 30,
       }
     },
@@ -139,22 +147,34 @@ async function main() {
     // The progress stream the UI draws: every step bracketed start → done, in order.
     const brackets = trace.progress.filter((p) => p.kind !== 'note').map((p) => `${p.kind}:${p.step}`)
     assert.deepEqual(brackets, [
-      'start:scope', 'done:scope',
-      'start:digest', 'done:digest',
-      'start:pickHook', 'done:pickHook',
-      'start:gatherRefs', 'done:gatherRefs',
-      'start:writePrompt', 'done:writePrompt',
-      'start:render', 'done:render',
+      'start:scope',
+      'done:scope',
+      'start:digest',
+      'done:digest',
+      'start:pickHook',
+      'done:pickHook',
+      'start:gatherRefs',
+      'done:gatherRefs',
+      'start:writePrompt',
+      'done:writePrompt',
+      'start:render',
+      'done:render',
     ])
     const notes = (step: string) => trace.progress.filter((p) => p.kind === 'note' && p.step === step)
-    assert.ok(notes('pickHook').some((p) => p.headline && p.text === 'Chose: She is shot.'), 'the chosen hook must be the headline')
+    assert.ok(
+      notes('pickHook').some((p) => p.headline && p.text === 'Chose: She is shot.'),
+      'the chosen hook must be the headline',
+    )
     // The image call is the slow one (~2 min): it must announce itself first,
     // naming the model, or the run looks hung exactly where it is busiest.
     const painting = notes('render')[0]
     assert.ok(painting && painting.text.includes('stub-painter') && !painting.headline)
     assert.ok(notes('render').some((p) => p.headline && p.text === 'Image ready'))
     for (const step of ['scope', 'digest', 'pickHook', 'gatherRefs', 'writePrompt', 'render'])
-      assert.ok(notes(step).some((p) => p.headline), `${step} reported no headline for the done state`)
+      assert.ok(
+        notes(step).some((p) => p.headline),
+        `${step} reported no headline for the done state`,
+      )
   }
 
   // --- a failure is reported on the step that broke ---------------------------
@@ -176,15 +196,25 @@ async function main() {
 
     // Round 1: 8 windows of 25 → 3 each = 24. Round 2: one window → keep 10.
     assert.equal(trace.shortlistPrompts.length, 9, `expected 8 + 1 shortlist calls, got ${trace.shortlistPrompts.length}`)
-    assert.ok(trace.shortlistPrompts.slice(0, 8).every((p) => listed(p).length === 25), 'round 1 windows must be 25 wide')
+    assert.ok(
+      trace.shortlistPrompts.slice(0, 8).every((p) => listed(p).length === 25),
+      'round 1 windows must be 25 wide',
+    )
     assert.equal(listed(trace.shortlistPrompts[8]).length, 24)
     assert.ok(trace.shortlistPrompts[8].includes('up to 10 entries'), 'the last round keeps detailChapters')
     assert.ok(trace.digestChapters.length <= 10 && trace.digestChapters.length > 0, `digest got ${trace.digestChapters.length} chapters`)
-    assert.deepEqual(trace.digestChapters, [...trace.digestChapters].sort((a, b) => a - b), 'digest chapters out of story order')
+    assert.deepEqual(
+      trace.digestChapters,
+      [...trace.digestChapters].sort((a, b) => a - b),
+      'digest chapters out of story order',
+    )
     assert.deepEqual(trace.steps.slice(-5), ['digest', 'pickHook', 'gatherRefs', 'writePrompt', 'render'])
 
     // The direction reaches every call that decides anything.
-    assert.ok(trace.shortlistPrompts.every((p) => p.includes(wish)), 'direction missing from a shortlist window')
+    assert.ok(
+      trace.shortlistPrompts.every((p) => p.includes(wish)),
+      'direction missing from a shortlist window',
+    )
     assert.ok(trace.hookPrompt.includes(wish), 'direction missing from the hook pick')
     assert.ok(trace.writerText.includes(wish), 'direction missing from the prompt writer')
     // shortlist starts once per round; the UI keeps one row for it.
@@ -233,7 +263,12 @@ async function main() {
   // --- sendReferences=false keeps the crops away from the image model --------
   {
     const { deps, trace } = stubDeps({})
-    await createThumbnailGraph(deps, { ...opts, sendReferences: false }).run({ seriesSlug: 'demo', chapters: span(1, 3), titleText: '', userPrompt: '' })
+    await createThumbnailGraph(deps, { ...opts, sendReferences: false }).run({
+      seriesSlug: 'demo',
+      chapters: span(1, 3),
+      titleText: '',
+      userPrompt: '',
+    })
     assert.equal(trace.renderRefs, undefined)
   }
 

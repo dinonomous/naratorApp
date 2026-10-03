@@ -57,13 +57,15 @@ async function main() {
   `)
   const rangeCols = sqlite.prepare("PRAGMA table_info('chapter_ranges')").all() as { name: string; notnull: number }[]
   assert.ok(rangeCols.some((c) => c.name === 'video_asset_id') && rangeCols.some((c) => c.name === 'thumbnail_asset_id'))
-  sqlite.exec(`INSERT INTO chapter_ranges (series_slug,chapter_ids_json,video_asset_id,thumbnail_asset_id) VALUES ('s','[1]','${held.rangeVid}','${held.rangeThumb}')`)
+  sqlite.exec(
+    `INSERT INTO chapter_ranges (series_slug,chapter_ids_json,video_asset_id,thumbnail_asset_id) VALUES ('s','[1]','${held.rangeVid}','${held.rangeThumb}')`,
+  )
 
   const result = await sweepOrphanedAssets()
   assert.deepEqual(result.ids, [orphanGenerated], 'only the unreferenced PIPELINE output is reclaimed')
   assert.equal(result.deleted, 1)
   assert.equal(result.keptImports, 1, 'an unreferenced user import is library material, not garbage')
-  assert.equal(onDisk(orphanGenerated), false, 'the orphan\'s bytes are gone from disk')
+  assert.equal(onDisk(orphanGenerated), false, "the orphan's bytes are gone from disk")
   assert.equal(getAsset(orphanGenerated), undefined)
   assert.ok(onDisk(orphanImported) && getAsset(orphanImported))
   for (const [name, id] of Object.entries(held)) assert.ok(onDisk(id) && getAsset(id), `${name} is referenced and must survive`)

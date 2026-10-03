@@ -48,12 +48,7 @@ export interface KenBurnsGeometry {
   useVerticalPan: boolean
 }
 
-export function computeKenBurnsGeometry(
-  imgW: number,
-  imgH: number,
-  emotion: string,
-  zoomDirection: 'in' | 'out',
-): KenBurnsGeometry {
+export function computeKenBurnsGeometry(imgW: number, imgH: number, emotion: string, zoomDirection: 'in' | 'out'): KenBurnsGeometry {
   const bgScale = OUT_W / imgW
   const bgW = OUT_W
   const bgH = Math.trunc(imgH * bgScale)

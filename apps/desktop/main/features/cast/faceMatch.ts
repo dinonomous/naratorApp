@@ -9,16 +9,7 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import { embeddingModel, embedFaces } from './faceEmbedding'
-import {
-  centreVector,
-  fromBlob,
-  decideName,
-  type PoolFace,
-  l2Normalize,
-  meanVector,
-  type GalleryEntry,
-  type Match,
-} from './faceVector'
+import { centreVector, fromBlob, decideName, type PoolFace, l2Normalize, meanVector, type GalleryEntry, type Match } from './faceVector'
 
 /**
  * Reads the vectors faceEmbedding.ts writes: finds faces in a panel and names
@@ -115,9 +106,7 @@ export function loadGallery(seriesSlug: string): Gallery | null {
   // entries compares scores measured in different units, which is the exact
   // failure this column exists to remove. `refreshSeriesEmbeddings` backfills it
   // for every member of the series, and castId runs that before it matches.
-  const usable = members.filter(
-    (m) => m.centroid && m.centroidMean && m.centroidScale && m.embeddingModel === tag,
-  )
+  const usable = members.filter((m) => m.centroid && m.centroidMean && m.centroidScale && m.embeddingModel === tag)
   if (usable.length < 2) return null
 
   const mean = fromBlob(usable[0].centroidMean as Buffer)
@@ -144,11 +133,7 @@ export function loadGallery(seriesSlug: string): Gallery | null {
  * descriptor like `NPC`, a deleted member — must not get a vote, or it would
  * name new faces after someone who is not in the cast.
  */
-function loadFacePool(
-  seriesSlug: string,
-  members: ReturnType<typeof castRepo.listCastMembersBySeries>,
-  mean: Float32Array,
-): PoolFace[] {
+function loadFacePool(seriesSlug: string, members: ReturnType<typeof castRepo.listCastMembersBySeries>, mean: Float32Array): PoolFace[] {
   const canonical = new Map<string, string>()
   for (const m of members) {
     for (const n of [m.name, ...castRepo.aliasesOf(m)]) canonical.set(n.trim().toLowerCase(), m.name)

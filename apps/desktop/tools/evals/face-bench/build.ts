@@ -133,9 +133,11 @@ function stats(data: Buffer, channels: number): { luma: number; sat: number } {
 
 async function main() {
   for (const series of SERIES) {
-    const memberRows = db
-      .prepare(`SELECT id, name, aliases FROM cast_members WHERE series_slug = ?`)
-      .all(series) as { id: number; name: string; aliases: string }[]
+    const memberRows = db.prepare(`SELECT id, name, aliases FROM cast_members WHERE series_slug = ?`).all(series) as {
+      id: number
+      name: string
+      aliases: string
+    }[]
     const canonical = new Map<string, string>()
     for (const m of memberRows) {
       for (const n of [m.name, ...(JSON.parse(m.aliases || '[]') as string[])]) canonical.set(n.trim().toLowerCase(), m.name)
@@ -225,11 +227,12 @@ async function main() {
           facesInPanel: perPanel.get(r.panelId) ?? 1,
           ...stats(face.data, face.info.channels),
         }
-        const dbName = r.name ? canonical.get(r.name.trim().toLowerCase()) ?? null : null
+        const dbName = r.name ? (canonical.get(r.name.trim().toLowerCase()) ?? null) : null
         const ignored = r.gstatus === 'ignored'
         faces.push({ key, series, chapter: r.chapter, panel: r.panelIndex, box: [r.x1, r.y1, r.x2, r.y2], dbName, ignored, crop, tags })
         if (dbName) prefill.set(key, { label: dbName, source: 'named in the app' })
-        else if (ignored) prefill.set(key, { label: '__extra__', source: r.gby === 'human' ? 'you ignored its group' : 'the LLM ignored its group' })
+        else if (ignored)
+          prefill.set(key, { label: '__extra__', source: r.gby === 'human' ? 'you ignored its group' : 'the LLM ignored its group' })
       }
       console.log(`[bench] ${series} ch${chapterRows[0].chapter}: ${chapterRows.length} faces`)
     }
@@ -273,7 +276,10 @@ function select(): Set<string> {
     ;(panels.get(k) ?? panels.set(k, []).get(k)!).push(f)
   }
   const random = rng(20261001)
-  const order = [...panels.keys()].map((k) => ({ k, r: random() })).sort((a, b) => a.r - b.r).map((x) => x.k)
+  const order = [...panels.keys()]
+    .map((k) => ({ k, r: random() }))
+    .sort((a, b) => a.r - b.r)
+    .map((x) => x.k)
 
   const need: Record<string, number> = { ...QUOTAS }
   const memberNeed = new Map<string, number>()
@@ -293,7 +299,8 @@ function select(): Set<string> {
     let g = 0
     for (const f of fs) {
       const l = label(f)
-      if (l === '__extra__') g += 2 // every extra the set can get: rejection is half the test
+      if (l === '__extra__')
+        g += 2 // every extra the set can get: rejection is half the test
       else if (l && (memberNeed.get(l) ?? 0) > 0) g += 1
       for (const t of traits(f)) if (need[t] > 0) g += 1
     }
@@ -330,10 +337,15 @@ function report(candidates: UniverseFace[]) {
   const by = (fn: (f: UniverseFace) => string) => {
     const m = new Map<string, number>()
     for (const f of candidates) m.set(fn(f), (m.get(fn(f)) ?? 0) + 1)
-    return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}:${n}`).join('  ')
+    return [...m]
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, n]) => `${k}:${n}`)
+      .join('  ')
   }
   console.log(`\n[bench] snapshot: ${faces.length} faces, ${refs.length} references`)
-  console.log(`[bench] candidates: ${candidates.length} faces in ${new Set(candidates.map((f) => `${f.series}/${f.chapter}/${f.panel}`)).size} panels`)
+  console.log(
+    `[bench] candidates: ${candidates.length} faces in ${new Set(candidates.map((f) => `${f.series}/${f.chapter}/${f.panel}`)).size} panels`,
+  )
   console.log(`  by label:   ${by((f) => prefill.get(f.key)?.label ?? '(unlabelled)')}`)
   console.log(`  by chapter: ${by((f) => `${f.series === 'morgana-and-oz' ? 'M' : ''}${f.chapter}`)}`)
   console.log(

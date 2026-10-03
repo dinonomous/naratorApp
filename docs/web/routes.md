@@ -11,8 +11,8 @@ Every route under `apps/web/app/`: purpose, who can see it, data it loads, API c
 | `apps/web/app/account/page.tsx` | `/account` |
 | `apps/web/app/consent/page.tsx` | `/consent` |
 | `apps/web/app/desktop/signed-in/page.tsx` | `/desktop/signed-in` |
-| `apps/web/app/beta/page.tsx`, `apps/web/app/beta/BetaForm.tsx` | `/beta` |
-| `apps/web/app/admin/beta/page.tsx`, `apps/web/app/admin/beta/AdminBeta.tsx` | `/admin/beta` |
+| `apps/web/app/beta/page.tsx`, `apps/web/components/beta/BetaForm.tsx` | `/beta` |
+| `apps/web/app/admin/beta/page.tsx`, `apps/web/components/admin/AdminBeta.tsx` | `/admin/beta` |
 | `apps/web/app/privacy/page.tsx` | `/privacy` |
 
 There are exactly eight routes. No `route.ts` handlers, no `middleware`, no `not-found.tsx`/`error.tsx`, no `robots`/`sitemap` files. Access control is never enforced by this app: the client asks the API, and the API answers 401/403.
@@ -33,7 +33,7 @@ There are exactly eight routes. No `route.ts` handlers, no `middleware`, no `not
 ## `/` Homepage
 
 - **Purpose:** marketing page for the closed beta. See [homepage.md](homepage.md).
-- **Data:** none at request time; all copy and media are in `apps/web/app/_home/data.ts` and `apps/web/public/home/`.
+- **Data:** none at request time; all copy and media are in `apps/web/components/home/data.ts` and `apps/web/public/home/`.
 - **States:** one. `metadata` sets title, description and Open Graph title/description.
 - **Links out:** `/beta` (several CTAs), `/sign-in`, `/account`, `/privacy`, in-page anchors `#how #narrators #compare #pricing #faq #top #join`.
 

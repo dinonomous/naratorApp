@@ -42,7 +42,7 @@ export function SeriesLayout({
 }) {
   const slug = useQueryParam('slug')
   const { series, loading, refetch } = useSeries(slug)
-  const cover = series?.thumbnailUrl
+  const cover = series?.coverUrl ?? series?.thumbnailUrl
 
   if (!slug || (loading && !series)) {
     return (
@@ -62,10 +62,7 @@ export function SeriesLayout({
   if (!series) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        <EmptyState
-          title="Series not found"
-          description={`No series is stored under “${slug}”.`}
-        />
+        <EmptyState title="Series not found" description={`No series is stored under “${slug}”.`} />
       </div>
     )
   }

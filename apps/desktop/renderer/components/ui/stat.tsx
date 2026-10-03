@@ -23,15 +23,7 @@ export function Stat({
 }
 
 /** Thin completion bar, in ink. The surrounding text carries its label. */
-export function ProgressBar({
-  value,
-  total,
-  className,
-}: {
-  value: number
-  total: number
-  className?: string
-}) {
+export function ProgressBar({ value, total, className }: { value: number; total: number; className?: string }) {
   const percent = total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0
   return (
     <div

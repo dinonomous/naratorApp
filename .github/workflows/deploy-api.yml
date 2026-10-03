@@ -32,6 +32,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile --filter ./apps/api...
 
+      - run: pnpm -C apps/api typecheck
+      - run: pnpm -C apps/api check:migrations
       - run: pnpm -C apps/api test
 
       # Migrations must be expand-only: this runs before the new Worker code

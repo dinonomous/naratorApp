@@ -5,13 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -163,11 +157,7 @@ export function CharacterCard({
     <div className="flex flex-col gap-2.5 rounded-xl border bg-card p-3">
       <div className="flex items-center gap-3">
         {character.referenceUrl ? (
-          <img
-            src={character.referenceUrl}
-            alt={character.name}
-            className="size-11 rounded-lg border object-cover object-top"
-          />
+          <img src={character.referenceUrl} alt={character.name} className="size-11 rounded-lg border object-cover object-top" />
         ) : (
           <div className="screentone flex size-11 items-center justify-center rounded-lg border font-serif text-[18px] text-muted-foreground">
             {character.name.charAt(0).toUpperCase()}
@@ -188,19 +178,28 @@ export function CharacterCard({
             </div>
           )}
           {!editing && character.aliases.length > 0 && (
-            <p className="truncate text-xs text-muted-foreground">
-              also called {character.aliases.join(', ')}
-            </p>
+            <p className="truncate text-xs text-muted-foreground">also called {character.aliases.join(', ')}</p>
           )}
         </div>
         {!editing && (
           <div className="flex gap-0.5">
-            <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" onClick={() => setEditing(true)} aria-label={`Edit ${character.name}`}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-7 text-muted-foreground"
+              onClick={() => setEditing(true)}
+              aria-label={`Edit ${character.name}`}
+            >
               <Pencil className="size-3.5" />
             </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" aria-label={`Delete ${character.name}`}>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 text-muted-foreground hover:text-destructive"
+                  aria-label={`Delete ${character.name}`}
+                >
                   <Trash2 className="size-3.5" />
                 </Button>
               </AlertDialogTrigger>
@@ -223,12 +222,7 @@ export function CharacterCard({
 
       {editing ? (
         <div className="flex flex-col gap-2">
-          <Textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Description"
-            rows={2}
-          />
+          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description" rows={2} />
           <Input
             value={aliasText}
             onChange={(e) => setAliasText(e.target.value)}
@@ -279,10 +273,9 @@ export function CharacterCard({
                       Merge {character.name} into {others.find((o) => String(o.id) === mergeTarget)?.name}?
                     </AlertDialogTitle>
                     <AlertDialogDescription>
-                      {character.name} is deleted. Its {character.refCount} reference image(s) move
-                      across, every face labelled with its name is relabelled, and
-                      &ldquo;{character.name}&rdquo; is kept as an alias so the story can still use
-                      that name. Use this when the same person was enrolled twice.
+                      {character.name} is deleted. Its {character.refCount} reference image(s) move across, every face labelled with its
+                      name is relabelled, and &ldquo;{character.name}&rdquo; is kept as an alias so the story can still use that name. Use
+                      this when the same person was enrolled twice.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -296,9 +289,7 @@ export function CharacterCard({
         </div>
       ) : (
         <>
-          <p className="line-clamp-3 text-[12px] leading-relaxed text-muted-foreground">
-            {character.description || 'No description yet.'}
-          </p>
+          <p className="line-clamp-3 text-[12px] leading-relaxed text-muted-foreground">{character.description || 'No description yet.'}</p>
 
           {/* The facts that decide whether an entry is real: a member with no
               references and no gallery vector is doing nothing but competing for

@@ -57,9 +57,7 @@ const narrationLanguage = str('NARRATION_LANGUAGE', 'en').toLowerCase()
  * doesn't need the API running — NARATOR_AUTH=on opts a dev run into the gate
  * for testing it.
  */
-export const API_URL = app.isPackaged
-  ? 'https://narrator-api.dineshwar.me'
-  : str('NARATOR_API_URL', 'http://localhost:8787')
+export const API_URL = app.isPackaged ? 'https://narrator-api.dineshwar.me' : str('NARATOR_API_URL', 'http://localhost:8787')
 export const WEB_URL = app.isPackaged ? 'https://narrator.dineshwar.me' : str('NARATOR_WEB_URL', 'http://localhost:3000')
 export const OAUTH_CLIENT_ID = 'narator-desktop'
 // Squirrel.Mac only applies updates to a signed app. Flip once macOS builds are signed (plan 02 R7).
@@ -365,8 +363,7 @@ export const scraperConfig = {
     'mgeko.cc': '#chapter-reader img[id^="image-"]',
   } as Record<string, string>,
   viewport: { width: 1280, height: 900 },
-  userAgent:
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   pageLoadWait: 3000,
   scrollDelay: 80,
   scrollStep: 600,

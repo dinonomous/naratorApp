@@ -58,20 +58,14 @@ export function validateMode(mode: string | null | undefined): string {
   return PERSONALITIES.has(key) ? key : DEFAULT_MODE
 }
 
-export function validateNarrationPerson(
-  person: string | null | undefined,
-  mode?: string | null,
-): string {
+export function validateNarrationPerson(person: string | null | undefined, mode?: string | null): string {
   const key = (person || '').trim().toLowerCase()
   if (NARRATION_PERSONS.has(key)) return key
   return MODE_DEFAULT_PERSON[validateMode(mode)] ?? 'third'
 }
 
 /** Personality voice + person rules + shared core + mode DNA. */
-export function getNarrationSystem(
-  mode: string | null | undefined,
-  narrationPerson?: string | null,
-): string {
+export function getNarrationSystem(mode: string | null | undefined, narrationPerson?: string | null): string {
   const key = validateMode(mode)
   const person = validateNarrationPerson(narrationPerson, key)
   const active = getActivePersonBlock(person)

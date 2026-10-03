@@ -43,9 +43,7 @@ export const videoRouter = router({
         // Reuse what a previous cue of this same file already learned, and
         // otherwise fall back to the asset's own filename — a sound placed from
         // the library should read as its name on the timeline, not "sound".
-        const existing = audioLayersRepo
-          .listByChapter(input.chapterId)
-          .find((l) => l.assetId === input.assetId)
+        const existing = audioLayersRepo.listByChapter(input.chapterId).find((l) => l.assetId === input.assetId)
 
         return withUrl(
           audioLayersRepo.insertAudioLayer({
@@ -88,9 +86,7 @@ export const videoRouter = router({
       // chapter's. Freeing a file another chapter still cues would break its
       // render at the next mix. A tagged music track counts too: taking a bed
       // off one timeline must not empty the library.
-      const stillUsed =
-        audioLayersRepo.countByAsset(layer.assetId) > 0 ||
-        musicTracksRepo.countByAsset(layer.assetId) > 0
+      const stillUsed = audioLayersRepo.countByAsset(layer.assetId) > 0 || musicTracksRepo.countByAsset(layer.assetId) > 0
       // `detachAsset`, not `deleteAsset`: a file the user imported survives
       // having no references (see storage/lifecycle.ts), so removing a sound
       // takes it off the timeline and leaves it in the bin.
@@ -121,8 +117,7 @@ export const videoRouter = router({
         const chapter = chaptersRepo.getChapter(input.chapterId)
         if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No chapter ${input.chapterId}` })
 
-        const targetChapters =
-          input.scope === 'series' ? chaptersRepo.listChaptersBySeries(chapter.seriesSlug) : [chapter]
+        const targetChapters = input.scope === 'series' ? chaptersRepo.listChaptersBySeries(chapter.seriesSlug) : [chapter]
         const panelIds = targetChapters.flatMap((c) => panelsRepo.listPanelsByChapter(c.id).map((p) => p.id))
 
         const assignments = panelIds.map((panelId) => ({
@@ -136,10 +131,6 @@ export const videoRouter = router({
     /** Plain setter, no randomization — what the client's Undo toast calls. */
     restore: publicProcedure
       .input(z.object({ assignments: z.array(z.object({ panelId: z.number(), effect: z.string() })) }))
-      .mutation(({ input }) =>
-        panelsRepo.setPanelVideoEffects(
-          input.assignments.map((a) => ({ panelId: a.panelId, effect: a.effect })),
-        ),
-      ),
+      .mutation(({ input }) => panelsRepo.setPanelVideoEffects(input.assignments.map((a) => ({ panelId: a.panelId, effect: a.effect })))),
   }),
 })

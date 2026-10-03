@@ -14,10 +14,7 @@ export function listSeries(): Series[] {
   return getDb().select().from(series).all()
 }
 
-export function updateSeries(
-  slug: string,
-  values: Partial<Omit<NewSeries, 'slug'>>,
-): Series | undefined {
+export function updateSeries(slug: string, values: Partial<Omit<NewSeries, 'slug'>>): Series | undefined {
   return getDb()
     .update(series)
     .set({ ...values, updatedAt: sql`(current_timestamp)` })

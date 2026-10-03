@@ -112,8 +112,7 @@ function StepRow({
   /** Two lines instead of one: the chosen moment is the line worth reading whole. */
   clampHeadline?: boolean
 }) {
-  const time =
-    view.startedAt === undefined ? null : elapsed((view.status === 'running' ? now : (view.endedAt ?? now)) - view.startedAt)
+  const time = view.startedAt === undefined ? null : elapsed((view.status === 'running' ? now : (view.endedAt ?? now)) - view.startedAt)
 
   return (
     <li className="relative flex gap-2.5 pb-2.5 last:pb-0">
@@ -122,12 +121,7 @@ function StepRow({
 
       <div className="min-w-0 flex-1">
         <div className="flex h-4 items-center justify-between gap-2">
-          <span
-            className={cn(
-              'truncate text-[13px] font-medium',
-              view.status === 'pending' ? 'text-muted-foreground' : 'text-primary',
-            )}
-          >
+          <span className={cn('truncate text-[13px] font-medium', view.status === 'pending' ? 'text-muted-foreground' : 'text-primary')}>
             {label}
           </span>
           {time && <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{time}</span>}

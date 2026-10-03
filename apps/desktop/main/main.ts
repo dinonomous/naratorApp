@@ -48,13 +48,10 @@ if (isProd) {
  * app-wide, rather than patching each place a cover/thumbnail is rendered.
  */
 function patchWebtoonsCdnReferer(): void {
-  session.defaultSession.webRequest.onBeforeSendHeaders(
-    { urls: ['*://webtoon-phinf.pstatic.net/*'] },
-    (details, callback) => {
-      details.requestHeaders['Referer'] = 'https://www.webtoons.com/'
-      callback({ requestHeaders: details.requestHeaders })
-    },
-  )
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['*://webtoon-phinf.pstatic.net/*'] }, (details, callback) => {
+    details.requestHeaders['Referer'] = 'https://www.webtoons.com/'
+    callback({ requestHeaders: details.requestHeaders })
+  })
 }
 
 bindElectronStorageRoot()

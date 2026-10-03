@@ -58,9 +58,9 @@ export const charactersRouter = router({
     .mutation(({ input }) => addReference(input)),
 
   // The reference gallery for one character — the characters page shows only the primary ref (toView).
-  listReferences: publicProcedure.input(z.number()).query(({ input: characterId }) =>
-    castRepo.listRefs(characterId).map((r) => ({ ...r, url: mediaUrlOrNull(r.assetId) })),
-  ),
+  listReferences: publicProcedure
+    .input(z.number())
+    .query(({ input: characterId }) => castRepo.listRefs(characterId).map((r) => ({ ...r, url: mediaUrlOrNull(r.assetId) }))),
 
   removeReference: publicProcedure.input(z.number()).mutation(({ input: refId }) => removeReference(refId)),
 
@@ -120,9 +120,7 @@ export const charactersRouter = router({
     )
     .mutation(({ input: { id, aliases, ...values } }) => {
       requireCharacter(id)
-      const patch = aliases
-        ? { ...values, aliases: JSON.stringify([...new Set(aliases.map((a) => a.trim()).filter(Boolean))]) }
-        : values
+      const patch = aliases ? { ...values, aliases: JSON.stringify([...new Set(aliases.map((a) => a.trim()).filter(Boolean))]) } : values
       return withUrl(castRepo.updateCastMember(id, patch)!)
     }),
 

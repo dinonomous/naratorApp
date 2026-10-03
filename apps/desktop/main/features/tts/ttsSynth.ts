@@ -113,12 +113,7 @@ export function ensurePanelAudio(panelId: number, signal?: AbortSignal): Promise
   return pending
 }
 
-async function synthesizeMissingPanelAudio(
-  panelId: number,
-  wavPath: string,
-  signal?: AbortSignal,
-): Promise<string | null> {
-
+async function synthesizeMissingPanelAudio(panelId: number, wavPath: string, signal?: AbortSignal): Promise<string | null> {
   const nr = narrationResultsRepo.getLatestNarrationResult(panelId)
   if (!nr) return null
   await synthesizePanelAudio(
@@ -148,12 +143,7 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
     narration = ''
   }
 
-  const { samples, sampleRate } = await synthesizeWaveform(
-    narration,
-    input.voiceSpeed,
-    input.voiceTension,
-    signal,
-  )
+  const { samples, sampleRate } = await synthesizeWaveform(narration, input.voiceSpeed, input.voiceTension, signal)
   // Write-then-rename: ffmpeg (or the media server) must never open a wav
   // that's still being written.
   const tmpPath = tmpFile('.wav')

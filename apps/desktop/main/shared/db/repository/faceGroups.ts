@@ -21,17 +21,17 @@ import { faceGroups, panelFaces, panels, type FaceGroup, type PanelFace } from '
  * `castIdentify.groupChapterFaces`); the two halves of that contract live here
  * and there.
  */
-export function replaceForChapter(
-  chapterId: number,
-  groups: number[][],
-  meta: { simThreshold: number; embeddingModel: string },
-): void {
+export function replaceForChapter(chapterId: number, groups: number[][], meta: { simThreshold: number; embeddingModel: string }): void {
   const db = getDb()
   db.transaction((tx) => {
     clearChapter(tx, chapterId, { keepDecided: true })
     for (const faceIds of groups) {
       if (faceIds.length === 0) continue
-      const group = tx.insert(faceGroups).values({ chapterId, ...meta }).returning().get()
+      const group = tx
+        .insert(faceGroups)
+        .values({ chapterId, ...meta })
+        .returning()
+        .get()
       tx.update(panelFaces).set({ groupId: group.id }).where(inArray(panelFaces.id, faceIds)).run()
     }
   })
@@ -50,24 +50,23 @@ export function deleteForChapter(chapterId: number): void {
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0]
 
 function clearChapter(tx: Tx, chapterId: number, opts: { keepDecided?: boolean } = {}): void {
-  const all = tx
-    .select({ id: faceGroups.id, status: faceGroups.status })
-    .from(faceGroups)
-    .where(eq(faceGroups.chapterId, chapterId))
-    .all()
+  const all = tx.select({ id: faceGroups.id, status: faceGroups.status }).from(faceGroups).where(eq(faceGroups.chapterId, chapterId)).all()
   const occupied = new Set(
     all.length === 0
       ? []
       : tx
           .select({ groupId: panelFaces.groupId })
           .from(panelFaces)
-          .where(inArray(panelFaces.groupId, all.map((g) => g.id)))
+          .where(
+            inArray(
+              panelFaces.groupId,
+              all.map((g) => g.id),
+            ),
+          )
           .all()
           .map((f) => f.groupId),
   )
-  const doomed = all
-    .filter((g) => !opts.keepDecided || g.status === 'unresolved' || !occupied.has(g.id))
-    .map((g) => g.id)
+  const doomed = all.filter((g) => !opts.keepDecided || g.status === 'unresolved' || !occupied.has(g.id)).map((g) => g.id)
   if (doomed.length === 0) return
   tx.update(panelFaces).set({ groupId: null }).where(inArray(panelFaces.groupId, doomed)).run()
   tx.delete(faceGroups).where(inArray(faceGroups.id, doomed)).run()
@@ -87,7 +86,12 @@ export function listByChapter(chapterId: number): { group: FaceGroup; faces: Pan
   const faces = db
     .select()
     .from(panelFaces)
-    .where(inArray(panelFaces.groupId, groups.map((g) => g.id)))
+    .where(
+      inArray(
+        panelFaces.groupId,
+        groups.map((g) => g.id),
+      ),
+    )
     .all()
   for (const face of faces) byGroup.get(face.groupId!)?.push(face)
 
@@ -119,11 +123,7 @@ export function reopen(id: number): void {
 }
 
 export function markIgnored(id: number, by: 'human' | 'model'): void {
-  getDb()
-    .update(faceGroups)
-    .set({ status: 'ignored', castMemberId: null, resolvedBy: by })
-    .where(eq(faceGroups.id, id))
-    .run()
+  getDb().update(faceGroups).set({ status: 'ignored', castMemberId: null, resolvedBy: by }).where(eq(faceGroups.id, id)).run()
 }
 
 /**

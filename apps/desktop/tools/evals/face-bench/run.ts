@@ -93,8 +93,8 @@ if (!draft && !snap.bench) {
 const splitOf = splitter(snap.faces)
 const bench: BenchFace[] =
   snap.bench ??
-  snap.candidates!
-    .filter((key) => snap.prefill![key])
+  snap
+    .candidates!.filter((key) => snap.prefill![key])
     .map((key) => ({ key, label: snap.prefill![key].label, hardAngle: false, occluded: false, split: splitOf(key) }))
 const labelOf = new Map(bench.map((b) => [b.key, b]))
 const faceByKey = new Map(snap.faces.map((f) => [f.key, f]))
@@ -183,8 +183,7 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
       for (const x of ctx.faces) names.set(x.f.key, null) // production: no usable gallery, nothing named
       return names
     }
-    const decide = (q: Float32Array, top: PoolFace[]) =>
-      decideName(q, ctx.entries, top, { minGap: o.minGap, minShare: o.minShare }).name
+    const decide = (q: Float32Array, top: PoolFace[]) => decideName(q, ctx.entries, top, { minGap: o.minGap, minShare: o.minShare }).name
     const unnamed: typeof ctx.faces = []
     for (const x of ctx.faces) {
       const n = decide(x.q, x.top)
@@ -192,7 +191,10 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
       if (!n) unnamed.push(x)
     }
     for (const g of groupFaces(unnamed, (x) => x.v, ctx.mean, o.groupSim)) {
-      const id = g.members.map((x) => x.f.key).sort().join('|')
+      const id = g.members
+        .map((x) => x.f.key)
+        .sort()
+        .join('|')
       const q = l2Normalize(meanVector(g.members.map((x) => x.q)))
       let top = ctx.groupTop.get(id)
       if (!top) ctx.groupTop.set(id, (top = topK(q, ctx.poolV, ctx.poolL)))
@@ -210,10 +212,14 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
     // Naming is scored where a gallery can exist; Morgana's only chapter is
     // its own first chapter, so it has none and is scored on grouping instead.
     const mine = bench.filter((b) => b.split === split && b.key.startsWith('the-mafia-nanny-legacy/'))
-    const chapterIds = [...new Set(mine.map((b) => {
-      const f = faceByKey.get(b.key)!
-      return `${f.series}|${f.chapter}`
-    }))]
+    const chapterIds = [
+      ...new Set(
+        mine.map((b) => {
+          const f = faceByKey.get(b.key)!
+          return `${f.series}|${f.chapter}`
+        }),
+      ),
+    ]
 
     for (const id of chapterIds) {
       const [series, ch] = id.split('|')
@@ -364,7 +370,11 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
       const g = grouping({ ...best, groupSim }, 'dev', 'the-mafia-nanny-legacy')
       if (g.precision >= 90 && g.f1 > f1) [cut, f1] = [groupSim, g.f1]
     }
-    return { cut, mafia: grouping({ ...best, groupSim: cut }, 'test', 'the-mafia-nanny-legacy'), morgana: grouping({ ...best, groupSim: cut }, 'test', 'morgana-and-oz') }
+    return {
+      cut,
+      mafia: grouping({ ...best, groupSim: cut }, 'test', 'the-mafia-nanny-legacy'),
+      morgana: grouping({ ...best, groupSim: cut }, 'test', 'morgana-and-oz'),
+    }
   }
 }
 
@@ -415,7 +425,9 @@ const results = files.map((file) => {
 })
 
 console.log('TEST split — each encoder at its own dev-tuned thresholds (higher utility = better in the app)')
-console.log('encoder        gap  share grp  | known right wrong abstain | strangers claimed | NEW chars claimed | cold-start right wrong | utility')
+console.log(
+  'encoder        gap  share grp  | known right wrong abstain | strangers claimed | NEW chars claimed | cold-start right wrong | utility',
+)
 const row = (name: string, o: Opts, s: ReturnType<typeof evaluate>['test']) =>
   console.log(
     `${name.padEnd(14)} ${o.minGap.toFixed(2)} ${o.minShare.toFixed(1)}  ${o.groupSim.toFixed(2)} |      ${n(s.right)} ${n(s.wrong)} ${n(s.abstain)} |             ${n(s.unknownClaimed)} |             ${n(s.newClaimed)} |            ${n(s.coldRight)} ${n(s.coldWrong)} | ${n(s.utility)}`,
@@ -427,7 +439,9 @@ if (clip) row('clip shipped', SHIPPED, clip.shippedTest)
 console.log('\nGROUPING (first chapters of a series, and every face that cannot be named) — same-person pairs')
 console.log('encoder        | Mafia TEST precision recall  F1  extras-in-cast-groups | Morgana (other art style) precision recall  F1')
 const grow = (name: string, g: { precision: number; recall: number; f1: number; extrasMerged: number }, m: typeof g) =>
-  console.log(`${name.padEnd(14)} |              ${n(g.precision)}  ${n(g.recall)} ${n(g.f1)}   ${String(g.extrasMerged).padStart(4)}              |                    ${n(m.precision)}  ${n(m.recall)} ${n(m.f1)}`)
+  console.log(
+    `${name.padEnd(14)} |              ${n(g.precision)}  ${n(g.recall)} ${n(g.f1)}   ${String(g.extrasMerged).padStart(4)}              |                    ${n(m.precision)}  ${n(m.recall)} ${n(m.f1)}`,
+  )
 for (const r of results) grow(r.name, r.groupTest, r.groupMorgana)
 if (clip) grow('clip shipped', clip.groupShipped, clip.groupMorganaShipped)
 for (const r of results) grow(`${r.name} @${r.groupBest.cut}`, r.groupBest.mafia, r.groupBest.morgana)

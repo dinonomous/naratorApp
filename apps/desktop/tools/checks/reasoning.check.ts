@@ -5,13 +5,7 @@
  * OpenRouter actually returned in a live probe.
  */
 import assert from 'node:assert/strict'
-import {
-  learnOffStep,
-  nextOffStep,
-  offStepFor,
-  reasoningForStep,
-  setReasoning,
-} from '../../main/shared/llm/reasoning'
+import { learnOffStep, nextOffStep, offStepFor, reasoningForStep, setReasoning } from '../../main/shared/llm/reasoning'
 
 const mandatory = new Error('400 Reasoning is mandatory for this endpoint and cannot be disabled.')
 const noEndpoints = new Error(

@@ -60,9 +60,7 @@ function resolveImageUrl(src: string): string {
 }
 
 /** Extract a single series from a webtoon list element (used by both search and ranking). */
-function extractWebtoonFromElement(
-  $el: any,
-): { titleNo: number; title: string; coverUrl: string; publicUrl: string } | null {
+function extractWebtoonFromElement($el: any): { titleNo: number; title: string; coverUrl: string; publicUrl: string } | null {
   const href = $el.attr('href')
   if (!href) return null
 
@@ -134,10 +132,7 @@ export async function getWebtoonsRanking(
   return results
 }
 
-export async function getWebtoonsSeries(
-  titleNo: number,
-  lang = 'en',
-): Promise<WebtoonsSeries> {
+export async function getWebtoonsSeries(titleNo: number, lang = 'en'): Promise<WebtoonsSeries> {
   const normalizedLang = normalizeLanguageCode(lang)
   const url = `https://webtoons.com/${normalizedLang}/drama/placeholder/list?title_no=${titleNo}`
 

@@ -71,11 +71,7 @@ export interface SessionTuning {
  * during a 3.3s run). So every caller of this belongs on a worker thread, not
  * on the Electron main thread, however small the model looks.
  */
-export async function createSession(
-  source: ByteSource,
-  label: string,
-  tuning: SessionTuning = {},
-): Promise<InferenceSession> {
+export async function createSession(source: ByteSource, label: string, tuning: SessionTuning = {}): Promise<InferenceSession> {
   return (await openSession(source, label, tuning)).session
 }
 

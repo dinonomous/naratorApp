@@ -12,7 +12,9 @@ import { encodePanelImage } from '../../main/shared/llm/imageEncoding'
 
 async function sent(w: number, h: number, maxPx?: number) {
   const path = `/tmp/panel-${w}x${h}-${maxPx ?? 'def'}.png`
-  await sharp({ create: { width: w, height: h, channels: 3, background: '#888' } }).png().toFile(path)
+  await sharp({ create: { width: w, height: h, channels: 3, background: '#888' } })
+    .png()
+    .toFile(path)
   const out = await encodePanelImage(path, maxPx)
   assert.ok(out, `encode failed for ${w}x${h}`)
   return out!

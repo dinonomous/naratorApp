@@ -15,8 +15,7 @@ interface Face {
   vec: Float32Array | null
 }
 const face = (id: number, vec: Float32Array | null): Face => ({ id, vec })
-const group = (faces: Face[], threshold: number, mean = zeroMean) =>
-  groupFaces(faces, (f) => f.vec, mean, threshold)
+const group = (faces: Face[], threshold: number, mean = zeroMean) => groupFaces(faces, (f) => f.vec, mean, threshold)
 /** Sorted id partition — the comparable shape of a grouping. */
 const partition = (faces: Face[], threshold: number, mean = zeroMean) =>
   group(faces, threshold, mean)
@@ -33,7 +32,10 @@ assert.deepStrictEqual(partition([face(1, v(1, 0, 0, 0)), face(2, v(0, 1, 0, 0))
 // A face with no vector is excluded outright, never grouped: it cannot be judged.
 {
   const groups = group([face(1, v(1, 0, 0, 0)), face(2, null)], 0.5)
-  assert.deepStrictEqual(groups.map((g) => g.members.map((m) => m.id)), [[1]])
+  assert.deepStrictEqual(
+    groups.map((g) => g.members.map((m) => m.id)),
+    [[1]],
+  )
 }
 
 // Singletons survive as size-1 groups — that is the significance signal.
@@ -49,17 +51,21 @@ assert.strictEqual(group([face(1, v(1, 0, 0, 0))], 0.5).length, 1)
 
 // Order independence — shuffling the panels must not re-draw the groups.
 {
-  const faces = [
-    face(1, v(1, 0.1, 0, 0)),
-    face(2, v(1, 0, 0, 0)),
-    face(3, v(0, 1, 0.1, 0)),
-    face(4, v(0, 1, 0, 0)),
-    face(5, v(0, 0, 0, 1)),
-  ]
+  const faces = [face(1, v(1, 0.1, 0, 0)), face(2, v(1, 0, 0, 0)), face(3, v(0, 1, 0.1, 0)), face(4, v(0, 1, 0, 0)), face(5, v(0, 0, 0, 1))]
   const expected = partition(faces, 0.6)
   assert.deepStrictEqual(expected, [[1, 2], [3, 4], [5]])
-  for (const order of [[4, 0, 2, 1, 3], [2, 3, 4, 1, 0], [1, 4, 0, 3, 2]]) {
-    assert.deepStrictEqual(partition(order.map((i) => faces[i]), 0.6), expected)
+  for (const order of [
+    [4, 0, 2, 1, 3],
+    [2, 3, 4, 1, 0],
+    [1, 4, 0, 3, 2],
+  ]) {
+    assert.deepStrictEqual(
+      partition(
+        order.map((i) => faces[i]),
+        0.6,
+      ),
+      expected,
+    )
   }
 }
 

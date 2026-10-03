@@ -6,10 +6,15 @@ This document covers how a request travels through the Worker in `apps/api/src/i
 
 | Path | Role |
 |---|---|
-| `apps/api/src/index.ts` | Hono app: secure headers, CORS, auth mount, `/v1` Origin check, route mounting, `/health` |
-| `apps/api/src/auth.ts` | `createAuth(env)`: a Better Auth instance built per request |
-| `apps/api/src/middleware.ts` | `requireUser`, `requireDevice` (mounted per route, not globally) |
-| `apps/api/src/env.d.ts` | `Env = Cloudflare.Env` |
+| `apps/api/src/index.ts` | Hono app: secure headers, CORS, auth mount, `/v1` Origin check + 2 MB body limit, route mounting, `/health`, JSON `notFound`/`onError` |
+| `apps/api/src/services/auth.ts` | `createAuth(env)`: a Better Auth instance built per request |
+| `apps/api/src/services/*.ts` | Business logic and D1 queries, one module per domain (users, devices, events, beta, models, mail) |
+| `apps/api/src/routes/*.ts` | HTTP only: validate input, call a service, map the result to a status code |
+| `apps/api/src/utils/` | Pure helpers (`version.ts`, `crypto.ts`) |
+| `apps/api/src/db/` | `schema.ts` (Drizzle tables) and `index.ts` (`createDb`, the `Db` type) |
+| `apps/api/src/middlewares/` | `auth.ts` (`requireUser`, `requireAdmin`), `device.ts` (`requireDevice`), mounted per route; `origin.ts` (`requireSameOrigin`) and `secrets.ts` (`requireSecrets`), mounted globally |
+| `apps/api/src/config/env.ts` | `Env = Cloudflare.Env`, plus `Variables`/`AppEnv`, the context every middleware and route shares |
+| `apps/api/src/config/secrets.ts` | `REQUIRED_SECRETS` |
 | `apps/api/worker-configuration.d.ts` | Generated Env types (`wrangler types --include-runtime=false`) |
 | `apps/api/wrangler.toml` | Bindings and vars, local defaults and `[env.production]` |
 
@@ -60,7 +65,7 @@ Details of each middleware: [authorization-and-devices.md](authorization-and-dev
 ## Statelessness and per-request objects
 
 - `createAuth(env)` builds a fresh `betterAuth()` instance (and a Drizzle handle) on every call: once for the `/api/auth/*` handler and once inside `requireUser`. Nothing about Better Auth is cached between requests. Env is only available at request time in Workers, which is why it is a factory.
-- The only module-level state is the JWKS cache in `apps/api/src/middleware.ts` (per isolate, 10 min) and its forced-refetch timestamp. Each isolate warms its own copy; isolates do not share it.
+- The only module-level state is the JWKS cache in `apps/api/src/middlewares/auth.ts` (per isolate, 10 min) and its forced-refetch timestamp. Each isolate warms its own copy; isolates do not share it.
 - `sendVerificationOTP`, beta emails and captcha verification make outbound `fetch` calls to Resend and Turnstile from inside the request.
 
 ## Bindings
@@ -108,7 +113,7 @@ Vars live in `wrangler.toml` and are read from the deployed bundle. Secrets are 
 | OTP email | printed to the terminal when `RESEND_API_KEY` is empty | sent through Resend |
 | Turnstile | Cloudflare's always-pass test secret | real secret |
 
-The top-level block comment says the local values are "left exactly as-is — tests depend on these values": the vitest pool reads `wrangler.toml`, so changing `API_ORIGIN` or `WEB_ORIGIN` at the top level breaks `apps/api/test/helpers.ts` (`API_ORIGIN` is duplicated there).
+The top-level block comment says the local values are "left exactly as-is — tests depend on these values": the vitest pool reads `wrangler.toml`, so changing `API_ORIGIN` or `WEB_ORIGIN` at the top level breaks `apps/api/tests/helpers.ts` (`API_ORIGIN` is duplicated there).
 
 ## Gotchas
 

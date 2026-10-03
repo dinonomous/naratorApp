@@ -1,15 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDb } from '../db/connection'
-import {
-  artifacts,
-  assets,
-  audioLayers,
-  castMemberRefs,
-  chapterRanges,
-  chapters,
-  musicTracks,
-  series,
-} from '../db/schema'
+import { artifacts, assets, audioLayers, castMemberRefs, chapterRanges, chapters, musicTracks, series } from '../db/schema'
 import { cleanupTmp, deleteAsset, importFile } from './index'
 import { ensureDirs } from './paths'
 import type { Asset, AssetOrigin } from '../db/schema'
@@ -96,6 +87,7 @@ export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: str
   collect(db.select({ assetId: artifacts.assetId }).from(artifacts).all())
   collect(db.select({ assetId: castMemberRefs.assetId }).from(castMemberRefs).all())
   collect(db.select({ assetId: series.thumbnailAssetId }).from(series).all())
+  collect(db.select({ assetId: series.coverAssetId }).from(series).all())
   collect(db.select({ assetId: series.endCreditsAssetId }).from(series).all())
   collect(db.select({ assetId: chapters.videoAssetId }).from(chapters).all())
   collect(db.select({ assetId: chapters.rawImageAssetId }).from(chapters).all())

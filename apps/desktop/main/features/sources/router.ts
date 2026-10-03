@@ -9,12 +9,10 @@ export const scrapersRouter = router({
     .input(z.object({ sourceId: z.string(), query: z.string() }))
     .query(async ({ input }) => (await getSource(input.sourceId).search(input.query)).slice(0, 10)),
 
-  browse: publicProcedure
-    .input(z.object({ sourceId: z.string() }))
-    .query(async ({ input }) => {
-      const source = getSource(input.sourceId)
-      return source.browseDefault ? (await source.browseDefault()).slice(0, 10) : []
-    }),
+  browse: publicProcedure.input(z.object({ sourceId: z.string() })).query(async ({ input }) => {
+    const source = getSource(input.sourceId)
+    return source.browseDefault ? (await source.browseDefault()).slice(0, 10) : []
+  }),
 
   getSeries: publicProcedure
     .input(z.object({ sourceId: z.string(), externalId: z.string() }))

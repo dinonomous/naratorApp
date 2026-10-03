@@ -26,13 +26,11 @@ const slot = z.enum(SLOT_IDS as [ModelSlot, ...ModelSlot[]])
 export const settingsRouter = router({
   get: publicProcedure.query(() => settingsForUi()),
 
-  setApiKey: publicProcedure
-    .input(z.object({ provider, key: z.string().trim().min(1) }))
-    .mutation(({ input }) => {
-      setApiKey(input.provider, input.key)
-      forgetCatalog(input.provider)
-      return settingsForUi().keys[input.provider]
-    }),
+  setApiKey: publicProcedure.input(z.object({ provider, key: z.string().trim().min(1) })).mutation(({ input }) => {
+    setApiKey(input.provider, input.key)
+    forgetCatalog(input.provider)
+    return settingsForUi().keys[input.provider]
+  }),
 
   clearApiKey: publicProcedure.input(z.object({ provider })).mutation(({ input }) => {
     clearApiKey(input.provider)

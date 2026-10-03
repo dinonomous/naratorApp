@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Dela_Gothic_One, Figtree, Geist_Mono, Newsreader } from "next/font/google";
-import "./globals.css";
+import "@/styles/globals.css";
 
 const figtree = Figtree({ variable: "--typeface-sans", subsets: ["latin"] });
 // style: both — the homepage's step cards set narrator dd text in italic.
@@ -22,9 +22,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body
-        className={`${figtree.variable} ${newsreader.variable} ${delaGothicOne.variable} ${geistMono.variable} antialiased`}
-      >
+      <body className={`${figtree.variable} ${newsreader.variable} ${delaGothicOne.variable} ${geistMono.variable} antialiased`}>
         {children}
       </body>
     </html>

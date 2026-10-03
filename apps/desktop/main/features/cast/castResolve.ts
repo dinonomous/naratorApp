@@ -57,15 +57,11 @@ export async function nameGroup(
   const mean = gallery?.mean ?? meanVector(faces.map(vectorOf))
   // A known identity is topped up, not re-enrolled: ten chapters of a character
   // would otherwise accumulate forty references.
-  const refLimit = existing
-    ? Math.max(0, REFS_PER_IDENTITY - castRepo.listRefs(existing.id).length)
-    : REFS_PER_IDENTITY
+  const refLimit = existing ? Math.max(0, REFS_PER_IDENTITY - castRepo.listRefs(existing.id).length) : REFS_PER_IDENTITY
   // Rivals are the OTHER enrolled members. Their centroids are already centred
   // against `gallery.mean`, which is the same `mean` used below — without a
   // gallery there are no rivals and nothing can be excluded.
-  const rivals = (gallery?.entries ?? [])
-    .filter((e) => e.name.toLowerCase() !== name.toLowerCase())
-    .map((e) => e.centroid)
+  const rivals = (gallery?.entries ?? []).filter((e) => e.name.toLowerCase() !== name.toLowerCase()).map((e) => e.centroid)
   const trusted = admissibleRefs(faces, vectorOf, centroidOf(faces.map(vectorOf), mean), rivals, mean)
 
   const panelIndexOf = new Map(panelsRepo.listPanelsByChapter(group.chapterId).map((p) => [p.id, p.panelIndex]))
@@ -245,7 +241,8 @@ export function castNotices(chapterNumber: number, summary: ResolveSummary): Sta
   for (const m of summary.named.filter((m) => m.isNew)) {
     notices.push({
       title: `New character: ${m.name}`,
-      description: `${m.faces} ${m.faces === 1 ? 'face' : 'faces'} in ch ${chapterNumber}, enrolled for the chapters after it.` +
+      description:
+        `${m.faces} ${m.faces === 1 ? 'face' : 'faces'} in ch ${chapterNumber}, enrolled for the chapters after it.` +
         (m.description ? ` ${clip(m.description)}` : ''),
     })
   }

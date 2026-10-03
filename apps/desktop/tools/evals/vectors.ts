@@ -57,8 +57,7 @@ export function loadEvalFaces(series: string, chapter: number): { faces: EvalFac
   const dumpFile = path.join(process.cwd(), 'tools', 'evals', `${series}-ch${chapter}-vectors.json`)
   if (!fs.existsSync(dumpFile)) {
     throw new Error(
-      `No vector dump at ${dumpFile}.\n` +
-        `Run it from the app:  window.trpc.characters.groups.exportVectors.mutate({ chapterId })`,
+      `No vector dump at ${dumpFile}.\n` + `Run it from the app:  window.trpc.characters.groups.exportVectors.mutate({ chapterId })`,
     )
   }
   const dump: { margins: number[]; faces: DumpedFace[] } = JSON.parse(fs.readFileSync(dumpFile, 'utf8'))

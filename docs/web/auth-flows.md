@@ -10,8 +10,8 @@ How the browser signs in (email code + Turnstile, Google), how the desktop app's
 | `apps/web/app/consent/page.tsx` | OAuth consent (third-party clients only) |
 | `apps/web/app/desktop/signed-in/page.tsx` | Final "return to Narrator" page |
 | `apps/web/app/account/page.tsx` | Sign out everywhere, delete account, devices |
-| `apps/web/lib/auth-client.ts` | Client with `oauthProviderClient` + `emailOTPClient` |
-| `apps/api/src/auth.ts` | Server: Better Auth config (Google, jwt, oauthProvider, emailOTP, captcha, admin) |
+| `apps/web/services/auth-client.ts` | Client with `oauthProviderClient` + `emailOTPClient` |
+| `apps/api/src/services/auth.ts` | Server: Better Auth config (Google, jwt, oauthProvider, emailOTP, captcha, admin) |
 | `apps/api/src/routes/me.ts` | `/v1/me`, delete, sign-out-everywhere |
 | `apps/desktop/main/features/account/oauth.ts` | Desktop side of the PKCE loopback flow |
 | `apps/web/e2e/auth.spec.ts`, `apps/web/e2e/otp.ts` | Tests that drive these flows |
@@ -49,7 +49,7 @@ The API side (token lifetimes, rate limits, JWT claims) is documented with `apps
 ```
 
 - New users are created implicitly on first successful code.
-- OTP length is 6, expiry 5 minutes, 3 attempts (`apps/api/src/auth.ts`).
+- OTP length is 6, expiry 5 minutes, 3 attempts (`apps/api/src/services/auth.ts`).
 - The email plugin rate limit is 3 sends and 3 verifies per 60 s per IP. The UI does not surface a rate-limit message specially; Better Auth's `error.message` is shown ("Couldn't send the code." / "That code didn't work." as fallbacks). `/beta` adds a 30 s client-side resend countdown.
 
 ## Google

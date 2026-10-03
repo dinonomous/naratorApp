@@ -27,12 +27,8 @@ export const groupsRouter = router({
     const panels = panelsRepo.listPanelsByChapter(chapterId)
     const byPanelId = new Map(panels.map((p) => [p.id, p]))
     const facesByPanel = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
-    const narration = new Map(
-      narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n.text]),
-    )
-    const vision = new Map(
-      visionResultsRepo.listLatestVisionResultsByChapter(chapterId).map((v) => [v.panelIndex, v.scene]),
-    )
+    const narration = new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n.text]))
+    const vision = new Map(visionResultsRepo.listLatestVisionResultsByChapter(chapterId).map((v) => [v.panelIndex, v.scene]))
 
     return faceGroupsRepo.listByChapter(chapterId).map(({ group, faces }) => {
       const panelIds = new Set(faces.map((f) => f.panelId))
@@ -72,7 +68,7 @@ export const groupsRouter = router({
         status: group.status,
         resolvedBy: group.resolvedBy,
         castMemberId: group.castMemberId,
-        castMemberName: group.castMemberId ? castRepo.getCastMember(group.castMemberId)?.name ?? null : null,
+        castMemberName: group.castMemberId ? (castRepo.getCastMember(group.castMemberId)?.name ?? null) : null,
         simThreshold: group.simThreshold,
         faceCount: faces.length,
         hasSoloPanel: appearances.some((a) => a.solo),
@@ -152,4 +148,3 @@ export const groupsRouter = router({
     return true
   }),
 })
-

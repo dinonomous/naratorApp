@@ -23,9 +23,7 @@ function canEncrypt(): boolean {
 }
 
 export function sealSecret(plain: string): StoredSecret {
-  return canEncrypt()
-    ? { value: safeStorage.encryptString(plain).toString('base64'), encrypted: true }
-    : { value: plain, encrypted: false }
+  return canEncrypt() ? { value: safeStorage.encryptString(plain).toString('base64'), encrypted: true } : { value: plain, encrypted: false }
 }
 
 export function openSecret(stored: StoredSecret): string {

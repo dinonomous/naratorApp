@@ -6,8 +6,18 @@ export const MIN_BOX_SIZE = 20
 export const HANDLE_PX = 10
 
 export const PALETTE = [
-  '#f87171', '#fb923c', '#facc15', '#4ade80', '#34d399', '#22d3ee',
-  '#60a5fa', '#818cf8', '#a78bfa', '#e879f9', '#fb7185', '#94a3b8',
+  '#f87171',
+  '#fb923c',
+  '#facc15',
+  '#4ade80',
+  '#34d399',
+  '#22d3ee',
+  '#60a5fa',
+  '#818cf8',
+  '#a78bfa',
+  '#e879f9',
+  '#fb7185',
+  '#94a3b8',
 ]
 
 export function pct(value: number, total: number): string {
@@ -22,12 +32,7 @@ export function toNatDelta(deltaClientPx: number, renderedSize: number, natSize:
 }
 
 /** Converts a client point to natural-image-px coordinates relative to the image element. */
-export function clientToNat(
-  clientX: number,
-  clientY: number,
-  imgRect: DOMRect,
-  nat: NatSize,
-): { x: number; y: number } {
+export function clientToNat(clientX: number, clientY: number, imgRect: DOMRect, nat: NatSize): { x: number; y: number } {
   const x = ((clientX - imgRect.left) / imgRect.width) * nat.w
   const y = ((clientY - imgRect.top) / imgRect.height) * nat.h
   return { x: Math.max(0, Math.min(nat.w, x)), y: Math.max(0, Math.min(nat.h, y)) }
@@ -53,8 +58,7 @@ export function clamp(v: number, lo: number, hi: number): number {
 export type Point = { x: number; y: number }
 
 export type DragState =
-  | { kind: 'draft'; start: Point }
-  | { kind: 'move' | 'resize'; panelId: number; handle?: HandleId; origBox: Box; startNat: Point }
+  { kind: 'draft'; start: Point } | { kind: 'move' | 'resize'; panelId: number; handle?: HandleId; origBox: Box; startNat: Point }
 
 /** The box a move/resize drag has reached when the pointer is at `cur`, clamped to the image. */
 export function dragBox(drag: Extract<DragState, { kind: 'move' | 'resize' }>, cur: Point, nat: NatSize): Box {
@@ -66,10 +70,22 @@ export function dragBox(drag: Extract<DragState, { kind: 'move' | 'resize' }>, c
     next = { x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy }
   } else {
     next = { ...o }
-    if (drag.handle === 'tl') { next.x1 = o.x1 + dx; next.y1 = o.y1 + dy }
-    if (drag.handle === 'tr') { next.x2 = o.x2 + dx; next.y1 = o.y1 + dy }
-    if (drag.handle === 'bl') { next.x1 = o.x1 + dx; next.y2 = o.y2 + dy }
-    if (drag.handle === 'br') { next.x2 = o.x2 + dx; next.y2 = o.y2 + dy }
+    if (drag.handle === 'tl') {
+      next.x1 = o.x1 + dx
+      next.y1 = o.y1 + dy
+    }
+    if (drag.handle === 'tr') {
+      next.x2 = o.x2 + dx
+      next.y1 = o.y1 + dy
+    }
+    if (drag.handle === 'bl') {
+      next.x1 = o.x1 + dx
+      next.y2 = o.y2 + dy
+    }
+    if (drag.handle === 'br') {
+      next.x2 = o.x2 + dx
+      next.y2 = o.y2 + dy
+    }
   }
   return clampBox(next, nat)
 }

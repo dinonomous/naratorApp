@@ -25,13 +25,7 @@ import { getTrpc } from '@/lib/trpc'
  * face, and taught the naming model that a descriptor is an acceptable answer
  * — with no screen anywhere that showed they were there or let them go.
  */
-export function RegistryHealthCard({
-  seriesSlug,
-  onChanged,
-}: {
-  seriesSlug: string
-  onChanged: () => void | Promise<void>
-}) {
+export function RegistryHealthCard({ seriesSlug, onChanged }: { seriesSlug: string; onChanged: () => void | Promise<void> }) {
   const [stats, setStats] = useState<{
     total: number
     inGallery: number
@@ -138,8 +132,8 @@ export function RegistryHealthCard({
     <div className="space-y-2">
       {stats && stats.inGallery < 2 && (
         <p className="rounded-lg bg-warning/8 px-3 py-2 text-[12px] text-warning">
-          Fewer than two characters have a face vector, so identification is switched off — a match
-          needs a runner-up to measure against. Add references, then rebuild face vectors.
+          Fewer than two characters have a face vector, so identification is switched off — a match needs a runner-up to measure against.
+          Add references, then rebuild face vectors.
         </p>
       )}
 
@@ -152,8 +146,8 @@ export function RegistryHealthCard({
               <b className="font-semibold text-primary">{stats.total}</b> characters ·{' '}
               <b className="font-semibold text-primary">{stats.inGallery}</b> matchable ·{' '}
               <b className={flagged > 0 ? 'font-semibold text-warning' : 'font-semibold text-primary'}>{flagged}</b>{' '}
-              {flagged === 1 ? 'looks' : 'look'} like a description ·{' '}
-              <b className="font-semibold text-primary">{stats.unnamedFaces}</b> unnamed faces
+              {flagged === 1 ? 'looks' : 'look'} like a description · <b className="font-semibold text-primary">{stats.unnamedFaces}</b>{' '}
+              unnamed faces
             </span>
           ) : (
             <span>Registry health</span>
@@ -166,8 +160,8 @@ export function RegistryHealthCard({
 
         <div className="space-y-3 border-t px-3.5 py-3">
           <p className="text-[12px] text-muted-foreground">
-            Only characters with a usable face vector are matched against. Entries that are descriptions
-            rather than people compete for faces and teach the namer to invent more.
+            Only characters with a usable face vector are matched against. Entries that are descriptions rather than people compete for
+            faces and teach the namer to invent more.
           </p>
 
           {candidates.length > 0 && (
@@ -193,20 +187,15 @@ export function RegistryHealthCard({
                 {suspects.length} {suspects.length === 1 ? 'reference looks' : 'references look'} like someone else
               </p>
               <p className="text-[12px] text-muted-foreground">
-                Each of these is filed under one character but resembles another more closely. A wrong
-                reference drags its character&apos;s face vector toward a face that is not them, and because
-                the corpus is shared it degrades every other character too. Check the crop and drop the ones
-                that are genuinely mistagged.
+                Each of these is filed under one character but resembles another more closely. A wrong reference drags its character&apos;s
+                face vector toward a face that is not them, and because the corpus is shared it degrades every other character too. Check
+                the crop and drop the ones that are genuinely mistagged.
               </p>
               <ul className="space-y-1">
                 {suspects.map((s) => (
                   <li key={s.refId} className="flex items-center gap-2.5 rounded-lg border bg-background px-2 py-1.5">
                     {s.url ? (
-                      <img
-                        src={s.url}
-                        alt={`Reference for ${s.member}`}
-                        className="size-10 shrink-0 rounded-md object-cover"
-                      />
+                      <img src={s.url} alt={`Reference for ${s.member}`} className="size-10 shrink-0 rounded-md object-cover" />
                     ) : (
                       <div className="screentone size-10 shrink-0 rounded-md" />
                     )}
@@ -250,10 +239,9 @@ export function RegistryHealthCard({
                       {candidates.join(', ')}.
                       <br />
                       <br />
-                      Their reference images are deleted and every face labelled with them goes back to
-                      unnamed — the detections are real, so the next Cast ID run decides who they are
-                      properly. Characters you added by hand are not touched unless their name reads as a
-                      description.
+                      Their reference images are deleted and every face labelled with them goes back to unnamed — the detections are real,
+                      so the next Cast ID run decides who they are properly. Characters you added by hand are not touched unless their name
+                      reads as a description.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

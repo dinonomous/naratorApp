@@ -112,12 +112,7 @@ export function FaceGroupCard({
               a.panelId === activePanelId && 'ring-2 ring-ring ring-offset-1 ring-offset-card',
             )}
           >
-            <CropPreview
-              imageUrl={a.imageUrl}
-              box={a.box}
-              natSize={{ w: a.panelWidth, h: a.panelHeight }}
-              size={64}
-            />
+            <CropPreview imageUrl={a.imageUrl} box={a.box} natSize={{ w: a.panelWidth, h: a.panelHeight }} size={64} />
           </button>
         ))}
         {group.appearances.length > VISIBLE_FACES && (

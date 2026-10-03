@@ -15,6 +15,26 @@ pnpm -C apps/api dev
 pnpm -C apps/api seed:client     # registers narator-desktop against local D1
 ```
 
+## Layout
+
+```
+src/
+  index.ts        # Worker entry: global middleware, route mounting, JSON notFound/onError
+  config/         # env.ts (Env, AppEnv context types), secrets.ts (REQUIRED_SECRETS)
+  middlewares/    # auth (requireUser, requireAdmin), device, origin, secrets
+  routes/         # HTTP only: validate input, call a service, pick the status code
+  services/       # business logic + D1 queries, one module per domain; auth.ts is Better Auth
+  utils/          # pure helpers (version compare, key unwrap)
+  db/             # schema.ts (Drizzle tables, the models) + index.ts (createDb, Db type)
+tests/            # vitest against the real Worker, D1 and R2 (pool-workers)
+scripts/          # operator scripts (seed-client, publish-model)
+```
+
+A new endpoint is a route plus a service function. Keep `c` (the Hono context) out of
+services: they take `db`/`env` and plain values and return data or `{ error: "<code>" }`, so the
+route alone decides the HTTP status. No controller layer: Hono's own guidance, since splitting
+handlers from routes loses the path-param types.
+
 ## Schema generation
 
 There is no working `@better-auth/cli generate` for the installed
@@ -25,7 +45,7 @@ was instead hand-written against the **exact** field list for our plugin
 config, read by calling `getAuthTables()` (from `@better-auth/core/db`, a
 pure function of the `betterAuth()` options — no live DB needed) with the
 same `jwt`/`oauthProvider`/`emailOTP`/`captcha`/`admin`/`rateLimit(database)`
-plugins `src/auth.ts` uses. If plugin options change in a way that adds or
+plugins `src/services/auth.ts` uses. If plugin options change in a way that adds or
 renames a field, re-run that dump and diff it against `schema.ts` — don't
 guess.
 
@@ -40,7 +60,7 @@ guess.
   `/token` to get a JWT (not opaque) access token.
 - Refresh rotation has a 30s reuse grace (a racing retry gets the same
   response); outside that window, reuse revokes the whole refresh family.
-- The ban hook (`src/auth.ts` `databaseHooks.user.update.after`) revokes
+- The ban hook (`src/services/auth.ts` `databaseHooks.user.update.after`) revokes
   OAuth tokens — `admin.banUser` alone does not.
 - The email-OTP plugin rate-limits sign-in at 3 attempts per 60s per IP.
 - **`GET /v1/models`** (`src/routes/models.ts`), `requireUser` + `requireDevice`:
@@ -86,11 +106,16 @@ guess.
   With no device there are no model keys. The desktop maps this to the `not_invited` account state,
   and its "Check again" force-refreshes the access token, because the role rides in the token.
   An invite takes effect on the tester's next refresh, so within 15 minutes.
+- Every `/v1` error is JSON `{ error: "<snake_code>" }`, including unknown routes
+  (`404 not_found`) and crashes (`500 { error: "internal", reqId }`, where `reqId` is the
+  `cf-ray` to find the logged stack). Every 429 sets `Retry-After` in seconds.
+- `DELETE /v1/devices/:id` on an already-removed device answers `200 { ok: true }` and
+  spends no swap.
 
 ## CSRF on `/v1`
 
 Hono's `csrf()` only inspects form-submission content types, and every `/v1`
-write here is JSON, so `src/index.ts` instead requires a matching `Origin`
+write here is JSON, so `requireSameOrigin` (`src/middlewares/origin.ts`) instead requires a matching `Origin`
 header on any cookie-authenticated mutating request. Bearer requests (the
 desktop app) skip this — they carry no forgeable cookie.
 

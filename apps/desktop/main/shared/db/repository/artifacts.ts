@@ -23,11 +23,7 @@ export function recordChapterVideo(chapterId: number, assetId: string): Artifact
 }
 
 export function recordFullRecap(seriesSlug: string, assetId: string): Artifact {
-  return getDb()
-    .insert(artifacts)
-    .values({ entityType: 'series', entityId: seriesSlug, role: 'full_recap', assetId })
-    .returning()
-    .get()
+  return getDb().insert(artifacts).values({ entityType: 'series', entityId: seriesSlug, role: 'full_recap', assetId }).returning().get()
 }
 
 export function recordThumbnail(seriesSlug: string, assetId: string): Artifact {
@@ -45,11 +41,7 @@ export function recordThumbnail(seriesSlug: string, assetId: string): Artifact {
  * re-rendering a chapter video or the full recap, to find the prior asset id
  * `storage/lifecycle.ts`'s `replaceAsset()` needs to clean up.
  */
-export function getLatestArtifact(
-  entityType: Artifact['entityType'],
-  entityId: string,
-  role: Artifact['role'],
-): Artifact | undefined {
+export function getLatestArtifact(entityType: Artifact['entityType'], entityId: string, role: Artifact['role']): Artifact | undefined {
   return getDb()
     .select()
     .from(artifacts)
@@ -68,22 +60,14 @@ export function getLatestArtifact(
  * so callers clear the old row here before `replaceAsset()` deletes the
  * asset it pointed to.
  */
-export function deleteByEntityAndRole(
-  entityType: Artifact['entityType'],
-  entityId: string,
-  role: Artifact['role'],
-): void {
+export function deleteByEntityAndRole(entityType: Artifact['entityType'], entityId: string, role: Artifact['role']): void {
   getDb()
     .delete(artifacts)
     .where(and(eq(artifacts.entityType, entityType), eq(artifacts.entityId, entityId), eq(artifacts.role, role)))
     .run()
 }
 
-export function listArtifacts(
-  entityType: Artifact['entityType'],
-  entityId: string,
-  role?: Artifact['role'],
-): Artifact[] {
+export function listArtifacts(entityType: Artifact['entityType'], entityId: string, role?: Artifact['role']): Artifact[] {
   const conditions = [eq(artifacts.entityType, entityType), eq(artifacts.entityId, entityId)]
   if (role) conditions.push(eq(artifacts.role, role))
   return getDb()

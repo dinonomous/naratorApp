@@ -49,7 +49,12 @@ async function main() {
   const median = sims[Math.floor(sims.length / 2)].sim
   console.log(`[check-crops] ${sims.length} crops re-embedded with the shipped CLIP model`)
   console.log(`  cosine to the stored vector: min ${sims[0].sim.toFixed(5)}  median ${median.toFixed(5)}`)
-  console.log(`  worst: ${sims.slice(0, 3).map((s) => `${s.key} ${s.sim.toFixed(4)}`).join(' | ')}`)
+  console.log(
+    `  worst: ${sims
+      .slice(0, 3)
+      .map((s) => `${s.key} ${s.sim.toFixed(4)}`)
+      .join(' | ')}`,
+  )
   if (sims[0].sim < 0.99) {
     console.error('  FAIL: a crop does not reproduce its stored vector — the export is not what castId encoded.')
     process.exit(1)

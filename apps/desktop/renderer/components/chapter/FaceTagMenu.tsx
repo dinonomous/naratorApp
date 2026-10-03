@@ -106,7 +106,14 @@ export function FaceTagMenu({
     <>
       {/* Full-screen transparent overlay: the only reliable way to catch an
           "outside" click on a portaled, arbitrarily-positioned menu. */}
-      <div className="fixed inset-0 z-40" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
+      <div
+        className="fixed inset-0 z-40"
+        onClick={onClose}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          onClose()
+        }}
+      />
       <div
         className="fixed z-50 flex w-72 flex-col overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg"
         style={{ left, top, maxHeight: MENU_MAX_H }}
@@ -115,9 +122,7 @@ export function FaceTagMenu({
         <div className="flex items-center gap-2 border-b bg-muted/30 p-2.5">
           <CropPreview imageUrl={imageUrl} box={box} natSize={natSize} size={40} />
           <div className="min-w-0">
-            <p className="text-xs font-medium leading-tight">
-              {view === 'pick' ? 'Tag this face' : 'New character'}
-            </p>
+            <p className="text-xs font-medium leading-tight">{view === 'pick' ? 'Tag this face' : 'New character'}</p>
             <p className="truncate text-[11px] leading-tight text-muted-foreground">
               {view === 'pick' ? subtitle : 'Named from this crop'}
             </p>
@@ -178,9 +183,7 @@ export function FaceTagMenu({
               ))}
 
               {characters.length > 0 && filtered.length === 0 && (
-                <p className="px-2 py-3 text-center text-[11px] text-muted-foreground">
-                  No character named “{query}”
-                </p>
+                <p className="px-2 py-3 text-center text-[11px] text-muted-foreground">No character named “{query}”</p>
               )}
             </div>
 

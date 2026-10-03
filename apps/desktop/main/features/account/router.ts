@@ -41,18 +41,16 @@ export const accountRouter = router({
 
   devices: publicProcedure.query(() => session.listDevices()),
 
-  removeDevice: publicProcedure
-    .input(z.object({ id: z.uuid() }))
-    .mutation(async ({ input }) => {
-      const result = await session.removeDevice(input.id)
-      if (!result.ok) {
-        throw new TRPCError({
-          code: 'TOO_MANY_REQUESTS',
-          message: `Device swap limit reached — try again after ${new Date(result.retryAfter).toLocaleString()}`,
-        })
-      }
-      return result
-    }),
+  removeDevice: publicProcedure.input(z.object({ id: z.uuid() })).mutation(async ({ input }) => {
+    const result = await session.removeDevice(input.id)
+    if (!result.ok) {
+      throw new TRPCError({
+        code: 'TOO_MANY_REQUESTS',
+        message: `Device swap limit reached — try again after ${new Date(result.retryAfter).toLocaleString()}`,
+      })
+    }
+    return result
+  }),
 
   // Status snapshots only — never a token. The renderer's sign-in screen and
   // Settings → Account both subscribe to this instead of polling `status`.

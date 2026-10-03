@@ -12,10 +12,7 @@ import assert from 'node:assert/strict'
 import { clampToDisjointRanges, createNarrationGraph, type TagInput } from '../../main/features/narration/graph'
 import { joinSegments, splitIntoSegments } from '../../main/features/narration/prompts/narration'
 
-function stubLlm(opts: {
-  narrate: (prompt: string) => string
-  tag: (prompt: string) => unknown
-}) {
+function stubLlm(opts: { narrate: (prompt: string) => string; tag: (prompt: string) => unknown }) {
   const calls: string[] = []
   return {
     calls,
@@ -93,7 +90,10 @@ async function main() {
     // 2. Panel 3 got nothing from tag's attribution — skipped entirely, never
     //    reaches the result (no empty-narration row).
     assert.equal(chunks.length, 2)
-    assert.deepEqual(chunks.map((c) => c.panelId), [1, 2])
+    assert.deepEqual(
+      chunks.map((c) => c.panelId),
+      [1, 2],
+    )
 
     // 3. The final text is exactly what tag attributed (which is exactly what
     //    narrate wrote, per TAG_OUTPUT's "extract verbatim" contract) — tag
@@ -120,11 +120,8 @@ async function main() {
     // narrate for the next batch starts while that tag is still pending
     await graph.narrate({ prompt: 'next batch' })
     await tagInFlight
-    assert.ok(seenPrompt.includes('Handed in.'), "tag must use the narration passed to it")
-    assert.ok(
-      !seenPrompt.includes('prose from a LATER batch'),
-      'a concurrent narrate must not leak its output into an in-flight tag',
-    )
+    assert.ok(seenPrompt.includes('Handed in.'), 'tag must use the narration passed to it')
+    assert.ok(!seenPrompt.includes('prose from a LATER batch'), 'a concurrent narrate must not leak its output into an in-flight tag')
   }
 
   // 5. tag works with no prior narrate on this graph at all — the phases hold

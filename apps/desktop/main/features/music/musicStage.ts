@@ -66,9 +66,7 @@ export async function scoreChapter(
   const cues = planMusic(musicClips, library, options)
   const replaced = audioLayersRepo.deleteMusicByChapter(chapterId).length
   // Beds sit under the user's own sounds in the editor. (The mix ignores tracks.)
-  const bedTrack = audioLayersRepo
-    .listManualByChapter(chapterId)
-    .reduce((max, layer) => Math.max(max, layer.track + 1), 0)
+  const bedTrack = audioLayersRepo.listManualByChapter(chapterId).reduce((max, layer) => Math.max(max, layer.track + 1), 0)
 
   const placed = cues.map((cue) =>
     audioLayersRepo.insertAudioLayer({

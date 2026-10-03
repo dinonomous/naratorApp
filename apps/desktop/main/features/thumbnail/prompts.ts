@@ -67,10 +67,7 @@ export function panelRef(chapterNumber: number, panelIndex: number): string {
  * prefix. With several chapters in play a bare index is genuinely ambiguous
  * and must stay a parse failure, not a guess at chapter one.
  */
-export function parsePanelRef(
-  ref: string,
-  defaultChapter: number | null = null,
-): { chapterNumber: number; panelIndex: number } | null {
+export function parsePanelRef(ref: string, defaultChapter: number | null = null): { chapterNumber: number; panelIndex: number } | null {
   const pair = /^\s*(\d+)\s*:\s*(\d+)\s*$/.exec(ref)
   if (pair) return { chapterNumber: Number(pair[1]), panelIndex: Number(pair[2]) }
 
@@ -391,12 +388,7 @@ const SAFETY_LIMITS = `Hard limits, regardless of what the chapters contain:
  * which is why the crops are described in words here and are deliberately NOT
  * sent to the image model as `input_references` (see thumbnail.ts).
  */
-export function buildImagePromptInstructions(
-  hook: string,
-  beats: string[],
-  titleText: string,
-  userPrompt = '',
-): string {
+export function buildImagePromptInstructions(hook: string, beats: string[], titleText: string, userPrompt = ''): string {
   // Before SAFETY_LIMITS on purpose: the last word the writer reads is the
   // hard limits, so a direction can shape the picture but never lift them.
   const direction = userDirectionBlock(

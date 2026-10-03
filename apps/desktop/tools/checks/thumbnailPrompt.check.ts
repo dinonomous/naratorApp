@@ -73,11 +73,7 @@ assert.ok(digest.includes('7:0'), 'digest dropped the first panel')
 assert.ok(digest.includes('7:59'), 'digest dropped the last panel — it is sampling a prefix, not a spread')
 assert.ok(digest.includes('--- Chapter 7 ---'))
 assert.ok(digest.includes('Jin Woo'), 'cast names should be title-cased for the model')
-assert.equal(
-  digest.split('\n').filter((l) => l.startsWith('7:')).length,
-  10,
-  'panelsPerChapter not respected',
-)
+assert.equal(digest.split('\n').filter((l) => l.startsWith('7:')).length, 10, 'panelsPerChapter not respected')
 
 // Multi-chapter ranges: every chapter contributes, in ascending order, and each
 // is separately capped — a 6-chapter range must not be swallowed by chapter 1.
@@ -93,8 +89,7 @@ assert.deepEqual(
   ['--- Chapter 7 ---', '--- Chapter 8 ---', '--- Chapter 9 ---'],
   'chapters out of order in the digest',
 )
-for (const ch of [7, 8, 9])
-  assert.equal(multi.split('\n').filter((l) => l.startsWith(`${ch}:`)).length, 5)
+for (const ch of [7, 8, 9]) assert.equal(multi.split('\n').filter((l) => l.startsWith(`${ch}:`)).length, 5)
 
 // A panel with neither narration nor vision is noise, not a blank line.
 const sparse = buildDigest({
@@ -116,8 +111,7 @@ assert.ok(withTitle.includes('BOLD'), 'bold direction lost')
 assert.ok(withTitle.includes('Davina learns she caused a death.'), 'hook lost')
 // Every beat must survive, numbered — a dropped beat is a thumbnail that sells
 // a mood instead of the story, which is the failure this whole field exists for.
-for (const [i, b] of beats.entries())
-  assert.ok(withTitle.includes(`${i + 1}. ${b}`), `beat ${i + 1} missing from the image prompt`)
+for (const [i, b] of beats.entries()) assert.ok(withTitle.includes(`${i + 1}. ${b}`), `beat ${i + 1} missing from the image prompt`)
 
 // The ground rules are the contract with the image model. Each of these traces
 // to an observed failure: a square canvas beside a black void, a single figure
@@ -160,10 +154,7 @@ assert.ok(
   withTitle.includes("CHARACTERS' IDENTITY ONLY"),
   'reference identity-only scoping lost — this is the copyright guard, not a preference',
 )
-assert.ok(
-  /must\s+NOT be copied/.test(withTitle),
-  'style-copy prohibition lost',
-)
+assert.ok(/must\s+NOT be copied/.test(withTitle), 'style-copy prohibition lost')
 
 // A model told to leave room for text paints a literal black void (observed on
 // flux.2-pro). The instruction must forbid that, not merely request space.
@@ -258,10 +249,7 @@ assert.ok(buildShortlistPrompt([{ chapterNumber: 40, text: 'x' }], 3, wish).incl
 // the hard limits: it sits BEFORE them, and says they win.
 const imageWithWish = buildImagePromptInstructions('h', beats, 'T', wish)
 assert.ok(imageWithWish.includes(wish), 'direction missing from the image prompt')
-assert.ok(
-  imageWithWish.indexOf(wish) < imageWithWish.indexOf('Hard limits, regardless'),
-  'direction must come BEFORE the safety limits',
-)
+assert.ok(imageWithWish.indexOf(wish) < imageWithWish.indexOf('Hard limits, regardless'), 'direction must come BEFORE the safety limits')
 assert.ok(imageWithWish.includes('hard limits below win over it'))
 
 // --- the direction reaches the IMAGE model, not only the text prompts --------
@@ -301,7 +289,6 @@ assert.ok(
   'an over-long instruction must be truncated, not passed whole',
 )
 // An empty instruction is a bug upstream, not a blank edit of the image.
-for (const blank of ['', '   ', '\n'])
-  assert.throws(() => buildImageEditPrompt(blank), /what to change/, 'empty instruction must throw')
+for (const blank of ['', '   ', '\n']) assert.throws(() => buildImageEditPrompt(blank), /what to change/, 'empty instruction must throw')
 
 console.log('thumbnailPrompt.check.ts OK')

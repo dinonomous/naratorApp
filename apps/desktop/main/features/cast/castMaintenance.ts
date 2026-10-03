@@ -45,11 +45,7 @@ export interface MergeResult {
  * centroid wants (see cast_members.centroid). The asset files are therefore
  * kept; only the losing row goes.
  */
-export async function mergeCastMembers(
-  seriesSlug: string,
-  winnerId: number,
-  loserId: number,
-): Promise<MergeResult> {
+export async function mergeCastMembers(seriesSlug: string, winnerId: number, loserId: number): Promise<MergeResult> {
   if (winnerId === loserId) throw new Error('Cannot merge a cast member into itself')
   const winner = castRepo.getCastMember(winnerId)
   const loser = castRepo.getCastMember(loserId)
@@ -82,8 +78,7 @@ export async function mergeCastMembers(
   )
 
   log.info(
-    `[Cast Maintenance] merged "${loser.name}" into "${winner.name}": ` +
-      `${refs.length} refs moved, ${facesRelabelled} faces relabelled`,
+    `[Cast Maintenance] merged "${loser.name}" into "${winner.name}": ` + `${refs.length} refs moved, ${facesRelabelled} faces relabelled`,
   )
   return { winner: winner.name, loser: loser.name, facesRelabelled, refsMoved: refs.length }
 }
@@ -105,10 +100,7 @@ export interface PurgeResult {
  * `dryRun` lists what would go without touching anything, because this is
  * destructive and the descriptor test is a heuristic.
  */
-export async function purgeDescriptorMembers(
-  seriesSlug: string,
-  dryRun = false,
-): Promise<PurgeResult> {
+export async function purgeDescriptorMembers(seriesSlug: string, dryRun = false): Promise<PurgeResult> {
   const doomed = castRepo.listCastMembersBySeries(seriesSlug).filter((m) => isDescriptor(m.name))
   const result: PurgeResult = { removed: doomed.map((m) => m.name), facesCleared: 0 }
   if (dryRun || doomed.length === 0) return result
@@ -116,7 +108,10 @@ export async function purgeDescriptorMembers(
   for (const member of doomed) {
     const refs = castRepo.listRefs(member.id)
     castRepo.deleteRefsByCastMember(member.id)
-    for (const ref of refs) await deleteAsset(ref.assetId).catch((err) => log.warn(`[cast] could not delete reference asset ${ref.assetId}: ${(err as Error).message}`))
+    for (const ref of refs)
+      await deleteAsset(ref.assetId).catch((err) =>
+        log.warn(`[cast] could not delete reference asset ${ref.assetId}: ${(err as Error).message}`),
+      )
     result.facesCleared += panelFacesRepo.renameAcrossSeries(seriesSlug, member.name, null)
     castRepo.deleteCastMember(member.id)
   }

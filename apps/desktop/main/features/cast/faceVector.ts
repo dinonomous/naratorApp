@@ -79,10 +79,7 @@ export function centroidOf(refs: Float32Array[], mean: Float32Array): Float32Arr
  * different scale for every member and one global gap could not fit any of
  * them. See `cast_members.centroidScale`.
  */
-export function centroidWithScale(
-  refs: Float32Array[],
-  mean: Float32Array,
-): { centroid: Float32Array; scale: number } {
+export function centroidWithScale(refs: Float32Array[], mean: Float32Array): { centroid: Float32Array; scale: number } {
   const summed = meanVector(refs.map((r) => centreVector(r, mean)))
   let norm = 0
   for (const x of summed) norm += x * x
@@ -182,12 +179,7 @@ export function triageFace(score: number, gap: number, minGap: number): FaceTria
  * rank-1 from 70.8% to 83.3%: it changes who wins, not just whether the winner
  * is accepted.
  */
-export function matchAgainstGallery(
-  embedding: Float32Array,
-  entries: GalleryEntry[],
-  mean: Float32Array,
-  minGap: number,
-): Match {
+export function matchAgainstGallery(embedding: Float32Array, entries: GalleryEntry[], mean: Float32Array, minGap: number): Match {
   if (entries.length < 2) throw new Error('gallery needs at least 2 entries to form a gap')
 
   return matchCentred(centreVector(embedding, mean), entries, minGap)
@@ -204,9 +196,7 @@ export function matchAgainstGallery(
 export function matchCentred(q: Float32Array, entries: GalleryEntry[], minGap: number): Match {
   if (entries.length < 2) throw new Error('gallery needs at least 2 entries to form a gap')
 
-  const ranked = entries
-    .map((e) => ({ name: e.name, score: cosineSim(q, e.centroid) / (e.scale || 1) }))
-    .sort((a, b) => b.score - a.score)
+  const ranked = entries.map((e) => ({ name: e.name, score: cosineSim(q, e.centroid) / (e.scale || 1) })).sort((a, b) => b.score - a.score)
 
   const gap = ranked[0].score - ranked[1].score
   return {
@@ -405,12 +395,7 @@ export interface DecideOptions {
  * Lives here, pure, so the face bench (tools/evals/face-bench) runs this exact
  * function against other encoders instead of a copy that could drift.
  */
-export function decideName(
-  q: Float32Array,
-  entries: GalleryEntry[],
-  pool: PoolFace[],
-  opts: DecideOptions,
-): Match {
+export function decideName(q: Float32Array, entries: GalleryEntry[], pool: PoolFace[], opts: DecideOptions): Match {
   const m = matchCentred(q, entries, opts.minGap)
   const vote = knnVote(q, pool, opts.k, opts.minShare)
   const name = vote?.name ?? m.name
@@ -514,8 +499,7 @@ export function pickReferenceFaces<T>(
   if (limit <= 0 || items.length === 0) return []
 
   const centred = new Map<T, Float32Array>(items.map((i) => [i, centreVector(vector(i), mean)]))
-  const totalSim = (item: T) =>
-    items.reduce((sum, other) => sum + cosineSim(centred.get(item)!, centred.get(other)!), 0)
+  const totalSim = (item: T) => items.reduce((sum, other) => sum + cosineSim(centred.get(item)!, centred.get(other)!), 0)
 
   let best = items[0]
   let bestScore = -Infinity

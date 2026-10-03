@@ -123,42 +123,39 @@ export const panelsRouter = router({
     if (!panel) return true
     await clearPanelResults(panelId)
     panelsRepo.deletePanel(panelId)
-    panelsRepo.shiftPanelIndexesDown(panel.chapterId, panel.panelIndex)
-    const chapter = chaptersRepo.getChapter(panel.chapterId)
-    if (chapter) chaptersRepo.updateChapter(chapter.id, { panelCount: Math.max(0, chapter.panelCount - 1) })
+    // The count comes from the rows, not `panelCount - 1`, so a count an earlier failure left stale is corrected too.
+    chaptersRepo.updateChapter(panel.chapterId, { panelCount: panelsRepo.renumberPanels(panel.chapterId) })
     return true
   }),
 
   // Draws a new panel bbox on the raw image and inserts it at its correct
   // reading-order position (by vertical position on the page), shifting
   // every panel below it down.
-  add: publicProcedure
-    .input(z.object({ chapterId: z.number(), bbox: bboxSchema }))
-    .mutation(({ input }) => {
-      const chapter = chaptersRepo.getChapter(input.chapterId)
-      if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${input.chapterId}` })
-      if (!chapter.rawImageAssetId) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
-      }
+  add: publicProcedure.input(z.object({ chapterId: z.number(), bbox: bboxSchema })).mutation(({ input }) => {
+    const chapter = chaptersRepo.getChapter(input.chapterId)
+    if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${input.chapterId}` })
+    if (!chapter.rawImageAssetId) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
+    }
 
-      const newIndex = panelsRepo.countPanelsAbove(input.chapterId, input.bbox.y1) + 1
-      panelsRepo.shiftPanelIndexesUp(input.chapterId, newIndex)
+    const newIndex = panelsRepo.countPanelsAbove(input.chapterId, input.bbox.y1) + 1
+    panelsRepo.shiftPanelIndexesUp(input.chapterId, newIndex)
 
-      const scene = scenesRepo.getOrCreateDefaultScene(input.chapterId)
-      const panel = panelsRepo.insertPanel({
-        chapterId: input.chapterId,
-        sceneId: scene.id,
-        panelIndex: newIndex,
-        bboxX1: Math.round(input.bbox.x1),
-        bboxY1: Math.round(input.bbox.y1),
-        bboxX2: Math.round(input.bbox.x2),
-        bboxY2: Math.round(input.bbox.y2),
-        width: Math.round(input.bbox.x2 - input.bbox.x1),
-        height: Math.round(input.bbox.y2 - input.bbox.y1),
-      })
-      chaptersRepo.updateChapter(input.chapterId, { panelCount: chapter.panelCount + 1 })
-      return { panelIndex: panel.panelIndex, panelId: panel.id }
-    }),
+    const scene = scenesRepo.getOrCreateDefaultScene(input.chapterId)
+    const panel = panelsRepo.insertPanel({
+      chapterId: input.chapterId,
+      sceneId: scene.id,
+      panelIndex: newIndex,
+      bboxX1: Math.round(input.bbox.x1),
+      bboxY1: Math.round(input.bbox.y1),
+      bboxX2: Math.round(input.bbox.x2),
+      bboxY2: Math.round(input.bbox.y2),
+      width: Math.round(input.bbox.x2 - input.bbox.x1),
+      height: Math.round(input.bbox.y2 - input.bbox.y1),
+    })
+    chaptersRepo.updateChapter(input.chapterId, { panelCount: chapter.panelCount + 1 })
+    return { panelIndex: panel.panelIndex, panelId: panel.id }
+  }),
 
   // Moves/resizes an existing panel's bbox. Nothing to re-crop: the bbox *is*
   // the panel, so every consumer (gallery, vision, video) sees the new framing

@@ -195,7 +195,7 @@ async function withCropSlot<T>(fn: () => Promise<T>): Promise<T> {
  * live crop is far too expensive to repeat per page view: it re-decodes a
  * ~100k-pixel-tall PNG every request, and the browser asks for dozens at once.
  *
- * Keyed by panel id AND bbox (AND trimBbox, when `framed` is requested), so a
+ * Keyed by panel id AND bbox (AND the effective trim, when `framed` is requested), so a
  * corrected box is a different file and no invalidation step is needed (the
  * stale one is simply never asked for again; the cache dir is regenerable and
  * swept by nothing, same as `thumbs/`).
@@ -222,10 +222,7 @@ export async function panelCropCachedFile(panel: Panel, opts: { framed?: boolean
 
     await fsp.mkdir(path.dirname(cachePath), { recursive: true })
     const tmpPath = `${cachePath}.${process.pid}.part`
-    await sharp(imagePath, { limitInputPixels: false })
-      .extract(window)
-      .jpeg({ quality: GALLERY_JPEG_QUALITY })
-      .toFile(tmpPath)
+    await sharp(imagePath, { limitInputPixels: false }).extract(window).jpeg({ quality: GALLERY_JPEG_QUALITY }).toFile(tmpPath)
     await fsp.rename(tmpPath, cachePath)
     return cachePath
   })

@@ -9,7 +9,7 @@ Index and quick start for `apps/web`, the Next 16 site at https://narrator.dines
 | `apps/web/package.json` | Scripts (`dev`, `build`, `typecheck`, `lint`, `test:e2e`) and deps (Next 16, React 19, Better Auth, Turnstile, Tailwind 4) |
 | `apps/web/.env.example` | The two `NEXT_PUBLIC_*` values the app needs |
 | `apps/web/app/` | All routes (Next app router) |
-| `apps/web/lib/auth-client.ts` | The one Better Auth client |
+| `apps/web/services/auth-client.ts` | The one Better Auth client |
 | `apps/web/AGENTS.md` | Warning that this Next version differs from training data; read `node_modules/next/dist/docs/` before changing framework-level code |
 | `apps/api/README.md` | "Facts the other apps depend on": the API contract this app codes against |
 
@@ -25,7 +25,7 @@ Index and quick start for `apps/web`, the Next 16 site at https://narrator.dines
 | [routes.md](routes.md) | Every route: purpose, audience, data, API calls, states |
 | [auth-flows.md](auth-flows.md) | Email code + Turnstile, Google, desktop OAuth resume, sign-out everywhere, account deletion (sequence diagrams) |
 | [beta-and-admin.md](beta-and-admin.md) | The 10-question beta form, its submit contract, statuses, `/admin/beta` |
-| [homepage.md](homepage.md) | `app/page.tsx`, `app/_home/*`, `public/home/` assets |
+| [homepage.md](homepage.md) | `app/page.tsx`, `components/home/*`, `public/home/` assets |
 | [styling.md](styling.md) | Tokens in `globals.css`, fonts, CSS modules, shadcn `components/ui`, relation to the desktop design language |
 | [testing.md](testing.md) | Playwright: how it boots API + web, OTP from the wrangler log, rate-limit wait, per-test coverage, CI |
 | [deployment.md](deployment.md) | Vercel project (Terraform), Ignored Build Step, env vars, forcing a build |

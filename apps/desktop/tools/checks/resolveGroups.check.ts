@@ -12,7 +12,13 @@ import { isDescriptor } from '../../main/features/cast/prompts'
 
 const facesByPanel = new Map([
   [1, [{ id: 10, name: null }]],
-  [2, [{ id: 11, name: null }, { id: 20, name: 'Martha' }]],
+  [
+    2,
+    [
+      { id: 11, name: null },
+      { id: 20, name: 'Martha' },
+    ],
+  ],
   [3, [{ id: 21, name: 'Martha' }]],
   [9, [{ id: 90, name: null }]],
 ])
@@ -23,17 +29,26 @@ const state = buildResolutionState({
     { id: 2, faceIds: [20, 21], panelIndexes: [2, 3] },
   ],
   facesByPanel,
-  narrationByPanel: new Map([[1, '  She slams the door.  '], [2, 'Martha turns.']]),
+  narrationByPanel: new Map([
+    [1, '  She slams the door.  '],
+    [2, 'Martha turns.'],
+  ]),
   visionByPanel: new Map([[2, { scene: 'A hallway', dialogue: '"Where is she?"' }]]),
 })
 
 // Only panels holding a group. Panel 9 has a face but no group, so it is noise.
-assert.deepEqual(state.panels.map((p) => p.index), [1, 2, 3])
+assert.deepEqual(
+  state.panels.map((p) => p.index),
+  [1, 2, 3],
+)
 
 // Solo panels are where the prose is unambiguous: one face in the panel.
 assert.deepEqual(state.groups[0].soloPanels, [1], 'panel 2 holds two faces')
 assert.deepEqual(state.groups[1].soloPanels, [3])
-assert.deepEqual(state.groups.map((g) => g.faceCount), [2, 2])
+assert.deepEqual(
+  state.groups.map((g) => g.faceCount),
+  [2, 2],
+)
 
 // A group never sees its OWN faces' names as co-present. Group 2 owns face 20,
 // so panel 2 must not offer "Martha" back to it — that is handing over the
@@ -65,7 +80,10 @@ assert.equal(panel2.dialogue, '"Where is she?"')
 // confident "no", which is why resolveChapterGroups warns when the count is short.
 {
   const d = reconcileDecisions(state, { decisions: [{ groupId: 2, action: 'name', name: 'Martha', evidence: 'p3' }] })
-  assert.deepEqual(d.map((x) => x.groupId), [1, 2])
+  assert.deepEqual(
+    d.map((x) => x.groupId),
+    [1, 2],
+  )
   assert.equal(d[0].action, 'ignore', 'a group the model skipped defaults to ignore')
   assert.equal(d[1].action, 'name')
   assert.equal(d[1].name, 'Martha')

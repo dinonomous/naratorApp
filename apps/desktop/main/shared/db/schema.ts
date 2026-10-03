@@ -39,7 +39,9 @@ export const assets = sqliteTable('assets', {
    * all. Without this split there is no asset library: an imported music bed
    * would be swept on the next startup for the crime of not being placed yet.
    */
-  origin: text('origin', { enum: ['import', 'generated'] }).notNull().default('generated'),
+  origin: text('origin', { enum: ['import', 'generated'] })
+    .notNull()
+    .default('generated'),
   mime: text('mime').notNull(),
   size: integer('size').notNull(),
   relPath: text('rel_path').notNull(),
@@ -717,7 +719,20 @@ export const jobs = sqliteTable(
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
     type: text('type', {
-      enum: ['scrape', 'chunk', 'castId', 'vision', 'narration', 'castEnroll', 'castResolve', 'tts', 'music', 'video', 'thumbnail', 'panel_narration_refresh'],
+      enum: [
+        'scrape',
+        'chunk',
+        'castId',
+        'vision',
+        'narration',
+        'castEnroll',
+        'castResolve',
+        'tts',
+        'music',
+        'video',
+        'thumbnail',
+        'panel_narration_refresh',
+      ],
     }).notNull(),
     entityType: text('entity_type', { enum: ['chapter', 'series', 'panel'] }).notNull(),
     entityId: text('entity_id').notNull(),
@@ -828,10 +843,7 @@ export const musicTracks = sqliteTable(
     emotion: text('emotion').notNull(),
     ...timestamps,
   },
-  (t) => [
-    uniqueIndex('music_tracks_asset_emotion_idx').on(t.assetId, t.emotion),
-    index('music_tracks_emotion_idx').on(t.emotion),
-  ],
+  (t) => [uniqueIndex('music_tracks_asset_emotion_idx').on(t.assetId, t.emotion), index('music_tracks_emotion_idx').on(t.emotion)],
 )
 
 export type MusicTrack = typeof musicTracks.$inferSelect
@@ -924,10 +936,7 @@ export const llmCalls = sqliteTable(
     error: text('error'),
     ...timestamps,
   },
-  (t) => [
-    index('llm_calls_created_at_idx').on(t.createdAt),
-    index('llm_calls_chapter_idx').on(t.seriesSlug, t.chapterNumber),
-  ],
+  (t) => [index('llm_calls_created_at_idx').on(t.createdAt), index('llm_calls_chapter_idx').on(t.seriesSlug, t.chapterNumber)],
 )
 
 export type LlmCall = typeof llmCalls.$inferSelect

@@ -25,10 +25,7 @@ test("home renders the h1 and every section heading", async ({ page }) => {
 
 test("nav 'Join the beta' links to /beta", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("banner").getByRole("link", { name: "Join the beta" })).toHaveAttribute(
-    "href",
-    "/beta",
-  );
+  await expect(page.getByRole("banner").getByRole("link", { name: "Join the beta" })).toHaveAttribute("href", "/beta");
 });
 
 test("all five narrators are shown, each with a sample line", async ({ page }) => {
@@ -55,7 +52,7 @@ test("hero plays the real chapter clip with captions and a sound toggle", async 
   await page.goto("/");
   const hero = page.locator("#top");
   await expect(hero.locator("video")).toHaveAttribute("src", "/home/hero.mp4");
-  await expect(hero).toContainText("The Cliffs of Manjangae.");
+  await expect(hero).toContainText("Someone slips into Mikey's room in the dead of night,");
   const sound = hero.getByRole("button", { name: "Hear it" });
   await sound.click();
   await expect(hero.getByRole("button", { name: "Sound on" })).toHaveAttribute("aria-pressed", "true");
@@ -85,9 +82,7 @@ test("no horizontal scroll at phone width, and no console errors", async ({ page
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-  );
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
   expect(overflow).toBe(true);
   expect(errors).toEqual([]);
 });

@@ -6,10 +6,11 @@ This document is the threat-model summary for the API: how tokens, cookies, CSRF
 
 | Path | Role |
 |---|---|
-| `apps/api/src/index.ts` | Secure headers, CORS, the `/v1` Origin check |
-| `apps/api/src/middleware.ts` | JWT verification, JWKS throttle, rate limit, country-jump flag |
-| `apps/api/src/auth.ts` | Captcha, OTP limits, ban hook, token lifetimes |
-| `apps/api/src/routes/devices.ts`, `models.ts` | Device caps, model rate limits and download flags |
+| `apps/api/src/index.ts` | Secure headers, CORS, mounts the `/v1` Origin check (`middlewares/origin.ts`) and body limit |
+| `apps/api/src/middlewares/auth.ts` | JWT verification, JWKS throttle, rate limit |
+| `apps/api/src/services/devices.ts` | Country-jump flag, device caps, swap cap |
+| `apps/api/src/services/auth.ts` | Captcha, OTP limits, ban hook, token lifetimes |
+| `apps/api/src/services/models.ts` | Model rate limits and download flags |
 | `apps/api/src/db/schema.ts` | `audit_log` |
 | `../LICENSING.md` (section 2) | The product threat model (why keys and devices matter) |
 | `../INFRA.md` | Where secrets live and how they are rotated |
@@ -52,7 +53,7 @@ This document is the threat-model summary for the API: how tokens, cookies, CSRF
 
 | Scope | Limit | Where |
 |---|---|---|
-| Every `requireUser` route | 120 requests / 60 s per user (Workers Rate Limiting binding) | `middleware.ts` |
+| Every `requireUser` route | 120 requests / 60 s per user (Workers Rate Limiting binding) | `middlewares/auth.ts` |
 | `/api/auth/*` | Better Auth limiter (per IP and path), OTP rule | `auth.ts` |
 | Manifest fetch | 30 / hour / device, audited | `models.ts` |
 | Model download | flag (not block) above 10 per model per device per 24 h | `models.ts` |
@@ -73,15 +74,15 @@ Every `audit_log.kind` written anywhere in `apps/api/src`:
 
 | Kind | Written by | When | `device_id` | `meta` |
 |---|---|---|---|---|
-| `device_added` | `routes/devices.ts` | New device registered | the device | none |
-| `device_limit_hit` | `routes/devices.ts` | Third device refused | null | none |
-| `device_removed` | `routes/devices.ts` | Device revoked (also the swap-cap counter) | the device | none |
-| `country_jump` | `middleware.ts` (`requireDevice`) | Another unrevoked device of the user was seen in a different country within 1 h | this device | none (`ip` and `country` columns set) |
+| `device_added` | `services/devices.ts` | New device registered | the device | none |
+| `device_limit_hit` | `services/devices.ts` | Third device refused | null | none |
+| `device_removed` | `services/devices.ts` | Device revoked (also the swap-cap counter) | the device | none |
+| `country_jump` | `services/devices.ts` (`checkDevice`) | Another unrevoked device of the user was seen in a different country within 1 h | this device | none (`ip` and `country` columns set) |
 | `logout` | `routes/me.ts` | `sign-out-everywhere` | null | `{everywhere: true}` |
-| `models_fetched` | `routes/models.ts` | Every served manifest call (also the rate counter) | the device | none |
-| `models_rate_limited` | `routes/models.ts` | Manifest call refused at 30 per hour | the device | none |
-| `model_download` | `routes/models.ts` | Every blob response (including each Range request) | the device | `{name, version, rangeStart}` |
-| `model_download_flag` | `routes/models.ts` | More than 10 downloads of one model by one device in 24 h | the device | `{name, count}` |
+| `models_fetched` | `services/models.ts` | Every served manifest call (also the rate counter) | the device | none |
+| `models_rate_limited` | `services/models.ts` | Manifest call refused at 30 per hour | the device | none |
+| `model_download` | `services/models.ts` | Every blob response (including each Range request) | the device | `{name, version, rangeStart}` |
+| `model_download_flag` | `services/models.ts` | More than 10 downloads of one model by one device in 24 h | the device | `{name, count}` |
 
 `docs/LICENSING.md` lists a `login` kind; no code writes it. Ban, invite, account deletion and beta submissions write **no** audit rows. Note that audit rows cascade away with the user.
 

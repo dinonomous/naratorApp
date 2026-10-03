@@ -58,11 +58,7 @@ function ModelRow({
   const info = models.find((m) => m.id === draft.model.trim())
   const problems = info ? unmetNeeds(slot, info) : []
   const unlisted = Boolean(draft.model.trim()) && !info && models.length > 0
-  const dirty =
-    !saved ||
-    saved.provider !== draft.provider ||
-    saved.model !== draft.model.trim() ||
-    saved.thinking !== draft.thinking
+  const dirty = !saved || saved.provider !== draft.provider || saved.model !== draft.model.trim() || saved.thinking !== draft.thinking
 
   const save = async () => {
     setBusy(true)
@@ -146,9 +142,7 @@ function ModelRow({
         </Button>
       </form>
 
-      {needsKeyToList && (
-        <p className="text-xs text-muted-foreground">Add a Gemini key above to list its models.</p>
-      )}
+      {needsKeyToList && <p className="text-xs text-muted-foreground">Add a Gemini key above to list its models.</p>}
       {!needsKeyToList && !catalog.loading && catalog.error !== null && (
         <p className="text-xs text-destructive">
           Couldn&apos;t load {PROVIDER_LABELS[draft.provider]} models:{' '}
@@ -161,9 +155,7 @@ function ModelRow({
         </p>
       )}
       {unlisted && (
-        <p className="text-xs text-muted-foreground">
-          Not in {PROVIDER_LABELS[draft.provider]}&apos;s list — it will be sent as typed.
-        </p>
+        <p className="text-xs text-muted-foreground">Not in {PROVIDER_LABELS[draft.provider]}&apos;s list — it will be sent as typed.</p>
       )}
     </div>
   )
@@ -171,9 +163,10 @@ function ModelRow({
 
 /** One row per pipeline role. A stage whose row is unset fails at its start, naming this page. */
 export function ModelsCard({ settings, onChange }: { settings: Settings; onChange: () => void }) {
-  const keySet = Object.fromEntries(
-    Object.entries(settings.keys).map(([p, status]) => [p, status.set && !status.unreadable]),
-  ) as Record<Provider, boolean>
+  const keySet = Object.fromEntries(Object.entries(settings.keys).map(([p, status]) => [p, status.set && !status.unreadable])) as Record<
+    Provider,
+    boolean
+  >
   return (
     <Card>
       <CardContent className="divide-y">

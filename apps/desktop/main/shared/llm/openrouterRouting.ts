@@ -36,8 +36,7 @@ async function fetchProviders(model: string): Promise<string[] | null> {
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
 
   const endpoints =
-    ((await response.json()) as { data?: { endpoints?: Array<{ tag?: string; supported_parameters?: string[] }> } })
-      .data?.endpoints ?? []
+    ((await response.json()) as { data?: { endpoints?: Array<{ tag?: string; supported_parameters?: string[] }> } }).data?.endpoints ?? []
 
   // `tag` is "<provider-slug>/<quantization>" (e.g. "coreweave/fp4"); the slug
   // before the slash is what `provider.only` expects.
@@ -59,8 +58,7 @@ async function fetchProviders(model: string): Promise<string[] | null> {
   if (providers.length === 0) return null
 
   log.info(
-    `[llm-routing] ${model}: ${providers.length}/${endpoints.length} host(s) enforce ` +
-      `structured_outputs (${providers.join(', ')})`,
+    `[llm-routing] ${model}: ${providers.length}/${endpoints.length} host(s) enforce ` + `structured_outputs (${providers.join(', ')})`,
   )
   return providers
 }

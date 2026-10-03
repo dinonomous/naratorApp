@@ -15,7 +15,11 @@ const TITLE_ABBREVIATIONS: Record<string, string> = {
 }
 
 const TITLE_ABBREV_RE = new RegExp(
-  '\\b(' + Object.keys(TITLE_ABBREVIATIONS).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')',
+  '\\b(' +
+    Object.keys(TITLE_ABBREVIATIONS)
+      .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|') +
+    ')',
   'g',
 )
 

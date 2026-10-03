@@ -47,7 +47,7 @@ export function decodeWavPCM16(buf: Buffer): { samples: Float32Array; sampleRate
   }
 
   let sampleRate = 0
-  for (let offset = 12; offset + 8 <= buf.length; ) {
+  for (let offset = 12; offset + 8 <= buf.length;) {
     const id = buf.toString('ascii', offset, offset + 4)
     const size = buf.readUInt32LE(offset + 4)
     const body = offset + 8

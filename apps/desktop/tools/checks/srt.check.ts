@@ -27,10 +27,37 @@ const long =
   'and for the first time since she had arrived at the manor she understood exactly what Gabriel had been hiding.'
 
 const { clips } = planClips([
-  { panelId: 1, panelIndex: 0, narration: 'She runs.', emotion: 'tension', audioDurationSeconds: 2, appliedPause: 0.5, hasBbox: true, effect: '' },
+  {
+    panelId: 1,
+    panelIndex: 0,
+    narration: 'She runs.',
+    emotion: 'tension',
+    audioDurationSeconds: 2,
+    appliedPause: 0.5,
+    hasBbox: true,
+    effect: '',
+  },
   { panelId: 2, panelIndex: 1, narration: '', emotion: null, audioDurationSeconds: null, appliedPause: null, hasBbox: true, effect: '' },
-  { panelId: 3, panelIndex: 2, narration: 'He [waits](+2) *alone*.', emotion: 'sadness', audioDurationSeconds: 3, appliedPause: 1, hasBbox: true, effect: '' },
-  { panelId: 4, panelIndex: 3, narration: long, emotion: 'tension', audioDurationSeconds: 11.2, appliedPause: 0.3, hasBbox: true, effect: '' },
+  {
+    panelId: 3,
+    panelIndex: 2,
+    narration: 'He [waits](+2) *alone*.',
+    emotion: 'sadness',
+    audioDurationSeconds: 3,
+    appliedPause: 1,
+    hasBbox: true,
+    effect: '',
+  },
+  {
+    panelId: 4,
+    panelIndex: 3,
+    narration: long,
+    emotion: 'tension',
+    audioDurationSeconds: 11.2,
+    appliedPause: 0.3,
+    hasBbox: true,
+    effect: '',
+  },
 ])
 const text = new Map([
   [1, 'She runs.'],
@@ -56,12 +83,12 @@ for (let i = 0; i < cues.length; i++) {
 // --- offsets and the file itself ----------------------------------------------
 
 assert.deepEqual(offsetCues([{ start: 1, end: 2, text: 'x' }], 60), [{ start: 61, end: 62, text: 'x' }])
+assert.equal(toSrt(cues.slice(0, 2)), '1\n00:00:00,500 --> 00:00:02,500\nShe runs.\n\n2\n00:00:03,500 --> 00:00:06,500\nHe waits alone.\n')
 assert.equal(
-  toSrt(cues.slice(0, 2)),
-  '1\n00:00:00,500 --> 00:00:02,500\nShe runs.\n\n2\n00:00:03,500 --> 00:00:06,500\nHe waits alone.\n',
-)
-assert.equal(
-  toSrt([{ start: 1, end: 1, text: 'zero length' }, { start: 2, end: 3, text: 'kept' }]),
+  toSrt([
+    { start: 1, end: 1, text: 'zero length' },
+    { start: 2, end: 3, text: 'kept' },
+  ]),
   '1\n00:00:02,000 --> 00:00:03,000\nkept\n',
   'a zero-length cue must be dropped and the rest renumbered',
 )

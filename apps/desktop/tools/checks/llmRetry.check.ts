@@ -99,10 +99,7 @@ async function retryChecks() {
 const schema = z.object({ items: z.array(z.string()) })
 const accept = (v: { items: string[] }) => v.items.length > 0
 
-function stubContext(opts: {
-  structured?: (n: number) => { raw: AIMessage; parsed: unknown }
-  plain?: (prompt: string) => string
-}) {
+function stubContext(opts: { structured?: (n: number) => { raw: AIMessage; parsed: unknown }; plain?: (prompt: string) => string }) {
   const prompts: string[] = []
   let structuredCalls = 0
   const context: StructuredContext = {
@@ -151,7 +148,10 @@ async function structuredChecks() {
   })
   await assert.rejects(generateNativeStructured(s.context, human, schema, { accept }), (e) => isSchemaIgnored(e))
   assert.equal(s.structuredCalls(), 2, 'the validation budget, not the transport budget')
-  assert.ok(s.prompts.every((p) => p.includes('contained no entries')), 'the repair names the real problem')
+  assert.ok(
+    s.prompts.every((p) => p.includes('contained no entries')),
+    'the repair names the real problem',
+  )
 
   // Schema-in-prompt: the shape is rendered into the prompt, prose around the JSON is tolerated.
   s = stubContext({ plain: () => 'Sure! {"items":["x","y"]} hope that helps' })
@@ -167,10 +167,7 @@ async function structuredChecks() {
   assert.ok(!isSchemaIgnored(new Error('socket hang up')))
 
   // Thinking blocks are dropped from the text; plain strings and nulls are handled.
-  assert.equal(
-    messageContentToText([{ type: 'thinking', text: 'hmm' }, { type: 'text', text: 'A' }, 'B']),
-    'AB',
-  )
+  assert.equal(messageContentToText([{ type: 'thinking', text: 'hmm' }, { type: 'text', text: 'A' }, 'B']), 'AB')
   assert.equal(messageContentToText(null), '')
   assert.equal(messageContentToText('x'), 'x')
 }

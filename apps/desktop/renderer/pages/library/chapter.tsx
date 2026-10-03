@@ -45,10 +45,7 @@ export default function ChapterWorkspacePage() {
   const view = stageParam && VIEWS.has(stageParam) ? (stageParam as ChapterStage) : null
   const chapterNumber = chapterParam !== undefined ? Number(chapterParam) : undefined
 
-  const { chapter, loading: chapterLoading, notFound, refetch: refetchChapter } = useChapter(
-    slug,
-    chapterNumber,
-  )
+  const { chapter, loading: chapterLoading, notFound, refetch: refetchChapter } = useChapter(slug, chapterNumber)
   const { series } = useSeries(slug)
   const { chapters } = useChapters(slug)
   const { panels, loading: panelsLoading, refetch: refetchPanels } = usePanels(chapter?.id)
@@ -201,15 +198,7 @@ export default function ChapterWorkspacePage() {
   const renderView = (stage: ChapterStage) => {
     switch (stage) {
       case 'chunk':
-        return (
-          <ChunkView
-            chapter={chapter}
-            panels={panels}
-            characters={characters}
-            onPanelsChanged={refetchPanels}
-            onClose={close}
-          />
-        )
+        return <ChunkView chapter={chapter} panels={panels} characters={characters} onPanelsChanged={refetchPanels} onClose={close} />
       case 'castId':
         return (
           <FaceGroupsSection
@@ -233,13 +222,7 @@ export default function ChapterWorkspacePage() {
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <h3 className="section-label">Panel {previewPanel.panelIndex}</h3>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      onClick={() => setPreviewPanelId(null)}
-                      aria-label="Close panel"
-                    >
+                    <Button variant="ghost" size="icon" className="size-7" onClick={() => setPreviewPanelId(null)} aria-label="Close panel">
                       <X />
                     </Button>
                   </div>
@@ -289,12 +272,7 @@ export default function ChapterWorkspacePage() {
           >
             {chapter?.videoUrl ? (
               <div className="flex min-h-0 flex-1 items-center justify-center p-4">
-                <video
-                  src={chapter.videoUrl}
-                  controls
-                  preload="metadata"
-                  className="max-h-full max-w-full rounded-lg bg-black"
-                />
+                <video src={chapter.videoUrl} controls preload="metadata" className="max-h-full max-w-full rounded-lg bg-black" />
               </div>
             ) : (
               <EmptyState
@@ -305,13 +283,7 @@ export default function ChapterWorkspacePage() {
               />
             )}
             {chapter && (
-              <EffectsDialog
-                open={effectsOpen}
-                onOpenChange={setEffectsOpen}
-                chapter={chapter}
-                panels={panels}
-                onApplied={refetchPanels}
-              />
+              <EffectsDialog open={effectsOpen} onOpenChange={setEffectsOpen} chapter={chapter} panels={panels} onApplied={refetchPanels} />
             )}
           </StagePane>
         )
@@ -372,10 +344,7 @@ export default function ChapterWorkspacePage() {
           wide={!view}
         />
 
-        <div
-          aria-hidden="true"
-          className={cn('-ml-1.5 basis-0 transition-[flex-grow] duration-300 ease-out', view ? 'grow-0' : 'grow')}
-        />
+        <div aria-hidden="true" className={cn('-ml-1.5 basis-0 transition-[flex-grow] duration-300 ease-out', view ? 'grow-0' : 'grow')} />
       </div>
     </>
   )

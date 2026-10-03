@@ -29,14 +29,8 @@ export interface UsePipelineRunOptions {
  * flight for this chapter and re-attaches to it, which is what makes the
  * progress bar survive navigating away mid-run and back.
  */
-export function usePipelineRun(
-  seriesSlug: string,
-  chapterNumber: number,
-  options?: UsePipelineRunOptions,
-) {
-  const [stages, setStages] = useState<StageState[]>(
-    CHAPTER_STAGES.map((stage) => ({ stage, status: 'pending' })),
-  )
+export function usePipelineRun(seriesSlug: string, chapterNumber: number, options?: UsePipelineRunOptions) {
+  const [stages, setStages] = useState<StageState[]>(CHAPTER_STAGES.map((stage) => ({ stage, status: 'pending' })))
   const [running, setRunning] = useState(false)
   const [runId, setRunId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -103,37 +97,21 @@ export function usePipelineRun(
           onData: (event) => {
             if (event.type === 'stage-start' && event.stage) {
               setStages((prev) =>
-                prev.map((s) =>
-                  s.stage === event.stage
-                    ? { ...s, status: 'running', current: 0, total: undefined }
-                    : s,
-                ),
+                prev.map((s) => (s.stage === event.stage ? { ...s, status: 'running', current: 0, total: undefined } : s)),
               )
             } else if (event.type === 'stage-progress' && event.stage) {
               setStages((prev) =>
-                prev.map((s) =>
-                  s.stage === event.stage
-                    ? { ...s, status: 'running', current: event.current, total: event.total }
-                    : s,
-                ),
+                prev.map((s) => (s.stage === event.stage ? { ...s, status: 'running', current: event.current, total: event.total } : s)),
               )
             } else if (event.type === 'stage-done' && event.stage) {
               setStages((prev) =>
-                prev.map((s) =>
-                  s.stage === event.stage
-                    ? { ...s, status: 'done', current: undefined, total: undefined }
-                    : s,
-                ),
+                prev.map((s) => (s.stage === event.stage ? { ...s, status: 'done', current: undefined, total: undefined } : s)),
               )
               optionsRef.current?.onStageDone?.(event.stage)
             } else if (event.type === 'stage-failed' && event.stage) {
               const errMsg = event.error || event.message || `Stage ${event.stage} failed`
               setError(errMsg)
-              setStages((prev) =>
-                prev.map((s) =>
-                  s.stage === event.stage ? { ...s, status: 'failed', error: errMsg } : s,
-                ),
-              )
+              setStages((prev) => prev.map((s) => (s.stage === event.stage ? { ...s, status: 'failed', error: errMsg } : s)))
               toast.error(`Stage ${event.stage} failed`, { description: errMsg })
             } else if (event.type === 'run-complete') {
               // A stage on run-complete means the run stopped at a review checkpoint.
@@ -153,17 +131,13 @@ export function usePipelineRun(
             } else if (event.type === 'run-failed') {
               const errMsg = event.error ?? event.message
               setError(errMsg)
-              stop(() =>
-                toast.error(`Chapter ${chapterNumber}: pipeline failed`, { id: `run-failed:${event.runId}`, description: errMsg }),
-              )
+              stop(() => toast.error(`Chapter ${chapterNumber}: pipeline failed`, { id: `run-failed:${event.runId}`, description: errMsg }))
             }
           },
           onError: (err) => {
             const errMsg = String(err)
             setError(errMsg)
-            stop(() =>
-              toast.error('Lost connection to the pipeline event stream', { description: errMsg }),
-            )
+            stop(() => toast.error('Lost connection to the pipeline event stream', { description: errMsg }))
           },
         },
       )

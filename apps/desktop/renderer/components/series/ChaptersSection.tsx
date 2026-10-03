@@ -72,9 +72,7 @@ export function ChaptersSection({
     }
     const url = c.sourceUrl
     try {
-      await pulling.track(c.id, () =>
-        getTrpc().chapters.scrapeAndRegister.mutate({ seriesSlug, chapterNumber: c.chapterNumber, url }),
-      )
+      await pulling.track(c.id, () => getTrpc().chapters.scrapeAndRegister.mutate({ seriesSlug, chapterNumber: c.chapterNumber, url }))
       await onChanged()
       toast.success(`Pulled chapter ${c.chapterNumber}`)
     } catch (err) {
@@ -97,13 +95,7 @@ export function ChaptersSection({
   if (loading) return <LoadingState count={12} />
 
   if (chapters.length === 0) {
-    return (
-      <EmptyState
-        icon={Film}
-        title="No chapters yet"
-        description="Sync them from the linked source, or add one by URL below."
-      />
-    )
+    return <EmptyState icon={Film} title="No chapters yet" description="Sync them from the linked source, or add one by URL below." />
   }
 
   return (
@@ -185,8 +177,8 @@ export function ChaptersSection({
                           <AlertDialogHeader>
                             <AlertDialogTitle>Delete chapter {c.chapterNumber}?</AlertDialogTitle>
                             <AlertDialogDescription>
-                              This removes every panel, vision, narration and audio result, and the rendered video
-                              for this chapter. This can&apos;t be undone.
+                              This removes every panel, vision, narration and audio result, and the rendered video for this chapter. This
+                              can&apos;t be undone.
                             </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>

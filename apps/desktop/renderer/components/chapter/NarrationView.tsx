@@ -77,10 +77,7 @@ export function NarrationView({
       ) : (
         <div className="flex min-h-0 flex-1">
           {/* Padded by 40vh at both ends so the first and last items can reach the middle. */}
-          <div
-            ref={framesRef}
-            className="custom-scrollbar w-[36%] shrink-0 space-y-3 overflow-y-auto border-r bg-muted/20 px-5 py-[40vh]"
-          >
+          <div ref={framesRef} className="custom-scrollbar w-[36%] shrink-0 space-y-3 overflow-y-auto border-r bg-muted/20 px-5 py-[40vh]">
             {panels.map((p) => (
               <Frame key={p.id} panel={p} active={String(p.id) === activeId} onPick={focusLine} />
             ))}
@@ -119,15 +116,7 @@ export function NarrationView({
   )
 }
 
-const Frame = memo(function Frame({
-  panel,
-  active,
-  onPick,
-}: {
-  panel: Panel
-  active: boolean
-  onPick: (id: number) => void
-}) {
+const Frame = memo(function Frame({ panel, active, onPick }: { panel: Panel; active: boolean; onPick: (id: number) => void }) {
   return (
     <button
       type="button"

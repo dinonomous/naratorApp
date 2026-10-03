@@ -4,6 +4,19 @@ import axios from 'axios'
 import { scraperConfig as cfg } from '~/core/config'
 import log from '~/core/logger'
 
+/**
+ * MangaDex serves pages from volunteer MangaDex@Home nodes, which can 404 a
+ * page they haven't cached yet. Retrying the same node seconds later fails
+ * the same way, so a failed node URL is retried against MangaDex's origin,
+ * which serves the same path (`/data/<hash>/<file>`) and the same bytes.
+ */
+function mangadexOrigin(url: string): string | null {
+  const { hostname, pathname } = new URL(url)
+  const data = pathname.indexOf('/data/')
+  if (!hostname.endsWith('.mangadex.network') || data < 0) return null
+  return `https://uploads.mangadex.org${pathname.slice(data)}`
+}
+
 async function downloadOne(url: string, destPath: string, attempt = 1): Promise<string> {
   try {
     const headers: Record<string, string> = { 'User-Agent': cfg.userAgent }
@@ -23,7 +36,7 @@ async function downloadOne(url: string, destPath: string, attempt = 1): Promise<
       const wait = attempt * 1000
       log.warn(`[scrape] Retry ${attempt}/${cfg.downloadRetries} for ${path.basename(destPath)} (${message})`)
       await new Promise((r) => setTimeout(r, wait))
-      return downloadOne(url, destPath, attempt + 1)
+      return downloadOne(mangadexOrigin(url) ?? url, destPath, attempt + 1)
     }
     throw new Error(`Failed to download ${url} after ${cfg.downloadRetries} attempts: ${message}`)
   }

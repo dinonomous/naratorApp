@@ -130,9 +130,7 @@ export function writeVectors(file: string, encoder: string, vectors: Map<string,
  * test only.
  */
 export function splitter(faces: UniverseFace[]): (key: string) => 'dev' | 'test' {
-  const chapters = [...new Set(faces.filter((f) => f.series === 'the-mafia-nanny-legacy').map((f) => f.chapter))].sort(
-    (a, b) => a - b,
-  )
+  const chapters = [...new Set(faces.filter((f) => f.series === 'the-mafia-nanny-legacy').map((f) => f.chapter))].sort((a, b) => a - b)
   return (key) => {
     const [series, chapter] = key.split('/')
     if (series !== 'the-mafia-nanny-legacy') return 'test'

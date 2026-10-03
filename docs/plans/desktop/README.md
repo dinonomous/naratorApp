@@ -95,6 +95,8 @@ at the stage that needs them.
 | 02.R3 | Decide on ffmpeg: bundle it (~+80 MB per installer) or detect it and link an installer. The default is detect-and-link | 02 |
 | 04 | Labelling time, a Colab GPU, and the final call on each candidate model | 04 |
 
+**Detector work (10, 11) in progress: start from [HANDOFF-detectors.md](HANDOFF-detectors.md).**
+
 ## Rules that apply to every stage
 
 The agent already has these built in; the orchestrator re-checks them.

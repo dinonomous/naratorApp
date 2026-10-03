@@ -10,7 +10,7 @@ This document covers every table in `apps/api/src/db/schema.ts` (Better Auth's a
 | `apps/api/drizzle/*.sql`, `apps/api/drizzle/meta/` | Generated migrations and snapshots (committed) |
 | `apps/api/drizzle.config.ts` | drizzle-kit: sqlite dialect, schema path, `out: ./drizzle` |
 | `apps/api/wrangler.toml` | `migrations_dir = "drizzle"` on the D1 binding |
-| `apps/api/test/apply-migrations.ts` | Applies the migrations to the test D1 |
+| `apps/api/tests/apply-migrations.ts` | Applies the migrations to the test D1 |
 | `.github/workflows/deploy-api.yml` | Applies migrations to production before deploying code |
 
 ## Conventions
@@ -120,7 +120,7 @@ The journal is `apps/api/drizzle/meta/_journal.json`; each migration has a snaps
 
 ## Gotchas
 
-- **Tests seed a real D1, not a mock.** New NOT NULL columns without defaults break every helper that inserts rows (`apps/api/test/helpers.ts`).
+- **Tests seed a real D1, not a mock.** New NOT NULL columns without defaults break every helper that inserts rows (`apps/api/tests/helpers.ts`).
 - **`transaction: false`** on the Drizzle adapter: D1 has no interactive transactions, so multi-statement handlers (device limit check then insert) are not atomic.
 - **`beta_applications.answers` and `events.props` are opaque JSON**; validation is at the route, not the DB.
 - **`user.role` is free text.** Valid values by convention: `user` (or null), `beta`, `admin`.

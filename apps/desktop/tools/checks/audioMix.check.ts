@@ -45,17 +45,36 @@ function layer(over: Partial<AudioLayerClip> & { id: number }): AudioLayerClip {
     layer({ id: 3, start: 10, duration: 1, track: 1 }),
   ]
 
-  assert.deepEqual(layersAt(layers, 0).map((a) => a.layer.id), [1])
-  assert.deepEqual(layersAt(layers, 2.5).map((a) => a.layer.id), [1, 2], 'overlapping sounds both play')
-  assert.deepEqual(layersAt(layers, 3.5).map((a) => a.layer.id), [2])
-  assert.deepEqual(layersAt(layers, 5).map((a) => a.layer.id), [], 'silence between cues')
+  assert.deepEqual(
+    layersAt(layers, 0).map((a) => a.layer.id),
+    [1],
+  )
+  assert.deepEqual(
+    layersAt(layers, 2.5).map((a) => a.layer.id),
+    [1, 2],
+    'overlapping sounds both play',
+  )
+  assert.deepEqual(
+    layersAt(layers, 3.5).map((a) => a.layer.id),
+    [2],
+  )
+  assert.deepEqual(
+    layersAt(layers, 5).map((a) => a.layer.id),
+    [],
+    'silence between cues',
+  )
 
   // The offset is how far into its OWN file each sound should be.
   assert.equal(layersAt(layers, 2.5)[0].offset, 2.5)
   assert.equal(layersAt(layers, 2.5)[1].offset, 0.5)
 
   // A boundary is half-open: a sound ends exactly at start + duration.
-  assert.equal(layersAt(layers, 3).map((a) => a.layer.id).includes(1), false)
+  assert.equal(
+    layersAt(layers, 3)
+      .map((a) => a.layer.id)
+      .includes(1),
+    false,
+  )
   assert.equal(layersAt(layers, 10).map((a) => a.layer.id)[0], 3)
 }
 
@@ -63,7 +82,10 @@ function layer(over: Partial<AudioLayerClip> & { id: number }): AudioLayerClip {
 {
   const unknown = layer({ id: 9, start: 4, duration: null })
   assert.equal(layerEnd(unknown), 4 + UNKNOWN_LAYER_SECONDS)
-  assert.deepEqual(layersAt([unknown], 5).map((a) => a.layer.id), [9])
+  assert.deepEqual(
+    layersAt([unknown], 5).map((a) => a.layer.id),
+    [9],
+  )
 }
 
 // The timeline runs to whichever ends last — a sound may outlast the picture.
@@ -78,10 +100,7 @@ assert.equal(trackCount([layer({ id: 1, track: 0 }), layer({ id: 2, track: 3 })]
 assert.equal(mixFilterGraph([]), null, 'no layers means no extra ffmpeg pass at all')
 
 {
-  const graph = mixFilterGraph([
-    layer({ id: 1, start: 1.5, gain: 1 }),
-    layer({ id: 2, start: 0, gain: 0.5 }),
-  ])
+  const graph = mixFilterGraph([layer({ id: 1, start: 1.5, gain: 1 }), layer({ id: 2, start: 0, gain: 0.5 })])
   assert.equal(
     graph,
     '[1:a]adelay=1500:all=1[l0];' +
@@ -121,8 +140,15 @@ assert.ok(mixFilterGraph([layer({ id: 1, start: -5 })])!.includes('adelay=0:all=
   const bed = layer({ id: 1, start: 10, duration: 180, length: 40 })
   assert.equal(layerDuration(bed), 40)
   assert.equal(layerEnd(bed), 50)
-  assert.deepEqual(layersAt([bed], 49.9).map((a) => a.layer.id), [1])
-  assert.deepEqual(layersAt([bed], 50).map((a) => a.layer.id), [], 'the crop ends the cue')
+  assert.deepEqual(
+    layersAt([bed], 49.9).map((a) => a.layer.id),
+    [1],
+  )
+  assert.deepEqual(
+    layersAt([bed], 50).map((a) => a.layer.id),
+    [],
+    'the crop ends the cue',
+  )
   assert.equal(mixDuration(30, [bed]), 50)
 
   // A crop LONGER than the file still can't invent audio, but the plan already
@@ -203,7 +229,10 @@ assert.ok(mixFilterGraph([layer({ id: 1, start: -5 })])!.includes('adelay=0:all=
   assert.equal(sourceTimeAt(bed, 40), 2, 'and wraps back to the in-point, not to zero')
   assert.equal(sourceTimeAt(bed, 41), 3)
   assert.equal(sourceTimeAt(bed, 95), 2 + (95 % 40), 'still wrapping near the end of a long cue')
-  assert.deepEqual(layersAt([bed], 90).map((a) => a.offset), [2 + (90 % 40)])
+  assert.deepEqual(
+    layersAt([bed], 90).map((a) => a.offset),
+    [2 + (90 % 40)],
+  )
 
   // The preview reads the wrap from layersAt; ffmpeg gets the same region as an
   // aloop. If these two ever disagree the monitor and the export play different

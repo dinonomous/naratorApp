@@ -38,7 +38,11 @@ export function StoryMemoryCard({ slug }: { slug: string }) {
     load().catch((err) => toast.error('Failed to load story memory', { description: String(err) }))
   }, [load])
 
-  const openHooks = () => openHooksText.split('\n').map((h) => h.trim()).filter(Boolean)
+  const openHooks = () =>
+    openHooksText
+      .split('\n')
+      .map((h) => h.trim())
+      .filter(Boolean)
 
   const save = async () => {
     setSaving(true)
@@ -90,8 +94,8 @@ export function StoryMemoryCard({ slug }: { slug: string }) {
       <CardHeader>
         <CardTitle>Story so far</CardTitle>
         <CardDescription>
-          What the narrator remembers across chapters. Edit or clear it before a fresh run — stale memory is
-          the usual cause of narration referring to events that never happened.
+          What the narrator remembers across chapters. Edit or clear it before a fresh run — stale memory is the usual cause of narration
+          referring to events that never happened.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -143,8 +147,7 @@ export function StoryMemoryCard({ slug }: { slug: string }) {
               <AlertDialogHeader>
                 <AlertDialogTitle>Clear all story memory?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This erases the summary, open hooks and continuity tail for this series. This can&apos;t be
-                  undone.
+                  This erases the summary, open hooks and continuity tail for this series. This can&apos;t be undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

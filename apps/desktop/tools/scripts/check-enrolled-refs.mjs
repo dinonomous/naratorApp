@@ -20,9 +20,7 @@ const db = new Database(path.join(USERDATA, 'app.db'), { readonly: true })
 
 const slug = process.argv[2] ?? 'morgana-and-oz'
 
-const members = db
-  .prepare('select id, name, description from cast_members where series_slug = ? order by name')
-  .all(slug)
+const members = db.prepare('select id, name, description from cast_members where series_slug = ? order by name').all(slug)
 
 if (members.length === 0) {
   console.log(`no cast members for ${slug}`)

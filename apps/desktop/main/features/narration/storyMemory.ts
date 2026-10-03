@@ -46,12 +46,7 @@ export function getOpenHooks(seriesSlug: string): string[] {
  */
 export function getNarrationContext(seriesSlug: string, chapterNumber: number): string {
   const state = storyStateRepo.getStoryState(seriesSlug)
-  const parts = [
-    '## Memory Context',
-    '',
-    `### Total Story Summary\n${state.totalSummary || 'This is the beginning.'}`,
-    '',
-  ]
+  const parts = ['## Memory Context', '', `### Total Story Summary\n${state.totalSummary || 'This is the beginning.'}`, '']
 
   const from = Math.max(1, chapterNumber - config.narrationMemoryTierChapters)
   const to = chapterNumber - 1
@@ -76,9 +71,7 @@ export function getNarrationContext(seriesSlug: string, chapterNumber: number): 
 
 export function addOpenHook(seriesSlug: string, hook: string): void {
   if (!hook) return
-  storyStateRepo.updateStoryState(seriesSlug, (s) =>
-    s.openHooks.includes(hook) ? s : { ...s, openHooks: [...s.openHooks, hook] },
-  )
+  storyStateRepo.updateStoryState(seriesSlug, (s) => (s.openHooks.includes(hook) ? s : { ...s, openHooks: [...s.openHooks, hook] }))
 }
 
 export function resolveHook(seriesSlug: string, resolvedText: string): void {
@@ -115,13 +108,9 @@ export async function finalizeChapter(
   narrations: { panelId: number; narration: string }[],
 ): Promise<void> {
   if (narrations.length === 0) return
-  const chapterText = narrations
-    .map((c) => `Panel ${c.panelId}: ${c.narration || ''}`)
-    .join('\n')
+  const chapterText = narrations.map((c) => `Panel ${c.panelId}: ${c.narration || ''}`).join('\n')
   try {
-    const chapterSummary = (
-      await llm.generate(`Summarize this manga chapter in 3-5 sentences. Plain text only.\n\n${chapterText}`)
-    ).trim()
+    const chapterSummary = (await llm.generate(`Summarize this manga chapter in 3-5 sentences. Plain text only.\n\n${chapterText}`)).trim()
     if (!chapterSummary) return
 
     chapterSummariesRepo.insertChapterSummary({
@@ -134,11 +123,7 @@ export async function finalizeChapter(
     const foldTarget = chapterNumber - config.narrationMemoryTierChapters
     if (foldTarget < 1 || foldTarget <= state.foldedThroughChapter) return
 
-    const foldedText = chapterSummariesRepo.getLatestByChapterNumber(
-      seriesSlug,
-      foldTarget,
-      CHAPTER_SUMMARY_TYPE,
-    )
+    const foldedText = chapterSummariesRepo.getLatestByChapterNumber(seriesSlug, foldTarget, CHAPTER_SUMMARY_TYPE)
     if (!foldedText) return // that chapter was never summarized (gap in the run) — nothing to fold yet
 
     const newTotal = (await llm.generate(buildCompressionPrompt(state.totalSummary, foldedText))).trim()

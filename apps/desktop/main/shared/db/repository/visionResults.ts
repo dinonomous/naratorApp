@@ -17,13 +17,7 @@ export function insertVisionResult(values: NewVisionResult): VisionResult {
 }
 
 export function getLatestVisionResult(panelId: number): VisionResult | undefined {
-  return getDb()
-    .select()
-    .from(visionResults)
-    .where(eq(visionResults.panelId, panelId))
-    .orderBy(desc(visionResults.id))
-    .limit(1)
-    .get()
+  return getDb().select().from(visionResults).where(eq(visionResults.panelId, panelId)).orderBy(desc(visionResults.id)).limit(1).get()
 }
 
 /** No asset to clean up first — vision_results has no assetId column. */
@@ -40,9 +34,7 @@ export function deleteByPanel(panelId: number): void {
  * just to read its own inputs. The correlated MAX(id) picks the newest row per
  * panel, matching `getLatestVisionResult`'s `ORDER BY id DESC LIMIT 1`.
  */
-export function listLatestVisionResultsByChapter(
-  chapterId: number,
-): (VisionResult & { panelIndex: number })[] {
+export function listLatestVisionResultsByChapter(chapterId: number): (VisionResult & { panelIndex: number })[] {
   return getDb()
     .select({ ...getTableColumns(visionResults), panelIndex: panels.panelIndex })
     .from(visionResults)

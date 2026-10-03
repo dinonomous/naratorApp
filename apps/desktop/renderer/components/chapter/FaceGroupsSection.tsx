@@ -206,8 +206,7 @@ export function FaceGroupsSection({
     >
       {tab === 'groups' && ungrouped > 0 && (
         <p className="shrink-0 border-b bg-warning/8 px-3 py-2 text-[12px] text-warning">
-          {ungrouped} unnamed face{ungrouped === 1 ? '' : 's'} sit outside any group — a panel’s box moved since
-          castId ran.{' '}
+          {ungrouped} unnamed face{ungrouped === 1 ? '' : 's'} sit outside any group — a panel’s box moved since castId ran.{' '}
           <button type="button" className="font-medium underline" onClick={regroup}>
             Regroup
           </button>
@@ -248,18 +247,10 @@ export function FaceGroupsSection({
                     activePanelId={activePanelId}
                     onRegroup={regroup}
                     onName={(input) =>
-                      run(
-                        group.id,
-                        () => getTrpc().characters.groups.name.mutate({ groupId: group.id, ...input }),
-                        'Group named',
-                      )
+                      run(group.id, () => getTrpc().characters.groups.name.mutate({ groupId: group.id, ...input }), 'Group named')
                     }
-                    onIgnore={() =>
-                      run(group.id, () => getTrpc().characters.groups.ignore.mutate(group.id), 'Marked as scenery')
-                    }
-                    onReopen={() =>
-                      run(group.id, () => getTrpc().characters.groups.reopen.mutate(group.id), 'Back in the queue')
-                    }
+                    onIgnore={() => run(group.id, () => getTrpc().characters.groups.ignore.mutate(group.id), 'Marked as scenery')}
+                    onReopen={() => run(group.id, () => getTrpc().characters.groups.reopen.mutate(group.id), 'Back in the queue')}
                   />
                 ))}
               </div>
@@ -272,13 +263,7 @@ export function FaceGroupsSection({
             ) : (
               <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] items-start gap-3">
                 {panels.map((panel) => (
-                  <PanelCard
-                    key={panel.id}
-                    panel={panel}
-                    characters={characters}
-                    onDeleted={onResolved}
-                    onFaceAssigned={onResolved}
-                  />
+                  <PanelCard key={panel.id} panel={panel} characters={characters} onDeleted={onResolved} onFaceAssigned={onResolved} />
                 ))}
               </div>
             )}
