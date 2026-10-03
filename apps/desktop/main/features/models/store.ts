@@ -293,6 +293,10 @@ async function doSync(): Promise<void> {
     return
   }
 
+  // An empty list is silent otherwise: rows published with --min-app above this version are filtered out server-side.
+  log.info(
+    `[models] manifest for app ${app.getVersion()}: ${(body.models ?? []).map((m) => `${m.name}@${m.version}`).join(', ') || 'none'}`,
+  )
   mergeManifest(body.models ?? [])
   manifestLoaded = true
   if (!prunedThisProcess) {

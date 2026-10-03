@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
 import { useModelStatus } from '@/hooks/useModelStatus'
 import { getTrpc } from '@/lib/trpc'
@@ -15,7 +15,7 @@ function formatMB(bytes: number): string {
  * First-run/update download dialog, mounted once app-wide from `_app.tsx`
  * (same level as AccountGate). Opens itself on a STATE TRANSITION into
  * `downloading`/`error`/`update_required` — not on every progress tick, so
- * "Continue in background" sticks until something actually changes.
+ * closing it sticks until something actually changes.
  */
 export function ModelDownloadDialog() {
   const status = useModelStatus()
@@ -30,10 +30,18 @@ export function ModelDownloadDialog() {
 
   if (!status) return null
   const blocking = status.state === 'update_required'
-  if (!blocking && status.state !== 'downloading' && status.state !== 'error') return null
+  const failed = status.state === 'error'
+  if (!blocking && status.state !== 'downloading' && !failed) return null
 
+  // Models download one after another, so one bar over the combined bytes reads as a single download.
   const totalSize = status.models.reduce((sum, m) => sum + m.size, 0)
   const totalReceived = status.models.reduce((sum, m) => sum + Math.min(m.received, m.size), 0)
+  const percent = totalSize > 0 ? Math.floor((totalReceived / totalSize) * 100) : 0
+  const current =
+    status.models.find((m) => m.status === 'error') ??
+    status.models.find((m) => m.status === 'downloading' || m.status === 'verifying') ??
+    status.models.find((m) => m.status === 'pending')
+  const verb = current?.status === 'verifying' ? 'Checking' : 'Downloading'
 
   const retry = () =>
     getTrpc()
@@ -46,54 +54,55 @@ export function ModelDownloadDialog() {
         showCloseButton={!blocking}
         onEscapeKeyDown={(e) => blocking && e.preventDefault()}
         onInteractOutside={(e) => blocking && e.preventDefault()}
-        className="sm:max-w-md"
+        className="gap-0 overflow-hidden p-0 sm:max-w-md"
       >
-        <DialogHeader>
-          <DialogTitle>
-            {blocking ? 'Update required' : status.state === 'error' ? "Couldn't download models" : 'Downloading models'}
+        <div className="border-b bg-muted/60 px-5 py-3.5 pr-12">
+          <DialogTitle className="text-[16px]">
+            {blocking ? 'Update required' : failed ? "Couldn't download models" : 'Downloading models…'}
           </DialogTitle>
-          <DialogDescription>
-            {blocking && `This version of Narator is no longer supported. Update to keep using it.`}
-            {status.state === 'error' && (status.error ?? 'Something went wrong.')}
-            {status.state === 'downloading' && 'Narator downloads its local models once, the first time you sign in.'}
-          </DialogDescription>
-        </DialogHeader>
+        </div>
 
-        {!blocking && (
-          <div className="space-y-3">
-            {status.models.map((m) => (
-              <div key={m.name} className="space-y-1">
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="text-foreground">
-                    {m.name} <span className="font-mono text-[12px] text-muted-foreground">{m.version}</span>
+        <div className="space-y-4 px-5 py-5">
+          {blocking ? (
+            <DialogDescription className="text-[13px]">
+              This version of Narator is no longer supported. Update to keep using it.
+            </DialogDescription>
+          ) : (
+            <>
+              <DialogDescription className="sr-only">
+                Narator downloads its local models once, the first time you sign in.
+              </DialogDescription>
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                  <span className="truncate text-foreground">
+                    {current ? (
+                      <>
+                        {failed ? 'Stopped at' : verb} <span className="font-medium">{current.name}</span>
+                      </>
+                    ) : (
+                      'Finishing up'
+                    )}
                   </span>
-                  <span className="text-muted-foreground">
-                    {formatMB(m.received)} / {formatMB(m.size)}
+                  <span className="shrink-0 tabular-nums text-muted-foreground">
+                    {percent}% · {formatMB(totalReceived)} / {formatMB(totalSize)}
                   </span>
                 </div>
-                <Progress value={m.size > 0 ? (Math.min(m.received, m.size) / m.size) * 100 : 0} />
-                {m.status === 'error' && m.error && <p className="text-[12px] text-destructive">{m.error}</p>}
+                <Progress value={percent} />
               </div>
-            ))}
-            {totalSize > 0 && status.models.length > 1 && (
-              <p className="pt-1 text-[12px] text-muted-foreground">
-                Total: {formatMB(totalReceived)} / {formatMB(totalSize)}
-              </p>
-            )}
-          </div>
-        )}
-
-        <DialogFooter>
-          {blocking ? (
-            <Button onClick={() => void getTrpc().models.openWebUrl.mutate()}>Get the latest version</Button>
-          ) : status.state === 'error' ? (
-            <Button onClick={retry}>Retry</Button>
-          ) : (
-            <Button variant="secondary" onClick={closeModelDialog}>
-              Continue in background
-            </Button>
+              {failed && <p className="text-[12px] text-destructive">{current?.error ?? status.error ?? 'Something went wrong.'}</p>}
+            </>
           )}
-        </DialogFooter>
+
+          {(blocking || failed) && (
+            <div className="flex justify-end">
+              {blocking ? (
+                <Button onClick={() => void getTrpc().models.openWebUrl.mutate()}>Get the latest version</Button>
+              ) : (
+                <Button onClick={retry}>Retry</Button>
+              )}
+            </div>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   )
