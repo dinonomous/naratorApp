@@ -18,3 +18,5 @@ infra
 # Measured data (eval vectors, benchmarks, model-output baselines), not code.
 apps/desktop/tools/evals/**/*.json
 apps/desktop/tools/baselines/**/*.json
+# Python training kits (docs/training): hand-aligned YAML, Kaggle metadata
+training

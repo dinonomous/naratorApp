@@ -1,7 +1,7 @@
 /**
  * Parity: the app's panel-detector path (main/ml/panelDetect.ts: yoloxTensor + decodeYolox + standardNms) against
  * the Python reference (YOLOX preproc, cv2.imread BGR) on real 800px windows. Fixture:
- * tools/training/panels/parity_fixture.py. Plain node + onnxruntime-node, CPU. Exits 1 outside tolerance.
+ * training/panels/parity_fixture.py (repo root). Plain node + onnxruntime-node, CPU. Exits 1 outside tolerance.
  * `pnpm eval:panel-parity`.
  */
 import fs from 'node:fs'
@@ -19,7 +19,7 @@ const fixtureDir = path.join('tools', 'evals', 'fixtures')
 const jsonPath = path.join(fixtureDir, 'panel-parity.json')
 if (!fs.existsSync(jsonPath) || !fs.existsSync(path.join(fixtureDir, 'panels'))) {
   console.error(
-    'Missing fixture. Generate it first (reads a COPY of the dev app.db, needs the venv with onnxruntime + cv2):\n  tools/training/facebubble/.rehearsal/kenv/bin/python tools/training/panels/parity_fixture.py',
+    'Missing fixture. Generate it first (reads a COPY of the dev app.db, run from the repo root, docs/training/README.md):\n  training/.venv/bin/python training/panels/parity_fixture.py',
   )
   process.exit(1)
 }
@@ -54,7 +54,9 @@ async function main() {
   for (const w of fixture.windows) {
     const file = path.join(fixtureDir, 'panels', w.file)
     if (!fs.existsSync(file)) {
-      console.error(`Missing ${file}. Run tools/training/panels/parity_fixture.py first (it regenerates the PNGs from the dev DB).`)
+      console.error(
+        `Missing ${file}. Run training/.venv/bin/python training/panels/parity_fixture.py from the repo root first (it regenerates the PNGs from the dev DB).`,
+      )
       process.exit(1)
     }
     const image = await decodeImage(file)

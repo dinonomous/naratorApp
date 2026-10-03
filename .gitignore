@@ -79,16 +79,21 @@ apps/desktop/resources/models/panel_detector*.onnx
 apps/desktop/cv-character-id/samples/
 apps/desktop/tools/eval-out/
 apps/desktop/tools/evals/out/
-# panel-parity window PNGs (16 MB): regenerated from the dev DB by tools/training/panels/parity_fixture.py
+# panel-parity window PNGs (16 MB): regenerated from the dev DB by training/panels/parity_fixture.py
 apps/desktop/tools/evals/fixtures/panels/
 
-# YOLO/CLIP training env — see tools/training/README.md. The venv and datasets are
-# regenerable (requirements.txt + export_panels.py) and datasets/ alone runs
-# into gigabytes of exported chapter-window crops.
-apps/desktop/tools/training/.venv/
-apps/desktop/tools/training/datasets/
-apps/desktop/tools/training/runs/
-apps/desktop/tools/training/
+# Model training (docs/training): the code is tracked; venv, datasets, Kaggle staging and outputs are not.
+training/.venv/
+training/**/datasets/
+training/**/staging/
+training/**/out/
+training/**/.rehearsal/
+training/**/_kit/
+training/**/_nb_*
+training/**/*.onnx
+training/**/*.pth
+training/**/*.pt
+training/**/*.zip
 
 # Claude Code local overrides (settings.json and .mcp.json ARE committed)
 .claude/settings.local.json

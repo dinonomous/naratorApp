@@ -2,7 +2,7 @@ import type { ScoredBox } from '../shared/media/panelGeometry'
 
 /**
  * Pure decode of the facebubble RF-DETR head. A mirror of the `rfdetr` branch of
- * `Student.predict` (tools/training/facebubble/src/evaluate.py): no NMS (DETR
+ * `Student.predict` (training/facebubble/src/evaluate.py): no NMS (DETR
  * heads are set-based) and no clamp, so a box may poke past the panel edge.
  * Thresholds are a parameter so this never reads core/config.ts (a worker imports it).
  */

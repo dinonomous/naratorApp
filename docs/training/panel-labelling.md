@@ -12,7 +12,7 @@ One rule for every chapter used to train or test the panel model (plan 11 §A, p
    and OCR will read it for the narrator later. (User decision, 2026-10-03.)
    - Don't delete the ones already in a chapter: deleting a panel also deletes its narration, and the narrator still
      uses them today.
-   - The gate (`chunk-eval.ts`) finds caption-only panels automatically and ignores them. The training export has to
+   - The gate (`apps/desktop/tools/evals/chunk-eval.ts`) finds caption-only panels automatically and ignores them. The training export has to
      skip them the same way before the next retrain.
 4. **A lone bubble in the gutter is not a panel.** It belongs to the panel its tail points to (rule A below).
 
@@ -30,7 +30,7 @@ One rule for every chapter used to train or test the panel model (plan 11 §A, p
 ## Workflow
 
 - Correct a chapter in the editor, then say which chapters are done. Only those go into the export
-  (`config.yaml: golden`).
+  (`training/panels/config.yaml` → `golden`).
 - **Never re-chunk a corrected chapter:** the chunk stage deletes and recreates its panels.
-- **Test chapters** (`config.yaml` `test:`) are the yardstick. They have to follow this rule exactly, or the gate in
-  `tools/evals/chunk-eval.ts` measures the labels instead of the model.
+- **Test chapters** (`test:` in `training/panels/config.yaml`) are the yardstick. They have to follow this rule exactly, or the gate in
+  `apps/desktop/tools/evals/chunk-eval.ts` measures the labels instead of the model.

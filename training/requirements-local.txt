@@ -1,0 +1,19 @@
+# Local (CPU) tools venv for both kits: dataset builds, self-checks, parity fixtures, quick ONNX checks.
+# Setup: docs/training/README.md. Training itself runs on Kaggle (each kit's requirements-kaggle.txt).
+#   uv venv -p 3.12 training/.venv
+#   uv pip install --python training/.venv/bin/python -r training/requirements-local.txt \
+#     --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+pyyaml
+pillow
+numpy
+opencv-python-headless
+requests
+ensemble-boxes
+pycocotools
+onnx
+onnxruntime
+transformers
+torch
+torchvision
+ultralytics   # AGPL: facebubble's face TEACHER only (labels), never shipped
+jupyter       # FB_DRY=1 notebook dry run

@@ -3,6 +3,9 @@
 > Written 2026-10-02 06:50 IST at the end of a long session, so that a fresh session (another account) can carry on
 > exactly where it stopped. Read this whole file first, then `CLAUDE.md`, then the plan you are working on.
 
+> **Moved 2026-10-04:** both training kits now live in `training/` at the repo root (tracked in git), and their
+> runbooks in `docs/training/`. Paths below that start `apps/desktop/tools/training/` are now `training/`.
+
 > **Where things stand (2026-10-03):** the face + bubble model is integrated in the app (plan 10 §12 is done, commits
 > there). The panel model is built and its app path exists, but the gate fails for now and the app still runs
 > `best.onnx`: see [13](13-panel-detector-integration.md). Panels Kaggle runs: v6/v7 froze at 83,895 bytes of

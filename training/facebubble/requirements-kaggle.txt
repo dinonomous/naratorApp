@@ -1,0 +1,15 @@
+# Installed by notebook cell 2 on Kaggle (torch, torchvision, opencv, numpy, pillow come with the image).
+rfdetr[train,onnx]==1.11.1
+transformers
+ensemble-boxes
+ultralytics
+onnx
+onnxruntime
+pycocotools
+pyyaml
+huggingface_hub
+requests
+loguru
+thop
+tabulate
+psutil

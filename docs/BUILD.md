@@ -42,10 +42,11 @@ The files in `apps/desktop/resources/models` still matter in two places:
 - **Dev** reads them directly unless `NARATOR_MODELS=remote`.
 - **The publisher** encrypts from them.
 
-`best.onnx`, `kokoro-v1.0.onnx` and `voices-v1.0.bin` are Git LFS objects. If
-`head -c 40 apps/desktop/resources/models/best.onnx` prints `version https://git-lfs...`, run
+`kokoro-v1.0.onnx` and `voices-v1.0.bin` are Git LFS objects. If
+`head -c 40 apps/desktop/resources/models/kokoro-v1.0.onnx` prints `version https://git-lfs...`, run
 `git lfs pull`. `vision_model.onnx`, `facebubble.onnx` and `panel_detector.onnx` are gitignored, so copy them in by
-hand (the last two are our own Kaggle exports: `tools/training/{facebubble,panels}/out/`).
+hand (the last two are our own Kaggle exports: `training/{facebubble,panels}/out/` at the repo root, see docs/training).
+`best.onnx` (the retired AGPL panel model, still in LFS) is only the reference model of `eval:chunk`.
 
 ### ffmpeg is expected on the user's machine
 

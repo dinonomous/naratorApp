@@ -1,0 +1,91 @@
+# Every tunable lives here. Notebook and src/ read nothing else.
+owner: "Dineshwar Nagubothu"          # stamped into the ONNX metadata; fill in before the full run
+platform: auto                      # auto | kaggle | local (kaggle if /kaggle/input exists)
+smoke: false                        # true = tiny everything (docs/training/facebubble.md)
+classes: [face, bubble, text_free]  # student class order; COCO category ids 1..3
+split:
+  # Held-out chapters, never trained on. Add one per newly imported series before the full run.
+  test_chapters:
+    the-mafia-nanny-legacy: [40]
+    morgana-and-oz: [3]
+    rendezvous: [1]
+    return-of-the-mad-demon: [1]
+  val_every: 6                      # per series, chapters sorted, index % 6 == 5 -> val (test chapters excluded)
+  safebooru_val_frac: 0.1           # by md5, deterministic
+  real_oversample: 2                # train-only duplication of real panels (the target domain)
+export_local:
+  jpeg_quality: 95                  # ~10x smaller upload than PNG; q95 artefacts do not matter for detection
+  min_side: 64                      # skip crops smaller than this
+safebooru:
+  total: 8000
+  per_request_sleep_s: 1.0          # be polite: 1 API request/s
+  download_threads: 8
+  user_agent: "narrator-facebubble/1.0 (research dataset build)"
+  min_short_side: 512
+  allowed_ratings: [general, safe]
+  exclude_tags: [animated, video, photo_(medium), 3d]
+  max_long_side: 1600               # file_url downscaled; sample_url used when present
+  groups:                           # quota split evenly across a group's tags; md5 dedupe across all
+    comics:     {tags: [comic, speech_bubble, english_text, 4koma, manga], quota: 2000}
+    monochrome: {tags: [greyscale, monochrome], quota: 1000}
+    profiles:   {tags: [profile, from_side], quota: 1200}
+    occluded:   {tags: [from_behind, looking_away, hair_over_eyes], quota: 600}
+    many_faces: {tags: [multiple_boys, multiple_girls, crowd], quota: 1200}
+    chibi:      {tags: [chibi], quota: 400}
+    realistic:  {tags: [realistic, lips], quota: 600}
+    portraits:  {tags: [portrait, upper_body], quota: 600}
+    negatives:  {tags: [no_humans, scenery], quota: 400}
+teachers:
+  face:
+    repo: Fuyucchi/yolov8_animeface
+    file: yolov8x6_animeface.pt
+    passes: [[1280, false], [1280, true], [1536, false], [1536, true]]   # [imgsz, flip]
+    pass_conf: 0.10
+    pass_iou: 0.5
+  bubble:
+    repo: ogkalu/comic-text-and-bubble-detector
+    flip_tta: true
+    pass_conf: 0.10
+    keep_labels: {bubble: bubble, text_free: text_free}   # text_bubble is discarded
+    tall_ratio: 1.6                 # h > tall_ratio * w -> tile vertically
+    tile_h_over_w: 1.4
+    tile_overlap: 0.30
+  wbf: {iou_thr: 0.55, skip_box_thr: 0.10, conf_type: max}   # max, not avg: avg diluted a face seen by 2 of 4 passes into the ambiguous band (29% safebooru drops)
+  face_expand: {top: 0.35, side: 0.12, bottom: 0.05}   # student's face box grows to cover hair/head; fractions of the teacher box h/w. NOTE: the app adds castConfig.faceMargin on top, so lower that when integrating
+  keep_conf: 0.5                    # fused score to keep a box
+  ambiguous_classes: [face, bubble]   # text_free left out: 52% of safebooru images had a mid-score text_free hit (signatures)
+  ambiguous_band: [0.25, 0.5]       # any fused box in this band -> drop the whole image
+  max_drop_rate: 0.20               # above this for a source -> stop and report
+  calibrate_on: 200                 # time the first N images, extrapolate, abort if over budget
+budget_hours: {labels: 1.5, bakeoff_each: 1.0, full_train: 8.0, eval_export: 0.5, session_hard_stop: 11.25}
+yolox:
+  repo_commit: 6ddff4824372906469a7fae2dc3206c7aa4bbaee   # YOLOX main HEAD, 2026-10-01 (commit date 2025-06-08)
+  weights_url: https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth
+  depth: 0.33
+  width: 0.50
+  input: 960
+  multiscale_range: 3
+  batch_per_gpu: 8                  # MEASURED on Kaggle T4 (run 6 log): 8 imgs @ 960 fp16 = 11,983 MB of 15,360. Do not raise without a new measurement
+  calib_iters: 30                   # iterations timed (epoch 1, mosaic on) to size the run
+  data_workers: 4                   # Kaggle T4 machines have 4 vCPUs
+  fp16: true
+  mosaic_prob: 0.5
+  mixup_prob: 0.0
+  hsv_prob: 1.0
+  flip_prob: 0.5
+  degrees: 0
+  shear: 0
+  mosaic_scale: [0.5, 1.5]
+  warmup_epochs: 2
+  no_aug_frac: 0.15
+  basic_lr_per_img: 0.00015625
+  eval_interval: 1000               # = off; we evaluate ourselves
+rfdetr: {version: "1.11.1", size: small, resolution: 640, batch_size: 4, grad_accum_steps: 4, lr: 1.0e-4, workers: 2}   # T4: batch 4 x accum 4 per RF-DETR docs
+gates:
+  face: {recall: 0.92, precision: 0.90}
+  bubble: {recall: 0.90, precision: 0.90}
+  text_free: {recall: 0.85, precision: 0.85}
+  iou: 0.5
+  latency_ratio_max: 0.5
+eval: {size_sweep: [768, 896, 960], int8_calib_images: 300, sheets_max: 60, latency_images: 100, ort_threads: 4}
+framing: {margin_std: 6.0, edge_band: 0.35, min_keep: 0.35, text_conf: 0.5}

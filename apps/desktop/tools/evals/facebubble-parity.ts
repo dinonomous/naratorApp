@@ -1,7 +1,7 @@
 /**
  * Parity: the app's facebubble path (main/ml/facebubble.ts: sharp resize + packCHW + decodeRfDetr,
  * the same code the piscina worker runs) against the Python reference (`Student.predict`, cv2
- * resize), on real panel crops. Fixture: tools/training/facebubble/parity_fixture.py.
+ * resize), on real panel crops. Fixture: training/facebubble/parity_fixture.py (repo root).
  * Plain node + onnxruntime-node, CPU. Exits 1 outside tolerance. `pnpm eval:facebubble-parity`.
  */
 import fs from 'node:fs'

@@ -1,0 +1,6 @@
+{
+  "title": "narrator-panels-data",
+  "id": "@@USER@@/narrator-panels-data",
+  "licenses": [{"name": "other"}],
+  "subtitle": "private panel-detector training data"
+}

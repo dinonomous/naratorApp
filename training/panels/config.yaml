@@ -1,0 +1,89 @@
+# Panel detector: every tunable for the dataset build (build_dataset.py) and the Kaggle run (src/).
+# Runbook: docs/training/panels.md. Labelling rule: docs/training/panel-labelling.md.
+# -------------------------------------------------------------------
+# Golden series: only chapters listed here are exported (hand-corrected in the app first).
+#   train: chapters the model trains on
+#   val:   held out for training-time validation
+#   test:  never trained on; the yardstick for comparing models
+# Rules (label_mode: clipped, below):
+#   - A panel is labelled in every window it overlaps, as the piece inside that window.
+#   - ~10 % of windows with no panel are kept as negatives.
+#   - No series may exceed max_series_fraction of the training windows.
+# -------------------------------------------------------------------
+
+golden:
+  the-mafia-nanny-legacy:
+    train: [31, 32, 33, 34, 35, 37, 38, 39]   # 31-35 added 2026-10-03 (user: more Mafia Nanny); every panel hand-trimmed
+    val:   [36]           # one held-out chapter for training val
+    test:  [40]
+
+  return-of-the-mad-demon:
+    train: [2, 3]
+    val:   [2]            # ch2 doubles as val (only 3 ch available; small series)
+    test:  [1]
+
+  morgana-and-oz:
+    train: [1, 2]
+    val:   [2]
+    test:  [3]
+
+  lore-olympus:
+    train: [1, 2, 3]
+    val:   [2]
+    test:  [4]
+
+# Image counts of the dataset version this run expects (datasets/panels_v2): src/common.py stops on a mismatch.
+expect_images: {train: 789, val: 55, test: 251}
+
+# ---- labelling (v2, 2026-10-03) ----
+# clipped = the OLD model's labelling (the pre-YOLOX exporter, removed; git history): every panel is labelled in every window it
+# overlaps, as its visible piece, so the model draws cut panels up to the window edge and the app's pickPanels combine
+# joins them. The user picked this after v1 (`whole`: only panels 100% inside a window) merged and dropped tall panels.
+label_mode: clipped
+min_clipped_h: 40   # a piece shorter than this at a window edge is a sliver, not a label
+
+# ---- geometry (must match main/core/config.ts chunkerConfig) ----
+window_h: 4000      # sliding window height in pixels
+stride:   2000      # overlap stride — guarantees panels ≤ 2000 px appear whole somewhere
+
+# A panel that is SHORTER than this in its clipped form is not labelled
+# (it's just a sliver at the window edge, not useful signal).
+min_whole_h: 1      # label_mode whole only (v1): 1 px = "must be 100 % inside"
+
+# Extra centred window for tall panels
+tall_panel_px: 2000  # label_mode whole only (v1): panels >= this height get one extra window centred on them
+
+# Negative (empty) window target fraction — kept randomly to teach the model
+# that not every window contains a panel.
+neg_fraction: 0.10
+
+# Per-series window cap (fraction of final training windows).
+# Prevents the Mafia Nanny (43 chapters) from drowning out the other series.
+# 0.40 -> 0.65 (2026-10-03): the user asked for ~300 more Mafia Nanny windows; at 0.40 the cap dropped them again.
+max_series_fraction: 0.65
+
+# Dataset model card
+owner: "Dineshwar Nagubothu"
+
+# Training is deliberately small: this model only finds panel rectangles.
+platform: auto
+classes: [panel]
+budget_hours:
+  full_train: 0.5
+  session_hard_stop: 2
+yolox:
+  repo_commit: "d872c71"
+  weights_url: "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth"
+  input: [1280, 256]
+  batch_per_gpu: 8
+  epochs: 50
+  depth: 0.33
+  width: 0.50
+  mosaic_prob: 0.5
+  mixup_prob: 0.0
+  hsv_prob: 0.0
+  flip_prob: 0.0
+  warmup_epochs: 1
+  no_aug_epochs: 2
+  basic_lr_per_img: 0.00015625
+  data_workers: 2

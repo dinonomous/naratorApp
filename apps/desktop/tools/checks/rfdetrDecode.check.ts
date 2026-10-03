@@ -1,6 +1,6 @@
 /**
  * Pins the facebubble head decode (main/ml/rfdetrDecode.ts) against the contract in
- * tools/training/facebubble/src/evaluate.py: sigmoid(logit) >= per-class threshold, cxcywh
+ * training/facebubble/src/evaluate.py: sigmoid(logit) >= per-class threshold, cxcywh
  * normalized -> xyxy in the panel's own pixels, the last (background) column ignored, no NMS,
  * no clamp. A typecheck cannot see any of it: a swapped width/height, a `>` for `>=`, or
  * a background logit read as a class would silently mis-box or invent faces.

@@ -1,8 +1,8 @@
 """Dumps the panel detector's reference output (YOLOX ValTransform preprocessing + onnxruntime) for a few real
 windows, so tools/evals/panel-parity.ts can prove the app's TS path (yoloxTensor + decodeYolox + standardNms) matches.
 
-Run from apps/desktop with the venv that has onnxruntime + cv2:
-  tools/training/facebubble/.rehearsal/kenv/bin/python tools/training/panels/parity_fixture.py
+Run from the repo root with the training venv (docs/training/README.md):
+  training/.venv/bin/python training/panels/parity_fixture.py
 Windows are cut from raw chapter images found through a COPY of the dev app.db (read-only backup).
 
 Reference = cv2.imread (BGR) -> YOLOX `preproc` (copied verbatim below) -> onnx -> obj*cls >= CONF -> greedy NMS.
@@ -18,7 +18,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-DESKTOP = Path(__file__).resolve().parents[3]
+DESKTOP = Path(__file__).resolve().parents[2] / "apps/desktop"
 MODEL = DESKTOP / "resources/models/panel_detector.onnx"
 OUT = DESKTOP / "tools/evals/fixtures"
 USER_DATA = Path.home() / ".config/my-nextron-app (development)"

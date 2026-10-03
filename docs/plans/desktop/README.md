@@ -57,7 +57,7 @@ Now, desktop lane (sequential):
      ─► 07.B1 known bugs ─► 05 error visibility ─► 06 checks ─► 07 refactors
 
 Parallel lanes:
-  04 R0..R3 research, labelling, training (user + Colab; tools/training only)
+  04 R0..R3 research, labelling, training (user + Kaggle; now `training/`, runbooks in docs/training)
   02.R2 infra (Terraform: bucket + custom domain)   — may run next to any desktop stage
   02.R6 web /download page                          — may run next to any desktop stage
 

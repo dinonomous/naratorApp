@@ -1,8 +1,8 @@
 """Dumps Student.predict (rfdetr branch, the reference) for a few real panel crops, so
 tools/evals/facebubble-parity.ts can prove the app's sharp/TS path reproduces it.
 
-Run from apps/desktop with the venv that has onnxruntime + cv2:
-  tools/training/facebubble/.rehearsal/kenv/bin/python tools/training/facebubble/parity_fixture.py
+Run from the repo root with the training venv (docs/training/README.md):
+  training/.venv/bin/python training/facebubble/parity_fixture.py
 Panels are cut from a COPY of the dev app.db (read-only backup), with the app's own crop window.
 """
 import json
@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from src.evaluate import Student  # noqa: E402
 
-DESKTOP = HERE.parents[2]
+DESKTOP = Path(__file__).resolve().parents[2] / "apps/desktop"
 MODEL = DESKTOP / "resources/models/facebubble.onnx"
 OUT = DESKTOP / "tools/evals/fixtures"
 USER_DATA = Path.home() / ".config/my-nextron-app (development)"
