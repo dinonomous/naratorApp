@@ -18,7 +18,7 @@ function workerFile(name: string): string {
 
 /** name -> file, for every model in the registry (docs/LICENSING.md, the plan's Model registry table). */
 export const MODEL_FILES = {
-  'panel-detector': 'best.onnx',
+  'panel-detector': 'panel_detector.onnx',
   facebubble: 'facebubble.onnx',
   'face-embed': 'vision_model.onnx',
   kokoro: 'kokoro-v1.0.onnx',

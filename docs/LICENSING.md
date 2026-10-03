@@ -127,9 +127,8 @@ packages/model-format/         new: .enc encrypt/decrypt, shared by BOTH apps
 
 | File | Size | Ours? | Delivery | Consumer |
 |---|---|---|---|---|
-| `best.onnx` (panel chunker) | 80 MB | **Yes** (trained) | **Encrypted** | `getYoloPool`, 1 thread |
 | `facebubble.onnx` (RF-DETR 768; replaces `anime-face-detector.onnx`, now removed) | 116 MB | **Yes** (trained by us, Apache-2.0 code; labels from teachers incl. an AGPL face model, so publishing is a **counsel** item, plan 09) | **Encrypted** | `getFacebubblePool`, 1 thread |
-| `panel_detector.onnx` (YOLOX-S, our own labels; not wired into the app) | pending | **Yes** (Apache-2.0 code) | **Encrypted** | none until plan 13's gate passes; `best.onnx` is still the panel model |
+| `panel_detector.onnx` (panel chunker: YOLOX-S 1280×256, our own labels, app 1.0.1+; replaced the AGPL `best.onnx`) | 36 MB | **Yes** (Apache-2.0 code, trained by us: `docs/training/panels.md`) | **Encrypted** | `getYoloPool`, 1 thread |
 | `vision_model.onnx` (CLIP ViT-B/32 vision) | 352 MB | Public now, **fine-tune planned** | **Encrypted** | `getFaceEmbedPool`, 1 thread |
 | `preprocessor_config.json` (CLIP) | 520 B | Tied to the CLIP version | Plain, same list entry as CLIP | `clip.worker.ts` |
 | `kokoro-v1.0.onnx` | 326 MB | Public | Plain (D3) | `getKokoroPool`, N threads |

@@ -246,7 +246,7 @@ export const config = {
  * over in `workerData`.
  */
 export const castConfig = {
-  /** facebubble RF-DETR: input size and per-class score thresholds, from its model card (tools/training/facebubble/out/full11/out/exports/model_card.md). */
+  /** facebubble RF-DETR: input size and per-class score thresholds, from its model card (training/facebubble/out/full11/out/exports/model_card.md). */
   facebubble: { size: 768, thresholds: { face: 0.45, bubble: 0.35, text_free: 0.4 } },
   /**
    * Auto-framing rule (features/cast/framing.ts), tuned by tools/evals/framing-eval.ts on 454 hand-trimmed
@@ -342,11 +342,12 @@ export const castConfig = {
 export const chunkerConfig = {
   yoloWindowHeight: 4000,
   yoloStride: 2000,
-  yoloImgsz: 512,
+  // The YOLOX panel model (panel_detector.onnx, plan 14) takes [height, width] = 1280×256, not best.onnx's 512².
+  yoloInputSize: [1280, 256] as [number, number],
   yoloConf: 0.5,
   minPanelHeight: 100,
   // A box within this many px of a window edge is a piece of a panel that window cut.
-  // One model pixel is ~8 image px here (4000 → 512), and truncated boxes landed 15–27px in.
+  // Set for best.onnx (one model pixel ~8 image px, cut boxes landed 15–27px in); now ~3 px, plan 14 measures ~10.
   edgeClipMargin: 24,
 } as const
 

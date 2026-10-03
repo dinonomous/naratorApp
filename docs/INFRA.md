@@ -169,7 +169,7 @@ below the app's own version. Older apps keep the version they have. Apps below `
    both read it there.
 2. Run `pnpm -C apps/api dev`, then:
    ```bash
-   pnpm -C apps/api publish:model panel-detector 2026.10.1 ../desktop/resources/models/best.onnx --local
+   pnpm -C apps/api publish:model panel-detector 2026.10.2 ../desktop/resources/models/panel_detector.onnx --min-app 1.0.1 --local
    pnpm -C apps/api publish:model kokoro 1.0 ../desktop/resources/models/kokoro-v1.0.onnx \
      --url https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx --local
    ```
@@ -189,7 +189,7 @@ below the app's own version. Older apps keep the version they have. Apps below `
   bash -c 'set -a; . ./.env; set +a; export CLOUDFLARE_API_TOKEN="$CLOUDFLARE_DEPLOY_TOKEN"
   M=../desktop/resources/models; K=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
   P="pnpm -C apps/api publish:model"
-  $P panel-detector 2026.10.1 $M/best.onnx --min-app 1.0.0 --remote
+  $P panel-detector 2026.10.2 $M/panel_detector.onnx --min-app 1.0.1 --remote   # 2026.10.1 was best.onnx (AGPL), retired
   $P facebubble     2026.10.1 $M/facebubble.onnx --min-app 1.0.0 --remote   # only after counsel (plan 09)
   $P face-embed     2026.10.1 $M/vision_model.onnx --min-app 1.0.0 --remote
   $P kokoro         1.0 $M/kokoro-v1.0.onnx --url $K/kokoro-v1.0.onnx --min-app 1.0.0 --remote

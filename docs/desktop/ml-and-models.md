@@ -31,9 +31,8 @@ Local ONNX inference (`main/ml/`: sessions, execution providers, piscina worker 
 
 | Name | File | Used by | Pool |
 |---|---|---|---|
-| `panel-detector` | `best.onnx` | chunking (`features/chunking/chunk.ts`) | `getYoloPool()` (1 thread) |
+| `panel-detector` | `panel_detector.onnx` (YOLOX-S 1280×256, Apache-2.0 code, our own labels; trained in `training/panels`, [docs/training/panels.md](../training/panels.md)) | chunking (`features/chunking/chunk.ts`, via `ml/panelDetect.ts`) | `getYoloPool()` (1 thread). Replaced the AGPL `best.onnx` in app 1.0.1 |
 | `facebubble` | `facebubble.onnx` (RF-DETR 768: `face`, `bubble`, `text_free`; Apache-2.0 code, trained by us) | cast (`features/cast/faceMatch.ts` `detectPanel`) | `getFacebubblePool()` (1 thread, `facebubble.worker.ts`). Replaces `face-detector`/`anime-face-detector.onnx` (AGPL, removed). Its labels came from teachers including an AGPL face model, so publishing it is a counsel item ([plan 09](../plans/desktop/09-model-ownership.md)) |
-| `panel_detector.onnx` (not in `MODEL_FILES` yet) | YOLOX-S, Apache-2.0, our own labels | none yet: `ml/panelDetect.ts` + `chunking/combine.ts` run it in `eval:chunk` only | Pending [plan 13](../plans/desktop/13-panel-detector-integration.md)'s gate. Until then `panel-detector` stays `best.onnx` |
 | `face-embed` | `vision_model.onnx` (CLIP ViT-B/32 vision tower) | cast (`features/cast/faceEmbedding.ts`) | `getFaceEmbedPool()` (1 thread, batched) |
 | `kokoro` | `kokoro-v1.0.onnx` | tts (`features/tts/ttsSynth.ts`) | `getKokoroPool()` (`TTS_PARALLEL_WORKERS` threads) |
 | `kokoro-voices` | `voices-v1.0.bin` (an `.npz`) | tts | same pool |

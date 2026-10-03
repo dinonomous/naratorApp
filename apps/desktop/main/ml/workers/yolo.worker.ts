@@ -3,8 +3,9 @@ import { Tensor } from 'onnxruntime-node'
 import { ManagedSession, type ByteSource, type SessionTuning } from '../session'
 import type { ModelSource } from '../modelSource'
 import { decryptModel } from '../modelFormat'
-import { computeLetterbox, decodeYoloOutput, standardNms, type ScoredBox } from '~/shared/media/panelGeometry'
-import { letterboxTensor, type RawImage } from '~/shared/media/rawImage'
+import type { ScoredBox } from '~/shared/media/panelGeometry'
+import type { RawImage } from '~/shared/media/rawImage'
+import { runPanelWindow } from '../panelDetect'
 
 /**
  * Piscina worker for the YOLO panel detector (chunk stage). The model path comes
@@ -15,7 +16,7 @@ import { letterboxTensor, type RawImage } from '~/shared/media/rawImage'
  * this runs off the main thread; decode + NMS are its natural tail, they are
  * pure (main/shared/media/panelGeometry.ts), and keeping them here means ~2
  * small objects cross the thread boundary per call instead of the 170,000-float
- * `[1,5,N]` tensor a full window pass produces. Cross-window `pickPanels` is
+ * `[1,6720,6]` tensor a full window pass produces. Cross-window `pickPanels` is
  * still the caller's job — only the chunk stage has windows.
  */
 
@@ -36,7 +37,8 @@ function getSession(): Promise<ManagedSession> {
 export interface YoloDetectInput {
   /** Decoded RGB pixels — the caller already has them; re-encoding to PNG just to decode again here is pure loss. */
   image: RawImage
-  imgsz: number
+  /** The YOLOX panel model's input [height, width]: the window is scaled to fit, top-left, on a 114 canvas. */
+  inputSize: readonly [number, number]
   confThresh: number
   /** Per-window NMS. Ultralytics' high-level API defaults to 0.7; a tighter value suits crowded input. */
   iouThresh: number
@@ -45,14 +47,12 @@ export interface YoloDetectInput {
 /** Boxes in `input.image`'s own pixel space, confidence-filtered and NMS'd. */
 export default async function detect(input: YoloDetectInput): Promise<ScoredBox[]> {
   const session = await getSession()
-  const tensor = new Tensor('float32', await letterboxTensor(input.image, input.imgsz), [1, input.image.channels, input.imgsz, input.imgsz])
-
-  const results = await session.run({ [session.inputNames[0]]: tensor })
-  const output = results[session.outputNames[0]]
-  const letterbox = computeLetterbox(input.image.width, input.image.height, input.imgsz)
-
-  return standardNms(
-    decodeYoloOutput({ data: output.data as Float32Array, dims: output.dims as number[] }, letterbox, input.confThresh),
+  return runPanelWindow(
+    session,
+    (data, dims) => new Tensor('float32', data, dims),
+    input.image,
+    input.inputSize,
+    input.confThresh,
     input.iouThresh,
   )
 }

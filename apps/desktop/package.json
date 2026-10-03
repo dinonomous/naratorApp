@@ -2,7 +2,7 @@
   "private": true,
   "name": "my-nextron-app",
   "description": "Turns manhwa chapters into narrated recap videos",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Dineshwar",
   "main": "app/main.js",
   "scripts": {

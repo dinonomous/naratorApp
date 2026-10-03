@@ -23,6 +23,7 @@ New backends go in `apps/<name>/`; code shared between apps goes in `packages/<n
   | `apps/api/` | Cloudflare Worker (Hono + Better Auth + D1): OAuth 2.1 for the desktop, `/v1` me/devices/events/models (+ R2 model blobs) | `pnpm -C apps/api typecheck && pnpm -C apps/api test` (vitest, pool-workers, real local D1) |
   | `apps/web/` | Next 16 on Vercel (`narrator.dineshwar.me`): sign-in, account, privacy | `pnpm -C apps/web typecheck && lint && test:e2e` (Playwright; boots api + web itself) |
   | `infra/` | Terraform (HCP, CLI-driven: run `plan`/`apply` from `infra/`): only `narrator*` DNS records on `dineshwar.me`, D1, the R2 model bucket, the public R2 release bucket (`narrator-dl`), Turnstile, the Vercel project. **Never zone-wide settings** — the zone hosts other sites | `terraform -chdir=infra fmt -check && validate` |
+  | `training/` | Our detector models' training kits (`panels/`, `facebubble/`), run on Kaggle by `kaggle_run.sh`. Not a pnpm package; Python. Runbooks: `docs/training/`. Code tracked, data/outputs gitignored. **Never train locally; never push to Kaggle without the user's go** | `bash -n training/*/kaggle_run.sh`; the facebubble self-checks in `docs/training/facebubble.md` |
 
   **`apps/api/README.md` "Facts the other apps depend on"** is the contract that `apps/web`
   and `features/account` code against. Read it before touching either side.
@@ -146,8 +147,8 @@ main/
                       #   Python reference (0.00px with this). `yoloxTensor` = the panel model's input (BGR,
                       #   top-left letterbox on 114, 0-255)
   features/           # one folder per pipeline stage / domain
-    chunking/         # chunk.ts — panel detection stage (combine.ts: the new panel model's cross-window
-                      #   combine, plan 13 P1, not called yet)
+    chunking/         # chunk.ts — panel detection stage: 4000 px windows, then pickPanels joins them (plan 14).
+                      #   combine.ts holds decodeYolox (used) and v1's combineWindows (rejected, eval:chunk only)
     vision/           # vision.ts + panelVision.ts (prompt) + graph.ts: a chapter's batches fan out
                       #   concurrently (LangGraph Send, VISION_CONCURRENCY). Batches never see
                       #   each other's OUTPUT — batch k gets batch k-1's last panel as a CONTEXT
@@ -305,8 +306,8 @@ main/
                       #   {path, key?, aad?} from the injected resolver (features/models)
     facebubble.ts     # the facebubble forward pass minus the session, shared by the worker and the evals.
                       #   rfdetrDecode.ts is its pure decode (sigmoid per class, no NMS, no clamp)
-    panelDetect.ts    # the new YOLOX panel model's runner (yoloxTensor + decodeYolox + NMS). NOT wired into
-                      #   the app yet: plan 13's gate (eval:chunk) decides, then P4 switches chunk.ts
+    panelDetect.ts    # the YOLOX panel model's per-window runner (yoloxTensor + decodeYolox + NMS), shared by
+                      #   yolo.worker.ts and the evals. Trained in training/panels (docs/training/panels.md)
     clipPreprocess.ts # CLIP input tensor, shared by clip.worker and the evals
     modelFormat.ts    # .enc format: AES-256-GCM, NRM1 header, AAD name@version; key wrapping. Import-free:
                       #   workers decrypt with it, apps/api/scripts/publish-model.ts encrypts with it
@@ -314,8 +315,8 @@ main/
                       #   decrypts again)
     workers/          # separate webpack entries; must never import core/config.ts
                       #   facebubble.worker.ts = RF-DETR 768 (face / bubble / text_free), our own model.
-                      #   yolo.worker.ts = the PANEL detector only, still best.onnx until plan 13's gate
-                      #   (the AGPL anime-face-detector is gone).
+                      #   yolo.worker.ts = the PANEL detector: panel_detector.onnx, YOLOX-S 1280×256, our own
+                      #   model (plan 14). The AGPL best.onnx and anime-face-detector are gone from the app.
   trpc/
     trpc.ts           # initTRPC (router, publicProcedure)
     router.ts         # appRouter (root) + `export type AppRouter` (the typed contract)
@@ -377,8 +378,9 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
 - `tools/evals/` holds the local, no-paid-call evals (`pnpm eval:<name>`); they read a **COPY** of `app.db`,
   never the live file. `eval:facebubble-parity` (TS vs Python, 0.00px), `eval:facebubble` (face recall + the
   `faceMargin` choice; COPY path as argument), `eval:framing` (auto frame vs hand trims, TRAIN/TEST; COPY path
-  as argument), `eval:panel-parity` (the panel model's TS path vs Python), `eval:chunk` (plan 13's gate:
-  best.onnx vs the new panel model on the 4 test chapters; backs up the dev DB to a temp copy itself).
+  as argument), `eval:panel-parity` (the panel model's TS path vs Python), `eval:chunk` (plan 13's gate,
+  written for best.onnx vs v1's combineWindows: needs updating before it judges a new panel model; backs up the dev
+  DB to a temp copy itself).
 
 ## IPC — tRPC (end-to-end typed)
 

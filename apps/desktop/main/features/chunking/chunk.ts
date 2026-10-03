@@ -46,7 +46,7 @@ async function slidingWindowDetect(
     const image = await decodeImage(imagePath, { left: 0, top: y, width: imgWidth, height: winH })
     const survivors: ScoredBox[] = await pool.run({
       image,
-      imgsz: chunkerConfig.yoloImgsz,
+      inputSize: chunkerConfig.yoloInputSize,
       confThresh: chunkerConfig.yoloConf,
       iouThresh: ULTRALYTICS_DEFAULT_IOU,
     })
