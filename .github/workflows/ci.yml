@@ -72,7 +72,11 @@ jobs:
 
       # e2e boots the API with `wrangler dev`, so it needs the api's deps and dev vars too.
       - run: pnpm install --frozen-lockfile --filter ./apps/web... --filter ./apps/api...
-      - run: cp apps/api/.dev.vars.example apps/api/.dev.vars
+      # /health answers 503 until every required secret is set, so fill the three the example leaves blank.
+      - run: |
+          cp apps/api/.dev.vars.example apps/api/.dev.vars
+          sed -i -e 's|^GOOGLE_CLIENT_ID=$|GOOGLE_CLIENT_ID=ci|' -e 's|^GOOGLE_CLIENT_SECRET=$|GOOGLE_CLIENT_SECRET=ci|' \
+            -e "s|^MODEL_KEY_MASTER=\$|MODEL_KEY_MASTER=$(openssl rand -base64 32)|" apps/api/.dev.vars
 
       - run: pnpm -C apps/web typecheck
       - run: pnpm -C apps/web lint
