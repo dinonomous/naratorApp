@@ -6,17 +6,7 @@ import { scrollToCenter, useCenteredItem } from '@/hooks/useCenteredItem'
 import { cn } from '@/lib/utils'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
-import {
-  clamp,
-  clientToNat,
-  normalizeBox,
-  boxSize,
-  pct,
-  MIN_BOX_SIZE,
-  type Box,
-  type HandleId,
-  type NatSize,
-} from './bboxGeometry'
+import { clamp, clientToNat, normalizeBox, boxSize, pct, MIN_BOX_SIZE, type Box, type HandleId, type NatSize } from './bboxGeometry'
 import { PRESETS, applyRatio, boxStyle, centeredBox, nearestPreset, type Preset } from './framingGeometry'
 
 type Panel = RouterOutputs['panels']['listForChapter'][number]
@@ -34,14 +24,17 @@ type DragState =
  *
  * Panels are slides in a vertical snap scroller, so the wheel steps one panel
  * at a time. The centred slide is the one being edited; the rest show the rect
- * they already have. Every gesture saves (drag end, preset, clear): scrolling
+ * they already have. Every gesture saves (drag end, preset, full panel, use auto): scrolling
  * on is how you leave a panel here, and an edit that waited for Enter would be
  * lost to the wheel.
  */
 export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: () => void | Promise<void> }) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const centered = useCenteredItem(scrollerRef, '[data-slide]', panels)
-  const index = Math.max(0, panels.findIndex((p) => String(p.id) === centered))
+  const index = Math.max(
+    0,
+    panels.findIndex((p) => String(p.id) === centered),
+  )
   const panel = panels[index]
   const natSize: NatSize = { w: panel?.panelWidth ?? 0, h: panel?.panelHeight ?? 0 }
 
@@ -56,12 +49,12 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
   const [draft, setDraft] = useState<Box | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // Load this panel's own rect, or prefill the largest 16:9 centered in it —
-  // so the common case is one keystroke (Enter) rather than a drag.
+  // Load this panel's own rect, else castId's auto frame, else the largest 16:9
+  // centered in it — so the common case is one keystroke (Enter) rather than a drag.
   useEffect(() => {
     if (!panel) return
     setDraft(null)
-    if (panel.trimBbox) setBox(panel.trimBbox)
+    if (panel.trimBbox ?? panel.autoTrimBbox) setBox((panel.trimBbox ?? panel.autoTrimBbox)!)
     else if (natSize.w && natSize.h) setBox(centeredBox(natSize, PRESETS[0].ratio))
     else setBox(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-seed only when the panel changes, never when its saved box or the image size updates mid-edit
@@ -123,11 +116,21 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
     void save(next, false)
   }
 
+  // An explicit full panel, NOT null: null falls back to the auto frame.
+  const fullPanel = () => {
+    if (natSize.w && natSize.h) commit({ x1: 0, y1: 0, x2: natSize.w, y2: natSize.h })
+  }
+
+  // Drops the hand trim so the panel follows the auto frame again.
+  const followAuto = () => {
+    if (!panel?.autoTrimBbox || !panel.trimBbox) return
+    setBox(panel.autoTrimBbox)
+    void save(null, false)
+  }
+
   const applyPreset = (preset: Preset) => {
     if (!natSize.w || !natSize.h) return
-    const center = box
-      ? { x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 }
-      : { x: natSize.w / 2, y: natSize.h / 2 }
+    const center = box ? { x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 } : { x: natSize.w / 2, y: natSize.h / 2 }
     const { w, h } = boxSize(centeredBox(natSize, preset.ratio))
     const x1 = clamp(center.x - w / 2, 0, natSize.w - w)
     const y1 = clamp(center.y - h / 2, 0, natSize.h - h)
@@ -238,7 +241,12 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
       }
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault()
-        commit(null)
+        fullPanel()
+        return
+      }
+      if (e.key === 'a' || e.key === 'A') {
+        e.preventDefault()
+        followAuto()
         return
       }
       if (e.key === 'Enter') {
@@ -262,8 +270,9 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
   const n = box ? normalizeBox(box) : null
   const d = draft ? normalizeBox(draft) : null
   const activePreset = n ? nearestPreset(n) : null
-  // A panel with no rect of its own shows the 16:9 prefill until it's kept.
+  // A panel with no hand rect shows the auto frame (or, lacking one, the 16:9 prefill) until it's kept.
   const suggested = !panel.trimBbox && n !== null
+  const canUseAuto = !!panel.autoTrimBbox && !!panel.trimBbox
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -284,12 +293,19 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
                   <SlideImage panel={p} />
                   <span className="order-tag absolute left-2 top-2">{p.panelIndex}</span>
 
+                  {/* Detected speech bubbles: why the auto frame cut where it did. */}
+                  {natSize.w > 0 &&
+                    p.bubbles.map((b) => (
+                      <div
+                        key={b.id}
+                        className="pointer-events-none absolute border border-foreground/40"
+                        style={boxStyle(normalizeBox(b), natSize)}
+                      />
+                    ))}
+
                   {n && natSize.w > 0 && (
                     <div
-                      className={cn(
-                        'absolute cursor-move border-2 border-emerald-400 bg-emerald-400/10',
-                        suggested && 'border-dashed',
-                      )}
+                      className={cn('absolute cursor-move border-2 border-emerald-400 bg-emerald-400/10', suggested && 'border-dashed')}
                       style={boxStyle(n, natSize)}
                       onPointerDown={(e) => beginBoxDrag(e)}
                     >
@@ -310,17 +326,12 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
                       <span className="pointer-events-none absolute -bottom-6 left-0 whitespace-nowrap rounded bg-background/90 px-1.5 py-0.5 font-mono text-[10px] leading-tight text-foreground shadow-sm ring-1 ring-border">
                         {Math.round(n.x2 - n.x1)} × {Math.round(n.y2 - n.y1)}
                         {activePreset ? ` · ${activePreset.label}` : ''}
-                        {suggested ? ' · suggested, Enter keeps it' : ''}
+                        {suggested ? (panel.autoTrimBbox ? ' · auto, Enter keeps it' : ' · suggested, Enter keeps it') : ''}
                       </span>
                     </div>
                   )}
 
-                  {d && (
-                    <div
-                      className="absolute border-2 border-dashed border-amber-400 bg-amber-400/20"
-                      style={boxStyle(d, natSize)}
-                    />
-                  )}
+                  {d && <div className="absolute border-2 border-dashed border-amber-400 bg-amber-400/20" style={boxStyle(d, natSize)} />}
                 </div>
               </Slide>
             ),
@@ -328,7 +339,14 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
         </div>
 
         <div className="absolute right-3 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1 rounded-full border bg-card p-1 shadow-sm">
-          <Button variant="ghost" size="icon" className="size-7" onClick={() => goTo(index - 1)} disabled={index === 0} aria-label="Previous panel">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => goTo(index - 1)}
+            disabled={index === 0}
+            aria-label="Previous panel"
+          >
             <ChevronUp />
           </Button>
           <span className="font-mono text-[11px] leading-tight tabular-nums text-muted-foreground">
@@ -350,24 +368,22 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-3 py-2 text-[12px] text-muted-foreground">
         <div className="flex items-center gap-1">
           {PRESETS.map((p) => (
-            <Button
-              key={p.key}
-              size="sm"
-              variant={activePreset?.key === p.key ? 'default' : 'secondary'}
-              onClick={() => applyPreset(p)}
-            >
+            <Button key={p.key} size="sm" variant={activePreset?.key === p.key ? 'default' : 'secondary'} onClick={() => applyPreset(p)}>
               {p.label} <span className="opacity-60">{p.digit}</span>
             </Button>
           ))}
         </div>
         <span className="min-w-0 flex-1">
           <kbd className="rounded border px-1">Alt</kbd>+drag free-form · <kbd className="rounded border px-1">J</kbd>/
-          <kbd className="rounded border px-1">K</kbd> next/prev · <kbd className="rounded border px-1">⌫</kbd> clear ·{' '}
-          <kbd className="rounded border px-1">Enter</kbd> keep &amp; next
+          <kbd className="rounded border px-1">K</kbd> next/prev · <kbd className="rounded border px-1">⌫</kbd> full panel ·{' '}
+          <kbd className="rounded border px-1">A</kbd> use auto · <kbd className="rounded border px-1">Enter</kbd> keep &amp; next
         </span>
         {saving && <Loader2 className="size-3.5 animate-spin" />}
-        <Button size="sm" variant="ghost" onClick={() => commit(null)} disabled={saving}>
-          Clear
+        <Button size="sm" variant="ghost" onClick={followAuto} disabled={saving || !canUseAuto}>
+          Use auto
+        </Button>
+        <Button size="sm" variant="ghost" onClick={fullPanel} disabled={saving}>
+          Full panel
         </Button>
         <Button size="sm" onClick={() => void save(box, true)} disabled={saving}>
           Keep &amp; next
@@ -384,11 +400,7 @@ export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: (
  */
 function Slide({ panel, children }: { panel: Panel; children: React.ReactNode }) {
   return (
-    <div
-      data-slide
-      data-id={panel.id}
-      className="flex h-full snap-center items-center justify-center p-6 @container-size"
-    >
+    <div data-slide data-id={panel.id} className="flex h-full snap-center items-center justify-center p-6 @container-size">
       {children}
     </div>
   )
@@ -414,15 +426,7 @@ function SlideImage({ panel }: { panel: Panel }) {
  * Memoised because a drag re-renders the editor on every pointermove, and
  * these ~60 slides have nothing to do with it.
  */
-const StaticSlide = memo(function StaticSlide({
-  panel,
-  index,
-  onPick,
-}: {
-  panel: Panel
-  index: number
-  onPick: (index: number) => void
-}) {
+const StaticSlide = memo(function StaticSlide({ panel, index, onPick }: { panel: Panel; index: number; onPick: (index: number) => void }) {
   return (
     <Slide panel={panel}>
       <button
@@ -432,10 +436,10 @@ const StaticSlide = memo(function StaticSlide({
         aria-label={`Go to panel ${panel.panelIndex}`}
       >
         <SlideImage panel={panel} />
-        {panel.trimBbox && (
+        {(panel.trimBbox ?? panel.autoTrimBbox) && (
           <span
-            className="pointer-events-none absolute border-2 border-emerald-400"
-            style={boxStyle(normalizeBox(panel.trimBbox), { w: panel.panelWidth, h: panel.panelHeight })}
+            className={cn('pointer-events-none absolute border-2 border-emerald-400', !panel.trimBbox && 'border-dashed')}
+            style={boxStyle(normalizeBox((panel.trimBbox ?? panel.autoTrimBbox)!), { w: panel.panelWidth, h: panel.panelHeight })}
           />
         )}
         <span className="order-tag absolute left-2 top-2">{panel.panelIndex}</span>
