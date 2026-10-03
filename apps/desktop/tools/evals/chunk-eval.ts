@@ -25,9 +25,25 @@ import { defaultDbPath } from './dbPath'
 import { contentBox, toGray, type FramingConfig } from '../../main/features/cast/framing'
 import { runFacebubble } from '../../main/ml/facebubble'
 import type { FacebubbleDetections } from '../../main/ml/rfdetrDecode'
-import { combineWindows, findHoles, joinPieces, refillWindows, type ChunkCombineConfig, type DetectWindow } from '../../main/features/chunking/combine'
+import {
+  combineWindows,
+  findHoles,
+  joinPieces,
+  refillWindows,
+  type ChunkCombineConfig,
+  type DetectWindow,
+} from '../../main/features/chunking/combine'
 import { runPanelWindow } from '../../main/ml/panelDetect'
-import { computeLetterbox, decodeYoloOutput, iou, pickPanels, standardNms, type Box, type RawBox, type ScoredBox } from '../../main/shared/media/panelGeometry'
+import {
+  computeLetterbox,
+  decodeYoloOutput,
+  iou,
+  pickPanels,
+  standardNms,
+  type Box,
+  type RawBox,
+  type ScoredBox,
+} from '../../main/shared/media/panelGeometry'
 import { cropRaw, decodeImage, letterboxTensor, type RawImage } from '../../main/shared/media/rawImage'
 
 // The gate chapters (plan 11): one per test series.
@@ -93,12 +109,19 @@ interface Result {
  * under the caption rule (`ign`): an ignored GT is never missed, a prediction matched to one is neither TP nor extra, and an
  * unmatched caption-only prediction is `captionPreds`, not extra.
  */
-async function evaluate(gt: Box[], pred: Box[], ignoredGt: Set<number>, isCaption: (pi: number) => Promise<boolean>): Promise<{ raw: Result; ign: Result }> {
+async function evaluate(
+  gt: Box[],
+  pred: Box[],
+  ignoredGt: Set<number>,
+  isCaption: (pi: number) => Promise<boolean>,
+): Promise<{ raw: Result; ign: Result }> {
   const pairs: { g: number; p: number; iou: number }[] = []
-  gt.forEach((g, gi) => pred.forEach((p, pi) => {
-    const v = iou(g, p)
-    if (v >= 0.5) pairs.push({ g: gi, p: pi, iou: v })
-  }))
+  gt.forEach((g, gi) =>
+    pred.forEach((p, pi) => {
+      const v = iou(g, p)
+      if (v >= 0.5) pairs.push({ g: gi, p: pi, iou: v })
+    }),
+  )
   pairs.sort((a, b) => b.iou - a.iou)
   const gUsed = new Set<number>()
   const pUsed = new Set<number>()
@@ -153,7 +176,12 @@ async function evaluate(gt: Box[], pred: Box[], ignoredGt: Set<number>, isCaptio
   }
 }
 
-const clampBox = (b: Box, w: number, h: number): Box => ({ x1: Math.max(0, b.x1), y1: Math.max(0, b.y1), x2: Math.min(w, b.x2), y2: Math.min(h, b.y2) })
+const clampBox = (b: Box, w: number, h: number): Box => ({
+  x1: Math.max(0, b.x1),
+  y1: Math.max(0, b.y1),
+  x2: Math.min(w, b.x2),
+  y2: Math.min(h, b.y2),
+})
 
 type Cache = Map<string, { boxes: ScoredBox[]; ms: number }>
 async function cached(cache: Cache, key: string, run: () => Promise<ScoredBox[]>): Promise<{ boxes: ScoredBox[]; ms: number }> {
@@ -188,7 +216,14 @@ async function oldPipeline(img: RawImage, session: InferenceSession, cache: Cach
       if (box.y2 + y - (box.y1 + y) < OLD.minPanelHeight) continue
       const clippedTop = box.y1 <= OLD.edgeClipMargin && y > 0
       const clippedBot = box.y2 >= winH - OLD.edgeClipMargin && yEnd < img.height
-      raw.push({ x1: Math.trunc(box.x1), y1: Math.trunc(box.y1 + y), x2: Math.trunc(box.x2), y2: Math.trunc(box.y2 + y), conf: box.conf, edgeClipped: clippedTop || clippedBot })
+      raw.push({
+        x1: Math.trunc(box.x1),
+        y1: Math.trunc(box.y1 + y),
+        x2: Math.trunc(box.x2),
+        y2: Math.trunc(box.y2 + y),
+        conf: box.conf,
+        edgeClipped: clippedTop || clippedBot,
+      })
     }
     if (yEnd === img.height) break
     y += OLD.stride
@@ -199,7 +234,13 @@ async function oldPipeline(img: RawImage, session: InferenceSession, cache: Cach
 }
 
 /** window -> runPanelWindow -> combine -> holes -> refill windows -> combine again -> joinPieces -> clamp. */
-async function newPipeline(img: RawImage, blank: Uint8Array, session: InferenceSession, cache: Cache, v: Variant): Promise<{ boxes: Box[]; sec: number; holes: number }> {
+async function newPipeline(
+  img: RawImage,
+  blank: Uint8Array,
+  session: InferenceSession,
+  cache: Cache,
+  v: Variant,
+): Promise<{ boxes: Box[]; sec: number; holes: number }> {
   let ms = 0
   const detect = async (y0: number, y1: number): Promise<DetectWindow> => {
     const hit = await cached(cache, `new:${y0}:${y1}`, async () => {
@@ -243,7 +284,8 @@ function blankRows(img: RawImage): Uint8Array {
   const luma = new Float64Array(img.width)
   for (let y = 0; y < img.height; y++) {
     let sum = 0
-    for (let x = 0, o = y * img.width * 3; x < img.width; x++, o += 3) sum += luma[x] = (img.data[o] * 299 + img.data[o + 1] * 587 + img.data[o + 2] * 114) / 1000
+    for (let x = 0, o = y * img.width * 3; x < img.width; x++, o += 3)
+      sum += luma[x] = (img.data[o] * 299 + img.data[o + 1] * 587 + img.data[o + 2] * 114) / 1000
     const mean = sum / img.width
     let sq = 0
     for (let x = 0; x < img.width; x++) sq += (luma[x] - mean) ** 2
@@ -260,10 +302,30 @@ const MAX_TILES = 40
 /** One tile per miss (GT red) / extra (pred magenta) / ignored caption (grey), +-200px of context; other boxes in the crop drawn thin. */
 async function contactSheet(img: RawImage, gt: Box[], pred: Box[], m: Result, outFile: string): Promise<void> {
   const items = [
-    ...m.missedGt.map((i) => ({ label: `MISS gt#${i + 1} y${Math.round(gt[i].y1)} h${Math.round(gt[i].y2 - gt[i].y1)}`, box: gt[i], color: '#ff2020', others: pred.map((b) => ({ b, color: '#ff00ff' })) })),
-    ...m.extraPred.map((i) => ({ label: `EXTRA y${Math.round(pred[i].y1)} h${Math.round(pred[i].y2 - pred[i].y1)}`, box: pred[i], color: '#ff00ff', others: gt.map((b) => ({ b, color: '#ff2020' })) })),
-    ...m.ignoredGt.map((i) => ({ label: `IGNORED caption gt#${i + 1} y${Math.round(gt[i].y1)} h${Math.round(gt[i].y2 - gt[i].y1)}`, box: gt[i], color: '#999999', others: pred.map((b) => ({ b, color: '#ff00ff' })) })),
-    ...m.captionPred.map((i) => ({ label: `CAPTION-PRED y${Math.round(pred[i].y1)} h${Math.round(pred[i].y2 - pred[i].y1)}`, box: pred[i], color: '#999999', others: gt.map((b) => ({ b, color: '#ff2020' })) })),
+    ...m.missedGt.map((i) => ({
+      label: `MISS gt#${i + 1} y${Math.round(gt[i].y1)} h${Math.round(gt[i].y2 - gt[i].y1)}`,
+      box: gt[i],
+      color: '#ff2020',
+      others: pred.map((b) => ({ b, color: '#ff00ff' })),
+    })),
+    ...m.extraPred.map((i) => ({
+      label: `EXTRA y${Math.round(pred[i].y1)} h${Math.round(pred[i].y2 - pred[i].y1)}`,
+      box: pred[i],
+      color: '#ff00ff',
+      others: gt.map((b) => ({ b, color: '#ff2020' })),
+    })),
+    ...m.ignoredGt.map((i) => ({
+      label: `IGNORED caption gt#${i + 1} y${Math.round(gt[i].y1)} h${Math.round(gt[i].y2 - gt[i].y1)}`,
+      box: gt[i],
+      color: '#999999',
+      others: pred.map((b) => ({ b, color: '#ff00ff' })),
+    })),
+    ...m.captionPred.map((i) => ({
+      label: `CAPTION-PRED y${Math.round(pred[i].y1)} h${Math.round(pred[i].y2 - pred[i].y1)}`,
+      box: pred[i],
+      color: '#999999',
+      others: gt.map((b) => ({ b, color: '#ff2020' })),
+    })),
   ]
   if (items.length === 0) return
   const shown = items.slice(0, MAX_TILES)
@@ -277,11 +339,21 @@ async function contactSheet(img: RawImage, gt: Box[], pred: Box[], m: Result, ou
       const h = Math.round(region.height * s)
       const rect = (b: Box, color: string, sw: number) =>
         `<rect x="${(b.x1 * s).toFixed(1)}" y="${((b.y1 - top) * s).toFixed(1)}" width="${((b.x2 - b.x1) * s).toFixed(1)}" height="${((b.y2 - b.y1) * s).toFixed(1)}" fill="none" stroke="${color}" stroke-width="${sw}"/>`
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${it.others.filter((o) => o.b.y2 > top && o.b.y1 < bottom && o.b !== it.box).map((o) => rect(o.b, o.color, 1)).join('')}${rect(it.box, it.color, 3)}</svg>`
-      const body = await sharp(region.data, { raw: { width: region.width, height: region.height, channels: 3 } }).resize(w, h).composite([{ input: Buffer.from(svg) }]).png().toBuffer()
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${it.others
+        .filter((o) => o.b.y2 > top && o.b.y1 < bottom && o.b !== it.box)
+        .map((o) => rect(o.b, o.color, 1))
+        .join('')}${rect(it.box, it.color, 3)}</svg>`
+      const body = await sharp(region.data, { raw: { width: region.width, height: region.height, channels: 3 } })
+        .resize(w, h)
+        .composite([{ input: Buffer.from(svg) }])
+        .png()
+        .toBuffer()
       const label = `<svg xmlns="http://www.w3.org/2000/svg" width="${CELL_W}" height="18"><text x="4" y="13" font-family="sans-serif" font-size="12" fill="#fff">${it.label}</text></svg>`
       return sharp({ create: { width: CELL_W, height: CELL_H, channels: 3, background: '#222' } })
-        .composite([{ input: Buffer.from(label), top: 0, left: 0 }, { input: body, top: 18, left: 0 }])
+        .composite([
+          { input: Buffer.from(label), top: 0, left: 0 },
+          { input: body, top: 18, left: 0 },
+        ])
         .png()
         .toBuffer()
     }),
@@ -291,7 +363,9 @@ async function contactSheet(img: RawImage, gt: Box[], pred: Box[], m: Result, ou
     .composite(tiles.map((input, i) => ({ input, left: (i % COLS) * (CELL_W + 4), top: Math.floor(i / COLS) * (CELL_H + 4) })))
     .jpeg({ quality: 82 })
     .toFile(outFile)
-  console.log(`  sheet ${outFile}: ${shown.length}/${items.length} tiles (${m.missedGt.length} misses, ${m.extraPred.length} extras, then ${m.ignoredGt.length} ignored GT + ${m.captionPred.length} caption preds in grey)`)
+  console.log(
+    `  sheet ${outFile}: ${shown.length}/${items.length} tiles (${m.missedGt.length} misses, ${m.extraPred.length} extras, then ${m.ignoredGt.length} ignored GT + ${m.captionPred.length} caption preds in grey)`,
+  )
 }
 
 const fmt = (m: Metrics) =>
@@ -321,7 +395,8 @@ function residualSaliency(crop: RawImage, det: FacebubbleDetections): number {
   const [cl, ct, cr, cbt] = cb
   const mask = new Uint8Array(W * H)
   for (const b of [...det.bubble, ...det.text_free]) {
-    for (let y = Math.max(0, Math.floor(b.y1 - MASK_PAD)); y < Math.min(H, Math.ceil(b.y2 + MASK_PAD)); y++) mask.fill(1, y * W + Math.max(0, Math.floor(b.x1 - MASK_PAD)), y * W + Math.min(W, Math.ceil(b.x2 + MASK_PAD)))
+    for (let y = Math.max(0, Math.floor(b.y1 - MASK_PAD)); y < Math.min(H, Math.ceil(b.y2 + MASK_PAD)); y++)
+      mask.fill(1, y * W + Math.max(0, Math.floor(b.x1 - MASK_PAD)), y * W + Math.min(W, Math.ceil(b.x2 + MASK_PAD)))
   }
   let sum = 0
   let n = 0
@@ -339,12 +414,23 @@ function residualSaliency(crop: RawImage, det: FacebubbleDetections): number {
 }
 
 async function captionOnly(strip: RawImage, key: string, box: Box): Promise<{ flag: boolean; sal: number }> {
-  const crop = cropRaw(strip, { left: Math.max(0, box.x1), top: Math.max(0, box.y1), width: Math.min(strip.width, box.x2) - Math.max(0, box.x1), height: Math.min(strip.height, box.y2) - Math.max(0, box.y1) })
+  const crop = cropRaw(strip, {
+    left: Math.max(0, box.x1),
+    top: Math.max(0, box.y1),
+    width: Math.min(strip.width, box.x2) - Math.max(0, box.x1),
+    height: Math.min(strip.height, box.y2) - Math.max(0, box.y1),
+  })
   if (!crop || crop.width < 8 || crop.height < 8) return { flag: false, sal: NaN }
   const k = `${key}:${[box.x1, box.y1, box.x2, box.y2].map(Math.round).join(',')}`
   if (!capCache.dets[k]) {
     faceSession ??= InferenceSession.create(path.join('resources', 'models', 'facebubble.onnx'), { executionProviders: ['cpu'] })
-    capCache.dets[k] = await runFacebubble((await faceSession) as never, (d, dims) => new Tensor('float32', d, dims), crop, castConfig.facebubble.size, THRESH)
+    capCache.dets[k] = await runFacebubble(
+      (await faceSession) as never,
+      (d, dims) => new Tensor('float32', d, dims),
+      crop,
+      castConfig.facebubble.size,
+      THRESH,
+    )
   }
   const sal = residualSaliency(crop, capCache.dets[k])
   return { flag: sal < castConfig.framing.blankThresh, sal }
@@ -372,9 +458,15 @@ async function main() {
 
   for (const [slug, ch] of CHAPTERS) {
     const row = db
-      .prepare('SELECT c.id, a.rel_path FROM chapters c JOIN assets a ON a.id = c.raw_image_asset_id WHERE c.series_slug = ? AND c.chapter_number = ?')
+      .prepare(
+        'SELECT c.id, a.rel_path FROM chapters c JOIN assets a ON a.id = c.raw_image_asset_id WHERE c.series_slug = ? AND c.chapter_number = ?',
+      )
       .get(slug, ch) as { id: number; rel_path: string }
-    const gt = (db.prepare('SELECT bbox_x1 x1, bbox_y1 y1, bbox_x2 x2, bbox_y2 y2 FROM panels WHERE chapter_id = ? AND bbox_x1 IS NOT NULL ORDER BY panel_index').all(row.id) as Box[])
+    const gt = db
+      .prepare(
+        'SELECT bbox_x1 x1, bbox_y1 y1, bbox_x2 x2, bbox_y2 y2 FROM panels WHERE chapter_id = ? AND bbox_x1 IS NOT NULL ORDER BY panel_index',
+      )
+      .all(row.id) as Box[]
     console.log(`\n== ${slug} #${ch}: ${gt.length} GT panels`)
     const img = await decodeImage(path.join(storage, row.rel_path))
     console.log(`   strip ${img.width}x${img.height}`)
@@ -386,7 +478,9 @@ async function main() {
       const c = await captionOnly(img, key, g)
       if (c.flag) {
         ignoredGt.add(i)
-        console.log(`  caption-only GT #${i + 1}: y ${Math.round(g.y1)} h ${Math.round(g.y2 - g.y1)}  residual saliency ${c.sal.toFixed(2)}`)
+        console.log(
+          `  caption-only GT #${i + 1}: y ${Math.round(g.y1)} h ${Math.round(g.y2 - g.y1)}  residual saliency ${c.sal.toFixed(2)}`,
+        )
       }
     }
     console.log(`  ${ignoredGt.size} of ${gt.length} GT panels ignored as caption-only`)
@@ -406,7 +500,12 @@ async function main() {
     for (const v of VARIANTS) {
       const n = await newPipeline(img, blank, newSession, cache, v)
       const m = await evaluate(gt, n.boxes, ignoredGt, capOf(n.boxes))
-      record(v.name, m, n.sec, `${v.refill ? `  (${n.holes} holes)` : ''}${v === DEFAULT ? `  bias ${m.raw.bias.map((x) => x.toFixed(1))}` : ''}`)
+      record(
+        v.name,
+        m,
+        n.sec,
+        `${v.refill ? `  (${n.holes} holes)` : ''}${v === DEFAULT ? `  bias ${m.raw.bias.map((x) => x.toFixed(1))}` : ''}`,
+      )
       if (v === DEFAULT) {
         holeCounts.push(n.holes)
         await contactSheet(img, gt, n.boxes, m.ign, path.join(outDir, `chunk-${slug}-${ch}.jpg`))
@@ -419,22 +518,46 @@ async function main() {
   // best = lowest summed (missed + extra + >40px) over the four chapters under the ignore rule; the default wins ties.
   const best = VARIANTS.reduce((b, v) => (total(results, v.name) < total(results, b.name) ? v : b), DEFAULT)
 
-  for (const [title, r] of [['WITHOUT the caption ignore rule', rawResults], ['WITH the caption ignore rule', results]] as const) {
+  for (const [title, r] of [
+    ['WITHOUT the caption ignore rule', rawResults],
+    ['WITH the caption ignore rule', results],
+  ] as const) {
     console.log(`\n===== summary ${title} (missed / extra / >40px) per series =====`)
     console.log('variant'.padEnd(22), CHAPTERS.map(([s]) => s.slice(0, 18).padEnd(18)).join(' '), ' total')
-    for (const n of names) console.log(n.padEnd(22), r.get(n)!.map((m) => `${m.missed}/${m.extra}/${m.over40}`.padEnd(18)).join(' '), ` ${total(r, n)}`)
+    for (const n of names)
+      console.log(
+        n.padEnd(22),
+        r
+          .get(n)!
+          .map((m) => `${m.missed}/${m.extra}/${m.over40}`.padEnd(18))
+          .join(' '),
+        ` ${total(r, n)}`,
+      )
   }
-  console.log('\nignored GT / caption preds (default variant) per series:', results.get('default')!.map((m) => `${m.ignored}/${m.captionPreds}`).join('  '))
+  console.log(
+    '\nignored GT / caption preds (default variant) per series:',
+    results
+      .get('default')!
+      .map((m) => `${m.ignored}/${m.captionPreds}`)
+      .join('  '),
+  )
 
-  for (const [title, r] of [['with ignore rule', results], ['without ignore rule', rawResults]] as const) {
+  for (const [title, r] of [
+    ['with ignore rule', results],
+    ['without ignore rule', rawResults],
+  ] as const) {
     for (const label of ['default', best.name === 'default' ? null : best.name]) {
       if (!label) continue
-      console.log(`\nswap rule ${title}, ${label === 'default' ? 'default variant' : `best variant (${label})`}: new <= old on missed, extra and >40px`)
+      console.log(
+        `\nswap rule ${title}, ${label === 'default' ? 'default variant' : `best variant (${label})`}: new <= old on missed, extra and >40px`,
+      )
       CHAPTERS.forEach(([s, c], i) => {
         const a = r.get('old')![i]
         const b = r.get(label)![i]
         const ok = b.missed <= a.missed && b.extra <= a.extra && b.over40 <= a.over40
-        console.log(`  ${ok ? 'PASS' : 'FAIL'} ${s} #${c}: missed ${b.missed} vs ${a.missed}, extra ${b.extra} vs ${a.extra}, >40px ${b.over40} vs ${a.over40}`)
+        console.log(
+          `  ${ok ? 'PASS' : 'FAIL'} ${s} #${c}: missed ${b.missed} vs ${a.missed}, extra ${b.extra} vs ${a.extra}, >40px ${b.over40} vs ${a.over40}`,
+        )
       })
     }
   }

@@ -77,7 +77,10 @@ async function main() {
     }
   }
   console.log('\nclass      boxes  max dpx  max dscore')
-  for (const c of FACEBUBBLE_CLASSES) console.log(`${c.padEnd(10)} ${String(worst[c].n).padStart(5)}  ${worst[c].px.toFixed(2).padStart(7)}  ${worst[c].score.toFixed(4).padStart(10)}`)
+  for (const c of FACEBUBBLE_CLASSES)
+    console.log(
+      `${c.padEnd(10)} ${String(worst[c].n).padStart(5)}  ${worst[c].px.toFixed(2).padStart(7)}  ${worst[c].score.toFixed(4).padStart(10)}`,
+    )
   console.log(failed ? '\nPARITY FAILED' : `\nparity ok (<= ${TOL_PX}px, <= ${TOL_SCORE} score)`)
   process.exit(failed ? 1 : 0)
 }

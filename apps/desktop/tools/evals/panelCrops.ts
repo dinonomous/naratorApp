@@ -24,7 +24,9 @@ export interface PanelRow {
 
 export function panelsOf(db: Database.Database, chapterId: number): PanelRow[] {
   const rows = db
-    .prepare('SELECT id, panel_index AS panelIndex, bbox_x1 a, bbox_y1 b, bbox_x2 c, bbox_y2 d, trim_bbox AS trim FROM panels WHERE chapter_id = ? AND bbox_x1 IS NOT NULL ORDER BY panel_index')
+    .prepare(
+      'SELECT id, panel_index AS panelIndex, bbox_x1 a, bbox_y1 b, bbox_x2 c, bbox_y2 d, trim_bbox AS trim FROM panels WHERE chapter_id = ? AND bbox_x1 IS NOT NULL ORDER BY panel_index',
+    )
     .all(chapterId) as { id: number; panelIndex: number; a: number; b: number; c: number; d: number; trim: string | null }[]
   return rows.map((r) => ({ id: r.id, panelIndex: r.panelIndex, bbox: [r.a, r.b, r.c, r.d], trim: r.trim ? JSON.parse(r.trim) : null }))
 }

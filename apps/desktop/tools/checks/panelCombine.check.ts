@@ -165,12 +165,33 @@ const win = (y0: number, y1: number, imgH: number, boxes: [number, number, numbe
 {
   const A = { x1: 0, y1: 0, x2: 800, y2: 1000 }
   const B = { x1: 0, y1: 1600, x2: 800, y2: 2600 }
-  assert.deepEqual(findHoles([A, B], () => true, 2600, 300), [])
-  assert.deepEqual(findHoles([A, B], (y) => !(y >= 1100 && y < 1130), 2600, 300), [], '30/600 rows of content is under 10%')
-  assert.deepEqual(findHoles([A, B], (y) => !(y >= 1100 && y < 1300), 2600, 300), [[1000, 1600]])
-  assert.deepEqual(findHoles([A, { ...B, y1: 1200 }], () => false, 2600, 300), [], '200px gap < minGap')
-  assert.deepEqual(findHoles([A], () => false, 2600, 300), [[1000, 2600]], 'a hole after the last panel')
-  assert.deepEqual(findHoles([], () => false, 2600, 300), [[0, 2600]])
+  assert.deepEqual(
+    findHoles([A, B], () => true, 2600, 300),
+    [],
+  )
+  assert.deepEqual(
+    findHoles([A, B], (y) => !(y >= 1100 && y < 1130), 2600, 300),
+    [],
+    '30/600 rows of content is under 10%',
+  )
+  assert.deepEqual(
+    findHoles([A, B], (y) => !(y >= 1100 && y < 1300), 2600, 300),
+    [[1000, 1600]],
+  )
+  assert.deepEqual(
+    findHoles([A, { ...B, y1: 1200 }], () => false, 2600, 300),
+    [],
+    '200px gap < minGap',
+  )
+  assert.deepEqual(
+    findHoles([A], () => false, 2600, 300),
+    [[1000, 2600]],
+    'a hole after the last panel',
+  )
+  assert.deepEqual(
+    findHoles([], () => false, 2600, 300),
+    [[0, 2600]],
+  )
 }
 
 // 9. Input scale: an 800x4000 window fills the 256x1280 input exactly; the short last window is padded at the
@@ -189,9 +210,24 @@ const win = (y0: number, y1: number, imgH: number, boxes: [number, number, numbe
 // 10. decodeYolox: score = obj*cls against the threshold (>= keeps), coords divided by r.
 {
   const data = new Float32Array([
-    128, 640, 64, 320, 0.5, 0.5, // 0.25 exactly: kept at conf 0.25
-    128, 640, 64, 320, 0.5, 0.4999, // just under
-    100, 100, 20, 40, 1, 1,
+    128,
+    640,
+    64,
+    320,
+    0.5,
+    0.5, // 0.25 exactly: kept at conf 0.25
+    128,
+    640,
+    64,
+    320,
+    0.5,
+    0.4999, // just under
+    100,
+    100,
+    20,
+    40,
+    1,
+    1,
   ])
   const out = decodeYolox({ data, dims: [1, 3, 6] }, 0.32, 0.25)
   assert.equal(out.length, 2)

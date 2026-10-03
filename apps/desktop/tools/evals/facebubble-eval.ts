@@ -45,7 +45,11 @@ const f3 = (n: number) => n.toFixed(3)
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length)
 
 function handSet(): LabelledChapter[] {
-  return HAND.map(({ series, chapter }) => ({ series, chapter, labels: JSON.parse(fs.readFileSync(labelFileFor(series, chapter), 'utf8')).labels }))
+  return HAND.map(({ series, chapter }) => ({
+    series,
+    chapter,
+    labels: JSON.parse(fs.readFileSync(labelFileFor(series, chapter), 'utf8')).labels,
+  }))
 }
 
 function benchSet(): LabelledChapter[] {
@@ -97,12 +101,18 @@ async function main() {
   console.log(`castConfig.groupSim=${castConfig.groupSim} faceMargin=${castConfig.faceMargin} minFacePx=${castConfig.minFacePx}`)
   console.log(`facebubble thresholds ${JSON.stringify(castConfig.facebubble.thresholds)}`)
 
-  for (const [setName, chapters] of [['HAND LABELS (*-faces.json)', handSet()], ['FACE BENCH (face-bench/bench.json)', benchSet()]] as const) {
+  for (const [setName, chapters] of [
+    ['HAND LABELS (*-faces.json)', handSet()],
+    ['FACE BENCH (face-bench/bench.json)', benchSet()],
+  ] as const) {
     console.log(`\n==================== ${setName} ====================`)
     const grp: string[] = []
     // per row label ('old', 'new 0.10', ...) -> one entry per chapter
     const agg = new Map<string, { purity: number; completeness: number; product: number; labelled: number }[]>()
-    const detAgg = new Map<number, { hit: number; labels: number; matched: number; inLabelled: number; inOld: number; faces: number; oldIn: number; old: number }>()
+    const detAgg = new Map<
+      number,
+      { hit: number; labels: number; matched: number; inLabelled: number; inOld: number; faces: number; oldIn: number; old: number }
+    >()
     const push = (k: string, s: ReturnType<typeof score>, labelled: number) => agg.set(k, [...(agg.get(k) ?? []), { ...s, labelled }])
 
     for (const ch of chapters) {
@@ -126,8 +136,13 @@ async function main() {
       }
       const labels = live // the rest no longer exist in the DB
       const truth = truthFor({ ...ch, labels })
-      const nameToId = (n: string | null) => (n === null ? null : (truth.characters.find((c) => c.name?.toLowerCase() === n.toLowerCase())?.id ?? null))
-      const run = (faces: Face[]) => score(groupFaces(faces, (f) => f.vector, meanVector(faces.map((f) => f.vector)), castConfig.groupSim), truth)
+      const nameToId = (n: string | null) =>
+        n === null ? null : (truth.characters.find((c) => c.name?.toLowerCase() === n.toLowerCase())?.id ?? null)
+      const run = (faces: Face[]) =>
+        score(
+          groupFaces(faces, (f) => f.vector, meanVector(faces.map((f) => f.vector)), castConfig.groupSim),
+          truth,
+        )
 
       const panels = panelsOf(db, id)
       const strip = await loadStrip(db, id)
@@ -143,7 +158,12 @@ async function main() {
       const labelOf = new Map(labels.map((l) => [key(l.panelIndex, l.box), l.label]))
       const oldFaces: Face[] = rows
         .filter((r) => r.embedding)
-        .map((r) => ({ id: r.id, panelIndex: r.panelIndex, vector: fromBlob(r.embedding!), truth: nameToId(labelOf.get(key(r.panelIndex, [r.x1, r.y1, r.x2, r.y2])) ?? null) }))
+        .map((r) => ({
+          id: r.id,
+          panelIndex: r.panelIndex,
+          vector: fromBlob(r.embedding!),
+          truth: nameToId(labelOf.get(key(r.panelIndex, [r.x1, r.y1, r.x2, r.y2])) ?? null),
+        }))
       const so = run(oldFaces)
       grp.push(`${tag} OLD (stored)        ${fmt(so)}  [${oldFaces.filter((f) => f.truth).length} labelled of ${oldFaces.length}]`)
       push('old (stored rows)', so, oldFaces.filter((f) => f.truth).length)
@@ -151,7 +171,8 @@ async function main() {
       for (const margin of MARGINS) {
         const faces: { panelIndex: number; box: Box }[] = []
         for (const { row, image } of crops) {
-          for (const f of dets.get(row.id)!.face) faces.push({ panelIndex: row.panelIndex, box: expandBox(f, margin, image.width, image.height) })
+          for (const f of dets.get(row.id)!.face)
+            faces.push({ panelIndex: row.panelIndex, box: expandBox(f, margin, image.width, image.height) })
         }
         const matches = (f: { panelIndex: number; box: Box }, list: { panelIndex: number; box: readonly number[] }[]) =>
           list.some((l) => l.panelIndex === f.panelIndex && iou(f.box, box(l.box)) >= MATCH_IOU)
@@ -171,7 +192,12 @@ async function main() {
 
         // Grouping: crop at this margin (under minFacePx = no vector, as in the app), carry the label by IoU.
         const todo = faces.flatMap((f, i) => {
-          const c = cropRaw(byIndex.get(f.panelIndex)!.image, { left: f.box.x1, top: f.box.y1, width: f.box.x2 - f.box.x1, height: f.box.y2 - f.box.y1 })
+          const c = cropRaw(byIndex.get(f.panelIndex)!.image, {
+            left: f.box.x1,
+            top: f.box.y1,
+            width: f.box.x2 - f.box.x1,
+            height: f.box.y2 - f.box.y1,
+          })
           return c && Math.min(c.width, c.height) >= castConfig.minFacePx ? [{ i, c }] : []
         })
         const vecs = await embed(todo.map((t) => t.c))
@@ -208,7 +234,9 @@ async function main() {
     console.log('\nGROUPING mean over chapters')
     console.log('row                  chapters  labelled  purity  complete  product')
     for (const [k, v] of agg) {
-      console.log(`${k.padEnd(20)} ${String(v.length).padStart(7)}  ${String(v.reduce((a, x) => a + x.labelled, 0)).padStart(8)}  ${f3(mean(v.map((x) => x.purity)))}  ${f3(mean(v.map((x) => x.completeness)))}     ${f3(mean(v.map((x) => x.product)))}`)
+      console.log(
+        `${k.padEnd(20)} ${String(v.length).padStart(7)}  ${String(v.reduce((a, x) => a + x.labelled, 0)).padStart(8)}  ${f3(mean(v.map((x) => x.purity)))}  ${f3(mean(v.map((x) => x.completeness)))}     ${f3(mean(v.map((x) => x.product)))}`,
+      )
     }
   }
   db.close()

@@ -326,7 +326,12 @@ export function frame(input: FramingInput, cfg: FramingConfig, debug?: { textRat
           }
           if (lettering) continue
           const faceTerm = fa > 0 ? 1 - Math.min(1, Math.hypot(fcx - (x1 + x2) / 2, fcy - (y1 + y2) / 2) / Math.hypot(w / 2, h / 2)) : 0
-          const score = cfg.wContent * keep + (key === '16:9' ? cfg.w169 : 0) + cfg.wFace * faceTerm - cfg.wBubble * bubblePenalty - cfg.wBlank * blankFrac
+          const score =
+            cfg.wContent * keep +
+            (key === '16:9' ? cfg.w169 : 0) +
+            cfg.wFace * faceTerm -
+            cfg.wBubble * bubblePenalty -
+            cfg.wBlank * blankFrac
           if (score > bestScore) {
             bestScore = score
             bestKeep = keep

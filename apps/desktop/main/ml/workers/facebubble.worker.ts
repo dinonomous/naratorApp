@@ -34,11 +34,5 @@ export interface FacebubbleInput {
 
 export default async function detect(input: FacebubbleInput): Promise<FacebubbleDetections> {
   const session = await getSession()
-  return runFacebubble(
-    session,
-    (data, dims) => new Tensor('float32', data, dims),
-    input.image,
-    input.size,
-    input.thresholds,
-  )
+  return runFacebubble(session, (data, dims) => new Tensor('float32', data, dims), input.image, input.size, input.thresholds)
 }

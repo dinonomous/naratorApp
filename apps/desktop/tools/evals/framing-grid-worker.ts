@@ -20,7 +20,11 @@ export function iouFrames(a: readonly number[], b: readonly number[]): number {
 }
 
 if (parentPort) {
-  const { gray, panels, combos } = workerData as { gray: SharedArrayBuffer; panels: GridPanel[]; combos: { id: number; cfg: FramingConfig }[] }
+  const { gray, panels, combos } = workerData as {
+    gray: SharedArrayBuffer
+    panels: GridPanel[]
+    combos: { id: number; cfg: FramingConfig }[]
+  }
   const pixels = new Uint8Array(gray)
   parentPort.postMessage(
     combos.map(({ id, cfg }) => {

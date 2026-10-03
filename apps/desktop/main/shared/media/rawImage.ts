@@ -130,7 +130,7 @@ export function resizeBilinear(img: RawImage, width: number, height: number): Ra
     horizontal(Y.lo[y], row1)
     const b1 = Y.w1[y]
     const b0 = 2048 - b1
-    for (let i = 0; i < row0.length; i++) out[y * width * C + i] = ((((b0 * (row0[i] >> 4)) >> 16) + ((b1 * (row1[i] >> 4)) >> 16) + 2) >> 2)
+    for (let i = 0; i < row0.length; i++) out[y * width * C + i] = (((b0 * (row0[i] >> 4)) >> 16) + ((b1 * (row1[i] >> 4)) >> 16) + 2) >> 2
   }
   return { data: out, width, height, channels: C }
 }

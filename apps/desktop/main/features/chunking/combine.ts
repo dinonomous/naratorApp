@@ -67,7 +67,8 @@ export function decodeYolox(output: { data: ArrayLike<number>; dims: number[] },
 }
 
 const area = (b: Box) => Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1)
-const inter = (a: Box, b: Box) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) * Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))
+const inter = (a: Box, b: Box) =>
+  Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) * Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))
 const plain = (b: Box): Box => ({ x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })
 
 type Cand = ScoredBox & {
@@ -95,7 +96,12 @@ function pickOne(group: Cand[], cfg: ChunkCombineConfig): Box {
  * Plan steps 1-4 and 6. Returns the panels, plus the cut-edge `pieces` that were set aside so the caller can decide
  * the taller-than-a-window fallback (joinPieces) once the refill pass has run.
  */
-export function combineWindows(windows: DetectWindow[], imgW: number, imgH: number, cfg: ChunkCombineConfig): { panels: Box[]; pieces: Box[] } {
+export function combineWindows(
+  windows: DetectWindow[],
+  imgW: number,
+  imgH: number,
+  cfg: ChunkCombineConfig,
+): { panels: Box[]; pieces: Box[] } {
   const cands: Cand[] = []
   const pieces: Box[] = []
   for (const w of windows) {
@@ -113,7 +119,8 @@ export function combineWindows(windows: DetectWindow[], imgW: number, imgH: numb
   for (let i = 0; i < cands.length; i++) {
     for (let j = i + 1; j < cands.length; j++) {
       const small = Math.min(area(cands[i]), area(cands[j]))
-      if (iou(cands[i], cands[j]) >= cfg.dupIou || (small > 0 && inter(cands[i], cands[j]) / small >= cfg.containFrac)) parent[find(i)] = find(j)
+      if (iou(cands[i], cands[j]) >= cfg.dupIou || (small > 0 && inter(cands[i], cands[j]) / small >= cfg.containFrac))
+        parent[find(i)] = find(j)
     }
   }
   const groups = new Map<number, Cand[]>()

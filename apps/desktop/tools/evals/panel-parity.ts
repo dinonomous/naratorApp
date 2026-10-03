@@ -18,7 +18,9 @@ type Box = [number, number, number, number, number]
 const fixtureDir = path.join('tools', 'evals', 'fixtures')
 const jsonPath = path.join(fixtureDir, 'panel-parity.json')
 if (!fs.existsSync(jsonPath) || !fs.existsSync(path.join(fixtureDir, 'panels'))) {
-  console.error('Missing fixture. Generate it first (reads a COPY of the dev app.db, needs the venv with onnxruntime + cv2):\n  tools/training/facebubble/.rehearsal/kenv/bin/python tools/training/panels/parity_fixture.py')
+  console.error(
+    'Missing fixture. Generate it first (reads a COPY of the dev app.db, needs the venv with onnxruntime + cv2):\n  tools/training/facebubble/.rehearsal/kenv/bin/python tools/training/panels/parity_fixture.py',
+  )
   process.exit(1)
 }
 const fixture = JSON.parse(fs.readFileSync(jsonPath, 'utf8')) as {
@@ -57,7 +59,14 @@ async function main() {
     }
     const image = await decodeImage(file)
     if (image.width !== w.width || image.height !== w.height) throw new Error(`${w.file}: decoded ${image.width}x${image.height}`)
-    const got = await runPanelWindow(session as never, (d, dims) => new Tensor('float32', d, dims), image, fixture.inputSize, fixture.conf, fixture.nmsIou)
+    const got = await runPanelWindow(
+      session as never,
+      (d, dims) => new Tensor('float32', d, dims),
+      image,
+      fixture.inputSize,
+      fixture.conf,
+      fixture.nmsIou,
+    )
     const mine = got.map((b): Box => [b.x1, b.y1, b.x2, b.y2, b.conf])
     const used = new Set<number>()
     let pxMax = 0
@@ -79,7 +88,9 @@ async function main() {
     worstPx = Math.max(worstPx, pxMax)
     worstScore = Math.max(worstScore, scMax)
     total += w.boxes.length
-    console.log(`${w.file.padEnd(44)} ${image.width}x${image.height}  ref ${w.boxes.length} ts ${mine.length}  max dpx ${pxMax.toFixed(3)}  max dscore ${scMax.toFixed(5)}`)
+    console.log(
+      `${w.file.padEnd(44)} ${image.width}x${image.height}  ref ${w.boxes.length} ts ${mine.length}  max dpx ${pxMax.toFixed(3)}  max dscore ${scMax.toFixed(5)}`,
+    )
     if (w.boxes.length !== mine.length) fail(`${w.file}: count ${w.boxes.length} (python) vs ${mine.length} (ts)`)
     if (pxMax > TOL_PX) fail(`${w.file}: box delta ${pxMax.toFixed(2)}px > ${TOL_PX}`)
     if (scMax > TOL_SCORE) fail(`${w.file}: score delta ${scMax.toFixed(4)} > ${TOL_SCORE}`)

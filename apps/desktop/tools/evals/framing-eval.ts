@@ -43,8 +43,22 @@ interface Item extends GridPanel {
 // Round 1's configs, spelled out because castConfig.framing moves: the rule with the new knobs at 0 IS the round-1 rule.
 const OFF = { w169: 0, textOnlyFrac: 0, maxInBubble: 1 }
 const OLD_DEFAULTS: FramingConfig = {
-  marginStd: 6, frameBand: 0.04, lineFrac: 0.9, lineTol: 12, cell: 16, minScale: 0.5, sizeSteps: 6, posStep: 0.05,
-  wContent: 1, wFace: 0.5, wBubble: 1, wBlank: 0.3, blankThresh: 8, keepMin: 0.65, minFacePx: castConfig.minFacePx, ...OFF,
+  marginStd: 6,
+  frameBand: 0.04,
+  lineFrac: 0.9,
+  lineTol: 12,
+  cell: 16,
+  minScale: 0.5,
+  sizeSteps: 6,
+  posStep: 0.05,
+  wContent: 1,
+  wFace: 0.5,
+  wBubble: 1,
+  wBlank: 0.3,
+  blankThresh: 8,
+  keepMin: 0.65,
+  minFacePx: castConfig.minFacePx,
+  ...OFF,
 }
 const PREV_TUNED: FramingConfig = { ...OLD_DEFAULTS, wFace: 0.25, wBubble: 0.5, keepMin: 0.8, minScale: 0.7 }
 const base = (): FramingConfig => PREV_TUNED
@@ -53,7 +67,14 @@ const f2 = (n: number) => n.toFixed(2)
 
 function stats(ious: number[]) {
   const s = [...ious].sort((a, b) => a - b)
-  return { n: s.length, p25: pct(s, 0.25), p50: pct(s, 0.5), p75: pct(s, 0.75), ge07: s.filter((v) => v >= 0.7).length / s.length, mean: s.reduce((a, b) => a + b, 0) / s.length }
+  return {
+    n: s.length,
+    p25: pct(s, 0.25),
+    p50: pct(s, 0.5),
+    p75: pct(s, 0.75),
+    ge07: s.filter((v) => v >= 0.7).length / s.length,
+    mean: s.reduce((a, b) => a + b, 0) / s.length,
+  }
 }
 const row = (label: string, ious: number[]) => {
   const s = stats(ious)
@@ -66,7 +87,9 @@ async function main() {
   const items: Item[] = []
   const grays: Uint8Array[] = []
   let total = 0
-  console.log(`faceMargin ${castConfig.faceMargin} (faces fed to the rule are new-detector faces expanded by it), minFacePx ${castConfig.minFacePx}`)
+  console.log(
+    `faceMargin ${castConfig.faceMargin} (faces fed to the rule are new-detector faces expanded by it), minFacePx ${castConfig.minFacePx}`,
+  )
   console.log(`framing defaults ${JSON.stringify(castConfig.framing)}\n`)
 
   for (const chapterId of [...TRAIN, ...TEST]) {
@@ -82,8 +105,18 @@ async function main() {
       const bubbles: FrameBox[] = d.bubble.map((b) => ({ x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 }))
       const gray = toGray(image)
       items.push({
-        chapterId, panelId: row.id, bbox: row.bbox, width: image.width, height: image.height, offset: total, faces, bubbles, trim: row.trim!,
-        nFaces: faces.length, nBubbles: bubbles.length, set: TRAIN.includes(chapterId) ? 'train' : 'test',
+        chapterId,
+        panelId: row.id,
+        bbox: row.bbox,
+        width: image.width,
+        height: image.height,
+        offset: total,
+        faces,
+        bubbles,
+        trim: row.trim!,
+        nFaces: faces.length,
+        nBubbles: bubbles.length,
+        set: TRAIN.includes(chapterId) ? 'train' : 'test',
       })
       grays.push(gray)
       total += gray.length
@@ -100,13 +133,25 @@ async function main() {
   console.log(`\nTRAIN ${train.length} panels, TEST ${test.length} panels (${((Date.now() - t0) / 1000).toFixed(0)}s to load)\n`)
 
   const run = (set: Item[], cfg: FramingConfig) =>
-    set.map((p) => ({ p, box: frame({ width: p.width, height: p.height, gray: pixels.subarray(p.offset, p.offset + p.width * p.height), faces: p.faces, bubbles: p.bubbles }, cfg) }))
+    set.map((p) => ({
+      p,
+      box: frame(
+        {
+          width: p.width,
+          height: p.height,
+          gray: pixels.subarray(p.offset, p.offset + p.width * p.height),
+          faces: p.faces,
+          bubbles: p.bubbles,
+        },
+        cfg,
+      ),
+    }))
   const ious = (r: ReturnType<typeof run>) => r.map(({ p, box }) => iouFrames(box, p.trim))
 
   // 1. round-1 baselines (the rule with the new knobs off)
   const t1 = Date.now()
   const defTrain = ious(run(train, OLD_DEFAULTS))
-  console.log(`frame() ${(((Date.now() - t1) / train.length)).toFixed(1)} ms/panel`)
+  console.log(`frame() ${((Date.now() - t1) / train.length).toFixed(1)} ms/panel`)
   const defTest = ious(run(test, OLD_DEFAULTS))
   const prevTrain = ious(run(train, PREV_TUNED))
   const prevTest = ious(run(test, PREV_TUNED))
@@ -127,47 +172,101 @@ async function main() {
       const contentIou = iouFrames(frame(input, { ...PREV_TUNED, textOnlyFrac: 2 }, d), p.trim)
       return { ratio: d.textRatio ?? 1, win: contentIou - prevTrain[i] >= 0.1, nb: p.nBubbles }
     })
-    const q = (xs: number[]) => (xs.length ? [0.1, 0.5, 0.9].map((v) => f2(pct([...xs].sort((a, b) => a - b), v))).join('/') : '-')
+    const q = (xs: number[]) =>
+      xs.length
+        ? [0.1, 0.5, 0.9]
+            .map((v) =>
+              f2(
+                pct(
+                  [...xs].sort((a, b) => a - b),
+                  v,
+                ),
+              ),
+            )
+            .join('/')
+        : '-'
     const withB = dbg.filter((d) => d.nb > 0)
-    console.log(`textRatio p10/p50/p90, panels with bubbles: text-window-wins ${q(withB.filter((d) => d.win).map((d) => d.ratio))} (n=${withB.filter((d) => d.win).length}); rest ${q(withB.filter((d) => !d.win).map((d) => d.ratio))} (n=${withB.filter((d) => !d.win).length})`)
-    for (const t of [0.05, 0.1, 0.2, 0.35, 0.5]) console.log(`  textRatio < ${t}: ${withB.filter((d) => d.ratio < t && d.win).length} wins, ${withB.filter((d) => d.ratio < t && !d.win).length} others`)
+    console.log(
+      `textRatio p10/p50/p90, panels with bubbles: text-window-wins ${q(withB.filter((d) => d.win).map((d) => d.ratio))} (n=${withB.filter((d) => d.win).length}); rest ${q(withB.filter((d) => !d.win).map((d) => d.ratio))} (n=${withB.filter((d) => !d.win).length})`,
+    )
+    for (const t of [0.05, 0.1, 0.2, 0.35, 0.5])
+      console.log(
+        `  textRatio < ${t}: ${withB.filter((d) => d.ratio < t && d.win).length} wins, ${withB.filter((d) => d.ratio < t && !d.win).length} others`,
+      )
   }
 
   // Shape diagnostics (TRAIN, prev tuned): which aspect do humans pick, which does the rule pick, and where does IoU go.
   {
-    const bins: [string, number, number][] = [['<0.45', 0, 0.45], ['0.45-0.7', 0.45, 0.7], ['0.7-0.9', 0.7, 0.9], ['0.9-1.2', 0.9, 1.2], ['1.2-1.6', 1.2, 1.6], ['1.6-2.0', 1.6, 2.0], ['>2', 2, 1e9]]
+    const bins: [string, number, number][] = [
+      ['<0.45', 0, 0.45],
+      ['0.45-0.7', 0.45, 0.7],
+      ['0.7-0.9', 0.7, 0.9],
+      ['0.9-1.2', 0.9, 1.2],
+      ['1.2-1.6', 1.2, 1.6],
+      ['1.6-2.0', 1.6, 2.0],
+      ['>2', 2, 1e9],
+    ]
     const asp = (b: readonly number[]) => (b[2] - b[0]) / (b[3] - b[1])
     const boxes = run(train, PREV_TUNED).map((r) => r.box)
     console.log('aspect bin   hand  auto  | mean IoU of the rule on panels whose HAND trim is in the bin')
     for (const [name, lo, hi] of bins) {
       const idx = train.map((_, i) => i).filter((i) => asp(train[i].trim) >= lo && asp(train[i].trim) < hi)
       const nAuto = boxes.filter((b) => asp(b) >= lo && asp(b) < hi).length
-      console.log(`  ${name.padEnd(9)} ${String(idx.length).padStart(4)}  ${String(nAuto).padStart(4)}  | ${idx.length ? f2(idx.reduce((a, i) => a + prevTrain[i], 0) / idx.length) : '-'}`)
+      console.log(
+        `  ${name.padEnd(9)} ${String(idx.length).padStart(4)}  ${String(nAuto).padStart(4)}  | ${idx.length ? f2(idx.reduce((a, i) => a + prevTrain[i], 0) / idx.length) : '-'}`,
+      )
     }
-    const sizeRatio = train.map((p, i) => ((boxes[i][2] - boxes[i][0]) * (boxes[i][3] - boxes[i][1])) / ((p.trim[2] - p.trim[0]) * (p.trim[3] - p.trim[1]))).sort((a, b) => a - b)
+    const sizeRatio = train
+      .map((p, i) => ((boxes[i][2] - boxes[i][0]) * (boxes[i][3] - boxes[i][1])) / ((p.trim[2] - p.trim[0]) * (p.trim[3] - p.trim[1])))
+      .sort((a, b) => a - b)
     console.log(`  area(auto)/area(hand) p10/p50/p90: ${[0.1, 0.5, 0.9].map((q) => f2(pct(sizeRatio, q))).join('/')}`)
     const content = run(train, { ...PREV_TUNED, textOnlyFrac: 2 }).map((r) => r.box)
     const full = train.map((p): [number, number, number, number] => [0, 0, p.width, p.height])
     console.log('text-only alternatives, TRAIN panels with bubbles and textRatio < t: mean IoU of prev auto / text window / full panel')
     const dbg = train.map((p) => {
       const d: { textRatio?: number } = {}
-      frame({ width: p.width, height: p.height, gray: pixels.subarray(p.offset, p.offset + p.width * p.height), faces: p.faces, bubbles: p.bubbles }, PREV_TUNED, d)
+      frame(
+        {
+          width: p.width,
+          height: p.height,
+          gray: pixels.subarray(p.offset, p.offset + p.width * p.height),
+          faces: p.faces,
+          bubbles: p.bubbles,
+        },
+        PREV_TUNED,
+        d,
+      )
       return d.textRatio ?? 1
     })
     for (const t of [0.1, 0.2, 0.35, 0.5]) {
       const idx = train.map((_, i) => i).filter((i) => train[i].nBubbles > 0 && dbg[i] < t)
       const m = (f: (i: number) => number) => f2(idx.reduce((a, i) => a + f(i), 0) / Math.max(1, idx.length))
-      console.log(`  t<${t}: n=${idx.length}  auto ${m((i) => prevTrain[i])}  window ${m((i) => iouFrames(content[i], train[i].trim))}  full ${m((i) => iouFrames(full[i], train[i].trim))}`)
+      console.log(
+        `  t<${t}: n=${idx.length}  auto ${m((i) => prevTrain[i])}  window ${m((i) => iouFrames(content[i], train[i].trim))}  full ${m((i) => iouFrames(full[i], train[i].trim))}`,
+      )
     }
   }
   if (process.env.FRAMING_TEXTONLY) {
     for (const p of [...train, ...test]) {
       const d: { textRatio?: number } = {}
-      const input = { width: p.width, height: p.height, gray: pixels.subarray(p.offset, p.offset + p.width * p.height), faces: p.faces, bubbles: p.bubbles }
+      const input = {
+        width: p.width,
+        height: p.height,
+        gray: pixels.subarray(p.offset, p.offset + p.width * p.height),
+        faces: p.faces,
+        bubbles: p.bubbles,
+      }
       const auto = frame(input, PREV_TUNED, d)
       if (p.nBubbles > 0 && (d.textRatio ?? 1) < 0.35) {
-        const u = [Math.min(...p.bubbles.map((b) => b.x1)), Math.min(...p.bubbles.map((b) => b.y1)), Math.max(...p.bubbles.map((b) => b.x2)), Math.max(...p.bubbles.map((b) => b.y2))].map(Math.round)
-        console.log(`${p.set} ${p.width}x${p.height} ratio ${f2(d.textRatio ?? 1)} hand [${p.trim.join(',')}] auto [${auto.join(',')}] bubbles(${p.nBubbles}) [${u.join(',')}]`)
+        const u = [
+          Math.min(...p.bubbles.map((b) => b.x1)),
+          Math.min(...p.bubbles.map((b) => b.y1)),
+          Math.max(...p.bubbles.map((b) => b.x2)),
+          Math.max(...p.bubbles.map((b) => b.y2)),
+        ].map(Math.round)
+        console.log(
+          `${p.set} ${p.width}x${p.height} ratio ${f2(d.textRatio ?? 1)} hand [${p.trim.join(',')}] auto [${auto.join(',')}] bubbles(${p.nBubbles}) [${u.join(',')}]`,
+        )
       }
     }
   }
@@ -175,11 +274,23 @@ async function main() {
 
   // 2. grid on TRAIN, in worker threads over the shared pixels
   const combos: { id: number; cfg: FramingConfig; v: Record<string, number> }[] = []
-  for (const textOnlyFrac of GRID.textOnlyFrac) for (const w169 of GRID.w169) for (const keepMin of GRID.keepMin) for (const maxInBubble of GRID.maxInBubble) for (const wFace of GRID.wFace) for (const wBubble of GRID.wBubble) {
-    const v = { textOnlyFrac, w169, keepMin, maxInBubble, wFace, wBubble }
-    combos.push({ id: combos.length, cfg: { ...base(), ...v }, v })
-  }
-  const trainPanels = train.map(({ width, height, offset, faces, bubbles, trim }): GridPanel => ({ width, height, offset, faces, bubbles, trim }))
+  for (const textOnlyFrac of GRID.textOnlyFrac)
+    for (const w169 of GRID.w169)
+      for (const keepMin of GRID.keepMin)
+        for (const maxInBubble of GRID.maxInBubble)
+          for (const wFace of GRID.wFace)
+            for (const wBubble of GRID.wBubble) {
+              const v = { textOnlyFrac, w169, keepMin, maxInBubble, wFace, wBubble }
+              combos.push({ id: combos.length, cfg: { ...base(), ...v }, v })
+            }
+  const trainPanels = train.map(({ width, height, offset, faces, bubbles, trim }): GridPanel => ({
+    width,
+    height,
+    offset,
+    faces,
+    bubbles,
+    trim,
+  }))
   const N = 14
   console.log(`\ngrid: ${combos.length} combos x ${train.length} TRAIN panels on ${N} workers`)
   const t2 = Date.now()
@@ -188,7 +299,9 @@ async function main() {
       Array.from({ length: N }, (_, k) => {
         const mine = combos.filter((c) => c.id % N === k).map(({ id, cfg }) => ({ id, cfg }))
         return new Promise<{ id: number; mean: number }[]>((resolve, reject) => {
-          const w = new Worker(path.join(__dirname, 'framing-grid-worker.js'), { workerData: { gray: sab, panels: trainPanels, combos: mine } })
+          const w = new Worker(path.join(__dirname, 'framing-grid-worker.js'), {
+            workerData: { gray: sab, panels: trainPanels, combos: mine },
+          })
           w.once('message', resolve)
           w.once('error', reject)
         })
@@ -203,7 +316,9 @@ async function main() {
   console.log(`  worst combo ${f2(worstCombo.mean)}  ${JSON.stringify(combos[worstCombo.id].v)}`)
   // Marginal effect of each knob: mean over all combos with that value (is the surface flat?).
   for (const [k, vals] of Object.entries(GRID)) {
-    console.log(`  ${k}: ${vals.map((v) => `${v} -> ${f2(results.filter((r) => combos[r.id].v[k] === v).reduce((a, r) => a + r.mean, 0) / (combos.length / vals.length))}`).join('   ')}`)
+    console.log(
+      `  ${k}: ${vals.map((v) => `${v} -> ${f2(results.filter((r) => combos[r.id].v[k] === v).reduce((a, r) => a + r.mean, 0) / (combos.length / vals.length))}`).join('   ')}`,
+    )
   }
 
   // 3. report tuned vs defaults vs the Python rule
@@ -228,7 +343,10 @@ async function main() {
   const aspect = (b: readonly number[]) => (b[2] - b[0]) / (b[3] - b[1])
   const full = (p: Item, b: number[]) => b[0] === 0 && b[1] === 0 && b[2] === p.width && b[3] === p.height
   console.log('\nWORST 30 (TEST, tuned): iou  faces bubbles  hand-aspect auto-aspect  auto=full')
-  for (const w of worst) console.log(`  ${f2(w.iou)}   ${w.p.nFaces}     ${w.p.nBubbles}      ${f2(aspect(w.p.trim))}        ${f2(aspect(w.box))}       ${full(w.p, w.box)}`)
+  for (const w of worst)
+    console.log(
+      `  ${f2(w.iou)}   ${w.p.nFaces}     ${w.p.nBubbles}      ${f2(aspect(w.p.trim))}        ${f2(aspect(w.box))}       ${full(w.p, w.box)}`,
+    )
   const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
   console.log(
     `  tally: with faces ${worst.filter((w) => w.p.nFaces > 0).length}/30, faceless ${worst.filter((w) => w.p.nFaces === 0).length}/30; ` +
@@ -242,7 +360,9 @@ async function main() {
     const g = all.filter((a) => sel(a.p))
     return `${name}: n=${g.length} median IoU ${g.length ? f2(med(g.map((a) => a.iou))) : '-'} share>=0.7 ${g.length ? ((g.filter((a) => a.iou >= 0.7).length / g.length) * 100).toFixed(0) : '-'}%`
   }
-  console.log(`TEST by content (tuned) -> ${tally('faces', (p) => p.nFaces > 0)} | ${tally('faceless', (p) => p.nFaces === 0)} | ${tally('bubbles', (p) => p.nBubbles > 0)} | ${tally('no bubbles', (p) => p.nBubbles === 0)}`)
+  console.log(
+    `TEST by content (tuned) -> ${tally('faces', (p) => p.nFaces > 0)} | ${tally('faceless', (p) => p.nFaces === 0)} | ${tally('bubbles', (p) => p.nBubbles > 0)} | ${tally('no bubbles', (p) => p.nBubbles === 0)}`,
+  )
 
   await contactSheet(worst, path.join(OUT, 'framing-worst.jpg'))
   console.log(`\ncontact sheet: ${path.join(process.cwd(), OUT, 'framing-worst.jpg')}   (total ${((Date.now() - t0) / 1000).toFixed(0)}s)`)
@@ -271,7 +391,11 @@ async function contactSheet(worst: { p: Item; box: readonly number[]; iou: numbe
       rect(p.trim, '#ffe600', 3) +
       rect(box, '#ff00cc', 3) +
       `</svg>`
-    const img = await sharp(image.data, rawInput(image)).resize(w, h).composite([{ input: Buffer.from(svg) }]).png().toBuffer()
+    const img = await sharp(image.data, rawInput(image))
+      .resize(w, h)
+      .composite([{ input: Buffer.from(svg) }])
+      .png()
+      .toBuffer()
     const label = Buffer.from(
       `<svg xmlns="http://www.w3.org/2000/svg" width="${CW}" height="22"><text x="4" y="16" font-size="14" font-family="sans-serif" fill="#fff">#${i + 1} IoU ${f2(iou)} f${p.nFaces} b${p.nBubbles} ch${p.chapterId} p${p.panelId}</text></svg>`,
     )
@@ -281,7 +405,10 @@ async function contactSheet(worst: { p: Item; box: readonly number[]; iou: numbe
   }
   db.close()
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  await sharp({ create: { width: COLS * CW, height: rows * CH, channels: 3, background: '#222' } }).composite(cells).jpeg({ quality: 82 }).toFile(file)
+  await sharp({ create: { width: COLS * CW, height: rows * CH, channels: 3, background: '#222' } })
+    .composite(cells)
+    .jpeg({ quality: 82 })
+    .toFile(file)
 }
 
 main().catch((e) => {
