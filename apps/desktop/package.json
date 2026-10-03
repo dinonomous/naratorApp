@@ -14,6 +14,7 @@
     "check": "tsc -p tools/checks/tsconfig.json && for f in node_modules/.cache/checks/tools/checks/*.check.js; do node \"$f\" || exit 1; done",
     "db:generate": "drizzle-kit generate",
     "eval:grouping": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/grouping-eval.js",
+    "eval:facebubble-parity": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/facebubble-parity.js",
     "eval:identify": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/identify-eval.js",
     "eval:labels": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/export-labels.js",
     "bench:build": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/face-bench/build.js",

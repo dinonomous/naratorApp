@@ -8,7 +8,7 @@ import type { ModelSource } from './modelSource'
 export type { ModelSource }
 
 let yoloPool: Piscina | undefined
-let faceDetectorPool: Piscina | undefined
+let facebubblePool: Piscina | undefined
 let faceEmbedPool: Piscina | undefined
 let kokoroPool: Piscina | undefined
 
@@ -19,7 +19,7 @@ function workerFile(name: string): string {
 /** name -> file, for every model in the registry (docs/LICENSING.md, the plan's Model registry table). */
 export const MODEL_FILES = {
   'panel-detector': 'best.onnx',
-  'face-detector': 'anime-face-detector.onnx',
+  facebubble: 'facebubble.onnx',
   'face-embed': 'vision_model.onnx',
   kokoro: 'kokoro-v1.0.onnx',
   'kokoro-voices': 'voices-v1.0.bin',
@@ -60,34 +60,28 @@ export function getYoloPool(): Piscina {
 }
 
 /**
- * Anime face detection, for cast identification. Runs the SAME worker script as
- * the panel detector: both are single-class ultralytics YOLO exports with
- * identical letterbox preprocessing, and yolo.worker.ts takes its model path
- * from `workerData` — so this needs a second pool, not a second worker file or
- * webpack entry.
+ * Face + speech-bubble detection on a panel crop, for cast identification (RF-DETR
+ * at 768, ~116MB; its own worker, since preprocessing and decode differ from the
+ * YOLO panel detector's). One session per pool, loaded only when castId runs.
  *
- * Separate pool rather than a shared one because the two models differ in size
- * (390MB vs 80MB) and input resolution (1280 vs 512); one session per pool keeps
- * each loaded only when its stage actually runs.
- *
- * Still one thread, deliberately. A second would mean a second 390MB session
- * and, on the GPU providers, two clients contending for one device; the
- * concurrency that pays here is the caller queueing the next panel's crop while
- * this one runs (see castIdentify.ts), not more sessions.
+ * Still one thread, deliberately: a second would mean a second session and, on the
+ * GPU providers, two clients contending for one device; the concurrency that pays
+ * here is the caller queueing the next panel's crop while this one runs (see
+ * castIdentify.ts), not more sessions.
  */
-export function getFaceDetectorPool(): Piscina {
-  if (!faceDetectorPool) {
-    faceDetectorPool = new Piscina({
-      filename: workerFile('yolo.worker.js'),
+export function getFacebubblePool(): Piscina {
+  if (!facebubblePool) {
+    facebubblePool = new Piscina({
+      filename: workerFile('facebubble.worker.js'),
       workerData: {
-        model: resolveModel('face-detector'),
-        label: 'face-detector',
+        model: resolveModel('facebubble'),
+        label: 'facebubble',
         tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
       },
       maxThreads: 1,
     })
   }
-  return faceDetectorPool
+  return facebubblePool
 }
 
 /** CLIP vision tower for cast face embeddings. One session; calls are batched rather than fanned out. */
@@ -134,9 +128,9 @@ export function runCastInference<T>(pool: Piscina, task: unknown): Promise<T> {
 
 /** Call on app quit so no worker thread (and its loaded ONNX session) outlives the app. */
 export async function shutdownWorkerPools(): Promise<void> {
-  await Promise.all([yoloPool?.destroy(), faceDetectorPool?.destroy(), faceEmbedPool?.destroy(), kokoroPool?.destroy()])
+  await Promise.all([yoloPool?.destroy(), facebubblePool?.destroy(), faceEmbedPool?.destroy(), kokoroPool?.destroy()])
   yoloPool = undefined
-  faceDetectorPool = undefined
+  facebubblePool = undefined
   faceEmbedPool = undefined
   kokoroPool = undefined
 }

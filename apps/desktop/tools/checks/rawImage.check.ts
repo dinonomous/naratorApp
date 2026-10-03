@@ -8,7 +8,7 @@
  * quietly get worse.
  */
 import assert from 'assert'
-import { cropRaw, packCHW, type RawImage } from '../../main/shared/media/rawImage'
+import { cropRaw, packCHW, resizeBilinear, type RawImage } from '../../main/shared/media/rawImage'
 
 /** 4x3 RGB image whose every pixel encodes its own (x, y): [x, y, 0]. */
 const source: RawImage = (() => {
@@ -70,6 +70,20 @@ const source: RawImage = (() => {
   assert.ok(Math.abs(packed[0] - (0 / 255 - 0.1) / 2) < 1e-6)
   assert.ok(Math.abs(packed[plane] - (0 / 255 - 0.2) / 4) < 1e-6)
   assert.ok(Math.abs(packed[2 * plane] - (0 / 255 - 0.3) / 8) < 1e-6)
+}
+
+// resizeBilinear is cv2.resize INTER_LINEAR byte for byte. Expected bytes were dumped from cv2 (kenv python) for a
+// 7x5 image with pixel (x*37 + y*11 + c*5) % 256: sharp antialiases a downscale and would differ on the 4x3 case.
+{
+  const src: RawImage = { data: Buffer.alloc(7 * 5 * 3), width: 7, height: 5, channels: 3 }
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 7; x++) for (let c = 0; c < 3; c++) src.data[(y * 7 + x) * 3 + c] = (x * 37 + y * 11 + c * 5) % 256
+  const down = [
+    17, 22, 27, 82, 87, 92, 147, 152, 157, 212, 217, 222, 36, 41, 46, 101, 106, 111, 165, 170, 175, 230, 235, 240, 54, 59, 64, 119, 124, 129, 184, 188,
+    194, 142, 93, 98,
+  ]
+  const up = [0, 5, 10, 17, 22, 27, 40, 45, 50, 64, 69, 74, 87, 92, 97, 111, 116, 121, 134, 140, 144, 158, 163, 168, 182, 186, 192, 205, 210, 215, 222, 227, 232, 4, 9, 14, 20, 25, 30, 44, 49, 54, 67, 72, 78, 91, 96, 101, 114, 120, 125, 138, 143, 148, 162, 167, 172, 185, 190, 195, 209, 214, 219, 225, 231, 236, 10, 15, 20, 26, 31, 36, 50, 55, 60, 74, 79, 83, 97, 102, 107, 121, 126, 131, 144, 149, 154, 168, 173, 178, 191, 196, 201, 215, 220, 225, 232, 237, 242, 16, 21, 26, 32, 37, 43, 56, 61, 66, 80, 85, 90, 103, 108, 113, 127, 132, 137, 150, 155, 160, 174, 179, 184, 197, 202, 207, 221, 226, 231, 238, 243, 248, 22, 27, 32, 39, 44, 49, 62, 67, 72, 86, 91, 96, 109, 114, 119, 133, 138, 143, 157, 162, 167, 180, 185, 190, 204, 209, 214, 227, 232, 237, 244, 249, 254, 28, 33, 38, 45, 50, 55, 68, 73, 78, 92, 97, 102, 115, 120, 125, 139, 144, 149, 163, 168, 172, 186, 191, 196, 210, 215, 220, 233, 161, 166, 250, 113, 118, 34, 39, 44, 51, 56, 61, 74, 79, 85, 98, 103, 108, 122, 126, 131, 145, 150, 155, 169, 174, 179, 192, 197, 202, 216, 221, 226, 224, 105, 110, 228, 5, 10, 40, 45, 50, 57, 62, 67, 80, 86, 91, 104, 109, 114, 128, 133, 138, 151, 156, 161, 175, 180, 185, 198, 203, 208, 222, 227, 232, 152, 111, 116, 92, 11, 16, 44, 49, 54, 61, 66, 71, 84, 89, 94, 108, 113, 118, 131, 136, 141, 155, 160, 165, 178, 184, 188, 202, 207, 212, 226, 230, 236, 109, 114, 119, 10, 15, 20]
+  assert.deepStrictEqual([...resizeBilinear(src, 4, 3).data], down, 'downscale 7x5 -> 4x3')
+  assert.deepStrictEqual([...resizeBilinear(src, 11, 9).data], up, 'upscale 7x5 -> 11x9')
 }
 
 console.log('rawImage.check.ts OK')

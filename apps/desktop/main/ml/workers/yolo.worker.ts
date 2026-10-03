@@ -7,16 +7,15 @@ import { computeLetterbox, decodeYoloOutput, standardNms, type ScoredBox } from 
 import { letterboxTensor, type RawImage } from '~/shared/media/rawImage'
 
 /**
- * Piscina worker for both YOLO detectors — panel chunking and anime faces. Same
- * graph shape, same letterbox, so the model path comes from `workerData` rather
- * than being resolved here (Electron's `app` API isn't reliable in a plain
+ * Piscina worker for the YOLO panel detector (chunk stage). The model path comes
+ * from `workerData` rather than being resolved here (Electron's `app` API isn't reliable in a plain
  * worker_threads context — see main/ml/onnx.ts).
  *
  * It returns *boxes*, not the raw head output. The forward pass is the reason
  * this runs off the main thread; decode + NMS are its natural tail, they are
  * pure (main/shared/media/panelGeometry.ts), and keeping them here means ~2
  * small objects cross the thread boundary per call instead of the 170,000-float
- * `[1,5,34000]` tensor a 1280² face pass produces. Cross-window `pickPanels` is
+ * `[1,5,N]` tensor a full window pass produces. Cross-window `pickPanels` is
  * still the caller's job — only the chunk stage has windows.
  */
 
@@ -39,7 +38,7 @@ export interface YoloDetectInput {
   image: RawImage
   imgsz: number
   confThresh: number
-  /** Per-window NMS. Ultralytics' high-level API defaults to 0.7; the face pass is tighter. */
+  /** Per-window NMS. Ultralytics' high-level API defaults to 0.7; a tighter value suits crowded input. */
   iouThresh: number
 }
 

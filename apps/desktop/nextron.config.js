@@ -11,6 +11,7 @@ function webpack(config) {
   config.entry = {
     ...config.entry,
     'ml/workers/yolo.worker': path.join(__dirname, 'main/ml/workers/yolo.worker.ts'),
+    'ml/workers/facebubble.worker': path.join(__dirname, 'main/ml/workers/facebubble.worker.ts'),
     'ml/workers/clip.worker': path.join(__dirname, 'main/ml/workers/clip.worker.ts'),
     'ml/workers/kokoro.worker': path.join(__dirname, 'main/ml/workers/kokoro.worker.ts'),
   }

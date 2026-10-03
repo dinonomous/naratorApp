@@ -248,10 +248,8 @@ export const config = {
  * over in `workerData`.
  */
 export const castConfig = {
-  /** yolov8x6_animeface is a P6 model trained at 1280; 640 halves its small-face recall. */
-  faceImgsz: num('CAST_FACE_IMGSZ', 1280),
-  faceConf: num('CAST_FACE_CONF', 0.5),
-  faceIou: num('CAST_FACE_IOU', 0.5),
+  /** facebubble RF-DETR: input size and per-class score thresholds, from its model card (tools/training/facebubble/out/full11/out/exports/model_card.md). */
+  facebubble: { size: 768, thresholds: { face: 0.45, bubble: 0.35, text_free: 0.4 } },
   /** Detectors hug the face; hair carries identity. Measured better than 0.12. */
   faceMargin: num('CAST_FACE_MARGIN', 0.28),
   // Average-linkage cut for "these faces are one person" within a chapter.

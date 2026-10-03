@@ -90,6 +90,59 @@ export function packCHW(
 }
 
 /**
+ * cv2.resize(..., INTER_LINEAR) for 8-bit RGB: half-pixel centres, edge clamp, NO antialias, and cv2's
+ * 11-bit fixed-point weights and its SIMD vertical rounding (so the bytes match, not just the shape). Not sharp, on purpose: sharp
+ * antialiases when it downsizes, but the detectors were trained and evaluated through cv2, and the
+ * difference is real (facebubble faces on real panels: up to 9.53px box drift with sharp, 0.00px with this).
+ */
+export function resizeBilinear(img: RawImage, width: number, height: number): RawImage {
+  const C = img.channels
+  // Per output index: the two source taps (idx, lo) and its 2048-scaled weight pair (cv2's saturate_cast<short>, i.e. round-half-even).
+  const taps = (srcLen: number, dstLen: number, zeroEdge: boolean) => {
+    const idx = new Int32Array(dstLen)
+    const lo = new Int32Array(dstLen)
+    const w1 = new Int32Array(dstLen)
+    for (let i = 0; i < dstLen; i++) {
+      let f = ((i + 0.5) * srcLen) / dstLen - 0.5
+      let s = Math.floor(f)
+      f -= s
+      // cv2 zeroes the weight past the edge for x only; for y it keeps the split and clamps both rows (it changes rounding).
+      if (zeroEdge) {
+        if (s < 0) [s, f] = [0, 0]
+        else if (s >= srcLen - 1) [s, f] = [srcLen - 1, 0]
+      }
+      idx[i] = Math.min(Math.max(s, 0), srcLen - 1)
+      lo[i] = Math.min(Math.max(s + 1, 0), srcLen - 1)
+      const x = f * 2048
+      const r = Math.round(x)
+      w1[i] = Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r
+    }
+    return { idx, lo, w1 }
+  }
+  const X = taps(img.width, width, true)
+  const Y = taps(img.height, height, false)
+  const out = Buffer.allocUnsafe(width * height * C)
+  const row0 = new Int32Array(width * C)
+  const row1 = new Int32Array(width * C)
+  const horizontal = (sy: number, row: Int32Array) => {
+    const base = sy * img.width * C
+    for (let x = 0; x < width; x++) {
+      const a = base + X.idx[x] * C
+      const b = base + X.lo[x] * C
+      for (let c = 0; c < C; c++) row[x * C + c] = img.data[a + c] * (2048 - X.w1[x]) + img.data[b + c] * X.w1[x]
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    horizontal(Y.idx[y], row0)
+    horizontal(Y.lo[y], row1)
+    const b1 = Y.w1[y]
+    const b0 = 2048 - b1
+    for (let i = 0; i < row0.length; i++) out[y * width * C + i] = ((((b0 * (row0[i] >> 4)) >> 16) + ((b1 * (row1[i] >> 4)) >> 16) + 2) >> 2)
+  }
+  return { data: out, width, height, channels: C }
+}
+
+/**
  * Ultralytics' default letterbox — scale to fit, pad with mid-gray (114) — as a
  * ready-to-run CHW tensor. Pairs with `computeLetterbox`, which the caller uses
  * to map the boxes back out.

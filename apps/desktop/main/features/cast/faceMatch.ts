@@ -1,5 +1,6 @@
 import { castConfig } from '~/core/config'
-import { getFaceDetectorPool, runCastInference } from '~/ml/workerPool'
+import { getFacebubblePool, runCastInference } from '~/ml/workerPool'
+import type { FacebubbleDetections } from '~/ml/rfdetrDecode'
 import { expandBox, type Box, type ScoredBox } from '~/shared/media/panelGeometry'
 import { cropRaw, type RawImage } from '~/shared/media/rawImage'
 import { panelCropRaw } from '~/shared/media/panelImage'
@@ -173,12 +174,8 @@ function decide(q: Float32Array, gallery: Gallery): Match {
 
 /** Face boxes in the panel image's own pixel space. */
 async function detectFaces(panelImage: RawImage): Promise<ScoredBox[]> {
-  return runCastInference<ScoredBox[]>(getFaceDetectorPool(), {
-    image: panelImage,
-    imgsz: castConfig.faceImgsz,
-    confThresh: castConfig.faceConf,
-    iouThresh: castConfig.faceIou,
-  })
+  const { size, thresholds } = castConfig.facebubble
+  return (await runCastInference<FacebubbleDetections>(getFacebubblePool(), { image: panelImage, size, thresholds })).face
 }
 
 /**
