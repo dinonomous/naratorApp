@@ -73,7 +73,10 @@ jobs:
           [ "$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but package.json is $version"; exit 1; }
 
       - run: pnpm typecheck
+      # pnpm runs scripts with cmd.exe on Windows, which can't parse check's bash for-loop. The checks are
+      # platform-free logic and already run on the mac job and in ci.yml.
       - run: pnpm check
+        if: runner.os != 'Windows'
       - run: pnpm lint
 
       # The feed URL is baked into the app (resources/app-update.yml), so a test build
