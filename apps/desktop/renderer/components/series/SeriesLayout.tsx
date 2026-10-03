@@ -3,7 +3,6 @@ import { PageHeader, PageTabs } from '@/components/layout/Page'
 import { EmptyState, LoadingState, Skeleton } from '@/components/ui/empty-state'
 import { useQueryParam } from '@/hooks/useQueryParam'
 import { useSeries } from '@/hooks/useSeries'
-import { useSourceCover } from '@/hooks/useSourceCover'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Series = RouterOutputs['series']['get']
@@ -43,7 +42,7 @@ export function SeriesLayout({
 }) {
   const slug = useQueryParam('slug')
   const { series, loading, refetch } = useSeries(slug)
-  const cover = useSourceCover(backdrop ? series : null)
+  const cover = series?.thumbnailUrl
 
   if (!slug || (loading && !series)) {
     return (
