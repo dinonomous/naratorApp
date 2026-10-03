@@ -14,7 +14,7 @@ How the desktop app is put together: its processes and threads, what happens at 
 | `apps/desktop/main/trpc/router.ts` | Root `appRouter` and `AppRouter` type ([IPC](ipc.md)) |
 | `apps/desktop/main/pipeline/run.ts` | Orchestrator: `STAGE_ORDER`, resume, progress events ([Pipeline](pipeline.md)) |
 | `apps/desktop/main/ml/workerPool.ts` | Lazy piscina pools for ONNX inference ([ML and models](ml-and-models.md)) |
-| `apps/desktop/nextron.config.js` | Adds the three worker files as extra webpack entries |
+| `apps/desktop/nextron.config.js` | Adds the four worker files as extra webpack entries |
 | `apps/desktop/tsconfig.json` | `~/*` -> `main/*`, `@/*` -> `renderer/*` |
 
 ## Process model

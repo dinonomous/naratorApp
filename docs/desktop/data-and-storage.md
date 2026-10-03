@@ -43,7 +43,8 @@ The persistence layer: SQLite via better-sqlite3 and Drizzle (schema, repositori
 | `series` | One row per series (PK `slug`): title, cover `thumbnail_asset_id`, source (`source_id`, `source_external_id`) for re-syncing chapters, `end_credits_asset_id`, tone/narrator settings, `thumbnail_prompt`. `thumbnail_fingerprint` is dead but kept: dropping a SQLite column costs a table rebuild |
 | `chapters` | `(series_slug, chapter_number)` unique; denormalized `status`, `panel_count`, `video_asset_id`, `raw_image_asset_id`, `source_url` |
 | `scenes` | One default scene per chapter today (real scene segmentation is not built). Panels FK to it |
-| `panels` | Metadata only: `bbox_*` in raw-image pixels, `trim_bbox` (JSON `[x1,y1,x2,y2]` in the panel crop's space, the video-framing rect), `video_effect`. No stored crop |
+| `panels` | Metadata only: `bbox_*` in raw-image pixels, `trim_bbox` (JSON `[x1,y1,x2,y2]` in the panel crop's space, the hand-set video-framing rect), `auto_trim_bbox` (castId's auto frame, same space; null = not computed, full panel = `[0,0,w,h]`; consumers use hand trim ?? auto), `bubbles_model` (null = bubbles not detected), `video_effect`. No stored crop |
+| `panel_bubbles` | Speech-bubble and `text_free` boxes per panel from facebubble, panel-crop pixels, `conf`, `model`. Cascades with the panel; cleared by `panels.updateBbox` |
 | `chapter_ranges` | A user-picked ordered group of chapters (`chapter_ids_json`) rendered as one recap video; own label, outro text, thumbnail, status |
 
 **Pipeline outputs** (one versioned table per stage, so regenerating one never touches another)

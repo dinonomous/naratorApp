@@ -8,6 +8,15 @@ adds two things it doesn't cover:
 
 Nothing here is legal advice. Items marked **counsel** need a lawyer before release.
 
+> **Status (2026-10-03).**
+> - **Face model: replaced in the app** by our `facebubble.onnx` (RF-DETR 768, plan [10](10-facebubble-detector.md) §12;
+>   commits `0b7acd6`, `2bc7edc`, `408224f`, `921485f`). `anime-face-detector.onnx` is no longer read by any code. Its
+>   labels came partly from an AGPL face teacher, so publishing `facebubble` stays a **counsel** item. The tables
+>   below describe the 2026-10-01 starting point.
+> - **Panel model: gate pending.** `panel_detector.onnx` (YOLOX-S, our labels) is built and has an app path
+>   (`ml/panelDetect.ts`), but the plan [13](13-panel-detector-integration.md) gate fails for now, so the app still
+>   uses `best.onnx` (O-1 for the panel model stays open until then).
+
 ## 1. Where things stand (measured 2026-10-01)
 
 ### The two models

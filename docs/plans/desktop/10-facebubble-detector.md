@@ -503,6 +503,12 @@ collection and resume, before spending the 12 h run.
 
 ## 12. After this plan (not part of it)
 
+> **DONE 2026-10-03 (app integration).** S1 `0b7acd6` (RF-DETR worker, decode, cv2-exact resize, parity eval),
+> S2+S3 main `2bc7edc` (`panel_bubbles`, `panels.auto_trim_bbox`, `features/cast/framing.ts`), S3 renderer `408224f`
+> (FramingEditor), S4 `921485f` (`faceMargin` 0.28 -> 0.20: grouping 0.710 vs the old detector's 0.707 on 543 bench
+> faces; framing v2 held out on ch37-40, 278 panels: IoU p25/p50/p75 0.71/0.81/0.92, 77% >= 0.7; the old Python rule
+> was 76%). Publishing stays after counsel. The list below is the original scope note.
+
 App integration is a separate stage:
 - `main/ml` worker decode for the winner's output and contract;
 - `castId` reads faces;

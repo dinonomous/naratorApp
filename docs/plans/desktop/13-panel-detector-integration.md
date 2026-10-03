@@ -1,5 +1,14 @@
 # 13. Panel detector integration (plan 11 §D, F, G)
 
+> **Status (2026-10-03): P1–P3 done, gate not passed, P4 not started.**
+> - P1 `28315a0` (combine core + check). P2 + P3 `921485f`: `yoloxTensor`, `ml/panelDetect.ts` (parity 0.017px),
+>   `eval:panel-parity`, `eval:chunk`.
+> - **P2 deviated from the plan:** the app's `yolo.worker.ts` and `MODEL_FILES['panel-detector']` were NOT switched
+>   (still `best.onnx`); the shared runner is `ml/panelDetect.ts`. Switching is P4.
+> - **Gate result:** `eval:chunk` fails today, against ground truth that is mostly old-model output. Caption-only GT
+>   panels (user: not panels) are found with facebubble and ignored. The user re-checks the test chapters against
+>   `tools/training/panels/LABELLING.md`, then the gate is re-run.
+
 > Written 2026-10-03, after the Kaggle full run (`narrator-panels` v8). This plan is the "make it work in the app"
 > half of [11-panel-detector.md](11-panel-detector.md).
 > Run as staged delegation (`.claude/skills/delegate-stage`): Sonnet builds each stage and Opus verifies it.

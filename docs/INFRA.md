@@ -190,7 +190,7 @@ below the app's own version. Older apps keep the version they have. Apps below `
   M=../desktop/resources/models; K=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
   P="pnpm -C apps/api publish:model"
   $P panel-detector 2026.10.1 $M/best.onnx --min-app 1.0.0 --remote
-  $P face-detector  2026.10.1 $M/anime-face-detector.onnx --min-app 1.0.0 --remote
+  $P facebubble     2026.10.1 $M/facebubble.onnx --min-app 1.0.0 --remote   # only after counsel (plan 09)
   $P face-embed     2026.10.1 $M/vision_model.onnx --min-app 1.0.0 --remote
   $P kokoro         1.0 $M/kokoro-v1.0.onnx --url $K/kokoro-v1.0.onnx --min-app 1.0.0 --remote
   $P kokoro-voices  1.0 $M/voices-v1.0.bin  --url $K/voices-v1.0.bin  --min-app 1.0.0 --remote'

@@ -8,7 +8,7 @@ Cuts a chapter's tall stitched image into panels with a YOLO model and stores on
 |---|---|
 | `apps/desktop/main/features/chunking/chunk.ts` | `runChunkStage`, `detectPanels`, the sliding-window sweep. |
 | `apps/desktop/main/shared/media/panelGeometry.ts` | Pure geometry: `computeLetterbox`, `decodeYoloOutput`, `standardNms`, `pickPanels`. Shared with the yolo worker; takes every threshold as a parameter so it never imports config (and so Electron). |
-| `apps/desktop/main/ml/workers/yolo.worker.ts` | Piscina worker: letterbox, ONNX forward pass, decode, per-window NMS. Same worker code serves the anime-face detector. |
+| `apps/desktop/main/ml/workers/yolo.worker.ts` | Piscina worker: letterbox, ONNX forward pass, decode, per-window NMS. Panel detector only (faces moved to `facebubble.worker.ts`). |
 | `apps/desktop/main/ml/workerPool.ts` | `getYoloPool()` (lazy pool, model via injected resolver). See [ml-and-models](../ml-and-models.md). |
 | `apps/desktop/main/shared/media/rawImage.ts` | `decodeImage(path, region)`: decoded RGB crop handed straight to the worker. |
 | `apps/desktop/main/core/config.ts` | `chunkerConfig`. |

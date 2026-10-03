@@ -71,6 +71,9 @@ Thumbs.db
 # reasons; do not add more binaries of this size to the repo.
 apps/desktop/resources/models/vision_model.onnx
 apps/desktop/resources/models/anime-face-detector.onnx
+# Our own trained models: delivered by model delivery, never committed (116 MB / 36 MB).
+apps/desktop/resources/models/facebubble.onnx
+apps/desktop/resources/models/panel_detector*.onnx
 
 # generated debug artifacts
 apps/desktop/cv-character-id/samples/

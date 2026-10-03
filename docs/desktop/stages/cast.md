@@ -18,7 +18,7 @@ The cast feature finds and names faces in every panel (`castId`, first stage, wi
 | `apps/desktop/main/features/cast/prompts.ts` | `isDescriptor`: the guard on what may become an identity. |
 | `apps/desktop/main/features/cast/router.ts` | tRPC `characters.*` and `characters.groups.*`. |
 | `apps/desktop/main/features/cast/exportVectors.ts` | Dev tool: dump face vectors for offline evals. |
-| `apps/desktop/main/ml/workers/yolo.worker.ts`, `clip.worker.ts` | Face detector (anime-face YOLO) and CLIP encoder. |
+| `apps/desktop/main/ml/workers/facebubble.worker.ts`, `clip.worker.ts` | Face + speech-bubble detector (RF-DETR, `ml/facebubble.ts`) and CLIP encoder. |
 | `apps/desktop/main/shared/db/repository/{castMembers,panelFaces,faceGroups}.ts` | Persistence. |
 
 ## Concepts
@@ -87,6 +87,7 @@ CRUD: `list`, `get`, `create`, `update` (aliases replaced wholesale), `remove` (
 
 - Changing the encoder must change `embeddingModel()` (it is `face-embed@<remote version>` or the fixed dev string), or stale vectors silently produce plausible-but-wrong names. `modelVersion()` throws while the model is downloading instead of falling back.
 - A centroid is only comparable against the exact mean it was computed with; any reference change invalidates every member's centroid, hence the unconditional recompute.
-- `panels.updateBbox` deletes that panel's `panel_faces` (boxes and vectors describe the old crop).
+- `panels.updateBbox` deletes that panel's `panel_faces` (boxes and vectors describe the old crop), its `panel_bubbles`, and clears `bubbles_model` and `auto_trim_bbox`.
+- castId also stores each panel's bubbles (`panel_bubbles`, `bubbles_model` null = not detected) and the auto video frame from `framing.ts` (`auto_trim_bbox`, null = not computed); see [data and storage](../data-and-storage.md).
 - `castMaintenance.ts` still says "the next `castEnroll` run"; `castEnroll` no longer exists.
 - Cast inference is serialized process-wide (`ml/inferenceQueue.ts`).

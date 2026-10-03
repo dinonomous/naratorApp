@@ -84,7 +84,7 @@ To add one, follow `.claude/skills/add-check-script`.
 
 ## Evals (not tests)
 
-`apps/desktop/tools/evals/` (`pnpm eval:grouping`, `eval:identify`, `eval:labels`), `apps/desktop/tools/scripts/*.mjs` and `apps/desktop/tools/baselines/*.json` measure model or prompt quality. Provider/model choice is a Settings row, so an A/B is: capture a baseline (`node tools/scripts/baseline.mjs "<userData dir>" <chapterId> tools/baselines/before.json`), point the slot at the other model, re-run the chapter, capture again, and `--compare`. These spend real API quota; do not run pipeline stages just to verify a change.
+`apps/desktop/tools/evals/` (`pnpm eval:grouping`, `eval:identify`, `eval:labels`, `eval:facebubble-parity`, `eval:facebubble`, `eval:framing`, `eval:panel-parity`, `eval:chunk`; they read a COPY of `app.db`, never the live file), `apps/desktop/tools/scripts/*.mjs` and `apps/desktop/tools/baselines/*.json` measure model or prompt quality. Provider/model choice is a Settings row, so an A/B is: capture a baseline (`node tools/scripts/baseline.mjs "<userData dir>" <chapterId> tools/baselines/before.json`), point the slot at the other model, re-run the chapter, capture again, and `--compare`. These spend real API quota; do not run pipeline stages just to verify a change.
 
 ## Headless UI verification (CDP)
 

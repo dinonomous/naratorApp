@@ -140,8 +140,13 @@ main/
       wav.ts          # PCM16 WAV encoding
       panelImage.ts   # live panel crop from the chapter raw image (buffer or scratch file)
       panelGeometry.ts# pure geometry: letterbox/NMS/gap split + normalized-box mapping
+      rawImage.ts     # decoded-pixel helpers for the detectors. `resizeBilinear` is cv2 INTER_LINEAR byte for
+                      #   byte: sharp antialiases on downscale and drifted face boxes up to 9.53px against the
+                      #   Python reference (0.00px with this). `yoloxTensor` = the panel model's input (BGR,
+                      #   top-left letterbox on 114, 0-255)
   features/           # one folder per pipeline stage / domain
-    chunking/         # chunk.ts — panel detection stage
+    chunking/         # chunk.ts — panel detection stage (combine.ts: the new panel model's cross-window
+                      #   combine, plan 13 P1, not called yet)
     vision/           # vision.ts + panelVision.ts (prompt) + graph.ts: a chapter's batches fan out
                       #   concurrently (LangGraph Send, VISION_CONCURRENCY). Batches never see
                       #   each other's OUTPUT — batch k gets batch k-1's last panel as a CONTEXT
@@ -158,6 +163,10 @@ main/
                       # faceEmbedding.ts (CLIP), castRegistry.ts, castMaintenance.ts, exportVectors.ts,
                       # prompts.ts. router.ts is thin (validate + shape); the logic is castFaces.ts
                       # (tag/untag a face, references, delete), castView.ts (UI row shape), groupsRouter.ts.
+                      # Faces AND speech bubbles come from the facebubble model (faceMatch.ts detectPanel);
+                      # bubbles are stored by castId. framing.ts — the auto video frame: a scored crop
+                      # search over bubbles + faces, no model (~8 ms/panel); framingPresets.ts is the ratio
+                      # list shared with the editor.
     tts/              # tts.ts, ttsSynth.ts, ttsText.ts, sarvamTts.ts
                       # TWO backends behind one `synthesizeWaveform`, picked by TTS_PROVIDER:
                       #   kokoro — local ONNX via the piscina pool, free, voice BLENDING.
@@ -291,13 +300,21 @@ main/
                       # chapterRanges.ts — recap videos stitch video+tts+thumbnail+outro,
                       # which makes it orchestration, so it lives here, not in library/
   ml/                 # local ONNX inference — deliberately NOT under features/
-    workerPool.ts     # lazy piscina pools (yolo / kokoro); each gets its model as a ModelSource
+    workerPool.ts     # lazy piscina pools (yolo / facebubble / clip / kokoro); each gets its model as a ModelSource
                       #   {path, key?, aad?} from the injected resolver (features/models)
+    facebubble.ts     # the facebubble forward pass minus the session, shared by the worker and the evals.
+                      #   rfdetrDecode.ts is its pure decode (sigmoid per class, no NMS, no clamp)
+    panelDetect.ts    # the new YOLOX panel model's runner (yoloxTensor + decodeYolox + NMS). NOT wired into
+                      #   the app yet: plan 13's gate (eval:chunk) decides, then P4 switches chunk.ts
+    clipPreprocess.ts # CLIP input tensor, shared by clip.worker and the evals
     modelFormat.ts    # .enc format: AES-256-GCM, NRM1 header, AAD name@version; key wrapping. Import-free:
                       #   workers decrypt with it, apps/api/scripts/publish-model.ts encrypts with it
     session.ts        # ONNX sessions open from a byte source, never a held plaintext (the CPU reopen
                       #   decrypts again)
     workers/          # separate webpack entries; must never import core/config.ts
+                      #   facebubble.worker.ts = RF-DETR 768 (face / bubble / text_free), our own model.
+                      #   yolo.worker.ts = the PANEL detector only, still best.onnx until plan 13's gate
+                      #   (the AGPL anime-face-detector is gone).
   trpc/
     trpc.ts           # initTRPC (router, publicProcedure)
     router.ts         # appRouter (root) + `export type AppRouter` (the typed contract)
@@ -356,6 +373,11 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   test. They import into `main/` by relative path (`../main/features/...`), never via `~/`, and run
   under plain `tsc` + `node` (`pnpm check`), so everything they transitively reach must resolve
   without a bundler and must not touch electron, the DB, or a live model.
+- `tools/evals/` holds the local, no-paid-call evals (`pnpm eval:<name>`); they read a **COPY** of `app.db`,
+  never the live file. `eval:facebubble-parity` (TS vs Python, 0.00px), `eval:facebubble` (face recall + the
+  `faceMargin` choice; COPY path as argument), `eval:framing` (auto frame vs hand trims, TRAIN/TEST; COPY path
+  as argument), `eval:panel-parity` (the panel model's TS path vs Python), `eval:chunk` (plan 13's gate:
+  best.onnx vs the new panel model on the 4 test chapters; backs up the dev DB to a temp copy itself).
 
 ## IPC — tRPC (end-to-end typed)
 
@@ -395,6 +417,13 @@ Binary bytes never go over tRPC — media is served by the http server (see File
 - better-sqlite3 is an N-API prebuild, so `drizzle-kit studio`/`push` can load it under plain Node
   (the driver verified; studio itself untried). Schema changes still go through `db:generate` +
   runtime migrations.
+- **Bubbles and the auto frame are castId's output, with "not done yet" markers.** `panel_bubbles` holds
+  a panel's detected `bubble` / `text_free` boxes (crop px); `panels.bubbles_model` is the model tag that
+  detected them, and **null = not detected**, so a zero-bubble panel isn't re-detected every run.
+  `panels.auto_trim_bbox` is the auto video frame: **null = not computed**; "full panel" is stored as
+  `[0,0,w,h]`. Consumers use `panelImage.effectiveTrim` = hand `trim_bbox` ?? auto, and a hand trim is
+  never overwritten. `updateBbox` (the crop moved) clears the bubbles and both markers. Hence
+  FramingEditor's "Full panel" saves `[0,0,w,h]`, not null: null now means "follow the auto frame".
 
 ## File storage (images / audio / video / temp)
 
