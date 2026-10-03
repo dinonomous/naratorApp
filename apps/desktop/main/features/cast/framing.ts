@@ -8,9 +8,13 @@ import { PRESETS } from './framingPresets'
  * 1. Content box: strip near-uniform edge rows/columns (white margins, black borders), then panel frame
  *    LINES inside the outer band, until stable. Nothing left -> the full panel.
  * 2. Saliency: Sobel magnitude pooled into cells; cells touching a bubble are zeroed (text is high-edge).
+ *    A text-only panel (saliency almost all inside bubbles, a flat ground) gets the largest 16:9 window of the
+ *    PANEL centred on its bubbles. Not the content box: step 1 strips the white inside a bubble as margin, so the
+ *    content box is the lettering, and the hand trims (measured) keep the white and use a 16:9 window.
  * 3. Candidates: every preset ratio x size x position inside the content box. Faces of at least `minFacePx`
- *    must be wholly inside. Score rewards saliency kept and a centred face group; it penalises half-cut
- *    bubbles and blank area.
+ *    must be wholly inside, and a crop may not lie mostly (`maxInBubble`) inside one bubble. Score rewards saliency
+ *    kept, a centred face group and the 16:9 preset (the video is 16:9); it penalises half-cut bubbles and blank
+ *    area. (A saliency-DENSITY term against the bias towards big crops was tried and lost 0.01-0.03 mean IoU.)
  * 4. Ratio break: the best crop keeps too little of the content's saliency (art panel), or none satisfies the
  *    faces -> the content box at its own shape (the video already pans tall images).
  */
@@ -32,6 +36,12 @@ export interface FramingConfig {
   sizeSteps: number
   posStep: number
   wContent: number
+  /** Bonus for the 16:9 preset. */
+  w169: number
+  /** Masked / unmasked saliency below this = a text-only panel. 0 disables. */
+  textOnlyFrac: number
+  /** A candidate with more than this share of its area inside one bubble is rejected. 1 disables. */
+  maxInBubble: number
   wFace: number
   wBubble: number
   wBlank: number
@@ -172,7 +182,20 @@ function overlap(a: FrameBox, b: FrameBox): number {
 
 const area = (b: FrameBox) => (b.x2 - b.x1) * (b.y2 - b.y1)
 
-export function frame(input: FramingInput, cfg: FramingConfig): Frame {
+/** The largest 16:9 window of the panel, centred on the bubbles, clamped to the panel. */
+function textWindow({ width: W, height: H, bubbles }: FramingInput): Frame {
+  const wide = (H * 16) / 9 <= W
+  const w = wide ? Math.floor((H * 16) / 9) : W
+  const h = wide ? H : Math.floor((W * 9) / 16)
+  const cx = (Math.min(...bubbles.map((b) => b.x1)) + Math.max(...bubbles.map((b) => b.x2))) / 2
+  const cy = (Math.min(...bubbles.map((b) => b.y1)) + Math.max(...bubbles.map((b) => b.y2))) / 2
+  const x1 = Math.round(Math.min(W - w, Math.max(0, cx - w / 2)))
+  const y1 = Math.round(Math.min(H - h, Math.max(0, cy - h / 2)))
+  return [x1, y1, x1 + w, y1 + h]
+}
+
+/** `debug.textRatio` receives masked / unmasked saliency, the number `textOnlyFrac` is compared with. */
+export function frame(input: FramingInput, cfg: FramingConfig, debug?: { textRatio?: number }): Frame {
   const { width: W, height: H, gray: g } = input
   const full: Frame = [0, 0, W, H]
   const cb = contentBox(g, W, H, cfg)
@@ -225,6 +248,7 @@ export function frame(input: FramingInput, cfg: FramingConfig): Frame {
   // Integral images over the cell grid make every candidate's score O(1) in its size.
   const stride = nx + 1
   const sal = new Float64Array(stride * (ny + 1))
+  const salRaw = new Float64Array(stride * (ny + 1))
   const blank = new Float64Array(stride * (ny + 1))
   for (let j = 0; j < ny; j++) {
     const y1 = ct + j * cell
@@ -238,10 +262,14 @@ export function frame(input: FramingInput, cfg: FramingConfig): Frame {
       // Blank is judged on the raw value: a bubble full of text is busy, an empty one is blank.
       const k = (j + 1) * stride + i + 1
       sal[k] = (masked ? 0 : mean) + sal[k - 1] + sal[k - stride] - sal[k - stride - 1]
+      salRaw[k] = mean + salRaw[k - 1] + salRaw[k - stride] - salRaw[k - stride - 1]
       blank[k] = (mean < cfg.blankThresh ? 1 : 0) + blank[k - 1] + blank[k - stride] - blank[k - stride - 1]
     }
   }
   const total = rect(sal, nx, 0, 0, nx, ny)
+  const rawTotal = rect(salRaw, nx, 0, 0, nx, ny)
+  if (debug) debug.textRatio = rawTotal > 0 ? total / rawTotal : 1
+  if (input.bubbles.length > 0 && total < cfg.textOnlyFrac * rawTotal) return textWindow(input)
   if (total <= 0) return content
 
   // Subject faces' centroid, area-weighted; independent of the crop.
@@ -262,7 +290,7 @@ export function frame(input: FramingInput, cfg: FramingConfig): Frame {
   let best: Frame | null = null
   let bestScore = -Infinity
   let bestKeep = 0
-  for (const { ratio } of PRESETS) {
+  for (const { key, ratio } of PRESETS) {
     const bw = Math.min(cw, ch * ratio)
     const bh = bw / ratio
     for (let s = 0; s < cfg.sizeSteps; s++) {
@@ -284,16 +312,21 @@ export function frame(input: FramingInput, cfg: FramingConfig): Frame {
           if (faces.some((f) => f.x1 < x1 || f.x2 > x2 || f.y1 < y1 || f.y2 > y2)) continue
           const i1 = Math.min(nx - 1, Math.max(0, Math.round((x1 - cl) / cell)))
           const i2 = Math.min(nx, Math.max(i1 + 1, Math.round((x2 - cl) / cell)))
-          const keep = rect(sal, nx, i1, j1, i2, j2) / total
+          const kept = rect(sal, nx, i1, j1, i2, j2)
+          const keep = kept / total
           const blankFrac = rect(blank, nx, i1, j1, i2, j2) / ((i2 - i1) * (j2 - j1))
           const crop = { x1, y1, x2, y2 }
           let bubblePenalty = 0
+          let lettering = false
           for (const bb of bubbles) {
-            const inside = overlap(crop, bb) / area(bb)
+            const ov = overlap(crop, bb)
+            if (ov > cfg.maxInBubble * w * h) lettering = true
+            const inside = ov / area(bb)
             bubblePenalty += Math.min(inside, 1 - inside) * 2
           }
+          if (lettering) continue
           const faceTerm = fa > 0 ? 1 - Math.min(1, Math.hypot(fcx - (x1 + x2) / 2, fcy - (y1 + y2) / 2) / Math.hypot(w / 2, h / 2)) : 0
-          const score = cfg.wContent * keep + cfg.wFace * faceTerm - cfg.wBubble * bubblePenalty - cfg.wBlank * blankFrac
+          const score = cfg.wContent * keep + (key === '16:9' ? cfg.w169 : 0) + cfg.wFace * faceTerm - cfg.wBubble * bubblePenalty - cfg.wBlank * blankFrac
           if (score > bestScore) {
             bestScore = score
             bestKeep = keep

@@ -143,6 +143,27 @@ export function resizeBilinear(img: RawImage, width: number, height: number): Ra
 }
 
 /**
+ * YOLOX ValTransform (`preproc`, d872c71) as a ready-to-run CHW tensor for the panel detector: BGR (training read
+ * PNGs with cv2.imread), one scale `r = min(inH/h, inW/w)`, cv2-exact bilinear resize to (int(w*r), int(h*r)),
+ * placed top-left on a 114 canvas, values 0-255 (no /255, no mean/std). `r` maps boxes back (decodeYolox).
+ */
+export function yoloxTensor(img: RawImage, inH: number, inW: number): { data: Float32Array; r: number } {
+  const r = Math.min(inH / img.height, inW / img.width)
+  const w = Math.floor(img.width * r)
+  const h = Math.floor(img.height * r)
+  const small = resizeBilinear(img, w, h)
+  const plane = inH * inW
+  const data = new Float32Array(3 * plane).fill(114)
+  for (let c = 0; c < 3; c++) {
+    const src = 2 - c // RGB -> BGR
+    for (let y = 0; y < h; y++) {
+      for (let x = 0, px = y * w * 3 + src, dst = c * plane + y * inW; x < w; x++, px += 3) data[dst + x] = small.data[px]
+    }
+  }
+  return { data, r }
+}
+
+/**
  * Ultralytics' default letterbox — scale to fit, pad with mid-gray (114) — as a
  * ready-to-run CHW tensor. Pairs with `computeLetterbox`, which the caller uses
  * to map the boxes back out.

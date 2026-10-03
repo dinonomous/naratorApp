@@ -15,15 +15,18 @@ const cfg: FramingConfig = {
   lineFrac: 0.9,
   lineTol: 12,
   cell: 16,
-  minScale: 0.5,
+  minScale: 0.7,
   sizeSteps: 6,
   posStep: 0.05,
   wContent: 1,
-  wFace: 0.5,
-  wBubble: 1,
+  w169: 0.3,
+  textOnlyFrac: 0.1,
+  maxInBubble: 0.5,
+  wFace: 0.25,
+  wBubble: 0.5,
   wBlank: 0.3,
   blankThresh: 8,
-  keepMin: 0.65,
+  keepMin: 0.8,
   minFacePx: 32,
 }
 
@@ -57,8 +60,8 @@ class Canvas {
     for (let y = y1; y < y2; y++) for (let x = x1; x < x2; x++) this.gray[y * this.w + x] = v
     return this
   }
-  run(faces: FrameBox[] = [], bubbles: FrameBox[] = []) {
-    return frame({ width: this.w, height: this.h, gray: this.gray, faces, bubbles }, cfg)
+  run(faces: FrameBox[] = [], bubbles: FrameBox[] = [], over: Partial<FramingConfig> = {}) {
+    return frame({ width: this.w, height: this.h, gray: this.gray, faces, bubbles }, { ...cfg, ...over })
   }
 }
 
@@ -87,7 +90,7 @@ const insideFrac = (f: number[], b: FrameBox) => {
 
 // 2. One face on a smooth ground, with a busy patch around it: a preset ratio, face inside and near the centre.
 {
-  const c = new Canvas(700, 1000).ramp().noise(440, 330, 560, 470)
+  const c = new Canvas(700, 1000).ramp().noise(380, 270, 620, 530)
   const face = box(450, 340, 550, 460)
   const f = c.run([face])
   assert.ok(isPreset(f), `ratio ${ratioOf(f)} is not a preset`)
@@ -109,16 +112,17 @@ const insideFrac = (f: number[], b: FrameBox) => {
 {
   const face = box(900, 250, 980, 350)
   const c = new Canvas(1000, 600).ramp().noise(80, 150, 300, 450)
-  const without = c.run()
+  // w169 off: the 16:9 prior would take the whole panel here, and this case is about the hard face rule.
+  const without = c.run([], [], { w169: 0 })
   assert.ok(!inside(without, face), 'fixture: without the face the crop should leave it out')
-  const f = c.run([face])
+  const f = c.run([face], [], { w169: 0 })
   assert.ok(inside(f, face), `face cut by ${f}`)
 }
 // ...but a crowd face under minFacePx may be cut.
 {
   const speck = box(985, 290, 1000, 305)
   const c = new Canvas(1000, 600).ramp().noise(80, 150, 300, 450)
-  assert.ok(!inside(c.run([speck]), speck))
+  assert.ok(!inside(c.run([speck], [], { w169: 0 }), speck))
 }
 
 // 5. A tall strip of busy art loses most of itself to any preset: the content box, at its own shape.
@@ -131,9 +135,34 @@ const insideFrac = (f: number[], b: FrameBox) => {
 {
   const bubble = box(700, 120, 950, 300)
   const c = new Canvas(1000, 600).ramp().noise(100, 200, 330, 480).noise(bubble.x1, bubble.y1, bubble.x2, bubble.y2)
-  const f = c.run([], [bubble])
+  const f = c.run([], [bubble], { w169: 0 })
   assert.ok(f[0] <= 120 && f[2] >= 310 && f[1] <= 220 && f[3] >= 460, `blob not kept: ${f}`)
   assert.ok(insideFrac(f, bubble) < 0.05, `crop reaches the bubble: ${f}`)
+}
+
+// 6b. Text-only: a wide strip, white ground, one bubble full of lettering. The hand trims keep the white: a 16:9
+// window of the whole panel centred on the bubble, not the lettering (what the content box would give).
+{
+  const bubble = box(300, 10, 560, 190)
+  const c = new Canvas(800, 200).noise(330, 40, 530, 160, 0, 255)
+  const f = c.run([], [bubble])
+  assert.equal(f[1], 0)
+  assert.equal(f[3], 200)
+  assert.ok(Math.abs(ratioOf(f) - 16 / 9) < 0.02, `ratio ${ratioOf(f)}`)
+  assert.ok(Math.abs((f[0] + f[2]) / 2 - 430) <= 1, `not centred on the bubble: ${f}`)
+}
+
+// 6c. A tall panel: the action is a 16:9 band in the middle with a face in it, an edge bubble above and one below.
+// Not the whole tall panel (bubbles in), not a crop inside either bubble: a 16:9 band over the face.
+{
+  const top = box(100, 40, 700, 260)
+  const bottom = box(100, 1740, 700, 1960)
+  const face = box(330, 900, 470, 1040)
+  const c = new Canvas(800, 2000).ramp().noise(0, 800, 800, 1250).noise(top.x1, top.y1, top.x2, top.y2).noise(bottom.x1, bottom.y1, bottom.x2, bottom.y2)
+  const f = c.run([face], [top, bottom])
+  assert.ok(Math.abs(ratioOf(f) / PRESETS[0].ratio - 1) < 0.02, `not 16:9: ${f} (${ratioOf(f).toFixed(2)})`)
+  assert.ok(inside(f, face), `face cut by ${f}`)
+  assert.ok(insideFrac(f, top) === 0 && insideFrac(f, bottom) === 0, `reaches a bubble: ${f}`)
 }
 
 // 7. A blank panel: the full panel.

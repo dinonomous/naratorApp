@@ -86,3 +86,8 @@ apps/desktop/tools/training/runs/
 # Claude Code local overrides (settings.json and .mcp.json ARE committed)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# tools/evals outputs (contact sheets, detection caches)
+apps/desktop/tools/evals/out/
+# panel-parity window PNGs (16 MB): regenerated from the dev DB by tools/training/panels/parity_fixture.py
+apps/desktop/tools/evals/fixtures/panels/

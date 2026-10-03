@@ -251,7 +251,11 @@ export const castConfig = {
   /** facebubble RF-DETR: input size and per-class score thresholds, from its model card (tools/training/facebubble/out/full11/out/exports/model_card.md). */
   facebubble: { size: 768, thresholds: { face: 0.45, bubble: 0.35, text_free: 0.4 } },
   /**
-   * Auto-framing rule (features/cast/framing.ts). INITIAL values, tuned by S4 framing-eval. Pixels are panel-crop px.
+   * Auto-framing rule (features/cast/framing.ts), tuned by tools/evals/framing-eval.ts on 454 hand-trimmed
+   * panels (Mafia Nanny ch2, ch31-36) and checked on 278 held-out (ch37-40): TEST IoU p25/p50/p75
+   * 0.71/0.81/0.92, 77% >= 0.7, mean 0.80 (untuned 0.68/0.80/0.90, 71%). Pixels are panel-crop px.
+   * w169: bonus for the 16:9 preset. textOnlyFrac: masked/unmasked saliency below it = text-only panel (16:9
+   * window on the bubbles). maxInBubble: a crop mostly inside one bubble is rejected.
    * marginStd / lineTol are luma levels; frameBand, lineFrac, minScale, posStep, keepMin are fractions.
    * blankThresh: a 16px cell whose mean Sobel |gx|+|gy| is below it counts as blank. Reasoned, not measured:
    * flat colour with JPEG noise (sigma ~1) reads about 5, a gentle shading ramp 2-3, one faint 1px line across
@@ -263,18 +267,28 @@ export const castConfig = {
     lineFrac: 0.9,
     lineTol: 12,
     cell: 16,
-    minScale: 0.5,
+    minScale: 0.7,
     sizeSteps: 6,
     posStep: 0.05,
     wContent: 1,
-    wFace: 0.5,
-    wBubble: 1,
+    w169: 0.3,
+    textOnlyFrac: 0.1,
+    maxInBubble: 0.5,
+    wFace: 0.25,
+    wBubble: 0.5,
     wBlank: 0.3,
     blankThresh: 8,
-    keepMin: 0.65,
+    keepMin: 0.8,
   },
-  /** Detectors hug the face; hair carries identity. Measured better than 0.12. */
-  faceMargin: num('CAST_FACE_MARGIN', 0.28),
+  /**
+   * Applied on top of facebubble's own face_expand box (top 0.35, sides 0.12, bottom 0.05), so 0 is already
+   * a loose crop. 0.20 since the facebubble swap (the old tight-box detector needed 0.28). Measured by
+   * tools/evals/facebubble-eval.ts on the 543 human-verified bench faces (20 chapters), grouping product at
+   * groupSim 0.40: 0.00 -> 0.688, 0.10 -> 0.690, 0.20 -> 0.710 (best purity 0.967), 0.28 -> 0.697; old
+   * detector 0.707. Differences are small (per-chapter noise ~0.05); 0.28 also lowers IoU recall vs the
+   * old boxes (0.93 vs 0.98) because the box outgrows them.
+   */
+  faceMargin: num('CAST_FACE_MARGIN', 0.2),
   // Average-linkage cut for "these faces are one person" within a chapter.
   //
   // MEASURED, replacing the greedy pass's unmeasured 0.5. Sweep over

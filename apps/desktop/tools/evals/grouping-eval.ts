@@ -21,9 +21,9 @@ import { groupFaces } from '../../main/features/cast/faceGroups'
 import { labelFileFor, type FaceLabel } from './export-labels'
 import { fromBlob, meanVector } from '../../main/features/cast/faceVector'
 
-const THRESHOLDS = [0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.60]
+const THRESHOLDS = [0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6]
 
-interface Truth {
+export interface Truth {
   series: string
   chapter: number
   chapterId: number
@@ -31,7 +31,7 @@ interface Truth {
   scenery: { what: string; panels: number[] }[]
 }
 
-interface Face {
+export interface Face {
   id: number
   panelIndex: number
   vector: Float32Array
@@ -39,8 +39,7 @@ interface Face {
   truth: string | null
 }
 
-
-function loadFaces(db: Database.Database, chapterId: number, truth: Truth): Face[] {
+export function loadFaces(db: Database.Database, chapterId: number, truth: Truth): Face[] {
   const rows = db
     .prepare(
       `SELECT f.id, f.name, f.embedding, f.x1, f.y1, f.x2, f.y2, p.panel_index AS panelIndex,
@@ -102,7 +101,7 @@ function loadFaces(db: Database.Database, chapterId: number, truth: Truth): Face
       hand !== undefined
         ? hand
         : row.name && row.resolvedBy === 'human'
-          ? truth.characters.find((c) => c.name?.toLowerCase() === row.name!.toLowerCase())?.id ?? null
+          ? (truth.characters.find((c) => c.name?.toLowerCase() === row.name!.toLowerCase())?.id ?? null)
           : undefined
     const solo = row.facesInPanel === 1 && claimants.length === 1 ? claimants[0] : null
     return {
@@ -114,7 +113,7 @@ function loadFaces(db: Database.Database, chapterId: number, truth: Truth): Face
   })
 }
 
-function score(groups: { members: Face[] }[], truth: Truth) {
+export function score(groups: { members: Face[] }[], truth: Truth) {
   const labelled = (g: { members: Face[] }) => g.members.filter((f) => f.truth)
 
   // Purity: of the groups that CAN be judged, how many are one character.
@@ -130,9 +129,7 @@ function score(groups: { members: Face[] }[], truth: Truth) {
       return { name: c.name ?? c.id, total, completeness: total > 0 ? largest / total : null }
     })
   const measured = perCharacter.filter((c) => c.completeness !== null)
-  const completeness = measured.length
-    ? measured.reduce((sum, c) => sum + c.completeness!, 0) / measured.length
-    : 0
+  const completeness = measured.length ? measured.reduce((sum, c) => sum + c.completeness!, 0) / measured.length : 0
 
   const purity = judgeable.length ? pure.length / judgeable.length : 0
   return {
@@ -145,57 +142,60 @@ function score(groups: { members: Face[] }[], truth: Truth) {
   }
 }
 
-const chapterArg = Number(process.argv[2])
-// cwd, not __dirname: the compiled file lives under node_modules/.cache, and
-// pnpm always runs a script from the repo root.
-const truth: Truth = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tools/evals/morgana-ch1.json'), 'utf8'))
-const chapterId = Number.isFinite(chapterArg) ? chapterArg : truth.chapterId
-const dbPath = process.argv[3] ?? defaultDbPath()
+// The CLI half runs only when invoked directly: facebubble-eval imports `score` and `loadFaces`.
+if (require.main === module) {
+  const chapterArg = Number(process.argv[2])
+  // cwd, not __dirname: the compiled file lives under node_modules/.cache, and
+  // pnpm always runs a script from the repo root.
+  const truth: Truth = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'tools/evals/morgana-ch1.json'), 'utf8'))
+  const chapterId = Number.isFinite(chapterArg) ? chapterArg : truth.chapterId
+  const dbPath = process.argv[3] ?? defaultDbPath()
 
-if (!fs.existsSync(dbPath)) {
-  console.error(`No database at ${dbPath}. Pass one: pnpm eval:grouping ${chapterId} /path/to/app.db`)
-  process.exit(1)
-}
+  if (!fs.existsSync(dbPath)) {
+    console.error(`No database at ${dbPath}. Pass one: pnpm eval:grouping ${chapterId} /path/to/app.db`)
+    process.exit(1)
+  }
 
-const db = new Database(dbPath, { readonly: true })
-const faces = loadFaces(db, chapterId, truth)
-db.close()
+  const db = new Database(dbPath, { readonly: true })
+  const faces = loadFaces(db, chapterId, truth)
+  db.close()
 
-if (faces.length === 0) {
-  console.error(`Chapter ${chapterId} has no embedded faces — run castId on it first.`)
-  process.exit(1)
-}
+  if (faces.length === 0) {
+    console.error(`Chapter ${chapterId} has no embedded faces — run castId on it first.`)
+    process.exit(1)
+  }
 
-const withTruth = faces.filter((f) => f.truth).length
-console.log(`${faces.length} embedded faces in chapter ${chapterId}, ${withTruth} with a label`)
-console.log(`db: ${dbPath}\n`)
+  const withTruth = faces.filter((f) => f.truth).length
+  console.log(`${faces.length} embedded faces in chapter ${chapterId}, ${withTruth} with a label`)
+  console.log(`db: ${dbPath}\n`)
 
-const mean = meanVector(faces.map((f) => f.vector))
-const rows = THRESHOLDS.map((threshold) => {
-  const groups = groupFaces(faces, (f) => f.vector, mean, threshold)
-  return { threshold, ...score(groups, truth) }
-})
+  const mean = meanVector(faces.map((f) => f.vector))
+  const rows = THRESHOLDS.map((threshold) => {
+    const groups = groupFaces(faces, (f) => f.vector, mean, threshold)
+    return { threshold, ...score(groups, truth) }
+  })
 
-console.log('thresh  groups  >1face  purity  complete  product')
-for (const r of rows) {
-  console.log(
-    `${r.threshold.toFixed(2)}    ${String(r.groups).padStart(4)}    ${String(r.substantive).padStart(4)}` +
-      `    ${r.purity.toFixed(3)}     ${r.completeness.toFixed(3)}    ${r.product.toFixed(3)}`,
-  )
-}
+  console.log('thresh  groups  >1face  purity  complete  product')
+  for (const r of rows) {
+    console.log(
+      `${r.threshold.toFixed(2)}    ${String(r.groups).padStart(4)}    ${String(r.substantive).padStart(4)}` +
+        `    ${r.purity.toFixed(3)}     ${r.completeness.toFixed(3)}    ${r.product.toFixed(3)}`,
+    )
+  }
 
-const best = rows.reduce((a, b) => (b.product > a.product ? b : a))
-console.log(`\nbest: CAST_GROUP_SIM=${best.threshold} (purity x completeness = ${best.product.toFixed(3)})`)
-for (const c of best.perCharacter) {
-  console.log(`  ${c.name}: ${c.total} labelled faces, completeness ${c.completeness?.toFixed(3) ?? 'n/a'}`)
-}
+  const best = rows.reduce((a, b) => (b.product > a.product ? b : a))
+  console.log(`\nbest: CAST_GROUP_SIM=${best.threshold} (purity x completeness = ${best.product.toFixed(3)})`)
+  for (const c of best.perCharacter) {
+    console.log(`  ${c.name}: ${c.total} labelled faces, completeness ${c.completeness?.toFixed(3) ?? 'n/a'}`)
+  }
 
-// The look-alike trap: panel 17's foreground figure is a second hatted witch,
-// and Martha was wrongly merged onto her before.
-const martha = truth.characters.find((c) => c.id === 'martha')
-if (martha) {
-  const groups = groupFaces(faces, (f) => f.vector, mean, best.threshold)
-  const marthaGroup = groups.find((g) => g.members.some((f) => f.truth === 'martha'))
-  const trapped = marthaGroup?.members.some((f) => f.panelIndex === 17)
-  console.log(`\npanel-17 look-alike in Martha's group: ${trapped ? 'YES — the old failure' : 'no'}`)
+  // The look-alike trap: panel 17's foreground figure is a second hatted witch,
+  // and Martha was wrongly merged onto her before.
+  const martha = truth.characters.find((c) => c.id === 'martha')
+  if (martha) {
+    const groups = groupFaces(faces, (f) => f.vector, mean, best.threshold)
+    const marthaGroup = groups.find((g) => g.members.some((f) => f.truth === 'martha'))
+    const trapped = marthaGroup?.members.some((f) => f.panelIndex === 17)
+    console.log(`\npanel-17 look-alike in Martha's group: ${trapped ? 'YES — the old failure' : 'no'}`)
+  }
 }
