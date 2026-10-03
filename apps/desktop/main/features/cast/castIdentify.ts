@@ -1,12 +1,17 @@
 import { castConfig } from '~/core/config'
-import { openChapter, type ChapterImage } from '~/shared/media/panelImage'
+import { openChapter } from '~/shared/media/panelImage'
+import { frame, toGray } from './framing'
+import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
+import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import { embeddingModel, refreshSeriesEmbeddings } from './faceEmbedding'
 import { groupFaces } from './faceGroups'
 import {
+  bubblesModelTag,
   detectAndEmbedFaces,
+  detectPanel,
   loadGallery,
   matchGroup,
   nameFace,
@@ -15,7 +20,10 @@ import {
   type Gallery,
 } from './faceMatch'
 import { fromBlob, meanVector, toBlob } from './faceVector'
-import type { NewPanelFace, Panel, PanelFace } from '~/shared/db/schema'
+import type { RawImage } from '~/shared/media/rawImage'
+import type { Box } from '~/shared/media/panelGeometry'
+import type { NewPanelBubble, NewPanelFace, Panel, PanelFace } from '~/shared/db/schema'
+import type { FacebubbleDetections } from '~/ml/rfdetrDecode'
 import type { StageRunContext } from '~/pipeline/types'
 
 /**
@@ -80,6 +88,7 @@ export async function castIdStage(
 
   const { panels } = chapter
   const cached = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
+  const storedBubbles = panelBubblesRepo.listByPanelIds(panels.map((p) => p.id))
   // Groups someone already decided. A face in an IGNORED group is scenery by a
   // decision castId must not overrule face by face — and it sits in the kNN
   // pool voting "nobody", so it would otherwise vote on itself.
@@ -94,9 +103,19 @@ export async function castIdStage(
   let faces = 0
   let reused = 0
 
+  const bubblesTag = bubblesModelTag()
+
   const identify = async (panel: Panel): Promise<void> => {
     if (ctx.signal.aborted) return
     try {
+      // Bubbles from this panel's own detection pass, when there is one: no second inference.
+      let found: Detected | undefined
+      // The panel's pixels, cut at most once per iteration (detection, bubbles and framing all want them).
+      let cropMemo: RawImage | null | undefined
+      const getCrop = () => (cropMemo === undefined ? (cropMemo = chapter.crop(panel)) : cropMemo)
+      // What the auto frame reads: the faces and bubble boxes as they stand AFTER this run's writes.
+      let faceBoxes: Box[] = []
+      let bubbleBoxes: Box[] | undefined
       const cachedRows = cached.get(panel.id)
       const previous = reusableFaces(cachedRows)
 
@@ -109,6 +128,7 @@ export async function castIdStage(
         // `previous[i]` is `cachedRows[i]` as a DetectedFace, in order.
         reused++
         const rows = cachedRows!
+        faceBoxes = rows
         const verdicts = gallery
           ? rows.flatMap((row, i) => {
               if (row.name || !previous[i].embedding) return []
@@ -124,19 +144,61 @@ export async function castIdStage(
         faces += rows.length
         named += rows.filter((r) => r.name ?? renamed.get(r.id)).length
       } else if (!detect) {
-        // Re-identification only: nothing reusable here to name.
+        // Re-identification only: nothing reusable here to name (bubbles are handled below).
+        faceBoxes = cachedRows ?? []
       } else {
         // New boxes, so new rows: whatever was keyed on the old ones described
         // faces that no longer exist. Without a gallery every face is a box
         // with no verdict — the shape nameFace returns for a face it cannot
         // encode, so `toRow` writes name = NULL and grouping picks it up.
-        const detected = await detectPanelFaces(chapter, panel)
-        const matches = detected.map((face) =>
-          gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf },
+        found = await detectPanelFaces(getCrop())
+        const detected = found?.faces ?? []
+        faceBoxes = detected.map((f) => f.box)
+        const matches = detected.map((face) => (gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf }))
+        panelFacesRepo.replaceForPanel(
+          panel.id,
+          matches.map((match, i) => toRow(match, detected[i])),
         )
-        panelFacesRepo.replaceForPanel(panel.id, matches.map((match, i) => toRow(match, detected[i])))
         faces += matches.length
         named += matches.filter((m) => m.name).length
+      }
+
+      // Bubbles (the framing input) are a separate marker from faces: `panels.bubblesModel` says
+      // whether THIS detector vintage ran, so a panel with zero bubbles is not re-detected every run.
+      // A panel whose faces were reused (or `!detect`) pays one inference, once, and keeps ONLY the
+      // bubbles: existing face rows, names and groups are never touched ("new runs only").
+      if (panel.bubblesModel !== bubblesTag && !ctx.signal.aborted) {
+        if (!found) {
+          const image = getCrop()
+          if (image) {
+            const { bubble, text_free } = await detectPanel(image)
+            found = { faces: [], bubbles: { bubble, text_free }, width: image.width, height: image.height }
+          }
+        }
+        if (found && !ctx.signal.aborted) {
+          const { bubbles, width, height } = found
+          const rows = [
+            ...toBubbleRows('bubble', bubbles.bubble, width, height),
+            ...toBubbleRows('text_free', bubbles.text_free, width, height),
+          ]
+          panelBubblesRepo.replaceForPanel(panel.id, rows, bubblesTag)
+          bubbleBoxes = rows.filter((r) => r.kind === 'bubble')
+        }
+      } else {
+        bubbleBoxes = (storedBubbles.get(panel.id) ?? []).filter((r) => r.kind === 'bubble')
+      }
+
+      // Auto frame (features/cast/framing.ts): `autoTrimBbox` null = not computed. Runs on the stored boxes,
+      // so tuning the rule later needs only that column cleared, never the model. Only kind 'bubble' feeds it.
+      if (panel.autoTrimBbox == null && bubbleBoxes && !ctx.signal.aborted) {
+        const image = getCrop()
+        if (image) {
+          const box = frame(
+            { width: image.width, height: image.height, gray: toGray(image), faces: faceBoxes, bubbles: bubbleBoxes },
+            { ...castConfig.framing, minFacePx: castConfig.minFacePx },
+          )
+          panelsRepo.updatePanelAutoTrimBbox(panel.id, JSON.stringify(box))
+        }
       }
     } catch (err) {
       // One unreadable panel shouldn't cost the whole chapter's identifications.
@@ -262,9 +324,26 @@ function nameGroupsByVector(seriesSlug: string, chapterId: number, gallery: Gall
   return named
 }
 
-async function detectPanelFaces(chapter: ChapterImage, panel: Panel): Promise<DetectedFace[]> {
-  const image = chapter.crop(panel)
-  return image ? detectAndEmbedFaces(image) : []
+type Detected = Awaited<ReturnType<typeof detectAndEmbedFaces>> & { width: number; height: number }
+
+async function detectPanelFaces(image: RawImage | null): Promise<Detected | undefined> {
+  return image ? { ...(await detectAndEmbedFaces(image)), width: image.width, height: image.height } : undefined
+}
+
+/** Integer rows clamped to the crop (a DETR box may poke past the edge); boxes with nothing left inside are dropped. */
+function toBubbleRows(
+  kind: NewPanelBubble['kind'],
+  boxes: FacebubbleDetections['bubble'],
+  width: number,
+  height: number,
+): Omit<NewPanelBubble, 'panelId' | 'model'>[] {
+  return boxes.flatMap((b) => {
+    const x1 = Math.max(0, Math.round(b.x1))
+    const y1 = Math.max(0, Math.round(b.y1))
+    const x2 = Math.min(width, Math.round(b.x2))
+    const y2 = Math.min(height, Math.round(b.y2))
+    return x2 > x1 && y2 > y1 ? [{ kind, x1, y1, x2, y2, conf: b.conf }] : []
+  })
 }
 
 /**

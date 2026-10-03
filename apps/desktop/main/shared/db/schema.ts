@@ -58,6 +58,9 @@ export const series = sqliteTable('series', {
   slug: text('slug').primaryKey(),
   title: text('title').notNull().default(''),
   thumbnailAssetId: text('thumbnail_asset_id').references(() => assets.id),
+  // The source's own cover (the Browse page's image), downloaded once so the library never
+  // fetches it again. The default image until a thumbnail exists. See features/sources/cover.ts.
+  coverAssetId: text('cover_asset_id').references(() => assets.id),
   // DEAD. Was a sha256 of the thumbnail's inputs, so a regenerate could skip
   // the model calls when nothing had changed — dropped when Generate became a
   // "give me a new image" button rather than a "make sure one exists" one.
@@ -171,6 +174,14 @@ export const panels = sqliteTable(
     // this is the tighter/differently-shaped rect the video stage frames
     // instead. JSON-encoded [x1, y1, x2, y2]; null means "use the full panel".
     trimBbox: text('trim_bbox'),
+    // The automatic framing rect, same JSON and same space as trimBbox. Null means NOT COMPUTED YET;
+    // "the rule says keep the whole panel" is stored as [0,0,w,h], so "already done" never has to be
+    // inferred. Consumers use trimBbox (a hand edit) first and this second; hand trims are never overwritten.
+    autoTrimBbox: text('auto_trim_bbox'),
+    // The `facebubble@<version>` tag that last detected this panel's bubbles, or null for "not detected
+    // yet". A panel with zero bubbles has no panel_bubbles rows to prove the detector ran, and without
+    // this marker it would be re-detected every castId run (the trap reusableFaces' comment describes).
+    bubblesModel: text('bubbles_model'),
     width: integer('width'),
     height: integer('height'),
     // The VideoEffect (main/features/video/effects.ts) assigned to this panel's clip —
@@ -189,6 +200,35 @@ export const panels = sqliteTable(
 
 export type Panel = typeof panels.$inferSelect
 export type NewPanel = typeof panels.$inferInsert
+
+/**
+ * Speech bubbles and free text found by the facebubble detector, in the PANEL CROP's pixel space (the
+ * same space as panel_faces). `text_free` is stored although framing ignores it: speaker matching or a
+ * text feature will want it, and re-detecting costs a model pass. A pure function of the crop, so
+ * `panels.updateBbox` drops the rows; deleting a panel cascades them.
+ */
+export const panelBubbles = sqliteTable(
+  'panel_bubbles',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    panelId: integer('panel_id')
+      .notNull()
+      .references(() => panels.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['bubble', 'text_free'] }).notNull(),
+    x1: integer('x1').notNull(),
+    y1: integer('y1').notNull(),
+    x2: integer('x2').notNull(),
+    y2: integer('y2').notNull(),
+    conf: real('conf').notNull().default(0),
+    // Same idea as panel_faces.embeddingModel: which detector vintage wrote the row (`facebubble@<version>`
+    // or `facebubble/dev`), so a model swap is visible instead of silently mixing boxes.
+    model: text('model').notNull(),
+  },
+  (t) => [index('panel_bubbles_panel_id_idx').on(t.panelId)],
+)
+
+export type PanelBubble = typeof panelBubbles.$inferSelect
+export type NewPanelBubble = typeof panelBubbles.$inferInsert
 
 // --- Pipeline outputs: one versioned table per stage -------------------------
 

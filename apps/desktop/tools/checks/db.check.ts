@@ -36,6 +36,7 @@ import * as jobsRepo from '../../main/shared/db/repository/jobs'
 import * as audioLayersRepo from '../../main/shared/db/repository/audioLayers'
 import * as musicRepo from '../../main/shared/db/repository/musicTracks'
 import * as musicAnalysisRepo from '../../main/shared/db/repository/musicAnalysis'
+import * as bubblesRepo from '../../main/shared/db/repository/panelBubbles'
 import * as faceGroupsRepo from '../../main/shared/db/repository/faceGroups'
 import { listAssetUsage } from '../../main/shared/db/repository/assetUsage'
 import * as appSettingsRepo from '../../main/shared/db/repository/appSettings'
@@ -731,6 +732,50 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
     'the next-oldest row survives',
   )
   sqlite.exec('DELETE FROM analytics_outbox')
+}
+
+// ── panel bubbles: replace, group, clear, cascade ──────────────────────────
+// `bubbles_model` is the only proof the detector ran on a panel with zero bubbles, so it has to
+// be written in the same transaction as the rows; and a crop edit must clear all three markers.
+{
+  sqlite.exec(`INSERT INTO panels (id,chapter_id,scene_id,panel_index,auto_trim_bbox) VALUES (7030,2,2,3,'[0,0,5,5]'),(7031,2,2,4,NULL)`)
+  const row = (kind: 'bubble' | 'text_free', x1: number) => ({ kind, x1, y1: 1, x2: x1 + 10, y2: 11, conf: 0.9 })
+  bubblesRepo.replaceForPanel(7030, [row('bubble', 0), row('text_free', 20)], 'facebubble/dev')
+  bubblesRepo.replaceForPanel(7031, [], 'facebubble/dev') // detected, found nothing
+  const modelOf = (id: number) => (sqlite.prepare('SELECT bubbles_model m FROM panels WHERE id = ?').get(id) as { m: string | null }).m
+  assert.equal(modelOf(7030), 'facebubble/dev')
+  assert.equal(modelOf(7031), 'facebubble/dev', 'zero bubbles still marks the panel as detected')
+
+  bubblesRepo.replaceForPanel(7030, [row('bubble', 50)], 'facebubble@2')
+  const grouped = bubblesRepo.listByPanelIds([7030, 7031, 10])
+  assert.deepEqual([...grouped.keys()], [7030], 'grouped by panel; panels without rows are absent')
+  assert.deepEqual(
+    grouped.get(7030)!.map((b) => [b.kind, b.x1, b.model]),
+    [['bubble', 50, 'facebubble@2']],
+    'a replace drops the old rows',
+  )
+  assert.equal(modelOf(7030), 'facebubble@2')
+  assert.deepEqual([...bubblesRepo.listByPanelIds([])], [], 'no ids -> no query')
+
+  // What updateBbox calls: rows, the detector marker and the auto frame all go.
+  bubblesRepo.clearForPanel(7030)
+  const after = sqlite.prepare('SELECT bubbles_model m, auto_trim_bbox a FROM panels WHERE id = 7030').get() as {
+    m: string | null
+    a: string | null
+  }
+  assert.deepEqual(after, { m: null, a: null })
+  assert.equal(bubblesRepo.listByPanelIds([7030]).size, 0)
+
+  panelsRepo.updatePanelAutoTrimBbox(7031, '[1,2,3,4]')
+  assert.equal(panelsRepo.getPanel(7031)!.autoTrimBbox, '[1,2,3,4]')
+  panelsRepo.updatePanelAutoTrimBbox(7031, null)
+  assert.equal(panelsRepo.getPanel(7031)!.autoTrimBbox, null)
+
+  // Deleting a panel cascades its bubbles (FKs are ON, as in production).
+  bubblesRepo.replaceForPanel(7031, [row('bubble', 0)], 'facebubble/dev')
+  panelsRepo.deletePanel(7031)
+  assert.equal((sqlite.prepare('SELECT count(*) n FROM panel_bubbles WHERE panel_id = 7031').get() as { n: number }).n, 0)
+  panelsRepo.deletePanel(7030)
 }
 
 console.log('db.check.ts: all assertions passed')

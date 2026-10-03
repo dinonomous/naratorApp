@@ -2,15 +2,10 @@ import { boxSize, pct, type Box, type HandleId, type NatSize } from './bboxGeome
 
 /** Pure geometry for the framing editor (FramingEditor.tsx): the ratio presets and the box maths around them. */
 
-export type Preset = { key: string; label: string; ratio: number; digit: string }
+// Relative, not `~/`: tools/checks/bboxGeometry.check.ts loads this file under plain node, with no alias.
+import { PRESETS, type Preset } from '../../../main/features/cast/framingPresets'
 
-/** Matches OUT_W/OUT_H (main/features/video/kenBurnsGeometry.ts) plus the common vertical-video shapes. */
-export const PRESETS: Preset[] = [
-  { key: '16:9', label: '16:9', ratio: 16 / 9, digit: '1' },
-  { key: '4:5', label: '4:5', ratio: 4 / 5, digit: '2' },
-  { key: '1:1', label: '1:1', ratio: 1, digit: '3' },
-  { key: '9:16', label: '9:16', ratio: 9 / 16, digit: '4' },
-]
+export { PRESETS, type Preset }
 
 /** How close a freely-resized box's ratio must be to a preset before it snaps. */
 const SNAP_TOLERANCE = 0.03

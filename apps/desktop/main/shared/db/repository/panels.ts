@@ -37,6 +37,11 @@ export function updatePanelTrimBbox(id: number, trimBbox: string | null): Panel 
   return getDb().update(panels).set({ trimBbox }).where(eq(panels.id, id)).returning().get()
 }
 
+/** `autoTrimBbox`: same JSON as `trimBbox`; `null` means "not computed yet". */
+export function updatePanelAutoTrimBbox(id: number, autoTrimBbox: string | null): Panel | undefined {
+  return getDb().update(panels).set({ autoTrimBbox }).where(eq(panels.id, id)).returning().get()
+}
+
 export function updatePanelVideoEffect(id: number, videoEffect: string): Panel | undefined {
   return getDb().update(panels).set({ videoEffect }).where(eq(panels.id, id)).returning().get()
 }

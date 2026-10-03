@@ -1,7 +1,7 @@
 import { castConfig } from '~/core/config'
-import { getFacebubblePool, runCastInference } from '~/ml/workerPool'
+import { getFacebubblePool, modelVersion, runCastInference } from '~/ml/workerPool'
 import type { FacebubbleDetections } from '~/ml/rfdetrDecode'
-import { expandBox, type Box, type ScoredBox } from '~/shared/media/panelGeometry'
+import { expandBox, type Box } from '~/shared/media/panelGeometry'
 import { cropRaw, type RawImage } from '~/shared/media/rawImage'
 import { panelCropRaw } from '~/shared/media/panelImage'
 import * as castRepo from '~/shared/db/repository/castMembers'
@@ -172,10 +172,20 @@ function decide(q: Float32Array, gallery: Gallery): Match {
   return decideName(q, gallery.entries, gallery.pool, { minGap: MIN_GAP })
 }
 
-/** Face boxes in the panel image's own pixel space. */
-async function detectFaces(panelImage: RawImage): Promise<ScoredBox[]> {
+/** Faces, bubbles and free text in the panel image's own pixel space, from one facebubble pass. */
+export async function detectPanel(panelImage: RawImage): Promise<FacebubbleDetections> {
   const { size, thresholds } = castConfig.facebubble
-  return (await runCastInference<FacebubbleDetections>(getFacebubblePool(), { image: panelImage, size, thresholds })).face
+  return runCastInference<FacebubbleDetections>(getFacebubblePool(), { image: panelImage, size, thresholds })
+}
+
+/**
+ * What `panels.bubbles_model` / `panel_bubbles.model` is compared with. The same idea as
+ * `embeddingModel()`: the downloaded model's version, so a new version re-detects; the plain dev
+ * file has none.
+ */
+export function bubblesModelTag(): string {
+  const version = modelVersion('facebubble')
+  return version ? `facebubble@${version}` : 'facebubble/dev'
 }
 
 /**
@@ -184,8 +194,10 @@ async function detectFaces(panelImage: RawImage): Promise<ScoredBox[]> {
  * boxes and can never be named, which is the right answer for a crowd face
  * that would otherwise reach the encoder as a 20px smudge upscaled to 224.
  */
-export async function detectAndEmbedFaces(panelImage: RawImage): Promise<DetectedFace[]> {
-  const boxes = await detectFaces(panelImage)
+export async function detectAndEmbedFaces(
+  panelImage: RawImage,
+): Promise<{ faces: DetectedFace[]; bubbles: Pick<FacebubbleDetections, 'bubble' | 'text_free'> }> {
+  const { face: boxes, bubble, text_free } = await detectPanel(panelImage)
   const faces: DetectedFace[] = []
   const toEncode: { index: number; crop: RawImage }[] = []
 
@@ -211,7 +223,7 @@ export async function detectAndEmbedFaces(panelImage: RawImage): Promise<Detecte
   toEncode.forEach((t, i) => {
     faces[t.index].embedding = vectors[i]
   })
-  return faces
+  return { faces, bubbles: { bubble, text_free } }
 }
 
 /** Names an already-encoded face. An unencoded one stays a box with no verdict. */
@@ -265,5 +277,5 @@ export async function identifyPanel(panelId: number): Promise<FaceMatch[]> {
 
   const image = await panelCropRaw(panel)
   if (!image) return []
-  return (await detectAndEmbedFaces(image)).map((face) => nameFace(face, gallery))
+  return (await detectAndEmbedFaces(image)).faces.map((face) => nameFace(face, gallery))
 }

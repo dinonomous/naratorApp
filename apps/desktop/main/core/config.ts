@@ -250,6 +250,29 @@ export const config = {
 export const castConfig = {
   /** facebubble RF-DETR: input size and per-class score thresholds, from its model card (tools/training/facebubble/out/full11/out/exports/model_card.md). */
   facebubble: { size: 768, thresholds: { face: 0.45, bubble: 0.35, text_free: 0.4 } },
+  /**
+   * Auto-framing rule (features/cast/framing.ts). INITIAL values, tuned by S4 framing-eval. Pixels are panel-crop px.
+   * marginStd / lineTol are luma levels; frameBand, lineFrac, minScale, posStep, keepMin are fractions.
+   * blankThresh: a 16px cell whose mean Sobel |gx|+|gy| is below it counts as blank. Reasoned, not measured:
+   * flat colour with JPEG noise (sigma ~1) reads about 5, a gentle shading ramp 2-3, one faint 1px line across
+   * a cell (contrast ~12) about 12, so 8 separates "nothing drawn here" from "something is".
+   */
+  framing: {
+    marginStd: 6,
+    frameBand: 0.04,
+    lineFrac: 0.9,
+    lineTol: 12,
+    cell: 16,
+    minScale: 0.5,
+    sizeSteps: 6,
+    posStep: 0.05,
+    wContent: 1,
+    wFace: 0.5,
+    wBubble: 1,
+    wBlank: 0.3,
+    blankThresh: 8,
+    keepMin: 0.65,
+  },
   /** Detectors hug the face; hair carries identity. Measured better than 0.12. */
   faceMargin: num('CAST_FACE_MARGIN', 0.28),
   // Average-linkage cut for "these faces are one person" within a chapter.

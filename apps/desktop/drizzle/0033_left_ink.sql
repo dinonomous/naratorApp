@@ -1,0 +1,1 @@
+ALTER TABLE `series` ADD `cover_asset_id` text REFERENCES assets(id);

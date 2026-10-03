@@ -76,9 +76,9 @@ export function mediaUrlOrNull(id: string | null | undefined): string | null {
  */
 export function panelUrl(panel: Panel, opts: { framed?: boolean } = {}): string {
   const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}`
-  // `panel.trimBbox` rides along too so a changed framing rect busts the
-  // cache — same reason the bbox itself is in the URL rather than just the id.
-  const framed = opts.framed ? `&f=1&r=${encodeURIComponent(panel.trimBbox ?? '')}` : ''
+  // The effective framing rect (hand trim, else auto frame — see panelImage.effectiveTrim) rides along too
+  // so a changed one busts the cache — same reason the bbox itself is in the URL rather than just the id.
+  const framed = opts.framed ? `&f=1&r=${encodeURIComponent(panel.trimBbox ?? panel.autoTrimBbox ?? '')}` : ''
   return `${base}/panel/${panel.id}?t=${token}&b=${box}${framed}`
 }
 

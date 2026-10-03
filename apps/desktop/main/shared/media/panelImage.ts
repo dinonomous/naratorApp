@@ -18,8 +18,8 @@ import type { Panel } from '../db/schema'
  * instead of one plus a PNG per panel.
  */
 
-/** `panels.trimBbox` is JSON `[x1,y1,x2,y2]` in the panel crop's own pixel space. */
-function parseTrimBbox(json: string | null): [number, number, number, number] | null {
+/** `panels.trimBbox` / `autoTrimBbox` are JSON `[x1,y1,x2,y2]` in the panel crop's own pixel space. */
+export function parseTrimBbox(json: string | null): [number, number, number, number] | null {
   if (!json) return null
   try {
     const box = JSON.parse(json)
@@ -30,11 +30,19 @@ function parseTrimBbox(json: string | null): [number, number, number, number] | 
 }
 
 /**
+ * The video frame: the hand trim when there is one, else the auto frame (`autoTrimBbox`), else null (full
+ * panel). A hand trim always wins, and an auto frame never overwrites it.
+ */
+export function effectiveTrim(panel: Pick<Panel, 'trimBbox' | 'autoTrimBbox'>): [number, number, number, number] | null {
+  return parseTrimBbox(panel.trimBbox) ?? parseTrimBbox(panel.autoTrimBbox)
+}
+
+/**
  * Panel bbox clamped to the raw image — stored boxes come from YOLO/gap
  * detection (and manual edits) and can overshoot an edge.
  *
- * `framed: true` insets the window further by the panel's `trimBbox` (the
- * hand-drawn/predicted video-framing rect) when one is set. With no trim set,
+ * `framed: true` insets the window further by the panel's effective trim (see `effectiveTrim`)
+ * when one is set. With no trim set,
  * `[tx1,ty1,tx2,ty2]` defaults to the full crop, which reduces to exactly
  * today's window — so every existing (unframed) caller is unaffected.
  */
@@ -42,7 +50,7 @@ function cropWindow(panel: Panel, imgWidth: number, imgHeight: number, framed = 
   const { bboxX1, bboxY1, bboxX2, bboxY2 } = panel
   if (bboxX1 === null || bboxY1 === null || bboxX2 === null || bboxY2 === null) return null
 
-  const trim = framed ? parseTrimBbox(panel.trimBbox) : null
+  const trim = framed ? effectiveTrim(panel) : null
   const [tx1, ty1, tx2, ty2] = trim ?? [0, 0, bboxX2 - bboxX1, bboxY2 - bboxY1]
 
   const left = Math.max(0, bboxX1 + tx1)
@@ -197,7 +205,7 @@ async function withCropSlot<T>(fn: () => Promise<T>): Promise<T> {
  * the same window (and thus the same cache file) as the unframed call.
  */
 export async function panelCropCachedFile(panel: Panel, opts: { framed?: boolean } = {}): Promise<string | null> {
-  const trim = opts.framed ? parseTrimBbox(panel.trimBbox) : null
+  const trim = opts.framed ? effectiveTrim(panel) : null
   const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}${trim ? `_f${trim.join('-')}` : ''}`
   const cachePath = path.join(storageDirs().cache, 'panels', `${panel.id}_${box}.jpg`)
   if (fs.existsSync(cachePath)) return cachePath
