@@ -28,7 +28,7 @@ export default defineConfig({
       cwd: "../api",
       url: "http://localhost:8787/health",
       reuseExistingServer: !process.env.CI,
-      timeout: 60_000,
+      timeout: 180_000,
     },
     {
       command: "pnpm dev",
