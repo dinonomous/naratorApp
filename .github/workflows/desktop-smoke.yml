@@ -62,5 +62,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - run: pnpm -C apps/desktop exec nextron build --no-pack && pnpm -C apps/desktop exec electron-builder --dir
+
+      # Electron's Linux sandbox helper must be root-owned with mode 4755, or the app aborts before it prints anything.
+      - run: |
+          sudo chown root apps/desktop/dist/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 apps/desktop/dist/linux-unpacked/chrome-sandbox
+
       # xvfb: the smoke opens a (hidden) BrowserWindow, which still needs a display server.
-      - run: xvfb-run -a pnpm -C apps/desktop smoke
+      - run: xvfb-run -a node apps/desktop/tools/scripts/smoke.mjs
