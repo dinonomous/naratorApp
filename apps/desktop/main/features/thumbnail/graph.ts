@@ -4,14 +4,18 @@ import {
   buildDigest,
   buildHookPickPrompt,
   buildImagePromptInstructions,
+  buildImageFixPrompt,
+  buildReviewPrompt,
   buildShortlistPrompt,
   HookPickSchema,
   imagePromptWithDirection,
+  ReviewSchema,
   ShortlistSchema,
   spread,
   windows,
   type ChapterSummaryText,
   type DigestInput,
+  type Review,
 } from './prompts'
 import type { ThumbnailProgress, ThumbnailStep } from './steps'
 
@@ -20,7 +24,9 @@ import type { ThumbnailProgress, ThumbnailStep } from './steps'
  *
  *   START → scope ─┬─► shortlist ◄─┐  (loops while more than `detailChapters` remain)
  *                  │       └───────┘
- *                  └─► digest → pickHook → gatherRefs → writePrompt → render → END
+ *                  └─► digest → pickHook → gatherRefs → writePrompt → render → review ─┬─► END
+ *                                                                                ▲        │
+ *                                                                                └─ fix ◄─┘  (blocking issue, rounds left)
  *
  * It is a graph because of the shortlist loop. The hook pick reads ~3k tokens
  * of panel lines per chapter, which is right for a 6-chapter range and a
@@ -31,8 +37,14 @@ import type { ThumbnailProgress, ThumbnailStep } from './steps'
  * remain; only those get the full panel digest. A range already that small
  * skips straight to `digest` and gets exactly the prompts it always did.
  *
- * Adding a step is one node and one edge. The known next one is a quality
- * gate: `render → score → render | END` as a conditional edge.
+ * Adding a step is one node and one edge.
+ *
+ * `review` is the quality gate: a vision model sees the prompt, the reference
+ * panels and the image, and lists what is wrong (a person drawn twice, a wrong
+ * face, broken hands, garbled title). A blocking issue sends the image to
+ * `fix`, which EDITS that image rather than painting a new one, and back to
+ * review. At most `fixRounds` repaints; the best-scoring image is what the run
+ * returns, so a repaint that made things worse is not what the creator gets.
  *
  * Each step reports as it goes through `note()` — one call that writes the
  * log line AND streams it to the UI (ThumbnailDeps.onProgress), so what the
@@ -71,6 +83,12 @@ export interface ThumbnailWriter {
   generateWithContent(parts: WriterContentPart[]): Promise<string>
 }
 
+/** Looks at the finished image, so it has to take images AND hold a schema. */
+export interface ThumbnailReviewer {
+  readonly model?: string
+  generateParsedWithContent<T extends Record<string, unknown>>(parts: WriterContentPart[], schema: InteropZodType<T>): Promise<T>
+}
+
 /** Matches `~/core/logger`. The app must pass it, or nothing reaches main.log. */
 export interface ThumbnailLogger {
   info(message: string): void
@@ -82,6 +100,8 @@ export interface ThumbnailDeps {
   picker: ThumbnailPicker
   /** Reads the reference crops, so it has to take images. */
   writer: ThumbnailWriter
+  /** Checks each painted image (the `review` step). */
+  reviewer: ThumbnailReviewer
   /** Stored story summaries for these chapters. Chapters without one are simply absent. */
   loadSummaries(chapters: SpanChapter[]): ChapterSummaryText[]
   /** Everything buildDigest needs for these chapters. */
@@ -106,6 +126,8 @@ export interface ThumbnailGraphOptions {
   refPanels: number
   /** Whether the crops also go to the image model — see thumbnailConfig.sendReferences. */
   sendReferences: boolean
+  /** Most repaints after a failed review. 0 = review and report, never repaint. */
+  fixRounds: number
 }
 
 /** Picks kept per window when a round has several. The last round keeps `detailChapters`. */
@@ -344,6 +366,115 @@ async function renderNode(state: State, deps: ThumbnailDeps, opts: ThumbnailGrap
   if (prompt !== state.prompt) note(deps, 'render', 'Your direction is attached to the image request verbatim')
   const bytes = await deps.renderImage(prompt, opts.sendReferences ? state.refDataUrls : undefined)
   note(deps, 'render', 'Image ready', { headline: true })
+  return { bytes, attempts: [] }
+}
+
+const pngDataUrl = (bytes: Buffer) => `data:image/png;base64,${bytes.toString('base64')}`
+
+const blockingIssues = (review: Review | null) => (review?.issues ?? []).filter((i) => i.severity === 'blocking')
+
+function describeIssues(review: Review): string {
+  return review.issues
+    .map((i) => `${i.severity === 'blocking' ? '' : '(minor) '}${i.kind.replace(/_/g, ' ')} — ${i.where || i.fix}`)
+    .join('; ')
+}
+
+/**
+ * The best image of the run: highest score, the later one on a tie (it has had more fixes).
+ * An image whose review failed scores as unknown, below any reviewed one, so a repaint nobody
+ * checked never replaces one that passed.
+ */
+export function bestAttempt(attempts: { review: Review | null }[]): number {
+  let best = 0
+  attempts.forEach((a, i) => {
+    if ((a.review?.score ?? -1) >= (attempts[best].review?.score ?? -1)) best = i
+  })
+  return best
+}
+
+/**
+ * Never throws for the review itself: the image is already paid for, and a review that failed
+ * (a flaky call, a model that cannot hold the schema) must not throw it away. It is kept and
+ * the failure is said out loud.
+ */
+async function reviewNode(state: State, deps: ThumbnailDeps, opts: ThumbnailGraphOptions): Promise<Update> {
+  checkAborted(deps)
+  const round = state.attempts.length
+  note(deps, 'review', `Checking ${round === 0 ? 'the image' : `repaint ${round}`} with ${deps.reviewer.model ?? 'the vision model'}`)
+
+  let review: Review | null = null
+  try {
+    const title = (state.titleText.trim() || state.pick.titleText).trim()
+    // zod's `.default()` fills these at parse time, but generateParsed types them from the input side.
+    const raw = await deps.reviewer.generateParsedWithContent(
+      [
+        {
+          type: 'text',
+          text: buildReviewPrompt(
+            imagePromptWithDirection(state.prompt, state.userPrompt),
+            state.pick.hook,
+            title,
+            state.refDataUrls.length,
+          ),
+        },
+        ...state.refDataUrls.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+        { type: 'image_url', image_url: { url: pngDataUrl(state.bytes) } },
+      ],
+      ReviewSchema,
+    )
+    review = {
+      score: Number(raw.score) || 0,
+      issues: (raw.issues ?? []).map((i) => ({ ...i, where: i.where ?? '', fix: i.fix ?? '' })),
+    }
+  } catch (err) {
+    if (deps.signal?.aborted) throw err
+    note(deps, 'review', `Could not check the image, keeping it as painted: ${err instanceof Error ? err.message : String(err)}`, {
+      warn: true,
+    })
+  }
+
+  const attempts = [...state.attempts, { bytes: state.bytes, review }]
+  if (review) {
+    const blocking = blockingIssues(review)
+    note(
+      deps,
+      'review',
+      review.issues.length === 0 ? `No problems found (${review.score}/10)` : `${review.score}/10 — ${describeIssues(review)}`,
+      { warn: blocking.length > 0 },
+    )
+    const roundsLeft = round < opts.fixRounds
+    if (blocking.length > 0 && roundsLeft) return { attempts, reviewed: false }
+  }
+
+  // The loop is over: return the best image, not necessarily the last.
+  const best = bestAttempt(attempts)
+  const kept = attempts[best]
+  const score = kept.review ? ` (${kept.review.score}/10)` : ''
+  const headline = !kept.review
+    ? 'Not checked'
+    : blockingIssues(kept.review).length === 0
+      ? `Passed${score}`
+      : `Still has ${blockingIssues(kept.review).length} problem${blockingIssues(kept.review).length === 1 ? '' : 's'} after ${round} ${round === 1 ? 'fix' : 'fixes'}${score} — check it before uploading`
+  if (best !== attempts.length - 1)
+    note(deps, 'review', `Kept ${best === 0 ? 'the first image' : `repaint ${best}`}: it scored higher than the last`)
+  note(deps, 'review', headline, { headline: true, warn: !kept.review || blockingIssues(kept.review).length > 0 })
+  return { attempts, reviewed: true, bytes: kept.bytes }
+}
+
+/** An edit of the image just reviewed, told exactly what to fix. Fresh renders roll new problems. */
+async function fixNode(state: State, deps: ThumbnailDeps, opts: ThumbnailGraphOptions): Promise<Update> {
+  checkAborted(deps)
+  const last = state.attempts[state.attempts.length - 1]
+  const issues = blockingIssues(last.review)
+  const round = state.attempts.length
+  note(
+    deps,
+    'fix',
+    `Repainting to fix ${issues.length} problem${issues.length === 1 ? '' : 's'} (round ${round} of ${opts.fixRounds}) — 1–2 minutes`,
+  )
+  const refs = opts.sendReferences ? state.refDataUrls : []
+  const bytes = await deps.renderImage(buildImageFixPrompt(issues, refs.length > 0), [pngDataUrl(last.bytes), ...refs])
+  note(deps, 'fix', `Repaint ${round} ready`, { headline: true })
   return { bytes }
 }
 
@@ -417,6 +548,14 @@ export function createThumbnailGraph(deps: ThumbnailDeps, opts: ThumbnailGraphOp
       'render',
       reported(deps, 'render', (s) => renderNode(s, deps, opts)),
     )
+    .addNode(
+      'review',
+      reported(deps, 'review', (s) => reviewNode(s, deps, opts)),
+    )
+    .addNode(
+      'fix',
+      reported(deps, 'fix', (s) => fixNode(s, deps, opts)),
+    )
     .addEdge(START, 'scope')
     .addConditionalEdges('scope', (s) => routeCandidates(s.candidates, opts.detailChapters), ['shortlist', 'digest'])
     .addConditionalEdges('shortlist', (s) => routeCandidates(s.candidates, opts.detailChapters), ['shortlist', 'digest'])
@@ -424,7 +563,9 @@ export function createThumbnailGraph(deps: ThumbnailDeps, opts: ThumbnailGraphOp
     .addEdge('pickHook', 'gatherRefs')
     .addEdge('gatherRefs', 'writePrompt')
     .addEdge('writePrompt', 'render')
-    .addEdge('render', END)
+    .addEdge('render', 'review')
+    .addConditionalEdges('review', (s) => (s.reviewed ? END : 'fix'), ['fix', END])
+    .addEdge('fix', 'review')
     .compile()
 
   return {

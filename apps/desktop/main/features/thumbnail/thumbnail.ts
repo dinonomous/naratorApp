@@ -161,6 +161,8 @@ async function renderThumbnail(input: GenerateThumbnailInput): Promise<GenerateT
   // crops, so it needs the vision model.
   const picker = new LLMService({ slot: 'general', signal, label: 'thumbnail:hook' })
   const writer = new LLMService({ slot: 'vision', signal, label: 'thumbnail:prompt' })
+  // Its own instance (and label), so the review's calls are told apart from the writer's in the usage log.
+  const reviewer = new LLMService({ slot: 'vision', signal, label: 'thumbnail:review' })
   const imageModel = getModelChoice('thumbnailImage').model
   getApiKey('openrouter')
   const { progressKey } = input
@@ -169,6 +171,7 @@ async function renderThumbnail(input: GenerateThumbnailInput): Promise<GenerateT
     {
       picker,
       writer,
+      reviewer,
       loadSummaries: (span) => storySummaries(seriesSlug, span),
       loadDigestInput: (span) => ({
         seriesSlug,
@@ -191,6 +194,7 @@ async function renderThumbnail(input: GenerateThumbnailInput): Promise<GenerateT
       shortlistWindow: thumbnailConfig.shortlistWindow,
       refPanels: thumbnailConfig.refPanels,
       sendReferences: thumbnailConfig.sendReferences,
+      fixRounds: thumbnailConfig.fixRounds,
     },
   )
 

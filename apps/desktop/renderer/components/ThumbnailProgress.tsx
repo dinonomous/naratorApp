@@ -15,7 +15,12 @@ const STEP_LABEL: Record<ThumbnailStep, string> = {
   gatherRefs: 'Cut reference panels',
   writePrompt: 'Write the image prompt',
   render: 'Paint the image',
+  review: 'Check the image',
+  fix: 'Fix what the check found',
 }
+
+/** Steps that only run on some generates; their row is hidden until they start. */
+const CONDITIONAL_STEPS: ReadonlySet<ThumbnailStep> = new Set(['shortlist', 'fix'])
 
 /** Lines of a running step kept on screen — oldest faded, newest sliding in. */
 const LIVE_LINES = 3
@@ -62,7 +67,7 @@ export function ThumbnailProgress({
   const scope = steps.includes('scope') ? run.steps.scope.headline : undefined
   // Scope is instant and says one line: it heads the list rather than being a row.
   // Shortlist only appears for ranges big enough to need it.
-  const rows = steps.filter((s) => s !== 'scope' && (s !== 'shortlist' || run.steps[s].status !== 'pending'))
+  const rows = steps.filter((s) => s !== 'scope' && (!CONDITIONAL_STEPS.has(s) || run.steps[s].status !== 'pending'))
 
   return (
     <div className={cn('rounded-xl bg-fill/60 px-3 py-2.5', className)} aria-live="polite" aria-busy={running}>

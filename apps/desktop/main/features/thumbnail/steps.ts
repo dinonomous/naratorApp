@@ -5,8 +5,11 @@
  * pipeline/types.ts), so the step order has one source.
  */
 
-/** In run order. `shortlist` only runs for a range over the detail cutoff, and may run several rounds. */
-export const THUMBNAIL_STEPS = ['scope', 'shortlist', 'digest', 'pickHook', 'gatherRefs', 'writePrompt', 'render'] as const
+/**
+ * In run order. `shortlist` only runs for a range over the detail cutoff, and may run several rounds.
+ * `review` checks every image; `fix` only runs when a review found something, and may alternate with it.
+ */
+export const THUMBNAIL_STEPS = ['scope', 'shortlist', 'digest', 'pickHook', 'gatherRefs', 'writePrompt', 'render', 'review', 'fix'] as const
 
 export type ThumbnailStep = (typeof THUMBNAIL_STEPS)[number]
 

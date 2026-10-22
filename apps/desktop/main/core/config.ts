@@ -434,4 +434,7 @@ export const thumbnailConfig = {
   detailChapters: num('THUMBNAIL_DETAIL_CHAPTERS', 10),
   // Chapter summaries per shortlist call (~150 tokens each).
   shortlistWindow: num('THUMBNAIL_SHORTLIST_WINDOW', 25),
+  // Repaints after a review finds a blocking problem (features/thumbnail/graph.ts). Each is a paid
+  // image call (~1-2 min) plus one review call; the best-scoring image is kept. 0 = review only.
+  fixRounds: num('THUMBNAIL_FIX_ROUNDS', 2),
 } as const
