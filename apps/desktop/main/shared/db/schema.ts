@@ -54,6 +54,26 @@ export type AssetOrigin = 'import' | 'generated'
 export type Asset = typeof assets.$inferSelect
 export type NewAsset = typeof assets.$inferInsert
 
+/**
+ * Regenerable files beneath storage/cache. These are deliberately separate
+ * from assets: an entry may be evicted at any time without losing creator
+ * material or a completed render. The row makes eviction deterministic rather
+ * than relying on filesystem atime (which many filesystems coalesce).
+ */
+export const cacheEntries = sqliteTable(
+  'cache_entries',
+  {
+    relPath: text('rel_path').primaryKey(),
+    kind: text('kind').notNull(),
+    size: integer('size').notNull(),
+    createdAtMs: integer('created_at_ms').notNull(),
+    lastAccessedAtMs: integer('last_accessed_at_ms').notNull(),
+  },
+  (t) => [index('cache_entries_last_accessed_idx').on(t.lastAccessedAtMs)],
+)
+
+export type CacheEntry = typeof cacheEntries.$inferSelect
+
 // --- Catalog: series / chapters / scenes / panels ---------------------------
 
 export const series = sqliteTable('series', {

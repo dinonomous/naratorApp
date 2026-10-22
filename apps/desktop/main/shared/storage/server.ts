@@ -9,8 +9,11 @@ import sharp from 'sharp'
 import { getAsset } from './index'
 import { absFromRel, storageDirs } from './paths'
 import { parseRange } from './httpRange'
+import { noteCacheFile } from './cache'
 import * as panelsRepo from '../db/repository/panels'
-import { chapterPreviewFile, panelCropCachedFile } from '../media/panelImage'
+import { chapterPreviewBandFile, chapterRegionBuffer, panelCropCachedFile } from '../media/panelImage'
+import { chapterImageCacheIdentity } from '../media/chapterImageSource'
+import type { PixelRect } from '../media/chapterImage'
 import type { Panel } from '../db/schema'
 
 /**
@@ -296,6 +299,7 @@ async function serveAssetThumb(res: http.ServerResponse, assetId: string): Promi
         .toFile(tmpPath)
       await fsp.rename(tmpPath, cachePath)
     }
+    void noteCacheFile(cachePath, 'thumbnail')
   } catch {
     res.writeHead(404).end('not found')
     return

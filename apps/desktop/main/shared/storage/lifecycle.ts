@@ -14,6 +14,13 @@ export async function initStorage(): Promise<void> {
   ensureDirs()
   cleanupTmp()
 
+  try {
+    const { deleted, bytes } = await reconcileDerivedCache()
+    if (deleted > 0) console.info(`[storage] evicted ${deleted} derived cache file(s), ${bytes} bytes`)
+  } catch (err) {
+    console.error('[storage] derived-cache reconciliation failed (non-fatal):', err)
+  }
+
   // Safety-net cleanup, not load-bearing — never let it block startup.
   try {
     const { deleted } = await sweepOrphanedAssets()

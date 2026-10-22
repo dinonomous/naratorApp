@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Head from 'next/head'
-import { FolderOpen, Monitor, Moon, Sun } from 'lucide-react'
+import { FolderOpen, Monitor, Moon, Sun, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -72,6 +72,7 @@ function AppearanceControl() {
 export default function SettingsPage() {
   const [info, setInfo] = useState<SystemInfo | null>(null)
   const [loading, setLoading] = useState(true)
+  const [clearingCache, setClearingCache] = useState(false)
   const {
     data: settings,
     error: settingsError,
@@ -91,6 +92,19 @@ export default function SettingsPage() {
       await getTrpc().system.openPath.mutate({ target })
     } catch (err) {
       toast.error('Could not open that location', { description: String(err) })
+    }
+  }
+
+  const clearCache = async () => {
+    setClearingCache(true)
+    try {
+      const result = await getTrpc().system.clearDerivedCache.mutate()
+      setInfo(await getTrpc().system.info.query())
+      toast.success('Derived cache cleared', { description: `${formatBytes(result.bytes)} can be regenerated when needed.` })
+    } catch (err) {
+      toast.error('Could not clear derived cache', { description: String(err) })
+    } finally {
+      setClearingCache(false)
     }
   }
 
@@ -144,6 +158,26 @@ export default function SettingsPage() {
                   hint={formatBytes(info.storage.byKind.video?.bytes ?? 0)}
                 />
               </div>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Derived cache</CardTitle>
+                  <CardDescription>
+                    {formatBytes(info.storage.derivedCache.bytes)} in {info.storage.derivedCache.count} regenerable files. Panel previews,
+                    cleaned panels and thumbnails stay out of Assets because deleting them never removes source art, narration, or finished
+                    videos. The app retains recently used files for up to {formatBytes(info.storage.derivedCacheMaxBytes)} and evicts idle
+                    files after 30 days.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-sm text-muted-foreground">
+                    Missing cache inputs are rebuilt automatically during preview or video rendering.
+                  </span>
+                  <Button variant="secondary" size="sm" disabled={clearingCache} onClick={clearCache}>
+                    <Trash2 /> {clearingCache ? 'Clearing…' : 'Clear derived cache'}
+                  </Button>
+                </CardContent>
+              </Card>
 
               <Card>
                 <CardHeader>

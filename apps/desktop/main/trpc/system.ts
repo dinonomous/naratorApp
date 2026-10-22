@@ -7,6 +7,8 @@ import { router, publicProcedure } from './trpc'
 import { config, videoConfig, chunkerConfig } from '~/core/config'
 import { getStorageRoot, storageDirs } from '~/shared/storage/paths'
 import { listAssets } from '~/shared/storage'
+import { cacheSummary, clearDerivedCache, DERIVED_CACHE_MAX_BYTES } from '~/shared/storage/cache'
+import { listActiveRuns } from '~/pipeline/jobRunner'
 
 export const systemRouter = router({
   /**
@@ -58,8 +60,15 @@ export const systemRouter = router({
         assetCount: assets.length,
         totalBytes: assets.reduce((sum, a) => sum + a.size, 0),
         byKind: bytesByKind,
+        derivedCache: cacheSummary(),
+        derivedCacheMaxBytes: DERIVED_CACHE_MAX_BYTES,
       },
     }
+  }),
+
+  clearDerivedCache: publicProcedure.mutation(async () => {
+    if (listActiveRuns().length > 0) throw new Error('Wait for active video or pipeline work to finish before clearing derived cache')
+    return clearDerivedCache()
   }),
 
   /**
