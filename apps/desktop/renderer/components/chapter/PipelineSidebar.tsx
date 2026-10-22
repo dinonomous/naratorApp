@@ -195,7 +195,7 @@ export function PipelineSidebar({
           </summary>
           <div className="space-y-3 border-t px-3 py-3">
             <p className="text-[12px] text-muted-foreground">
-              Clears narration, audio and the video so they run again. Panels and faces are kept.
+              Clears faces, narration, audio and the video so they run again. Panels and their boxes are kept.
             </p>
             <label className="flex items-center gap-2">
               <Checkbox checked={clearSummary} onCheckedChange={(v) => onClearSummaryChange(v === true)} />
@@ -215,7 +215,7 @@ export function PipelineSidebar({
                 <AlertDialogHeader>
                   <AlertDialogTitle>Reset vision → video?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Narration, audio and the rendered video are cleared. Panels, boxes and faces are kept.
+                    Faces, narration, audio and the rendered video are cleared. Panels and their boxes are kept.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>

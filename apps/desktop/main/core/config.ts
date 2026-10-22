@@ -384,8 +384,6 @@ export const scraperConfig = {
   downloadConcurrency: 3,
   downloadTimeout: 15000,
   downloadRetries: 3,
-  stitchBackground: { r: 255, g: 255, b: 255, alpha: 1 } as const,
-  panelGap: 0,
 } as const
 
 /**

@@ -19,7 +19,7 @@ import { voiceProfileFor, voiceProfileForPanel } from './voiceSettings'
 /**
  * Shared by the
  * full-chapter `ttsStage` (main/features/tts/tts.ts) and the single-panel
- * `refreshPanelNarration` (main/pipeline/narrationRefresh.ts).
+ * `refreshPanelNarration` (main/features/narration/narrationRefresh.ts).
  *
  * Panel wavs are scratch, not library assets: the chapter video is the thing
  * worth keeping, and it already contains this audio. So the file lands in

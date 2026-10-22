@@ -92,7 +92,7 @@ export interface PurgeResult {
  * Retires every member whose name is a descriptor rather than a person.
  *
  * Their faces are set back to unnamed rather than deleted: the detections are
- * real, and once the entry is gone the next `castEnroll` run gets to decide
+ * real, and once the entry is gone the next castId grouping and castResolve get to decide
  * about them properly. Reference assets ARE deleted here, unlike in a merge —
  * a descriptor's reference is not art of a person, it is whatever face
  * happened to be enrolled first.
