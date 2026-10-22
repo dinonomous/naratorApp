@@ -1,5 +1,5 @@
 import { castConfig } from '~/core/config'
-import { getFacebubblePool, modelVersion, runCastInference } from '~/ml/workerPool'
+import { getFacebubblePool, modelVersion, runGpuInference } from '~/ml/workerPool'
 import type { FacebubbleDetections } from '~/ml/rfdetrDecode'
 import { expandBox, type Box } from '~/shared/media/panelGeometry'
 import { cropRaw, type RawImage } from '~/shared/media/rawImage'

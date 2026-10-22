@@ -51,7 +51,7 @@ export async function embedFaces(sources: EmbedSource[]): Promise<Float32Array[]
  */
 export async function embedFacesRaw(sources: EmbedSource[]): Promise<Float32Array[]> {
   if (sources.length === 0) return []
-  return runCastInference<Float32Array[]>(getFaceEmbedPool(), sources)
+  return runGpuInference<Float32Array[]>(getFaceEmbedPool(), sources)
 }
 
 /**

@@ -11,6 +11,18 @@ let yoloPool: Piscina | undefined
 let facebubblePool: Piscina | undefined
 let faceEmbedPool: Piscina | undefined
 let kokoroPool: Piscina | undefined
+let cleaningPool: Piscina | undefined
+
+/**
+ * Every pool lets its idle workers go. Electron caps one process's native heap at ~15 GB
+ * (PartitionAlloc's pool; plain Node has no such cap) and aborts with SIGTRAP when an allocation
+ * crosses it — no JS error, the app just dies. Each worker holds its own ONNX session for good
+ * (a Kokoro one is ~670 MB, its weights unshared), so 8 Kokoro workers alone sat on ~5.3 GB
+ * after TTS finished, and a clean or video stage running beside them crossed the cap.
+ * Terminating an idle worker hands its session back (measured: 4 Kokoro sessions 1.87 GB ->
+ * 0.19 GB); the price is reloading the model when the next stage needs it.
+ */
+const IDLE_RELEASE = { minThreads: 0, idleTimeout: 60_000 }
 
 function workerFile(name: string): string {
   return path.join(__dirname, 'ml', 'workers', name)
@@ -54,6 +66,7 @@ export function getYoloPool(): Piscina {
       filename: workerFile('yolo.worker.js'),
       workerData: { model: resolveModel('panel-detector'), label: 'panel-detector' },
       maxThreads: 1,
+      ...IDLE_RELEASE,
     })
   }
   return yoloPool
@@ -79,6 +92,7 @@ export function getFacebubblePool(): Piscina {
         tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
       },
       maxThreads: 1,
+      ...IDLE_RELEASE,
     })
   }
   return facebubblePool
@@ -94,6 +108,7 @@ export function getFaceEmbedPool(): Piscina {
         tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
       },
       maxThreads: 1,
+      ...IDLE_RELEASE,
     })
   }
   return faceEmbedPool
@@ -101,10 +116,9 @@ export function getFaceEmbedPool(): Piscina {
 
 /**
  * Synthesizes several panels concurrently. Each worker loads its own Kokoro
- * session (threads can't share JS objects), but ORT memory-maps the weights, so
- * the pool costs far less than its size suggests — 8 sessions measured at
- * 1.51GB RSS against 1.48GB for 4. That is what makes a wide pool of
- * single-threaded sessions the right shape here rather than a narrow one.
+ * session (threads can't share JS objects), and the weights are NOT shared:
+ * ~670 MB per session measured (2026-10-15), so a full pool is ~5 GB. That is
+ * why it releases idle workers (IDLE_RELEASE) instead of keeping them for good.
  */
 export function getKokoroPool(): Piscina {
   if (!kokoroPool) {
@@ -116,6 +130,7 @@ export function getKokoroPool(): Piscina {
         tuning: { providers: config.ttsExecutionProviders, intraOpNumThreads: 1 },
       },
       maxThreads: config.ttsParallelWorkers,
+      ...IDLE_RELEASE,
     })
   }
   return kokoroPool

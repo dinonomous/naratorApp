@@ -246,6 +246,83 @@
       "when": 1791034881736,
       "tag": "0034_old_the_call",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1791401365431,
+      "tag": "0035_neat_black_bolt",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1791492206920,
+      "tag": "0036_nostalgic_boomerang",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1791621881884,
+      "tag": "0037_messy_stephen_strange",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1791660105545,
+      "tag": "0038_married_shinobi_shaw",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1791702233915,
+      "tag": "0039_purple_mindworm",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1791708827118,
+      "tag": "0040_noisy_landau",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1791994163115,
+      "tag": "0041_absurd_xorn",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1792171073354,
+      "tag": "0042_complex_blizzard",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1792190374274,
+      "tag": "0043_sudden_rogue",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1792318737141,
+      "tag": "0044_natural_ravenous",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1792318915121,
+      "tag": "0045_left_the_anarchist",
+      "breakpoints": true
     }
   ]
 }

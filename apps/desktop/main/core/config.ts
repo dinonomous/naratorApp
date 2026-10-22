@@ -323,9 +323,13 @@ export const castConfig = {
     .map((s) => s.trim())
     .filter(Boolean),
   // ORT otherwise sizes its intra-op pool to every core and pins the machine at
-  // 100% for the length of the stage. Two cores left over is what keeps the UI
-  // (and the rest of the desktop) scheduled. Applies to the CPU path only.
-  onnxThreads: num('CAST_ONNX_THREADS', Math.max(1, (os.cpus().length || 4) - 2)),
+  // 100% for the length of the stage. Half the logical CPUs = the physical cores on
+  // an SMT machine: hyperthreads only fight over the same core's FPUs. Measured on a
+  // Ryzen 8845HS (8c/16t), one LaMa window: 7.4s at 8 threads, 11.3s at 14 (the old
+  // cpus-2); the text detector 0.20s vs 0.30s. Applies to the CPU path only.
+  // ponytail: cpus/2 assumes SMT; a non-SMT CPU gets half its cores. Read real core
+  // counts if that ever shows up in a measurement.
+  onnxThreads: num('CAST_ONNX_THREADS', Math.max(1, Math.floor((os.cpus().length || 4) / 2))),
   // Idle gap left after each cast inference (ml/inferenceQueue.ts). On a laptop the GPU
   // running the 1280² face pass is also the one drawing the desktop, and
   // back-to-back Dawn compute submissions starve the compositor — the machine
