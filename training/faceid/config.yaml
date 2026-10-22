@@ -1,0 +1,121 @@
+# Face-identity dataset for the cast face encoder (docs/plans/desktop/16-face-encoder-finetune.md).
+# EVERY tunable lives here; build_dataset.py holds no numbers.
+
+meta_repo: isek-ai/danbooru-tags-2024     # one row of tags per Danbooru post (parquet, 548 MB)
+image_pool: Danbooru2024SfwDataPool       # cheesechaser pool over deepghs/danbooru2024-sfw: images fetched by post id
+
+filter:
+  rating: [g]                             # general only
+  require: [solo]                         # with exactly one character tag: the face in the image is that character
+  # The character tag would name someone the face is not, or there is no usable face.
+  drop: [cosplay, genderswap, "genderswap (mtf)", "genderswap (ftm)", crossover, personification, "age progression",
+         "age regression", photo, "photo (medium)", "3d", "real life", faceless, "from behind", "head out of frame",
+         "no humans", "character doll", "character print", "multiple views"]
+  chibi: chibi                            # kept, and marked in the manifest (plan 16 Run D trains with and without)
+
+per_character:
+  min: 20                                 # fewer usable posts than this: the character is not used
+  max: 40                                 # more characters teach more than more drawings of one; 40 keeps the pull near 170 GB
+  max_per_artist: 5                       # identity must not be "this artist's style"
+
+characters: 4000                          # the full build
+
+face:
+  threshold: 0.45                         # castConfig.facebubble.thresholds.face
+  margin: 0.2                             # castConfig.faceMargin, on top of the detector's own head expansion
+  min_side: 64                            # px, after the margin
+  # A solo post must show exactly one face. Zero or several detections: the post is dropped, not guessed.
+
+crop:
+  long_side: 448                          # stored crops are shrunk to this
+  jpeg_quality: 95
+
+# Download, crop, delete. The downloader runs ahead of the face detector in the background and pauses only
+# while `buffer_gb` of originals wait on disk; a chunk's originals are deleted once its faces are cut.
+pull:
+  chunk_posts: 400
+  buffer_gb: 5
+  download_workers: 24
+  detect_procs: 6                         # face-detector processes
+  detect_threads: 2                       # ONNX threads in each
+  gpu: true                               # one more detector on the GPU (gpu_detect.cjs, WebGPU); falls back to CPU only
+
+sheet_sample: 60                          # full build: contact sheets for this many characters, picked by seed
+
+seed: 16
+
+# `build_dataset.py --mafia <COPY of app.db>`: the app's own named faces, as real manhwa crops (plan 16).
+# Chapters 20-39 only (later ones are not verified), minus the face bench's test chapters 22, 24, ... 38.
+mafia:
+  series: the-mafia-nanny-legacy
+  chapters: [20, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39]
+
+# `build_dataset.py --pilot`: a handful of characters for a person to check before the full pull.
+pilot:
+  copyright_ranks: [3, 20, 60, 150]       # which series, by number of usable posts (spread from huge to mid-size)
+  characters_per_copyright: 2             # two from one series = a lookalike check
+  per_character: 30
+  chibi_extra: 6                          # more posts of that character tagged chibi, when they exist
+
+# ── Training (src/, runs on Kaggle; docs/plans/desktop/16-face-encoder-finetune.md) ──────────────────────────
+owner: "Dineshwar Nagubothu"            # stamped into the ONNX metadata
+platform: auto                          # auto | kaggle | local (kaggle if /kaggle/input exists)
+smoke: false                            # true = smoke_overrides below
+local_danbooru: full                    # which datasets/<dir> a LOCAL run reads (pilot for a rehearsal)
+base_model: openai/clip-vit-base-patch32
+
+data:
+  min_faces: 8                          # a character with fewer kept faces is not used
+  include_chibi: true                   # Run D sets false
+  include_mafia: true                   # Run B sets false
+
+# Held-out characters, by WHOLE series, so no series is on both sides. Mafia faces are never held out here:
+# their test is the face bench.
+splits:
+  test_characters: 100                  # scored once per finished candidate; the user checks their sheets
+  val_characters: 300                   # chooses the checkpoint
+  max_series_characters: 30             # only series this small are held out, so no big franchise is lost to training
+
+train:
+  loss: supcon                          # supcon | arcface (the two candidates of plan 16; everything else is shared)
+  characters_per_batch: 64              # x images_per_character = 256 faces a step: supcon feeds on in-batch negatives
+  images_per_character: 4
+  same_series_fraction: 0.5             # this share of a batch's characters comes from one series: lookalikes meet
+  epochs: 20
+  lr: 2.0e-5                            # the top layer's; lower layers get lr * layer_decay^depth
+  layer_decay: 0.7
+  train_blocks: 6                       # last N of the 12 transformer blocks, plus the final norm and the projection
+  warmup_steps: 500
+  weight_decay: 0.05
+  ema: 0.999
+  temperature: 0.07
+  workers: 4
+  session_hours: 11                     # stop cleanly before Kaggle's 12 h limit; a re-push resumes from last.pt
+
+# train.loss arcface: a classifier over the training characters with an angular margin; thrown away after training.
+arcface:
+  margin: 0.3                           # gentler than the 0.5 of real-face recognition: noisy labels, ~35 faces a character
+  scale: 30
+  head_lr: 1.0e-3                       # the fresh classifier learns ~50x faster than the encoder's top layer
+  head_only_epochs: 1                   # the encoder stays frozen while the classifier settles (LP-FT)
+
+augment:
+  crop_scale: [0.6, 1.0]                # random sub-crop of the stored face: stands in for margin and box jitter
+  crop_ratio: [0.8, 1.25]
+  flip: 0.5
+  jitter: {brightness: 0.3, contrast: 0.3, saturation: 0.3}
+  greyscale: 0.15
+  tint: 0.2                             # whole-crop colour cast (night scenes, purple and blue panels)
+  lowres: {p: 0.2, side: [48, 112]}     # shrink and enlarge again: small background faces
+  bubble: 0.25                          # paste a white lettered bubble over an edge
+  erase: 0.25                           # blank a random patch
+
+export:
+  blends: [0.3, 0.5, 0.7, 1.0]          # stock weights + blend * (trained - stock); each is its own candidate file
+  opset: 17
+
+smoke_overrides:
+  data: {max_characters: 200}
+  splits: {test_characters: 10, val_characters: 20}
+  train: {epochs: 2, steps_per_epoch: 30, warmup_steps: 10}
+  export: {blends: [0.5, 1.0]}

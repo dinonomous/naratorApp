@@ -1,0 +1,4 @@
+# Installed by notebook cell 2 on Kaggle (torch, torchvision, numpy, pillow come with the image).
+transformers
+onnx
+pyyaml

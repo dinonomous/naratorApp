@@ -88,7 +88,9 @@ export function RegistryHealthCard({ seriesSlug, onChanged }: { seriesSlug: stri
       const res = await getTrpc().characters.refreshEmbeddings.mutate(seriesSlug)
       await load()
       await onChanged()
-      toast.success(`Embedded ${res.embedded}, ${res.centroids} centroids rebuilt`)
+      toast.success(
+        `Embedded ${res.embedded} references${res.faces ? ` and ${res.faces} panel faces` : ''}, ${res.centroids} centroids rebuilt`,
+      )
     } catch (err) {
       toast.error('Refresh failed', { description: String(err) })
     } finally {

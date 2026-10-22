@@ -21,6 +21,9 @@ import {
   leaningRefs,
   knnVote,
   KNN_MIN_SHARE,
+  passesChapterCheck,
+  withHubScores,
+  consensusName,
   type PoolFace,
   centreVector,
   meanVector,
@@ -433,6 +436,53 @@ console.log('castScoring.check.ts OK')
   // A new series has no named faces: no vote at all, so the caller falls back
   // to the centroid instead of treating "no evidence" as "nobody".
   assert.equal(knnVote(at(0), []), null)
+
+  // Hub correction (CSLS): a face that sits close to everything stops winning on that alone. With cos 0.60
+  // to a hub (hub 0.9) and 0.55 to a face that resembles nobody else (hub 0.1), the plain vote picks the hub.
+  const cosTo0 = (c: number, j: number) => at(0, j, Math.sqrt(1 / (c * c) - 1))
+  const hubFace: PoolFace = { label: 'alan', v: cosTo0(0.6, 1), hub: 0.9 }
+  const rareFace: PoolFace = { label: 'newcomer', v: cosTo0(0.55, 2), hub: 0.1 }
+  assert.equal(knnVote(at(0), [{ ...hubFace, hub: undefined }, { ...rareFace, hub: undefined }], 1, 0.5)!.name, 'alan')
+  assert.equal(knnVote(at(0), [hubFace, rareFace], 1, 0.5)!.name, 'newcomer', 'ranked by 2·sim − hub')
+
+  // withHubScores: crowded faces score higher than lonely ones, and a face's own chapter does not count.
+  const crowd: PoolFace[] = Array.from({ length: 6 }, (_, k) => ({ label: 'alan', v: at(0, 9, 0.1 * k), chapter: k }))
+  const lonely: PoolFace = { label: 'loria', v: at(5), chapter: 9 }
+  const scored = withHubScores([...crowd, lonely])
+  assert.ok(scored[0].hub! > scored[6].hub! + 0.5, 'a face like everyone is a hub; a face like no one is not')
+  const sameChapter = withHubScores([
+    { label: 'a', v: at(0), chapter: 1 },
+    { label: 'b', v: at(0), chapter: 1 },
+    { label: 'c', v: at(5), chapter: 2 },
+  ])
+  assert.ok(sameChapter[0].hub! < 0.5, 'its own chapter\'s near-copies are not "close to everything"')
+
+  // The chapter check: a newcomer is far from the person the vote picked and close to its own chapter.
+  const knownAlan: PoolFace[] = [{ label: 'alan', v: cosTo0(0.45, 3), chapter: 1 }]
+  const newcomerMates = [cosTo0(0.9, 4), cosTo0(0.85, 5)]
+  assert.equal(passesChapterCheck(at(0), 'alan', knownAlan, 19, newcomerMates), false, 'looks more like the chapter than like alan')
+  const realAlan: PoolFace[] = [{ label: 'alan', v: cosTo0(0.8, 3), chapter: 1 }]
+  assert.equal(passesChapterCheck(at(0), 'alan', realAlan, 19, newcomerMates), true, 'within CHAPTER_SLACK of the chapter')
+  assert.equal(passesChapterCheck(at(0), 'alan', knownAlan, 19, []), true, 'no chapter-mates: nothing to compare')
+  const onlyThisChapter: PoolFace[] = [{ label: 'alan', v: at(0), chapter: 19 }]
+  assert.equal(
+    passesChapterCheck(at(0), 'alan', onlyThisChapter, 19, newcomerMates),
+    false,
+    "this chapter's own (possibly wrong) names never vouch for it",
+  )
+}
+
+// Consensus naming: the cluster's named faces vouch for its unnamed ones, but only as a clear majority of a
+// cluster they make up at least half of — 2 named faces cannot label a crowd, and a split never names anyone.
+{
+  const A = 'alan'
+  assert.equal(consensusName([A, A, A, null, null]), A, '3 of 5 named, all agree')
+  assert.equal(consensusName([A, null]), null, 'one face is not a consensus')
+  assert.equal(consensusName([A, A, null, null, null, null]), null, 'two named faces do not vouch for four strangers')
+  assert.equal(consensusName([A, A, 'evan', 'evan', null]), null, 'a split names nobody')
+  assert.equal(consensusName([A, A, A, 'evan', null]), A, '75% of the named agree')
+  assert.equal(consensusName([A, A, 'evan', null]), null, '67% of the named is below the bar')
+  assert.equal(consensusName([null, null]), null)
 }
 
 console.log('castScoring.check.ts: all assertions passed')

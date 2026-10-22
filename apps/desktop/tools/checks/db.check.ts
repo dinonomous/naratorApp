@@ -654,6 +654,32 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   assert.ok(!facesRepo.isRejected(rejected, 'Kaito'), 'other names are still open')
   assert.ok(!facesRepo.isRejected(facesRepo.getById(30)!, 'Rose'), 'a face nobody corrected rejects nothing')
 
+  // An encoder swap: other encoders' vectors are listed for re-encoding and kept out of the matching pool,
+  // and re-encoding writes onto the same row.
+  const slug = (sqlite.prepare('SELECT series_slug AS s FROM chapters WHERE id = 3').get() as { s: string }).s
+  const vec = Buffer.from(new Float32Array([1, 0]).buffer)
+  sqlite.prepare(`UPDATE panel_faces SET embedding = ?, embedding_model = 'old', name = 'Kaito' WHERE id IN (30, 31)`).run(vec)
+  sqlite.prepare(`UPDATE panel_faces SET embedding = ?, embedding_model = NULL WHERE id = 33`).run(vec)
+  const staleIds = () =>
+    facesRepo
+      .listStaleFaces(slug, 'new')
+      .map((f) => f.id)
+      .sort()
+  assert.deepEqual(staleIds(), [30, 31, 33], 'another tag and no tag are both stale')
+  assert.deepEqual(facesRepo.listPoolFaces(slug, 'new'), [], "another encoder's vectors never reach the pool")
+  const group30 = groupOf(30)
+  facesRepo.setEmbeddings([{ id: 30, embedding: vec }], 'new')
+  const reencoded = facesRepo.getById(30)!
+  assert.equal(reencoded.embeddingModel, 'new')
+  assert.equal(reencoded.name, 'Kaito', 're-encoding keeps the name')
+  assert.equal(reencoded.groupId, group30, 'and the group')
+  assert.deepEqual(
+    facesRepo.listPoolFaces(slug, 'new').map((f) => f.id),
+    [30],
+    'a re-encoded named face is back in the pool',
+  )
+  assert.deepEqual(staleIds(), [31, 33])
+
   faceGroupsRepo.deleteForChapter(3)
   assert.deepEqual(faceGroupsRepo.listByChapter(3), [], 'chapter delete still clears DECIDED groups too')
 }

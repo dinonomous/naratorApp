@@ -103,4 +103,33 @@ assert.strictEqual(group([face(1, v(1, 0, 0, 0))], 0.5).length, 1)
   assert.deepStrictEqual(partition(faces, 0.9, v(1, 0, 0, 0)), [[1], [2]])
 }
 
+// Two faces in one panel are two people: identical vectors or not, the same-panel rule keeps them apart.
+{
+  type P = { id: number; panel: number; vec: Float32Array }
+  const ids = (gs: { members: P[] }[]) => gs.map((g) => g.members.map((m) => m.id).sort((a, b) => a - b)).sort((a, b) => a[0] - b[0])
+  const same = v(1, 0, 0, 0)
+  const twins: P[] = [
+    { id: 1, panel: 10, vec: same },
+    { id: 2, panel: 10, vec: same },
+    { id: 3, panel: 11, vec: same },
+  ]
+  assert.deepStrictEqual(ids(groupFaces(twins, (f) => f.vec, zeroMean, 0.5)), [[1, 2, 3]], 'without the rule, vectors decide')
+  const ruled = ids(groupFaces(twins, (f) => f.vec, zeroMean, 0.5, { panelOf: (f) => f.panel }))
+  assert.equal(ruled.length, 2, 'panel 10 holds two people')
+  assert.ok(ruled.every((g) => !(g.includes(1) && g.includes(2))))
+
+  // Attach: a singleton joins the nearest multi-face group above the looser bar — but two singletons from one
+  // panel never both join the same group.
+  const near = v(0.8, 0.6, 0, 0)
+  const group2: P[] = [
+    { id: 1, panel: 1, vec: same },
+    { id: 2, panel: 2, vec: same },
+    { id: 3, panel: 3, vec: near },
+    { id: 4, panel: 3, vec: near },
+    { id: 5, panel: 4, vec: v(0, 0, 1, 0) },
+  ]
+  const attached = ids(groupFaces(group2, (f) => f.vec, zeroMean, 0.9, { panelOf: (f) => f.panel, attachThreshold: 0.7 }))
+  assert.deepStrictEqual(attached, [[1, 2, 3], [4], [5]], 'one of the panel-3 pair joins, the other and the stranger stay out')
+}
+
 console.log('faceGroups.check.ts OK')

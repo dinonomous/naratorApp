@@ -1,3 +1,5 @@
+import { createHash } from 'crypto'
+import { readFileSync } from 'fs'
 import path from 'path'
 import Piscina from 'piscina'
 import { modelPath } from './onnx'
@@ -58,6 +60,22 @@ export function setModelSource(fn: (name: ModelName) => ModelSource): void {
 /** The version a name currently resolves to (remote) or undefined (dev plain file) — the CLIP embedding tag reads this. */
 export function modelVersion(name: ModelName): string | undefined {
   return resolveModel(name).version
+}
+
+/**
+ * sha256 of the plain dev file a name resolves to — what tags vectors when there is no remote version
+ * (faceEmbedding.embeddingModel), so a different file dropped into resources/models never shares a tag
+ * with the old one. Read once per path (~350 MB for CLIP, well under a second).
+ */
+const devHashes = new Map<string, string>()
+export function devModelHash(name: ModelName): string {
+  const file = resolveModel(name).path
+  let hash = devHashes.get(file)
+  if (!hash) {
+    hash = createHash('sha256').update(readFileSync(file)).digest('hex')
+    devHashes.set(file, hash)
+  }
+  return hash
 }
 
 /**

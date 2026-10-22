@@ -1,6 +1,9 @@
-import { getFaceEmbedPool, modelVersion, runCastInference } from '~/ml/workerPool'
+import { devModelHash, getFaceEmbedPool, modelVersion, runGpuInference } from '~/ml/workerPool'
 import { resolvePath } from '~/shared/storage'
 import * as castRepo from '~/shared/db/repository/castMembers'
+import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
+import { openChapter } from '~/shared/media/panelImage'
+import { cropRaw } from '~/shared/media/rawImage'
 import { centroidWithScale, fromBlob, l2Normalize, meanVector, toBlob } from './faceVector'
 import type { EmbedSource } from '~/ml/workers/clip.worker'
 
@@ -20,11 +23,16 @@ import type { EmbedSource } from '~/ml/workers/clip.worker'
  * change. `modelVersion()` throws while that model is still downloading rather
  * than falling back here, since a fallback would tag fresh vectors as the OLD
  * space and mark every one of them silently stale the moment the download
- * finishes. Only a dev machine with no remote model ever sees the fixed string.
+ * finishes. On a dev machine with no remote model the file's own hash does the job: the stock CLIP keeps
+ * its old fixed string (so existing dev vectors stay valid), and any other file, such as a fine-tune dropped
+ * in to test (plan 16), gets a tag of its own, so its vectors are re-made rather than mixed with stock ones.
  */
+const STOCK_CLIP_SHA256 = 'fd6e1402a588279d1723c7534d4bcba5bc0b14b47dfab0e46f8c47b8270d7d40'
 export function embeddingModel(): string {
   const version = modelVersion('face-embed')
-  return version ? `face-embed@${version}` : 'clip-vit-base-patch32/vision'
+  if (version) return `face-embed@${version}`
+  const hash = devModelHash('face-embed')
+  return hash === STOCK_CLIP_SHA256 ? 'clip-vit-base-patch32/vision' : `face-embed@dev-${hash.slice(0, 12)}`
 }
 
 /**
@@ -63,16 +71,22 @@ export async function embedFacesRaw(sources: EmbedSource[]): Promise<Float32Arra
  * corpus, so adding one reference shifts it and invalidates every member's
  * centroid, not just the one that changed.
  */
-export async function refreshSeriesEmbeddings(seriesSlug: string): Promise<{ embedded: number; centroids: number; skipped: number }> {
+export async function refreshSeriesEmbeddings(
+  seriesSlug: string,
+): Promise<{ embedded: number; centroids: number; skipped: number; faces: number }> {
+  const tag = embeddingModel()
+  const faces = await reembedStaleFaces(seriesSlug, tag)
   const refs = castRepo.listRefsBySeries(seriesSlug)
-  if (refs.length === 0) return { embedded: 0, centroids: 0, skipped: 0 }
+  if (refs.length === 0) return { embedded: 0, centroids: 0, skipped: 0, faces }
 
+  // References carry no tag of their own; a centroid made by another encoder means theirs are stale too.
+  const encoderChanged = castRepo.listCastMembersBySeries(seriesSlug).some((m) => m.centroid && m.embeddingModel !== tag)
   let skipped = 0
   const vectors = new Map<number, Float32Array>()
   const pending: { id: number; path: string }[] = []
 
   for (const ref of refs) {
-    if (ref.embedding) {
+    if (ref.embedding && !encoderChanged) {
       vectors.set(ref.id, fromBlob(ref.embedding as Buffer))
       continue
     }
@@ -94,7 +108,7 @@ export async function refreshSeriesEmbeddings(seriesSlug: string): Promise<{ emb
   })
 
   const all = [...vectors.values()]
-  if (all.length === 0) return { embedded: pending.length, centroids: 0, skipped }
+  if (all.length === 0) return { embedded: pending.length, centroids: 0, skipped, faces }
 
   const mean = meanVector(all)
   const meanBlob = toBlob(mean)
@@ -107,7 +121,6 @@ export async function refreshSeriesEmbeddings(seriesSlug: string): Promise<{ emb
     byMember.get(ref.castMemberId)!.push(v)
   }
 
-  const tag = embeddingModel()
   for (const [castMemberId, memberRefs] of byMember) {
     // `scale` is stored alongside because it describes THIS reference set: it
     // changes whenever a reference is added or removed, exactly like the
@@ -121,5 +134,52 @@ export async function refreshSeriesEmbeddings(seriesSlug: string): Promise<{ emb
     })
   }
 
-  return { embedded: pending.length, centroids: byMember.size, skipped }
+  return { embedded: pending.length, centroids: byMember.size, skipped, faces }
+}
+
+/**
+ * After an encoder swap, re-encodes a series' stored panel faces IN PLACE: the same stored box (already
+ * expanded by castId's margin) cut from the same panel crop castId used, so boxes, names, groups and
+ * rejections all survive. Re-running castId instead would re-detect and replace the rows. Returns how many
+ * faces got a new vector; one that can no longer be cut keeps its old tag and stays out of matching.
+ */
+async function reembedStaleFaces(seriesSlug: string, tag: string): Promise<number> {
+  const stale = panelFacesRepo.listStaleFaces(seriesSlug, tag)
+  if (stale.length === 0) return 0
+  console.log(`[Cast Embedding] ${seriesSlug}: re-encoding ${stale.length} faces for ${tag}`)
+  const byChapter = new Map<number, Map<number, typeof stale>>()
+  for (const face of stale) {
+    const panels = byChapter.get(face.chapterId) ?? new Map<number, typeof stale>()
+    panels.set(face.panelId, [...(panels.get(face.panelId) ?? []), face])
+    byChapter.set(face.chapterId, panels)
+  }
+  let done = 0
+  for (const [chapterId, facesByPanel] of byChapter) {
+    const chapter = await openChapter(chapterId)
+    if (!chapter) {
+      console.warn(`[Cast Embedding] chapter ${chapterId}: no readable image, ${facesByPanel.size} panels left stale`)
+      continue
+    }
+    try {
+      for (const panel of chapter.panels) {
+        const faces = facesByPanel.get(panel.id)
+        if (!faces) continue
+        const image = await chapter.crop(panel)
+        if (!image) continue
+        const cut = faces
+          .map((f) => ({ id: f.id, crop: cropRaw(image, { left: f.x1, top: f.y1, width: f.x2 - f.x1, height: f.y2 - f.y1 }) }))
+          .filter((c): c is { id: number; crop: NonNullable<typeof c.crop> } => c.crop !== null)
+        const vectors = await embedFaces(cut.map((c) => c.crop))
+        panelFacesRepo.setEmbeddings(
+          cut.map((c, i) => ({ id: c.id, embedding: toBlob(vectors[i]) })),
+          tag,
+        )
+        done += cut.length
+      }
+    } finally {
+      chapter.close()
+    }
+  }
+  console.log(`[Cast Embedding] ${seriesSlug}: ${done}/${stale.length} faces re-encoded`)
+  return done
 }

@@ -10,6 +10,7 @@ pnpm bench:check-crops           # prove the crops are the pixels castId encoded
 pnpm bench:freeze <review.json>  # -> tools/evals/face-bench/bench.json (commit it)
 pnpm bench:run [encoder ...]     # score every tools/eval-out/face-bench/vectors/<encoder>.json
 pnpm bench:run --draft           # same on the unverified pre-filled labels (harness check only)
+pnpm bench:run clip --max-chapter=39   # score only faces up to that chapter (plan 16's test set)
 ```
 
 ## What is in it
@@ -58,6 +59,27 @@ encoder, so it cannot change the ranking.
 Write `tools/eval-out/face-bench/vectors/<name>.json` (`common.ts` `writeVectors`) with one vector
 per face AND per reference, keyed like the snapshot, embedding the crops in
 `tools/eval-out/face-bench/crops/` with that model's own preprocessing. Then `pnpm bench:run`.
+
+## Preprocessing variants (2026-10-12)
+
+`pnpm bench:variants <COPY of app.db>` writes more CLIP rows: same decision code, different pixels in (and
+CLIP ViT-B/16 when its file is in `tools/eval-out/face-bench/models/clip-b16/`). All four ideas were
+measured and NOT shipped (TEST, known right / wrong / new characters claimed / cold-start right / utility):
+
+| Row | What changes | Result |
+|---|---|---|
+| clip | shipped | 69.3 / 2.8 / 23.8 / 50.0 / +16.8 |
+| clip-refq | references embedded like page faces (no 512px JPEG) | 67.3 / 2.4 / 23.1 / 50.8 / +17.6: a tie |
+| clip-square | box grown to a square instead of centre-cropped | 64.2 / 6.3 / 32.3 / 53.1 / -15.9: worse |
+| clip-square-refq | both | 64.6 / 4.3 / 31.5 / 44.9 / -7.6: worse |
+| clip-mask | bubble and free-text boxes in the crop painted mean grey | 69.3 / 3.1 / 25.4 / 48.0 / +11.6: no gain |
+| clip-b16 | CLIP ViT-B/16, stock | 65.4 / 2.4 / 30.8 / 35.4 / +5.9: worse |
+| clip-b16-mask | both | 67.7 / 2.0 / 35.4 / 40.6 / +0.1: worse |
+
+Growing a tall box sideways lets in background and neighbours, which costs more than the hair and chin
+the centre crop cuts. Masking touched 617 of 1,856 faces (157 of the 616 scored). 73 faces no longer
+matched their bench crop and 42 of 128 references could not be traced to a face; those kept their
+unmodified vectors. One known face is 0.4 points, one stranger 2.9.
 
 ## Known gaps
 

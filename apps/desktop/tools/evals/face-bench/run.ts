@@ -3,6 +3,7 @@
  *
  *   pnpm bench:run              -> every vectors/<encoder>.json, frozen bench
  *   pnpm bench:run --draft      -> same, on the review's PRE-FILLED labels (unverified; for checking the harness)
+ *   pnpm bench:run ... --at=0.3,0.9,0.4  -> also every encoder at those fixed thresholds (gap, share, group)
  *
  * What "the app's flow" means here, because it is the whole point:
  *
@@ -53,7 +54,7 @@ import {
   type UniverseRef,
 } from './common'
 
-/** Production's operating point: faceMatch.MIN_GAP, faceVector.KNN_MIN_SHARE, config CAST_GROUP_SIM. */
+/** Stock CLIP's operating point in production (faceMatch.MIN_GAP, KNN_MIN_SHARE, CAST_GROUP_SIM); the fine-tuned encoder's is faceMatch.operatingPoint(). */
 const SHIPPED = { minGap: 0.4, minShare: KNN_MIN_SHARE, groupSim: 0.4 }
 /**
  * How the tuner trades outcomes, in percentage points. A wrong name on a cast
@@ -77,6 +78,15 @@ type Scenario = 'main' | 'cold' | `new:${string}`
 // ── data ─────────────────────────────────────────────────────────────────────
 const draft = process.argv.includes('--draft')
 const encodersArg = process.argv.slice(2).filter((a) => !a.startsWith('--'))
+/** `--max-chapter=39`: score only faces up to that chapter (plan 16: later Mafia chapters are not verified). */
+const maxChapter = Number(process.argv.find((a) => a.startsWith('--max-chapter='))?.split('=')[1] ?? Infinity)
+/** `--at=0.3,0.9,0.4`: also report every encoder on TEST at these fixed thresholds (minGap,minShare,groupSim). */
+const atArg = process.argv
+  .find((a) => a.startsWith('--at='))
+  ?.slice(5)
+  .split(',')
+  .map(Number)
+const AT: Opts | null = atArg ? { minGap: atArg[0], minShare: atArg[1], groupSim: atArg[2] } : null
 const snap = JSON.parse(
   fs.readFileSync(draft || !fs.existsSync(BENCH_FILE) ? path.join(OUT_DIR, 'candidates.json') : BENCH_FILE, 'utf8'),
 ) as {
@@ -91,11 +101,12 @@ if (!draft && !snap.bench) {
   process.exit(1)
 }
 const splitOf = splitter(snap.faces)
-const bench: BenchFace[] =
+const bench: BenchFace[] = (
   snap.bench ??
   snap
     .candidates!.filter((key) => snap.prefill![key])
     .map((key) => ({ key, label: snap.prefill![key].label, hardAngle: false, occluded: false, split: splitOf(key) }))
+).filter((b) => Number(b.key.split('/')[1]) <= maxChapter)
 const labelOf = new Map(bench.map((b) => [b.key, b]))
 const faceByKey = new Map(snap.faces.map((f) => [f.key, f]))
 const chapters = new Map<string, UniverseFace[]>()
@@ -349,6 +360,8 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
     dev: score(best, 'dev'),
     test: score(best, 'test'),
     shippedTest: score(SHIPPED, 'test'),
+    atTest: AT ? score(AT, 'test') : null,
+    atGroup: AT ? grouping(AT, 'test', 'the-mafia-nanny-legacy') : null,
     groupTest: grouping(best, 'test', 'the-mafia-nanny-legacy'),
     groupMorgana: grouping(best, 'test', 'morgana-and-oz'),
     groupShipped: grouping(SHIPPED, 'test', 'the-mafia-nanny-legacy'),
@@ -435,6 +448,10 @@ const row = (name: string, o: Opts, s: ReturnType<typeof evaluate>['test']) =>
 for (const r of results) row(r.name, r.tuned, r.test)
 const clip = results.find((r) => r.name === 'clip')
 if (clip) row('clip shipped', SHIPPED, clip.shippedTest)
+if (AT) for (const r of results) row(`${r.name} @at`, AT, r.atTest!)
+if (AT)
+  for (const r of results)
+    console.log(`  ${r.name} @at grouping: precision ${n(r.atGroup!.precision)} recall ${n(r.atGroup!.recall)} F1 ${n(r.atGroup!.f1)}`)
 
 console.log('\nGROUPING (first chapters of a series, and every face that cannot be named) — same-person pairs')
 console.log('encoder        | Mafia TEST precision recall  F1  extras-in-cast-groups | Morgana (other art style) precision recall  F1')

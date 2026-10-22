@@ -1,0 +1,6 @@
+{
+  "title": "narrator-faceid-data",
+  "id": "@@USER@@/narrator-faceid-data",
+  "licenses": [{"name": "other"}],
+  "subtitle": "private training data: face crops by character"
+}

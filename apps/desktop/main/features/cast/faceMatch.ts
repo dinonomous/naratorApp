@@ -9,7 +9,16 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import { embeddingModel, embedFaces } from './faceEmbedding'
-import { centreVector, fromBlob, decideName, type PoolFace, l2Normalize, meanVector, type GalleryEntry, type Match } from './faceVector'
+import {
+  centreVector,
+  fromBlob,
+  decideName,
+  type PoolFace,
+  passesChapterCheck,
+  withHubScores,
+  type GalleryEntry,
+  type Match,
+} from './faceVector'
 
 /**
  * Reads the vectors faceEmbedding.ts writes: finds faces in a panel and names
@@ -62,6 +71,32 @@ import { centreVector, fromBlob, decideName, type PoolFace, l2Normalize, meanVec
  * after the gallery is cleaned (docs/plans/desktop/08-face-recognition.md).
  */
 export const MIN_GAP = 0.4
+
+/**
+ * The naming gap and the grouping cut for the encoder that is loaded. Each embedding space has its own scale,
+ * so a threshold tuned for stock CLIP is not the fine-tuned encoder's (plan 16, docs/plans/desktop/17-arcface-app-test-results.md).
+ *
+ * Fine-tuned (arc-1.0): MIN_GAP 0.30 and grouping 0.35, KNN_MIN_SHARE unchanged at 0.9. On the face bench's
+ * test chapters (16-bit) against 0.40 / 0.40: known right 83.9% -> 87.1%, wrong 0.9% unchanged, grouping F1 72.5
+ * -> 79.3 at 99.5% pair precision; 2 more of 29 strangers named (13.8% -> 20.7%). On True Beauty, a series it
+ * never trained on, 0.30 is where its wrong names stop rising while right names keep growing (stock's best
+ * point stays 0.40). 0.25 named too many strangers on the bench; 0.30 grouping merged more (98.7% precision).
+ *
+ * ponytail: matched by the vectors' tag. A file not listed gets stock's numbers, which is safe for the
+ * fine-tuned encoder too (bench at 0.40: 83.9% right, 0.9% wrong), just not its best. When it is published,
+ * add its `face-embed@<version>` here.
+ */
+// groupSim 0.20 (was 0.35), measured 2026-10-15 with `pnpm eval:grouping-sweep` on True Beauty, which the encoder
+// never saw (479 hand-labelled faces, pick on odd chapters, read on even): same-person pair recall 27.7% -> 49.9%
+// at precision 99.0 -> 97.9, with castIdentify's same-panel rule on. 0.35 split one character into many groups.
+const FINE_TUNED = { minGap: 0.3, groupSim: 0.2 }
+const FINE_TUNED_TAGS = new Set([
+  'face-embed@dev-504b6abd44d2', // arc-1.0, 16-bit (resources/models/vision_model.onnx in dev)
+  'face-embed@dev-89caf3f994ba', // arc-1.0, 32-bit
+])
+export function operatingPoint(): { minGap: number; groupSim: number } {
+  return FINE_TUNED_TAGS.has(embeddingModel()) ? FINE_TUNED : { minGap: MIN_GAP, groupSim: castConfig.groupSim }
+}
 
 /** A face found in a panel, with the vector to name it by — null when it was too small to be worth encoding. */
 export interface DetectedFace {
@@ -120,8 +155,21 @@ export function loadGallery(seriesSlug: string): Gallery | null {
       scale: m.centroidScale as number,
     })),
     mean,
-    pool: loadFacePool(seriesSlug, members, mean),
+    pool: hubScored(seriesSlug, loadFacePool(seriesSlug, members, mean)),
   }
+}
+
+// ponytail: one series' last scores, keyed by what the pool holds; a second open series just recomputes.
+let hubCache: { key: string; pool: PoolFace[] } | null = null
+
+/**
+ * `withHubScores` once per pool, not once per `loadGallery`: castId, grouping, castResolve and every
+ * single-panel identify load the gallery, and the scores only change when the pool does.
+ */
+function hubScored(seriesSlug: string, pool: PoolFace[]): PoolFace[] {
+  const key = `${seriesSlug}|${embeddingModel()}|${pool.length}|${pool.reduce((s, p) => s + (p.label?.length ?? 0) + p.v[0], 0)}`
+  if (hubCache?.key !== key) hubCache = { key, pool: withHubScores(pool) }
+  return hubCache.pool
 }
 
 /**
@@ -143,24 +191,38 @@ function loadFacePool(seriesSlug: string, members: ReturnType<typeof castRepo.li
     const label = members.find((m) => m.id === ref.castMemberId)?.name
     if (label && ref.embedding) pool.push({ label, v: centreVector(fromBlob(ref.embedding as Buffer), mean) })
   }
-  for (const face of panelFacesRepo.listPoolFaces(seriesSlug)) {
+  for (const face of panelFacesRepo.listPoolFaces(seriesSlug, embeddingModel())) {
     const label = face.name ? canonical.get(face.name.trim().toLowerCase()) : null
     if (label === undefined) continue // named, but not anyone in the cast now
     if (label === null && !face.ignored) continue
-    pool.push({ label, v: centreVector(fromBlob(face.embedding), mean) })
+    pool.push({ label, v: centreVector(fromBlob(face.embedding), mean), chapter: face.chapterNumber })
   }
   return pool
 }
 
+/**
+ * `passesChapterCheck` for one chapter, in the gallery's space: the chapter's faces are centred once, and the
+ * returned test asks whether face `id` may be called `name`, judged against every OTHER face of the chapter.
+ */
+export function chapterCheck(gallery: Gallery, chapter: number, faces: { id: number; embedding: Float32Array }[]) {
+  const centred = faces.map((f) => ({ id: f.id, v: centreVector(f.embedding, gallery.mean) }))
+  return (id: number, name: string): boolean => {
+    const self = centred.find((f) => f.id === id)
+    if (!self) return true
+    const mates = centred.filter((f) => f.id !== id).map((f) => f.v)
+    return passesChapterCheck(self.v, name, gallery.pool, chapter, mates)
+  }
+}
+
 /** The naming decision (`faceVector.decideName`) at the shipped operating point. */
 function decide(q: Float32Array, gallery: Gallery): Match {
-  return decideName(q, gallery.entries, gallery.pool, { minGap: MIN_GAP })
+  return decideName(q, gallery.entries, gallery.pool, { minGap: operatingPoint().minGap })
 }
 
 /** Faces, bubbles and free text in the panel image's own pixel space, from one facebubble pass. */
 export async function detectPanel(panelImage: RawImage): Promise<FacebubbleDetections> {
   const { size, thresholds } = castConfig.facebubble
-  return runCastInference<FacebubbleDetections>(getFacebubblePool(), { image: panelImage, size, thresholds })
+  return runGpuInference<FacebubbleDetections>(getFacebubblePool(), { image: panelImage, size, thresholds })
 }
 
 /**
@@ -216,29 +278,6 @@ export function nameFace(face: DetectedFace, gallery: Gallery): FaceMatch {
   const base = { box: face.box, detectConf: face.detectConf }
   if (!face.embedding) return base
   return { ...base, ...decide(centreVector(face.embedding, gallery.mean), gallery) }
-}
-
-/**
- * Names a whole identity GROUP at once, from the mean of its faces.
- *
- * A group is several views of one person, so averaging them cancels the noise
- * a single crop carries (a bad angle, a hand over the jaw, half a speech
- * bubble) and leaves what they share, which is the identity. This is the
- * cheapest accuracy in the feature and it needs no new data — `castId` already
- * clusters the chapter's faces.
- *
- * Measured on 29 hand-labelled groups / 23 stranger groups: group rank-1 86.2%
- * against 70.8% per face, and at MIN_GAP the group query names 52% of groups
- * with ZERO wrong names, where per-face naming reaches 21%. It matches the
- * published result that rank-1 consensus over several probes beats thresholding
- * a single score (arXiv 2607.12903).
- *
- * Returns null when the group has nothing encoded to average.
- */
-export function matchGroup(embeddings: Float32Array[], gallery: Gallery): Match | null {
-  if (embeddings.length === 0) return null
-  const centred = embeddings.map((e) => centreVector(e, gallery.mean))
-  return decide(l2Normalize(meanVector(centred)), gallery)
 }
 
 /**

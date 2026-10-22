@@ -299,6 +299,79 @@ export interface PoolFace {
   label: string | null
   /** CENTRED against the gallery mean, like everything `matchCentred` compares. */
   v: Float32Array
+  /** The chapter it was seen in; absent for a reference crop, which belongs to no chapter. */
+  chapter?: number
+  /** How close it sits to everything else (`withHubScores`). Absent = no correction, the plain vote. */
+  hub?: number
+}
+
+export const HUB_K = 10
+/** Faces each hub score is measured against, so the cost grows with the series, not its square. */
+export const HUB_SAMPLE = 1000
+
+/**
+ * Scores each pool face by how close it sits to EVERYTHING: the mean of its `HUB_K` nearest faces from
+ * other chapters. `knnVote` ranks by `2·sim − hub` (CSLS), so a face that resembles everybody stops
+ * counting as evidence for anybody.
+ *
+ * WHY. In a long series the most-drawn characters own hundreds of faces spread over every pose, so the
+ * nearest named faces of ANY newcomer in that art style are theirs, and the vote is unanimous at 0.4
+ * similarity. Raising Villains: Evan and Alan, 16% and 39% of the named pool, took 61 of the 124 faces a
+ * person had to unassign; Mafia Nanny's lead tops its list the same way. Replayed with each chapter judged
+ * as new (tools/evals/cast-naming.ts): names a person had rejected came back 26 -> 14 / 102, wrong
+ * names 18 -> 9 on Mafia Nanny, for ~4 points of faces left unnamed instead.
+ *
+ * Measured against a stride sample (`HUB_SAMPLE`), not all pairs: at 1.8k faces all pairs took 1.6 s and a
+ * long series would take minutes. A sample's top-10 runs a little low, but the same for every face, and
+ * only the ranking uses it.
+ */
+export function withHubScores(pool: PoolFace[]): PoolFace[] {
+  const step = Math.max(1, Math.floor(pool.length / HUB_SAMPLE))
+  const sample = pool.filter((_, i) => i % step === 0)
+  return pool.map((p) => {
+    const sims = sample
+      .filter((s) => s !== p && (p.chapter === undefined || s.chapter !== p.chapter))
+      .map((s) => cosineSim(p.v, s.v))
+      .sort((a, b) => b - a)
+      .slice(0, HUB_K)
+    return { ...p, hub: sims.length ? sims.reduce((a, b) => a + b, 0) / sims.length : 0 }
+  })
+}
+
+/**
+ * How far below its closest chapter-mate a face may sit from its named person and still be named.
+ * Swept on two series (0.10 / 0.15 / 0.20): 0.15 kept most of the protection for least coverage.
+ */
+export const CHAPTER_SLACK = 0.15
+
+/**
+ * The open-set check the vote cannot make: does this face look at least as much like `name` as like
+ * the other faces of its OWN chapter?
+ *
+ * A vote can only ever answer with somebody it knows. A character on their first page has no named
+ * faces, so their nearest named ones are whoever the art style makes them resemble, often unanimously.
+ * But a new character is never drawn once: their appearances in the chapter are each other's nearest
+ * faces, closer than anyone named. Someone already known matches their named faces about as well as
+ * they match the chapter. So the chapter itself is the "nobody" the vote is missing, and it needs no
+ * per-series setting.
+ *
+ * `known` counts only OTHER chapters' faces: a re-run must not vouch for a name with the faces this
+ * very chapter was (possibly wrongly) given. With no chapter-mates there is nothing to compare: pass.
+ */
+export function passesChapterCheck(
+  q: Float32Array,
+  name: string,
+  pool: PoolFace[],
+  chapter: number,
+  mates: Float32Array[],
+  slack: number = CHAPTER_SLACK,
+): boolean {
+  if (mates.length === 0) return true
+  let known = -Infinity
+  for (const p of pool) if (p.label === name && p.chapter !== chapter) known = Math.max(known, cosineSim(q, p.v))
+  let mate = -Infinity
+  for (const m of mates) mate = Math.max(mate, cosineSim(q, m))
+  return known >= mate - slack
 }
 
 /**
@@ -320,6 +393,23 @@ export interface PoolFace {
  * is the point: a face whose near-twin in the next panel is confirmed should
  * be named by it.
  */
+/** Share of a cluster's named faces that must agree, and share of the whole cluster they must make up. */
+export const CONSENSUS_AGREE = 0.7
+export const CONSENSUS_VOUCH = 0.5
+
+/**
+ * The name a cluster's unnamed faces may take from its named ones (castIdentify `nameByConsensus`): the
+ * leading name needs at least 2 faces, `CONSENSUS_AGREE` of the named faces, and `CONSENSUS_VOUCH` of the
+ * whole cluster. `names` is one entry per face, null = unnamed. Null = no consensus.
+ */
+export function consensusName(names: (string | null)[]): string | null {
+  const votes = new Map<string, number>()
+  for (const n of names) if (n) votes.set(n, (votes.get(n) ?? 0) + 1)
+  const decided = [...votes.values()].reduce((a, b) => a + b, 0)
+  const [name, count] = [...votes.entries()].sort((a, b) => b[1] - a[1])[0] ?? [null, 0]
+  return name && count >= 2 && count >= CONSENSUS_AGREE * decided && count >= CONSENSUS_VOUCH * names.length ? name : null
+}
+
 export const KNN_K = 10
 export const KNN_MIN_SHARE = 0.9
 
@@ -350,9 +440,13 @@ export function knnVote(
 
   // Partial selection would be faster; a series pool is a few thousand
   // vectors, so a full sort per face is still well under a millisecond.
+  // Ranked by CSLS when hub scores are present (see withHubScores); the votes still weigh the raw similarity.
   const top = pool
-    .map((p) => ({ label: p.label, sim: cosineSim(q, p.v) }))
-    .sort((a, b) => b.sim - a.sim)
+    .map((p) => {
+      const sim = cosineSim(q, p.v)
+      return { label: p.label, sim, rank: p.hub === undefined ? sim : 2 * sim - p.hub }
+    })
+    .sort((a, b) => b.rank - a.rank)
     .slice(0, k)
 
   const weights = new Map<string | null, number>()

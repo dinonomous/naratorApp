@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { chapters, faceGroups, panelFaces, panels, type NewPanelFace, type PanelFace } from '../schema'
 
@@ -82,6 +82,45 @@ export function updateVerdicts(rows: { id: number; name: string | null; best: st
   })
 }
 
+/**
+ * A series' encoded faces whose vector another encoder made: what `reembedStaleFaces` re-encodes after a model
+ * swap. A null tag predates the column and counts as another encoder.
+ */
+export function listStaleFaces(
+  seriesSlug: string,
+  embeddingModel: string,
+): { id: number; panelId: number; chapterId: number; x1: number; y1: number; x2: number; y2: number }[] {
+  return getDb()
+    .select({
+      id: panelFaces.id,
+      panelId: panelFaces.panelId,
+      chapterId: panels.chapterId,
+      x1: panelFaces.x1,
+      y1: panelFaces.y1,
+      x2: panelFaces.x2,
+      y2: panelFaces.y2,
+    })
+    .from(panelFaces)
+    .innerJoin(panels, eq(panels.id, panelFaces.panelId))
+    .innerJoin(chapters, eq(chapters.id, panels.chapterId))
+    .where(
+      and(
+        eq(chapters.seriesSlug, seriesSlug),
+        sql`${panelFaces.embedding} is not null`,
+        or(isNull(panelFaces.embeddingModel), ne(panelFaces.embeddingModel, embeddingModel)),
+      ),
+    )
+    .all()
+}
+
+/** A new vector for an existing face: box, name, group and rejection are untouched. */
+export function setEmbeddings(rows: { id: number; embedding: Buffer }[], embeddingModel: string): void {
+  if (rows.length === 0) return
+  getDb().transaction((tx) => {
+    for (const { id, embedding } of rows) tx.update(panelFaces).set({ embedding, embeddingModel }).where(eq(panelFaces.id, id)).run()
+  })
+}
+
 /** All faces for many panels in one query — the chapter view needs every panel's boxes at once. */
 export function listByPanelIds(panelIds: number[]): Map<number, PanelFace[]> {
   const byPanel = new Map<number, PanelFace[]>()
@@ -136,13 +175,17 @@ export function renameAcrossSeries(seriesSlug: string, from: string, to: string 
  * vote for "nobody". One statement for the whole series; a long series is a few
  * thousand rows of 2KB vectors.
  */
-export function listPoolFaces(seriesSlug: string): { id: number; name: string | null; ignored: boolean; embedding: Buffer }[] {
+export function listPoolFaces(
+  seriesSlug: string,
+  embeddingModel: string,
+): { id: number; name: string | null; ignored: boolean; embedding: Buffer; chapterNumber: number }[] {
   return getDb()
     .select({
       id: panelFaces.id,
       name: panelFaces.name,
       ignored: sql<number>`${faceGroups.status} = 'ignored'`,
       embedding: panelFaces.embedding,
+      chapterNumber: chapters.chapterNumber,
     })
     .from(panelFaces)
     .innerJoin(panels, eq(panels.id, panelFaces.panelId))
@@ -152,11 +195,12 @@ export function listPoolFaces(seriesSlug: string): { id: number; name: string | 
       and(
         eq(chapters.seriesSlug, seriesSlug),
         sql`${panelFaces.embedding} is not null`,
+        eq(panelFaces.embeddingModel, embeddingModel), // another encoder's vector is in another space
         sql`(${panelFaces.name} is not null or ${faceGroups.status} = 'ignored')`,
       ),
     )
     .all()
-    .map((r) => ({ id: r.id, name: r.name, ignored: Boolean(r.ignored), embedding: r.embedding as Buffer }))
+    .map((r) => ({ id: r.id, name: r.name, ignored: Boolean(r.ignored), embedding: r.embedding as Buffer, chapterNumber: r.chapterNumber }))
 }
 
 /** Chapters of a series castId has already run on — the ones re-identification can reach. */

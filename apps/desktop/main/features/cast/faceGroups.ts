@@ -37,11 +37,26 @@ export interface FaceGroup<T> {
  * ponytail: naive O(n³), full matrix + a rescan per merge. ≤ ~200 unnamed
  * faces per chapter (morgana ch1: 50), so microseconds. Revisit above ~1000.
  */
+export interface GroupOptions<T> {
+  /**
+   * The panel a face is in. Two faces in one panel are two people, so groups that share a panel are never
+   * merged — the cannot-link MagiV2 builds its naming on, and what makes a lower `threshold` safe.
+   */
+  panelOf?: (item: T) => number
+  /**
+   * A second, looser pass for the faces left alone: a singleton joins the multi-face group it is closest to
+   * (average similarity) when that clears this bar. A pose the first pass could not place usually belongs
+   * to someone already grouped; a stranger seldom clears it. Omitted = no second pass.
+   */
+  attachThreshold?: number
+}
+
 export function groupFaces<T>(
   items: T[],
   embeddingOf: (item: T) => Float32Array | null | undefined,
   mean: Float32Array,
   threshold: number,
+  options: GroupOptions<T> = {},
 ): FaceGroup<T>[] {
   const usable: { item: T; vector: Float32Array }[] = []
   for (const item of items) {
@@ -51,12 +66,18 @@ export function groupFaces<T>(
   if (usable.length === 0) return []
 
   const sim = usable.map((a) => usable.map((b) => cosineSim(a.vector, b.vector)))
+  const panel = options.panelOf ? usable.map((u) => options.panelOf!(u.item)) : null
   let clusters = usable.map((_, i) => [i])
 
   const averageSim = (a: number[], b: number[]): number => {
     let total = 0
     for (const i of a) for (const j of b) total += sim[i][j]
     return total / (a.length * b.length)
+  }
+  const sharePanel = (a: number[], b: number[]): boolean => {
+    if (!panel) return false
+    const panels = new Set(a.map((i) => panel[i]))
+    return b.some((j) => panels.has(panel[j]))
   }
 
   for (;;) {
@@ -65,7 +86,7 @@ export function groupFaces<T>(
     for (let i = 0; i < clusters.length; i++) {
       for (let j = i + 1; j < clusters.length; j++) {
         const s = averageSim(clusters[i], clusters[j])
-        if (s >= best) {
+        if (s >= best && !sharePanel(clusters[i], clusters[j])) {
           best = s
           pair = [i, j]
         }
@@ -75,6 +96,27 @@ export function groupFaces<T>(
     const [i, j] = pair
     clusters[i] = clusters[i].concat(clusters[j])
     clusters = clusters.filter((_, k) => k !== j)
+  }
+
+  if (options.attachThreshold !== undefined) {
+    // Decided against the groups as the first pass left them, so one attached face cannot pull the next.
+    const groups = clusters.filter((c) => c.length > 1)
+    const moves: { single: number[]; to: number[] }[] = []
+    for (const single of clusters.filter((c) => c.length === 1)) {
+      let bestSim = options.attachThreshold
+      let to: number[] | null = null
+      for (const g of groups) {
+        const s = averageSim(single, g)
+        if (s >= bestSim && !sharePanel(single, g)) [bestSim, to] = [s, g]
+      }
+      if (to) moves.push({ single, to })
+    }
+    for (const { single, to } of moves) {
+      // Re-checked as the group grows: two singletons from one panel must not both join it.
+      if (sharePanel(single, to)) continue
+      to.push(...single)
+      clusters = clusters.filter((c) => c !== single)
+    }
   }
 
   return clusters

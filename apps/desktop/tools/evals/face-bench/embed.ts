@@ -1,7 +1,7 @@
 /**
  * Embeds every bench crop and reference with a candidate encoder.
  *
- *   pnpm bench:embed <ccip|dinov2>   -> tools/eval-out/face-bench/vectors/<name>.json (+ ms/face)
+ *   pnpm bench:embed <ccip|dinov2|folder>   -> tools/eval-out/face-bench/vectors/<name>.json (+ ms/face)
  *
  * Models live in tools/eval-out/face-bench/models/ (gitignored) — NOT
  * resources/models, which electron-builder would package into the app.
@@ -63,10 +63,23 @@ const ENCODERS: Record<string, Encoder> = {
   },
 }
 
+const clipShaped = (name: string): Encoder => ({
+  file: `${name}/vision_model.onnx`,
+  size: 224,
+  mean: CLIP_MEAN,
+  std: CLIP_STD,
+  shape: (img) => img.resize(224, 224, { fit: 'cover', position: 'centre', kernel: 'cubic' }),
+  read: (out, batch) => split(Object.values(out)[0].data as Float32Array, batch),
+})
+
 async function main() {
   const name = process.argv[2]
-  const enc = ENCODERS[name]
-  if (!enc) throw new Error(`usage: pnpm bench:embed <${Object.keys(ENCODERS).join('|')}>`)
+  // Any other name is a CLIP-shaped candidate (plan 16's fine-tunes): models/<name>/vision_model.onnx, the
+  // shipped model's own preprocessing, `image_embeds` out.
+  const enc =
+    ENCODERS[name] ?? (fs.existsSync(path.join(OUT_DIR, 'models', name ?? '', 'vision_model.onnx')) ? clipShaped(name) : undefined)
+  if (!enc)
+    throw new Error(`usage: pnpm bench:embed <${Object.keys(ENCODERS).join('|')}|a folder in ${OUT_DIR}/models holding vision_model.onnx>`)
   const { faces, refs } = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'candidates.json'), 'utf8')) as {
     faces: UniverseFace[]
     refs: UniverseRef[]
