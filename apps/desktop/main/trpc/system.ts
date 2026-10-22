@@ -50,8 +50,6 @@ export const systemRouter = router({
         panelMaxPx: config.panelMaxPx,
         narrationBatchSize: config.narrationBatchSize,
         ttsWorkers: config.ttsParallelWorkers,
-        ttsVoiceBase: config.ttsVoiceBase,
-        ttsVoiceTension: config.ttsVoiceTension,
         videoWorkers: videoConfig.parallelRenders,
         yoloConf: chunkerConfig.yoloConf,
         recentWindow: config.recentWindow,

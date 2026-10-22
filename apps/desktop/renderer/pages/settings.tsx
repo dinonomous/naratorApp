@@ -40,26 +40,7 @@ const THEMES: Array<{ id: ThemePref; label: string; icon: typeof Sun }> = [
 /** Light, dark, or whatever the OS is set to. Stored per machine, applied before first paint. */
 function AppearanceControl() {
   const { pref, setPref } = useTheme()
-  return (
-    <div className="flex w-fit gap-0.5 rounded-full bg-fill p-0.5" role="radiogroup" aria-label="Theme">
-      {THEMES.map(({ id, label, icon: Icon }) => (
-        <button
-          key={id}
-          type="button"
-          role="radio"
-          aria-checked={pref === id}
-          onClick={() => setPref(id)}
-          className={cn(
-            'flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60',
-            pref === id ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <Icon className="size-3.5" />
-          {label}
-        </button>
-      ))}
-    </div>
-  )
+  return <Segmented label="Theme" value={pref} options={THEMES} onChange={setPref} />
 }
 
 /**

@@ -10,6 +10,7 @@ import { PanelCard } from '@/components/PanelCard'
 import { ChapterHeader } from '@/components/chapter/ChapterHeader'
 import { PipelineSidebar } from '@/components/chapter/PipelineSidebar'
 import { StagePane } from '@/components/chapter/StagePane'
+import { TtsView } from '@/components/chapter/TtsView'
 import { ChunkView } from '@/components/chapter/ChunkView'
 import { FaceGroupsSection } from '@/components/chapter/FaceGroupsSection'
 import { NarrationView } from '@/components/chapter/NarrationView'
@@ -26,7 +27,7 @@ import { getTrpc } from '@/lib/trpc'
 import { cn } from '@/lib/utils'
 
 /** The stages with a view of their own; the rest are only rows in the pipeline. */
-const VIEWS = new Set<string>(['chunk', 'castId', 'narration', 'video'])
+const VIEWS = new Set<string>(['chunk', 'castId', 'narration', 'tts', 'video'])
 
 /**
  * Chapter workspace: the pipeline, and at most one stage's view beside it.
@@ -256,6 +257,17 @@ export default function ChapterWorkspacePage() {
               setVideoStale(true)
               await refetchPanels()
             }}
+            onClose={close}
+          />
+        )
+      case 'tts':
+        return (
+          <TtsView
+            chapterId={chapter?.id}
+            seriesSlug={slug}
+            reloadKey={pipeline.stages.find((s) => s.stage === 'tts')?.status ?? ''}
+            running={pipeline.running}
+            onRevoice={() => runFromStage('tts')}
             onClose={close}
           />
         )

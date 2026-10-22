@@ -185,10 +185,13 @@ export default async function synthesize(input: KokoroSynthInput): Promise<Kokor
   const v2 = voices.get(input.tensionVoice)
   if (!v1 || !v2) throw new Error(`unknown voice: ${input.baseVoice} / ${input.tensionVoice}`)
 
-  const fullPhonemes = await phonemizeKeepingPunctuation(input.text)
+  // British voices (bf_/bm_) were trained on British phonemes. In this phonemizer build `en` is British
+  // ("təmˈɑːtəʊ") and `en-gb` silently falls back to American, so `en` it is.
+  const lang = input.baseVoice.startsWith('b') ? 'en' : 'en-us'
+  const fullPhonemes = await phonemizeKeepingPunctuation(input.text, lang)
   const phonemeSegments =
     fullPhonemes.length > MAX_PHONEME_LENGTH
-      ? await Promise.all(splitIntoSentences(input.text).map((s) => phonemizeKeepingPunctuation(s)))
+      ? await Promise.all(splitIntoSentences(input.text).map((s) => phonemizeKeepingPunctuation(s, lang)))
       : [fullPhonemes]
 
   const waveforms: Float32Array[] = []

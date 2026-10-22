@@ -6,20 +6,12 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { scrollToCenter, useCenteredItem } from '@/hooks/useCenteredItem'
 import { getTrpc } from '@/lib/trpc'
 import { cn } from '@/lib/utils'
+import { emotionLook } from '@/lib/emotions'
 import { StagePane } from './StagePane'
+import { NameQuestions } from './NameQuestions'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Panel = RouterOutputs['panels']['listForChapter'][number]
-
-/** A mood, not a status: a neutral chip with a coloured dot, never an alarm-red badge. */
-const EMOTION_DOT: Record<string, string> = {
-  tension: 'bg-[#d2472a]',
-  hype: 'bg-[#e0a548]',
-  sadness: 'bg-[#6f8fd8]',
-  humor: 'bg-[#c68be0]',
-  warmth: 'bg-[#e39a6b]',
-  neutral: 'bg-[#a29e96]',
-}
 
 /**
  * Narration's view, read like synced lyrics: the chapter's narration on the
@@ -212,7 +204,7 @@ const NarrationLine = memo(function NarrationLine({
         >
           {panel.emotion && (
             <span className="flex items-center gap-1.5">
-              <span className={cn('size-1.5 rounded-full', EMOTION_DOT[panel.emotion] ?? EMOTION_DOT.neutral)} />
+              <span className="size-1.5 rounded-full" style={{ backgroundColor: emotionLook(panel.emotion).color }} />
               {panel.emotion}
             </span>
           )}

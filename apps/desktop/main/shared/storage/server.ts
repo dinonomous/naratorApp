@@ -107,6 +107,11 @@ export function panelAudioUrl(panelId: number, version: number): string {
   return `${base}/audio/${panelId}?t=${token}&v=${version}`
 }
 
+/** Scratch preview audio (the voice editor's ▶): a file in storage/tmp named `tts-preview-*.wav`, nothing else. */
+export function tmpAudioUrl(name: string): string {
+  return `${base}/tmpaudio/${encodeURIComponent(name)}?t=${token}`
+}
+
 /**
  * A small square preview of an image asset.
  *
@@ -128,11 +133,18 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     return
   }
 
-  const [, route, key] = /^\/(media|panel|audio|thumb|preview)\/([^/]+)$/.exec(url.pathname) ?? []
-  if (route === 'panel') return servePanelCrop(res, Number(key), url.searchParams.get('f') === '1')
-  if (route === 'preview') return serveChapterPreview(req, res, Number(key))
+  const [, route, key] = /^\/(media|panel|audio|thumb|preview|region|tmpaudio)\/([^/]+)$/.exec(url.pathname) ?? []
+  if (route === 'panel') return servePanelCrop(res, Number(key), url.searchParams.get('f') === '1', url.searchParams.get('v'), url.searchParams.has('c'))
+  if (route === 'preview') return serveChapterPreview(req, res, Number(key), url.searchParams)
+  if (route === 'region') return serveChapterRegion(req, res, Number(key), url.searchParams)
   if (route === 'audio') return servePanelAudio(req, res, Number(key))
   if (route === 'thumb') return serveAssetThumb(res, decodeURIComponent(key))
+  if (route === 'tmpaudio') {
+    // A fixed name shape, so this can never reach another tmp file (or out of tmp).
+    const name = decodeURIComponent(key)
+    if (!/^tts-preview-[0-9a-f-]+\.wav$/.test(name)) return void res.writeHead(404).end('not found')
+    return streamFile(req, res, path.join(storageDirs().tmp, name), 'audio/wav')
+  }
 
   const asset = route === 'media' ? getAsset(decodeURIComponent(key)) : undefined
   if (!asset) {

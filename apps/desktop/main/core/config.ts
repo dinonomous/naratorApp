@@ -178,12 +178,7 @@ export const config = {
   // with narration the model wrote in something else.
   sarvamTtsLanguage: str('SARVAM_TTS_LANGUAGE') || `${narrationLanguage}-IN`,
 
-  // TTS (Kokoro ONNX) — voice_tension=0 -> ttsVoiceBase, 1 -> ttsVoiceTension, blended
-  ttsVoiceBase: str('TTS_VOICE_BASE', 'am_adam'),
-  ttsVoiceTension: str('TTS_VOICE_TENSION', 'am_michael'),
-  ttsVoiceDefaultTension: num('TTS_VOICE_DEFAULT_TENSION', 0.5),
-  // blend weight = clamp(voiceTension, 0, 1) ** ttsVoiceBlendPower (1 = linear)
-  ttsVoiceBlendPower: num('TTS_VOICE_BLEND_POWER', 1.0),
+  // Kokoro's voices, mix and pacing are the user's: features/tts/voiceProfile.ts, stored per series (plan 19).
   // Panels synthesized concurrently per chapter — one Kokoro session each, and
   // each session is pinned to ONE ONNX thread (see workerPool/SessionTuning).
   // That pairing is the point: sessions left at ORT's default thread count each

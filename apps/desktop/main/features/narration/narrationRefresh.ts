@@ -4,7 +4,6 @@ import * as jobsRepo from '~/shared/db/repository/jobs'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import { synthesizePanelAudio } from '~/features/tts/ttsSynth'
-import { applyChunkPacing } from './pacing'
 
 /**
  * Edits one panel's narration and re-synthesizes only that panel's audio. Video
@@ -30,7 +29,6 @@ export async function refreshPanelNarration(
   const previous = narrationResultsRepo.getLatestNarrationResult(panel.id)
   const emotion = previous?.emotion || 'neutral'
   const intensity = previous?.intensity ?? 0.5
-  const { voiceSpeed, voiceTension, voicePause } = applyChunkPacing(emotion, intensity, narration)
 
   const narrationResult = narrationResultsRepo.insertNarrationResult({
     panelId: panel.id,
@@ -38,9 +36,10 @@ export async function refreshPanelNarration(
     emotion,
     intensity,
     duration: null,
-    voiceSpeed,
-    voiceTension,
-    voicePause,
+    // Pacing is worked out at voicing time from the series' voice profile (plan 19), not stored.
+    voiceSpeed: null,
+    voiceTension: null,
+    voicePause: null,
     exaggeration: null,
     delivery: null,
     openHook: null,
@@ -56,9 +55,6 @@ export async function refreshPanelNarration(
         narration,
         emotion,
         intensity,
-        voiceSpeed,
-        voiceTension,
-        voicePause,
       })
       lastError = undefined
       break

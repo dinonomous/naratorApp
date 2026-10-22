@@ -24,6 +24,7 @@ export async function ttsStage(ctx: StageRunContext): Promise<void> {
 
   ctx.onProgress?.(0, narrationRows.length, `0/${narrationRows.length} panels`)
   let completed = 0
+  let failed = 0
 
   const queue = [...narrationRows]
   const workers = Math.max(1, Math.min(config.ttsParallelWorkers, queue.length))
@@ -31,22 +32,26 @@ export async function ttsStage(ctx: StageRunContext): Promise<void> {
   await Promise.all(
     Array.from({ length: workers }, async () => {
       for (let nr = queue.shift(); nr; nr = queue.shift()) {
-        await synthesizePanelAudioWithRetry(
+        const ok = await synthesizePanelAudioWithRetry(
           {
             panelId: nr.panelId,
             narrationResultId: nr.id,
             narration: nr.text,
             emotion: nr.emotion,
             intensity: nr.intensity,
-            voiceSpeed: nr.voiceSpeed ?? 1.0,
-            voiceTension: nr.voiceTension ?? config.ttsVoiceDefaultTension,
-            voicePause: nr.voicePause ?? 0,
           },
           ctx.signal,
-        )
+        ).catch((err) => {
+          // Fatal for the stage (setup, key, credit): the other workers stop at their next pick instead of meeting it too.
+          queue.length = 0
+          throw err
+        })
+        if (!ok) failed++
         completed++
         ctx.onProgress?.(completed, narrationRows.length, `${completed}/${narrationRows.length} panels`)
       }
     }),
   )
+  // Nothing voiced is a failure, not a finished stage with silent panels behind it.
+  if (failed === narrationRows.length) throw new Error(`Voicing failed for all ${failed} panels — see main.log for the first error.`)
 }

@@ -194,6 +194,18 @@ main/
                       # search over bubbles + faces, no model (~8 ms/panel); framingPresets.ts is the ratio
                       # list shared with the editor.
     tts/              # tts.ts, ttsSynth.ts, ttsText.ts, sarvamTts.ts
+                      # voiceProfile.ts (import-free: voices, defaults = the old hardcoded values, normalizeProfile,
+                      #   profileKey) + voiceSettings.ts (app default in app_settings, per-series `series.voice_profile`)
+                      #   + router.ts (tts.*: profile get/set, preview via /tmpaudio/, chapterLines). Plan 19.
+                      #   Pacing (speed/pull/pause per emotion) is applied at VOICING time from the series' profile,
+                      #   not stored by narration; audio_results.voice carries the profile key, so audio voiced with
+                      #   older settings is stale and ensurePanelAudio re-voices it (a video re-render picks it up).
+                      #   UI: renderer/components/voice/ (Settings → Narrator voice; chapter page → TTS view).
+                      # engines/ — the SpeechEngine port (types.ts) + adapters (kokoro, openrouter, sarvam) + the
+                      #   registry (index.ts engineFor). meta.ts (import-free) = each engine's name, note and capabilities;
+                      #   the editor shows sections by capability (blend), never by id. SAMPLE_RATE / SPEED_RANGE in types.ts.
+                      #   synthesizeWaveform is the one gate: a profile with a profileProblem never reaches an engine. Output is always
+                      #   24 kHz mono. Sarvam is reached only via TTS_PROVIDER=sarvam (not a profile choice yet).
                       # TWO backends behind one `synthesizeWaveform`, picked by TTS_PROVIDER:
                       #   kokoro — local ONNX via the piscina pool, free, voice BLENDING.
                       #   sarvam — Bulbul v3 over one REST POST, paid per character, NO blending

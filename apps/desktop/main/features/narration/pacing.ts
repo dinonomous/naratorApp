@@ -1,4 +1,4 @@
-import { PACING } from './pacing.config'
+import { PACING, type EmotionPacing } from './pacing.config'
 
 /**
  * Backend pacing: TTS speed, voice tension and pre-roll pause from emotion +
@@ -23,7 +23,20 @@ function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n))
 }
 
-export function applyChunkPacing(emotion: string, intensity: number, narration = ''): ChunkPacing {
+/**
+ * The user's side of pacing: overall coefficients and per-emotion rows (features/tts/voiceProfile.ts
+ * holds the full profile; this is the part pacing reads, structurally, so narration needn't import tts).
+ * Omitted = the reviewed defaults in pacing.config.ts, unscaled.
+ */
+export interface PacingProfile {
+  speed: number
+  pause: number
+  emotions: Record<string, EmotionPacing>
+}
+
+const DEFAULT_PACING_PROFILE: PacingProfile = { speed: 1, pause: 1, emotions: PACING.emotion }
+
+export function applyChunkPacing(emotion: string, intensity: number, narration = '', profile: PacingProfile = DEFAULT_PACING_PROFILE): ChunkPacing {
   const em = (emotion || 'neutral').toLowerCase()
   const t = clamp(Number(intensity), 0, 1)
   const trimmed = (narration || '').trim()
@@ -35,7 +48,7 @@ export function applyChunkPacing(emotion: string, intensity: number, narration =
   }
 
   const words = trimmed.split(/\s+/).length
-  const tuning = PACING.emotion[em as keyof typeof PACING.emotion] ?? PACING.emotion.neutral
+  const tuning = profile.emotions[em] ?? profile.emotions.neutral ?? PACING.emotion.neutral
 
   // Positive slope speeds up and clamps at a ceiling; negative slows down and
   // clamps at a floor. One expression covers both.
@@ -57,8 +70,9 @@ export function applyChunkPacing(emotion: string, intensity: number, narration =
   if (words >= long.minWords) speed = Math.max(long.speedFloor, speed - long.speedDrop)
 
   return {
-    voiceSpeed: round2(speed),
+    voiceSpeed: round2(speed * profile.speed),
     voiceTension: round2(tension),
-    voicePause: round2(Math.min(pause, PACING.pauseCap)),
+    // The cap scales with the coefficient: it bounds the pacing rules, not the user's own choice.
+    voicePause: round2(Math.min(pause, PACING.pauseCap) * profile.pause),
   }
 }

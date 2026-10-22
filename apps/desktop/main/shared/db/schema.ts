@@ -110,6 +110,8 @@ export const series = sqliteTable('series', {
   // Video-only text removal (features/cleaning): 'off' | 'empty' (erase the text, keep the bubble).
   // Vision always reads the original crop.
   removeText: text('remove_text').notNull().default('off'),
+  // The narrator's voice for this series as JSON (features/tts/voiceProfile.ts); null = the app default.
+  voiceProfile: text('voice_profile'),
   // The creator's own direction for the series cover thumbnail — the same
   // field chapterRanges.thumbnailPrompt is for a range. See thumbnail/graph.ts.
   thumbnailPrompt: text('thumbnail_prompt').notNull().default(''),

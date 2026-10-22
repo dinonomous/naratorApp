@@ -7,12 +7,14 @@ import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { applyChunkPacing } from '~/features/narration/pacing'
 import { expandTitlesForSpeech, transformProsody } from './ttsText'
-import { getKokoroPool } from '~/ml/workerPool'
-import { sarvamSynthesize } from './sarvamTts'
+import { SAMPLE_RATE, SPEED_RANGE, VoiceSetupError, engineFor, type Waveform } from './engines'
+import { RemoteError } from '~/shared/remote'
 import { cleanNarrationText } from '~/features/narration/prompts/common'
 import { tmpFile } from '~/shared/storage'
 import { storageDirs } from '~/shared/storage/paths'
 import { encodeWavPCM16 } from '~/shared/media/wav'
+import { DEFAULT_VOICE_PROFILE, profileKey, profileProblem, type VoiceProfile } from './voiceProfile'
+import { voiceProfileFor, voiceProfileForPanel } from './voiceSettings'
 
 /**
  * Shared by the
@@ -27,61 +29,56 @@ import { encodeWavPCM16 } from '~/shared/media/wav'
  * because there's no stored file to leak.
  */
 
+/**
+ * What a panel's audio is made from. Speed, voice mix and pause are NOT inputs: they are worked out
+ * here, at synthesis, from emotion + intensity and the series' voice profile — so a profile edit is
+ * heard on the next voicing, without re-running narration (plan 19).
+ */
 export interface TtsChunkInput {
   panelId: number
   narrationResultId: number
   narration: string
   emotion: string
   intensity: number
-  voiceSpeed: number
-  voiceTension: number
-  voicePause: number
 }
 
-interface KokoroSynthOutput {
-  samples: number[]
-  sampleRate: number
-}
-
-function checkCancelled(signal?: AbortSignal): void {
-  signal?.throwIfAborted()
-}
-
-export async function synthesizeWaveform(
-  text: string,
-  speed: number,
-  tension: number,
-  signal?: AbortSignal,
-): Promise<{ samples: Float32Array; sampleRate: number }> {
+/**
+ * One line of speech from whichever engine the profile names (engines/, plan 20). The one gate every voicing
+ * passes (stage, preview, outro, a video re-render): a profile that can't speak is refused here, before panel 1,
+ * and the engine only ever sees cleaned, non-empty text at a speed inside SPEED_RANGE.
+ */
+export async function synthesizeWaveform(text: string, speed: number, tension: number, profile: VoiceProfile, signal?: AbortSignal): Promise<Waveform> {
+  const problem = profileProblem(profile)
+  if (problem) throw new VoiceSetupError(`${problem} (Narrator voice: the chapter's TTS view, or Settings)`)
   const transformed = transformProsody(expandTitlesForSpeech(cleanNarrationText(text)))
-  if (!transformed.trim()) {
-    // Empty text: a near-silent 1-sample
-    // clip, matching `sf.write(output_path, np.zeros(1), 24000)`.
-    return { samples: new Float32Array(1), sampleRate: 24000 }
-  }
-  checkCancelled(signal)
+  // Empty text: a near-silent 1-sample clip.
+  if (!transformed.trim()) return { samples: new Float32Array(1), sampleRate: SAMPLE_RATE }
+  signal?.throwIfAborted()
 
-  // Bulbul has no voice blending, so `tension` is Kokoro-only and is dropped
-  // here rather than faked — only pace survives the swap. Pacing still shapes
-  // speed and the inter-panel pause on both paths.
-  if (config.ttsProvider === 'sarvam') return sarvamSynthesize(transformed, speed, signal)
-
-  const result = (await getKokoroPool().run({
-    text: transformed,
-    baseVoice: config.ttsVoiceBase,
-    tensionVoice: config.ttsVoiceTension,
-    voiceTension: tension,
-    blendPower: config.ttsVoiceBlendPower,
-    speed,
-  })) as KokoroSynthOutput
-  return { samples: Float32Array.from(result.samples), sampleRate: result.sampleRate }
+  const [lo, hi] = SPEED_RANGE
+  return engineFor(profile).synthesize({ text: transformed, speed: Math.min(hi, Math.max(lo, speed)), tension, profile }, signal)
 }
 
-/** What `audio_results.voice` records — which backend and voice made this wav. */
-function voiceLabel(): string {
-  return config.ttsProvider === 'sarvam'
-    ? `${config.sarvamTtsModel}/${config.sarvamTtsSpeaker}`
-    : `${config.ttsVoiceBase}+${config.ttsVoiceTension}`
+/**
+ * What `audio_results.voice` records — which backend and settings made this wav. Kokoro's carries the
+ * profile's key, so audio voiced with older settings is recognised as stale.
+ */
+export function voiceLabel(profile: VoiceProfile): string {
+  const engine = engineFor(profile).id
+  // Sarvam's speaker and model are env settings, not profile fields, so they go in the label themselves.
+  const detail = engine === 'sarvam' ? `${config.sarvamTtsModel}/${config.sarvamTtsSpeaker}` : engine === 'kokoro' ? `${profile.kokoro.baseVoice}+${profile.kokoro.emotionVoice}` : profile.openrouter.model
+  return `${engine}:${detail}:${profileKey(profile)}`
+}
+
+/**
+ * Whether audio recorded as `label` was voiced with `profile`. Audio from before voice profiles carries
+ * the old `base+tension` label; it was made with exactly the default settings, so it is current for as
+ * long as the profile is still the default (otherwise every chapter would read as stale after upgrade).
+ */
+export function isCurrentVoice(label: string | undefined, profile: VoiceProfile): boolean {
+  if (label === voiceLabel(profile)) return true
+  const d = DEFAULT_VOICE_PROFILE
+  return engineFor(profile).id === 'kokoro' && label === `${d.kokoro.baseVoice}+${d.kokoro.emotionVoice}` && profileKey(profile) === profileKey(d)
 }
 
 /** Scratch path of a panel's synthesized wav — derived from the id, so no column stores it. */
@@ -101,16 +98,30 @@ export function panelAudioPath(panelId: number): string {
  */
 const inFlightAudio = new Map<number, Promise<string | null>>()
 
-export function ensurePanelAudio(panelId: number, signal?: AbortSignal): Promise<string | null> {
+export interface EnsuredPanelAudio {
+  path: string | null
+  /** True only when this request had to recreate a scratch WAV. */
+  restored: boolean
+}
+
+/** Same recovery as ensurePanelAudio, with an honest outcome for pipeline progress. */
+export async function ensurePanelAudioWithStatus(panelId: number, signal?: AbortSignal): Promise<EnsuredPanelAudio> {
   const wavPath = panelAudioPath(panelId)
-  if (fs.existsSync(wavPath)) return Promise.resolve(wavPath)
+  // A wav from older voice settings is as good as missing: the video must carry the voice the user chose.
+  if (fs.existsSync(wavPath) && isCurrentVoice(audioResultsRepo.getLatestAudioResult(panelId)?.voice, voiceProfileForPanel(panelId))) {
+    return { path: wavPath, restored: false }
+  }
 
   let pending = inFlightAudio.get(panelId)
   if (!pending) {
     pending = synthesizeMissingPanelAudio(panelId, wavPath, signal).finally(() => inFlightAudio.delete(panelId))
     inFlightAudio.set(panelId, pending)
   }
-  return pending
+  return { path: await pending, restored: true }
+}
+
+export function ensurePanelAudio(panelId: number, signal?: AbortSignal): Promise<string | null> {
+  return ensurePanelAudioWithStatus(panelId, signal).then((result) => result.path)
 }
 
 async function synthesizeMissingPanelAudio(panelId: number, wavPath: string, signal?: AbortSignal): Promise<string | null> {
@@ -123,9 +134,6 @@ async function synthesizeMissingPanelAudio(panelId: number, wavPath: string, sig
       narration: nr.text,
       emotion: nr.emotion,
       intensity: nr.intensity,
-      voiceSpeed: nr.voiceSpeed ?? 1.0,
-      voiceTension: nr.voiceTension ?? config.ttsVoiceDefaultTension,
-      voicePause: nr.voicePause ?? 0,
     },
     signal,
   )
@@ -134,16 +142,9 @@ async function synthesizeMissingPanelAudio(panelId: number, wavPath: string, sig
 
 /** Synthesizes one panel's WAV into scratch and records its `audio_results` row. */
 export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortSignal): Promise<void> {
-  let narration = input.narration || ''
-  let pause = input.voicePause
-
-  if (!narration.trim()) {
-    const pacing = applyChunkPacing(input.emotion, input.intensity, '')
-    pause = Math.max(pause, pacing.voicePause)
-    narration = ''
-  }
-
-  const { samples, sampleRate } = await synthesizeWaveform(narration, input.voiceSpeed, input.voiceTension, signal)
+  const profile = voiceProfileForPanel(input.panelId)
+  const pacing = applyChunkPacing(input.emotion, input.intensity, input.narration, profile)
+  const { samples, sampleRate } = await synthesizeWaveform(input.narration, pacing.voiceSpeed, pacing.voiceTension, profile, signal)
   // Write-then-rename: ffmpeg (or the media server) must never open a wav
   // that's still being written.
   const tmpPath = tmpFile('.wav')
@@ -154,9 +155,9 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
   audioResultsRepo.insertAudioResult({
     panelId: input.panelId,
     narrationResultId: input.narrationResultId,
-    voice: voiceLabel(),
-    speed: input.voiceSpeed,
-    appliedPause: pause,
+    voice: voiceLabel(profile),
+    speed: pacing.voiceSpeed,
+    appliedPause: pacing.voicePause,
     durationSeconds: samples.length / sampleRate,
   })
 }
@@ -173,10 +174,11 @@ export async function synthesizeAdHocAudio(
   text: string,
   emotion: string,
   intensity: number,
-  signal?: AbortSignal,
+  options: { profile?: VoiceProfile; seriesSlug?: string; signal?: AbortSignal } = {},
 ): Promise<{ path: string; durationSeconds: number }> {
-  const pacing = applyChunkPacing(emotion, intensity, text)
-  const { samples, sampleRate } = await synthesizeWaveform(text, pacing.voiceSpeed, pacing.voiceTension, signal)
+  const profile = options.profile ?? voiceProfileFor(options.seriesSlug)
+  const pacing = applyChunkPacing(emotion, intensity, text, profile)
+  const { samples, sampleRate } = await synthesizeWaveform(text, pacing.voiceSpeed, pacing.voiceTension, profile, options.signal)
   const wavPath = tmpFile('.wav')
   await fsp.writeFile(wavPath, encodeWavPCM16(samples, sampleRate))
   return { path: wavPath, durationSeconds: samples.length / sampleRate }
@@ -192,19 +194,29 @@ export async function synthesizeAdHocAudio(
  * three instant retries just spend the same 429 three times. Costs a local
  * failure a couple of seconds it was never going to need anyway.
  */
-export async function synthesizePanelAudioWithRetry(input: TtsChunkInput, signal?: AbortSignal): Promise<void> {
+export async function synthesizePanelAudioWithRetry(input: TtsChunkInput, signal?: AbortSignal): Promise<boolean> {
   for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
-    checkCancelled(signal)
+    signal?.throwIfAborted()
     try {
       await synthesizePanelAudio(input, signal)
-      return
+      return true
     } catch (err) {
       if (isCancelled(err)) throw err
-      if (attempt === config.pipelineMaxRetries) {
-        console.warn(`[tts] Failed TTS for panel ${input.panelId} after ${attempt} attempts:`, err)
-        return
+      // Every panel would fail the same way: stop the stage once, with the message, instead of per panel.
+      if (isFatalForStage(err)) throw err
+      // Our input was refused: the same request fails again, but maybe only for this line.
+      const permanent = err instanceof RemoteError && err.kind === 'bad_request'
+      if (permanent || attempt === config.pipelineMaxRetries) {
+        console.warn(`[tts] Failed TTS for panel ${input.panelId} after ${attempt} attempt(s):`, err)
+        return false
       }
       await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
     }
   }
+  return false
+}
+
+/** A failure no panel can get past: the voice isn't set up, the key is refused, or the account is out of credit. */
+function isFatalForStage(err: unknown): boolean {
+  return err instanceof VoiceSetupError || (err instanceof RemoteError && (err.kind === 'auth' || err.kind === 'quota'))
 }
