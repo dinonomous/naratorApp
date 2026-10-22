@@ -458,6 +458,25 @@ export const chapterRanges = sqliteTable(
     // tournament arc"). Same shape as thumbnailPrompt: saved so "Write another"
     // reuses it, and the HARD RULES in prompts/outro.ts still win over it.
     outroPrompt: text('outro_prompt').notNull().default(''),
+    // The cold-open intro before the first chapter (features/video/intro.ts, plan 22). The script is the
+    // creator-reviewed beats (introScript.ts IntroScript JSON, null = none generated); render prepends it only
+    // while `introEnabled`. `introAssetId` is the rendered intro, reused while `introKey` still matches.
+    introEnabled: integer('intro_enabled', { mode: 'boolean' }).notNull().default(false),
+    introStyle: text('intro_style', { enum: ['hook', 'hook_recap'] })
+      .notNull()
+      .default('hook_recap'),
+    introAsk: text('intro_ask', { enum: ['none', 'subscribe', 'comment'] })
+      .notNull()
+      .default('none'),
+    introPrompt: text('intro_prompt').notNull().default(''),
+    introScript: text('intro_script'),
+    introAssetId: text('intro_asset_id').references(() => assets.id),
+    introKey: text('intro_key'),
+    // Subtitle cues of that rendered intro (SubtitleCue[] JSON), measured from each beat's voiced audio.
+    introCues: text('intro_cues'),
+    // The introKey burned into `videoAssetId` ('' or null = rendered without an intro). saveSrt reads it, so a
+    // range's subtitles never describe an intro its video does not have.
+    videoIntroKey: text('video_intro_key'),
     // The text drawn INTO this range's thumbnail, in bold, by the image model
     // ("Chapters 7-12"). It used to be a "PT 2" badge composited onto a copy of
     // the series thumbnail; the range now generates its own image from its own

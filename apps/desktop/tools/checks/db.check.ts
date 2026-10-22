@@ -381,6 +381,7 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
       ('u-outro','video','video/mp4',1,'uo','import'),
       ('u-music','audio','audio/wav',1,'um','import'),
       ('u-recap','video','video/mp4',1,'up','generated'),
+      ('u-intro','video','video/mp4',1,'ui','generated'),
       ('u-loose','video','video/mp4',1,'ul','generated');
     INSERT INTO series (slug,title,thumbnail_asset_id,end_credits_asset_id)
       VALUES ('usage','U','u-thumb','u-outro');
@@ -393,6 +394,8 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
       VALUES (950,950,'u-music',3.5,1,0);
     INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
       VALUES (950,'series','usage','full_recap','u-recap');
+    INSERT INTO chapter_ranges (id,series_slug,label,chapter_ids_json,intro_asset_id)
+      VALUES (950,'usage','Part 1','[950]','u-intro');
   `)
 
   const usage = listAssetUsage()
@@ -405,6 +408,7 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   assert.deepEqual(labels('u-face'), ['Rin reference'])
   assert.deepEqual(labels('u-music'), ['Sound on chapter 7'])
   assert.deepEqual(labels('u-recap'), ['Full recap'], 'a recap lives only in artifacts')
+  assert.deepEqual(labels('u-intro'), ['Part 1 intro'], "a range's rendered intro is held by the range")
   assert.deepEqual(labels('u-loose'), [], 'nothing points at this one')
 
   // Chapter/series context has to come through, or the manager cannot link

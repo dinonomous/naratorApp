@@ -57,7 +57,7 @@ function chapterPanelFacts(chapterId: number, chapterNumber: number): ThumbnailP
 }
 
 /** The narration stage's stored story summaries for these chapters, in one query. */
-function storySummaries(seriesSlug: string, chapters: SpanChapter[]): ChapterSummaryText[] {
+export function storySummaries(seriesSlug: string, chapters: SpanChapter[]): ChapterSummaryText[] {
   const numbers = chapters.map((c) => c.chapterNumber)
   const wanted = new Set(numbers)
   return chapterSummariesRepo

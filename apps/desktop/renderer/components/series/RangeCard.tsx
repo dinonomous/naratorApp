@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Captions, Download, ImagePlus, Loader2, Play, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
+import { Captions, Clapperboard, Download, ImagePlus, Loader2, Play, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,7 @@ import type { useThumbnailProgress } from '@/hooks/useThumbnailProgress'
 import { ThumbnailProgressDialog, ThumbnailRunBadge } from '@/components/ThumbnailProgress'
 import { EDIT_STEPS, MAX_EDIT_INSTRUCTION, thumbnailProgressKey } from '~/features/thumbnail/steps'
 import type { RouterOutputs } from '@/lib/trpcTypes'
+import { RangeIntro } from './RangeIntro'
 
 type ChapterRange = RouterOutputs['chapterRanges']['list'][number]
 
@@ -47,7 +48,7 @@ function statusLabel(status: string): string {
   return { complete: 'Rendered', rendering: 'Rendering', failed: 'Render failed' }[status] ?? 'Not rendered'
 }
 
-/** One rendered range: its video, thumbnail and outro tools. Owns its own drafts and in-flight state. */
+/** One rendered range: its video, thumbnail, intro and outro tools. Owns its own drafts and in-flight state. */
 export function RangeCard({
   r,
   hasEndCredits,
@@ -65,7 +66,7 @@ export function RangeCard({
   thumbProgress: ReturnType<typeof useThumbnailProgress>
   onChanged: () => void | Promise<void>
 }) {
-  const [panel, setPanel] = useState<'thumb' | 'outro' | null>(null)
+  const [panel, setPanel] = useState<'thumb' | 'intro' | 'outro' | null>(null)
   // Drafts: undefined until the user types, so the saved value shows through until then.
   const [outroDraft, setOutroDraft] = useState<string>()
   const [outroPromptDraft, setOutroPromptDraft] = useState<string>()
@@ -210,7 +211,7 @@ export function RangeCard({
   const thumbRun = thumbProgress.run(thumbnailProgressKey.range(r.id))
   const editing = editingThumb.isPending(r.id)
   const makingThumb = generatingThumb.isPending(r.id) || editing
-  const toggle = (p: 'thumb' | 'outro') => setPanel((cur) => (cur === p ? null : p))
+  const toggle = (p: 'thumb' | 'intro' | 'outro') => setPanel((cur) => (cur === p ? null : p))
 
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border bg-card">
@@ -281,6 +282,9 @@ export function RangeCard({
           <Button size="sm" variant={panel === 'thumb' ? 'secondary' : 'ghost'} onClick={() => toggle('thumb')}>
             <ImagePlus /> Thumbnail
           </Button>
+          <Button size="sm" variant={panel === 'intro' ? 'secondary' : 'ghost'} onClick={() => toggle('intro')}>
+            <Clapperboard /> Intro
+          </Button>
           <Button size="sm" variant={panel === 'outro' ? 'secondary' : 'ghost'} onClick={() => toggle('outro')}>
             <Sparkles /> Outro
           </Button>
@@ -310,7 +314,7 @@ export function RangeCard({
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete {r.label || 'this video'}?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This removes the video and its thumbnail. The chapters and their own videos are untouched.
+                  This removes the video, its thumbnail and its intro. The chapters and their own videos are untouched.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -392,6 +396,8 @@ export function RangeCard({
             />
           </div>
         )}
+
+        {panel === 'intro' && <RangeIntro r={r} onChanged={onChanged} />}
 
         {panel === 'outro' && (
           <div className="space-y-2 border-t pt-2.5">

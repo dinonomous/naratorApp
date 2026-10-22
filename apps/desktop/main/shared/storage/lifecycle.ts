@@ -101,13 +101,17 @@ export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: str
   collect(db.select({ assetId: series.endCreditsAssetId }).from(series).all())
   collect(db.select({ assetId: chapters.videoAssetId }).from(chapters).all())
   collect(db.select({ assetId: chapters.rawImageAssetId }).from(chapters).all())
+  collect(db.select({ assetId: chapterImageStrips.assetId }).from(chapterImageStrips).all())
   collect(db.select({ assetId: chapterRanges.videoAssetId }).from(chapterRanges).all())
   collect(db.select({ assetId: chapterRanges.thumbnailAssetId }).from(chapterRanges).all())
+  collect(db.select({ assetId: chapterRanges.introAssetId }).from(chapterRanges).all())
   // Imported SFX / music. Missing from this list, every sound a user places
   // would be deleted from disk on the next startup.
   collect(db.select({ assetId: audioLayers.assetId }).from(audioLayers).all())
   // Music the user tagged but hasn't scored into a chapter yet.
   collect(db.select({ assetId: musicTracks.assetId }).from(musicTracks).all())
+  // The Settings watermark image (an app_settings JSON row, not an FK column).
+  collect([{ assetId: watermarkImageAssetId() }])
 
   // Only pipeline OUTPUT is reclaimed. A file the user imported is library
   // material and stays until they delete it — that is what makes an asset

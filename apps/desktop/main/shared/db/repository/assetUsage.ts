@@ -25,9 +25,11 @@ export type AssetRole =
   | 'series-end-credits'
   | 'range-video'
   | 'range-thumbnail'
+  | 'range-intro'
   | 'cast-reference'
   | 'audio-layer'
   | 'music-track'
+  | 'watermark'
   | 'artifact'
 
 export interface AssetUse {
@@ -101,12 +103,14 @@ export function listAssetUsage(): Map<string, AssetUse[]> {
       label: chapterRanges.label,
       video: chapterRanges.videoAssetId,
       thumb: chapterRanges.thumbnailAssetId,
+      intro: chapterRanges.introAssetId,
     })
     .from(chapterRanges)
     .all()) {
     const name = row.label || 'Range'
     push(uses, row.video, { role: 'range-video', label: `${name} video`, seriesSlug: row.slug })
     push(uses, row.thumb, { role: 'range-thumbnail', label: `${name} thumbnail`, seriesSlug: row.slug })
+    push(uses, row.intro, { role: 'range-intro', label: `${name} intro`, seriesSlug: row.slug })
   }
 
   for (const row of db

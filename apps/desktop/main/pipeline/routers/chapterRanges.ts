@@ -8,7 +8,8 @@ import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { deleteAsset, resolvePath, tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
-import { mediaUrlOrNull } from '~/shared/storage/server'
+import { mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
+import * as panelsRepo from '~/shared/db/repository/panels'
 import { renderEndCredits } from '~/features/video/videoRender'
 import { rebuildFullRecapVideo } from '~/features/video/videoConcat'
 import { editThumbnailImage, generateThumbnailImage } from '~/features/thumbnail/thumbnail'
@@ -16,6 +17,11 @@ import { MAX_EDIT_INSTRUCTION, thumbnailProgressKey } from '~/features/thumbnail
 import { synthesizeAdHocAudio } from '~/features/tts/ttsSynth'
 import { generateOutroText } from '~/features/video/outro'
 import { MAX_OUTRO_DIRECTION } from '~/features/video/prompts/outro'
+import { generateIntroScript, introPanels } from '~/features/video/intro'
+import { INTRO } from '~/features/video/intro.config'
+import { ensureIntroVideo, introCues } from '~/features/video/introRender'
+import { normalizeScript, parseIntroScript, INTRO_PARTS } from '~/features/video/introScript'
+import { EMOTIONS } from '~/features/narration/pacing.config'
 import { offsetCues, type SubtitleCue } from '~/features/video/srt'
 import { chapterSubtitleCues, saveSrtFile } from '~/features/video/subtitles'
 import { probeDuration } from '~/shared/media/ffmpeg'
@@ -57,15 +63,35 @@ function suggestLabel(chapters: Chapter[]): string {
   return min === max ? `Chapter ${min}` : `Chapters ${min}-${max}`
 }
 
+/** The saved intro beats with what the card shows for each: the panel image and its chapter. */
+function introBeatsForUi(range: ChapterRange) {
+  return parseIntroScript(range.introScript).beats.flatMap((beat) => {
+    const panel = panelsRepo.getPanel(beat.panelId)
+    if (!panel) return []
+    const chapterNumber = chaptersRepo.getChapter(panel.chapterId)?.chapterNumber ?? null
+    return [{ ...beat, panelUrl: panelUrl(panel, { framed: true }), chapterNumber }]
+  })
+}
+
 const withUrl = (range: ChapterRange) => {
   const chapters = memberChapters(range)
   return {
     ...range,
     videoUrl: mediaUrlOrNull(range.videoAssetId),
     thumbnailUrl: mediaUrlOrNull(range.thumbnailAssetId),
+    introUrl: range.introKey ? mediaUrlOrNull(range.introAssetId) : null,
+    introBeats: introBeatsForUi(range),
     chapterNumbers: chapters.map((c) => c.chapterNumber),
   }
 }
+
+const IntroBeatInput = z.object({
+  part: z.enum(INTRO_PARTS),
+  panelId: z.number(),
+  text: z.string().max(400),
+  emotion: z.enum(EMOTIONS),
+  intensity: z.number().min(0).max(1),
+})
 
 /** "PT N" from this range's 1-indexed position among its series' ranges, oldest first. */
 function suggestPartLabel(range: ChapterRange): string {
@@ -143,6 +169,55 @@ export const chapterRangesRouter = router({
       return withUrl(chapterRangesRepo.updateChapterRange(rangeId, { outroText: text })!)
     }),
 
+  // One `general`-slot call writes the cold-open script (features/video/intro.ts). Given style/ask/direction
+  // are saved first, like generateOutro's direction. The script is saved for review; nothing is voiced yet.
+  generateIntro: publicProcedure
+    .input(
+      z.object({
+        id: z.number(),
+        style: z.enum(['hook', 'hook_recap']).optional(),
+        ask: z.enum(['none', 'subscribe', 'comment']).optional(),
+        direction: z.string().max(INTRO.maxDirection).optional(),
+      }),
+    )
+    .mutation(async ({ input: { id, style, ask, direction } }) => {
+      chapterRangesRepo.updateChapterRange(id, {
+        ...(style && { introStyle: style }),
+        ...(ask && { introAsk: ask }),
+        ...(direction !== undefined && { introPrompt: direction.trim() }),
+      })
+      const range = requireChapterRange(id)
+      const generated = await withUsageScope({ seriesSlug: range.seriesSlug, stage: 'intro' }, () =>
+        generateIntroScript({
+          seriesSlug: range.seriesSlug,
+          chapters: memberChapters(range),
+          style: range.introStyle,
+          ask: range.introAsk,
+          direction: range.introPrompt,
+        }),
+      )
+      return withUrl(
+        chapterRangesRepo.updateChapterRange(id, {
+          introScript: JSON.stringify(generated.script),
+          introStyle: generated.style,
+          introEnabled: true,
+        })!,
+      )
+    }),
+
+  // Renders only the intro (cached on intro_key, so the range render reuses it) for the card's player.
+  previewIntro: publicProcedure.input(z.number()).mutation(async ({ input: id }) => {
+    const range = requireChapterRange(id)
+    const intro = await ensureIntroVideo(range, introPanels(range.seriesSlug, memberChapters(range)))
+    if (!intro) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `The intro needs at least ${INTRO.beats.hook.min} hook lines on panels in this range, and its rewind line.`,
+      })
+    }
+    return withUrl(requireChapterRange(id))
+  }),
+
   // Concats the member chapters' existing videos into this range's own video,
   // then — only when both this range has an outro line AND the series has an
   // end-credits background configured — appends a synthesized end-credits
@@ -170,14 +245,25 @@ export const chapterRangesRouter = router({
 
     chapterRangesRepo.updateChapterRange(rangeId, { status: 'rendering' })
     const tmpPath = tmpFile('.mp4')
+    let introKey = ''
     try {
+      // The intro is additive like the outro: no usable hook left (the range lost its chapters) = no intro.
+      if (range.introEnabled) {
+        const intro = await ensureIntroVideo(range, introPanels(range.seriesSlug, chapters))
+        if (intro) {
+          paths.unshift(intro.path)
+          introKey = intro.key
+        } else {
+          console.warn(`[chapterRanges] render #${rangeId}: intro enabled but no usable hook lines; rendering without it`)
+        }
+      }
       if (range.outroText?.trim() && series?.endCreditsAssetId) {
         const backgroundPath = resolvePath(series.endCreditsAssetId)
         if (backgroundPath) {
           console.log(`[chapterRanges] render #${rangeId}: synthesizing outro audio (${range.outroText.length} chars)`)
           // 'hype' at high intensity, not 'warmth': the outro is meant to snap the
           // viewer out of the recap's pace, not extend it — see prompts/outro.ts.
-          const narration = await synthesizeAdHocAudio(range.outroText.trim(), 'hype', 0.7)
+          const narration = await synthesizeAdHocAudio(range.outroText.trim(), 'hype', 0.7, { seriesSlug: range.seriesSlug })
           cleanup.push(narration.path)
           console.log(
             `[chapterRanges] render #${rangeId}: outro audio ready (${narration.durationSeconds.toFixed(1)}s), building end-credits clip`,
@@ -193,13 +279,13 @@ export const chapterRangesRouter = router({
       }
 
       console.log(
-        `[chapterRanges] render #${rangeId}: concatenating ${paths.length} clip(s) — this re-encodes the ` +
-          `full combined length, expect roughly 1-2x real time on CPU`,
+        `[chapterRanges] render #${rangeId}: concatenating ${paths.length} clip(s) — video is stream-copied ` +
+          `and only audio re-encoded when every input shares one video format (measured: 29 min in 27 s)`,
       )
       await rebuildFullRecapVideo(paths, tmpPath)
       console.log(`[chapterRanges] render #${rangeId}: concat done, saving asset`)
       await replaceAsset(range.videoAssetId, tmpPath, (newAssetId) => {
-        chapterRangesRepo.updateChapterRange(rangeId, { videoAssetId: newAssetId, status: 'complete' })
+        chapterRangesRepo.updateChapterRange(rangeId, { videoAssetId: newAssetId, status: 'complete', videoIntroKey: introKey })
       })
       console.log(`[chapterRanges] render #${rangeId}: complete`)
     } catch (err) {
@@ -324,6 +410,18 @@ export const chapterRangesRouter = router({
     const range = requireChapterRange(rangeId)
     const cues: SubtitleCue[] = []
     let offset = 0
+    if (range.videoIntroKey) {
+      if (range.videoIntroKey !== range.introKey) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'The intro changed after this video was rendered. Render the range again, then save its subtitles.',
+        })
+      }
+      const intro = introCues(range)
+      cues.push(...intro)
+      const introPath = range.introAssetId ? resolvePath(range.introAssetId) : null
+      offset = (introPath ? await probeDuration(introPath) : null) ?? intro[intro.length - 1]?.end ?? 0
+    }
     for (const chapter of memberChapters(range)) {
       const timed = await chapterSubtitleCues(chapter.id)
       cues.push(...offsetCues(timed.cues, offset))
@@ -346,15 +444,34 @@ export const chapterRangesRouter = router({
         label: z.string().optional(),
         outroText: z.string().optional(),
         partLabel: z.string().optional(),
+        introEnabled: z.boolean().optional(),
+        introStyle: z.enum(['hook', 'hook_recap']).optional(),
+        introAsk: z.enum(['none', 'subscribe', 'comment']).optional(),
+        // The creator's edited lines. Checked against the range as it is now; a line that would be dropped
+        // is refused with the reason, never removed silently.
+        introBeats: z.array(IntroBeatInput).optional(),
       }),
     )
-    .mutation(({ input: { id, ...values } }) => withUrl(chapterRangesRepo.updateChapterRange(id, values)!)),
+    .mutation(({ input: { id, introBeats, ...values } }) => {
+      let introScript: string | undefined
+      if (introBeats) {
+        const range = requireChapterRange(id)
+        const allowed = introPanels(range.seriesSlug, memberChapters(range))
+        const style = values.introStyle ?? range.introStyle
+        const ask = values.introAsk ?? range.introAsk
+        const { beats, problems } = normalizeScript(introBeats, allowed, { style, ask })
+        if (problems.length > 0) throw new TRPCError({ code: 'BAD_REQUEST', message: problems.join('; ') })
+        introScript = JSON.stringify({ version: 1, beats })
+      }
+      return withUrl(chapterRangesRepo.updateChapterRange(id, { ...values, ...(introScript && { introScript }) })!)
+    }),
 
   remove: publicProcedure.input(z.number()).mutation(async ({ input: id }) => {
     const range = requireChapterRange(id)
     chapterRangesRepo.deleteChapterRange(id)
     if (range.videoAssetId) await deleteAsset(range.videoAssetId)
     if (range.thumbnailAssetId) await deleteAsset(range.thumbnailAssetId)
+    if (range.introAssetId) await deleteAsset(range.introAssetId)
     return true
   }),
 })

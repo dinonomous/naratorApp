@@ -252,6 +252,15 @@ main/
                       #   overlaid per clip in renderPanelClip, after the fade, so recaps/ranges inherit it via stream
                       #   copy; text never uses ffmpeg drawtext (system ffmpeg may lack freetype). End credits stay
                       #   unmarked. chapters.video_watermark = the key burned in; the Videos tab flags stale ones. Plan 21.
+                      # intro.ts / introGraph.ts / introRender.ts / introScript.ts (pure) / intro.config.ts / prompts/intro.ts
+                      #   — a range's cold-open intro (plan 22), shaped on a reference channel: ONE scene from inside the
+                      #   video told as story, a rewind line naming its question, handing into chapter one's first recorded
+                      #   line. introGraph: scope (thumbnail's narrowRange) → pickScene (every panel's narration/dialogue/
+                      #   scene) → write (the scene in full) → check → revise once. No tool calls, by the user's choice.
+                      #   The creator edits the beats, then each renders as a chapter-style clip. Cached as
+                      #   chapter_ranges.intro_asset_id on intro_key; render prepends it while intro_enabled.
+                      #   normalizeScript is the ONE validator (generator drops, editor save refuses). video_intro_key =
+                      #   the intro burned into the range video; saveSrt refuses when it no longer matches.
     music/            # the `music` pipeline STAGE: background music chosen from emotion tags
                       # music.config.ts — every tuning number (cue length, fades, target bed
                       #   loudness, the energy formula). Same role PACING has for narration:

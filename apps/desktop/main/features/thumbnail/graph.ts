@@ -153,21 +153,42 @@ const ThumbnailState = Annotation.Root({
   refDataUrls: Annotation<string[]>,
   prompt: Annotation<string>,
 
+  /** Every image painted so far with its review, in order. */
+  attempts: Annotation<Attempt[]>,
+  /** Set by `review` when the loop is over; routes to END. */
+  reviewed: Annotation<boolean>,
+
   // Output.
   bytes: Annotation<Buffer>,
 })
 
+interface Attempt {
+  bytes: Buffer
+  /** null = the review call itself failed, so nothing is known about this image. */
+  review: Review | null
+}
+
 type State = typeof ThumbnailState.State
 type Update = Partial<State>
 
-function checkAborted(deps: ThumbnailDeps): void {
+/** What scope + shortlist need: no writer, reviewer or image model. The range intro passes only this. */
+export type NarrowDeps = Pick<ThumbnailDeps, 'picker' | 'loadSummaries' | 'logger' | 'onProgress' | 'signal'>
+export type NarrowOptions = Pick<ThumbnailGraphOptions, 'detailChapters' | 'shortlistWindow'>
+type Narrowed = { candidates: Candidate[]; round: number }
+
+function checkAborted(deps: Pick<ThumbnailDeps, 'signal'>): void {
   deps.signal?.throwIfAborted()
 }
 
 const chapterList = (chapters: SpanChapter[]) => chapters.map((c) => c.chapterNumber).join(',')
 
 /** One line of what a step found: to main.log AND to whoever is watching. */
-function note(deps: ThumbnailDeps, step: ThumbnailStep, text: string, opts: { warn?: boolean; headline?: boolean } = {}): void {
+function note(
+  deps: Pick<ThumbnailDeps, 'logger' | 'onProgress'>,
+  step: ThumbnailStep,
+  text: string,
+  opts: { warn?: boolean; headline?: boolean } = {},
+): void {
   deps.logger[opts.warn ? 'warn' : 'info'](`[thumbnail] ${text}`)
   deps.onProgress?.({ step, kind: 'note', text, headline: opts.headline })
 }
@@ -179,7 +200,7 @@ function note(deps: ThumbnailDeps, step: ThumbnailStep, text: string, opts: { wa
  * the narration stage and not worth a model call to patch. If NONE has one,
  * an even spread of `detailChapters` still beats reading all of them.
  */
-function scopeNode(state: State, deps: ThumbnailDeps, opts: ThumbnailGraphOptions): Update {
+function scopeNode(state: Pick<State, 'chapters'>, deps: NarrowDeps, opts: NarrowOptions): Narrowed {
   checkAborted(deps)
   const { chapters } = state
   if (chapters.length <= opts.detailChapters) {
@@ -223,7 +244,11 @@ function scopeNode(state: State, deps: ThumbnailDeps, opts: ThumbnailGraphOption
  * shown, and a window that answers nothing usable still yields one chapter,
  * so a round always shrinks the pool and the loop always ends.
  */
-async function shortlistNode(state: State, deps: ThumbnailDeps, opts: ThumbnailGraphOptions): Promise<Update> {
+async function shortlistNode(
+  state: Pick<State, 'candidates' | 'round' | 'userPrompt'>,
+  deps: NarrowDeps,
+  opts: NarrowOptions,
+): Promise<Narrowed> {
   const round = state.round + 1
   const groups = windows(state.candidates, opts.shortlistWindow)
   const keep = groups.length === 1 ? opts.detailChapters : KEEP_PER_WINDOW
@@ -278,6 +303,24 @@ async function shortlistNode(state: State, deps: ThumbnailDeps, opts: ThumbnailG
 /** One routing rule for both edges into the loop: too many chapters left → another round. */
 export function routeCandidates(candidates: Candidate[], detailChapters: number): 'shortlist' | 'digest' {
   return candidates.length > detailChapters ? 'shortlist' : 'digest'
+}
+
+/**
+ * scope + the shortlist loop on their own: the chapters of a span worth reading panel by panel. The same
+ * nodes the graph runs, so the range intro (features/video/intro.ts) narrows a big range exactly like the
+ * thumbnail does.
+ */
+export async function narrowRange(
+  chapters: SpanChapter[],
+  userPrompt: string,
+  deps: NarrowDeps,
+  opts: NarrowOptions,
+): Promise<SpanChapter[]> {
+  let state = scopeNode({ chapters }, deps, opts)
+  while (routeCandidates(state.candidates, opts.detailChapters) === 'shortlist') {
+    state = await shortlistNode({ ...state, userPrompt }, deps, opts)
+  }
+  return state.candidates.map((c) => c.chapter)
 }
 
 function digestNode(state: State, deps: ThumbnailDeps): Update {
