@@ -43,6 +43,13 @@ The API and web fixes from the audit (O-4, O-5, O-6 server side, A-3, A-4, S-1, 
 | 11 | [Panel detector: own model on reviewed chapters](11-panel-detector.md) | O-1 (panel model), chunk quality | L (labelling by the user + ~GPU-h) | Yes, replaces the AGPL panel model |
 | 12 | [Manga panels (future, not planned)](12-manga-panels.md) | manga support | — | No |
 | 13 | [Panel detector integration: combine rule, refill, gate, swap](13-panel-detector-integration.md) | O-1 (panel model), chunk quality | M | Yes, after the gate |
+| 16 | [Fine-tune the cast face encoder](16-face-encoder-finetune.md) | wrong and missing cast names, split groups | L (dataset + Kaggle runs) | No |
+| 17 | [Test the fine-tuned face encoder in the app](17-arcface-app-test.md) (True Beauty, arc-1.0 vs stock CLIP on the same faces) | is the plan 16 gain real on an unseen series | M (agent run, free stages only) | No |
+| 19 | [Voice customization: user-controlled TTS profile in Settings and a chapter TTS pane](19-voice-customization.md) | hardcoded Kokoro voices, emotion pacing, speed; OpenRouter TTS later | L (5 stages) | No (stage 5 paid) |
+| 20 | [One layer for online providers: shared transport + per-capability ports/adapters](20-remote-provider-layer.md) | hand-rolled HTTP per integration (no retry/timeout/cost on Sarvam TTS); base for OpenRouter speech and future online capabilities | M–L (4 stages) | No (stage 4 paid) |
+| 20 | [Seamless model updates, and safer cast naming](20-model-updates-and-cast-naming.md) | derived data redone when a model changes; wrong CLIP names in crowded / featureless panels, one-person-per-panel | M (refresher) + M (naming rules, measured) | No |
+| 21 | [Video watermark: one app-wide image or text mark, burned into every video](21-video-watermark.md) | user request; placement research + corner-overlap measurement | M (3 stages) | No |
+| 22 | [Range intro: a cold-open hook cut from the range's own panels](22-range-intro.md) | user request; hook/retention research; reuses the thumbnail hook pick + clip renderer | M–L (4 stages + optional music) | No (one paid generate to verify) |
 
 ## Order
 
