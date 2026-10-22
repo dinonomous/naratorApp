@@ -1,5 +1,5 @@
 import { MangaSource, SourceSearchResult, SourceSeriesDetails, SourceChapter } from '../types'
-import { searchWebtoons, getWebtoonsRanking, getWebtoonsSeries, getWebtoonsChapters } from './api'
+import { searchWebtoons, getWebtoonsRanking, getWebtoonsSeries, getWebtoonsChapters, getWebtoonsChapterImageUrls } from './api'
 
 export const webtoonsSource: MangaSource = {
   id: 'webtoons',
@@ -47,4 +47,5 @@ export const webtoonsSource: MangaSource = {
       uploadDateMillis: c.exposureDateMillis,
     }))
   },
+  getChapterImageUrls: getWebtoonsChapterImageUrls,
 }

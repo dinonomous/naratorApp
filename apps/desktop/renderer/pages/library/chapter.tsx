@@ -170,10 +170,10 @@ export default function ChapterWorkspacePage() {
 
   // Only chapters with a raw image are navigable — the workspace has nothing
   // to show for a merely-registered one.
-  const openable = new Set(chapters.filter((c) => c.rawImageUrl).map((c) => c.chapterNumber))
+  const openable = new Set(chapters.filter((c) => c.hasRawImage).map((c) => c.chapterNumber))
   const audioReady = pipeline.stages.find((s) => s.stage === 'tts')?.status === 'done'
   const state = chapterState(Object.fromEntries(pipeline.stages.map((s) => [s.stage, s.status])), {
-    hasImage: Boolean(chapter?.rawImageUrl),
+    hasImage: Boolean(chapter?.hasRawImage),
     complete: chapter?.status === 'complete',
   })
   const previewPanel = panels.find((p) => p.id === previewPanelId)

@@ -58,7 +58,7 @@ export function ChaptersSection({
     placed.current = true
     let latest = -1
     chapters.forEach((c, i) => {
-      if (c.rawImageUrl) latest = i
+      if (c.hasRawImage) latest = i
     })
     if (latest > 0) setPage(Math.floor(latest / PAGE_SIZE))
   }, [chapters])
@@ -113,7 +113,7 @@ export function ChaptersSection({
           </TableHeader>
           <TableBody>
             {chapters.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((c) => {
-              const pulled = Boolean(c.rawImageUrl)
+              const pulled = Boolean(c.hasRawImage)
               const state = chapterState(stages[c.id] ?? {}, { hasImage: pulled, complete: c.status === 'complete' })
               return (
                 <TableRow

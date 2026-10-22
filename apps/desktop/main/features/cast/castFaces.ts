@@ -4,6 +4,7 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import { importFile, deleteAsset, resolvePath } from '~/shared/storage'
+import { hasChapterImage } from '~/shared/media/chapterImageSource'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import type { CastMember } from '~/shared/db/schema'
 import { castIdStage } from './castIdentify'
@@ -20,10 +21,8 @@ import { requireCharacter } from './castView'
 /** The chapter's raw image on disk, or the error the user should see. */
 function chapterRawImage(chapterId: number) {
   const chapter = chaptersRepo.getChapter(chapterId)
-  if (!chapter?.rawImageAssetId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
-  const rawImagePath = resolvePath(chapter.rawImageAssetId)
-  if (!rawImagePath) throw new TRPCError({ code: 'NOT_FOUND', message: 'Raw image asset missing on disk' })
-  return { chapter, rawImagePath }
+  if (!chapter || !hasChapterImage(chapter)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
+  return { chapter }
 }
 
 /**
@@ -68,10 +67,10 @@ export async function createCharacterFromChapterBbox(input: {
   bbox: { x1: number; y1: number; x2: number; y2: number }
   mode?: 'replace' | 'add'
 }): Promise<CastMember> {
-  const { chapter, rawImagePath } = chapterRawImage(input.chapterId)
+  const { chapter } = chapterRawImage(input.chapterId)
   return upsertCharacterFace({
     seriesSlug: input.seriesSlug,
-    rawImagePath,
+    chapterId: chapter.id,
     bbox: input.bbox,
     name: input.name,
     description: input.description,
@@ -153,7 +152,7 @@ export async function assignDetectedFace(input: {
   if (!face) throw new TRPCError({ code: 'NOT_FOUND', message: `No such detected face: ${input.faceId}` })
   const panel = panelsRepo.getPanel(face.panelId)
   if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${face.panelId}` })
-  const { chapter, rawImagePath } = chapterRawImage(panel.chapterId)
+  const { chapter } = chapterRawImage(panel.chapterId)
 
   // panel_faces coordinates are relative to the panel crop (see schema.ts's panelFaces doc comment); shift by
   // the panel's own offset in the raw image to get the space upsertCharacterFace expects.
@@ -162,7 +161,7 @@ export async function assignDetectedFace(input: {
 
   const member = await upsertCharacterFace({
     seriesSlug: chapter.seriesSlug,
-    rawImagePath,
+    chapterId: chapter.id,
     bbox: { x1: bx1 + face.x1, y1: by1 + face.y1, x2: bx1 + face.x2, y2: by1 + face.y2 },
     name: input.name,
     description: input.description,

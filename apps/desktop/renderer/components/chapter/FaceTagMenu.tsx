@@ -34,6 +34,9 @@ const MENU_MAX_H = 420
 export function FaceTagMenu({
   anchor,
   imageUrl,
+  regionImageUrl,
+  regionImageError = false,
+  onRetryRegion,
   box,
   natSize,
   characters,
@@ -48,7 +51,10 @@ export function FaceTagMenu({
 }: {
   /** Viewport coordinates (clientX/clientY) of the pointer-up that finished the box. */
   anchor: { x: number; y: number }
-  imageUrl: string
+  imageUrl?: string
+  regionImageUrl?: string | null
+  regionImageError?: boolean
+  onRetryRegion?: () => void
   box: Box
   natSize: NatSize
   characters: CastMember[]
@@ -73,6 +79,12 @@ export function FaceTagMenu({
   const [query, setQuery] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [regionFailed, setRegionFailed] = useState(false)
+  const [regionAttempt, setRegionAttempt] = useState(0)
+  useEffect(() => {
+    setRegionFailed(false)
+    setRegionAttempt(0)
+  }, [regionImageUrl])
   const searchRef = useRef<HTMLInputElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
 
@@ -120,7 +132,45 @@ export function FaceTagMenu({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b bg-muted/30 p-2.5">
-          <CropPreview imageUrl={imageUrl} box={box} natSize={natSize} size={40} />
+          {regionImageError ? (
+            <button
+              type="button"
+              aria-label="Retry face preview"
+              className="size-10 shrink-0 rounded-md border text-[10px]"
+              onClick={onRetryRegion}
+            >
+              Retry
+            </button>
+          ) : regionImageUrl !== undefined ? (
+            regionImageUrl ? (
+              regionFailed ? (
+                <button
+                  type="button"
+                  aria-label="Retry face preview"
+                  className="size-10 shrink-0 rounded-md border text-[10px]"
+                  onClick={() => {
+                    setRegionFailed(false)
+                    setRegionAttempt((value) => value + 1)
+                  }}
+                >
+                  Retry
+                </button>
+              ) : (
+                <img
+                  src={`${regionImageUrl}&retry=${regionAttempt}`}
+                  alt="Detected face preview"
+                  className="size-10 shrink-0 rounded-md border object-contain"
+                  onError={() => setRegionFailed(true)}
+                />
+              )
+            ) : (
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-md border" aria-label="Loading face preview">
+                <Loader2 className="size-4 animate-spin" />
+              </div>
+            )
+          ) : imageUrl ? (
+            <CropPreview imageUrl={imageUrl} box={box} natSize={natSize} size={40} />
+          ) : null}
           <div className="min-w-0">
             <p className="text-xs font-medium leading-tight">{view === 'pick' ? 'Tag this face' : 'New character'}</p>
             <p className="truncate text-[11px] leading-tight text-muted-foreground">

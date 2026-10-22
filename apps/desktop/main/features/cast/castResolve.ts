@@ -36,11 +36,9 @@ export async function nameGroup(
   const group = faceGroupsRepo.getGroup(input.groupId)
   if (!group) throw new TRPCError({ code: 'NOT_FOUND', message: `No such face group: ${input.groupId}` })
   const chapter = chaptersRepo.getChapter(group.chapterId)
-  if (!chapter?.rawImageAssetId) {
+  if (!chapter || !hasChapterImage(chapter)) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
   }
-  const rawImagePath = resolvePath(chapter.rawImageAssetId)
-  if (!rawImagePath) throw new TRPCError({ code: 'NOT_FOUND', message: 'Raw image asset missing on disk' })
 
   const existing = input.castMemberId ? castRepo.getCastMember(input.castMemberId) : undefined
   if (input.castMemberId && !existing) {
@@ -75,7 +73,7 @@ export async function nameGroup(
     const by1 = panel.bboxY1 ?? 0
     const member = await upsertCharacterFace({
       seriesSlug: chapter.seriesSlug,
-      rawImagePath,
+      chapterId: chapter.id,
       bbox: { x1: bx1 + face.x1, y1: by1 + face.y1, x2: bx1 + face.x2, y2: by1 + face.y2 },
       name,
       description: input.description,

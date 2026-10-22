@@ -30,5 +30,13 @@ export interface MangaSource {
   search(query: string): Promise<SourceSearchResult[]>
   getSeries(externalId: string): Promise<SourceSeriesDetails>
   getChapters(externalId: string): Promise<SourceChapter[]>
+  /** Resolves the ordered source images for one chapter the source owns. */
+  getChapterImageUrls(viewerUrl: string): Promise<string[]>
   browseDefault?(): Promise<SourceSearchResult[]>
+}
+
+/** The small contract the import path needs. Catalog browsing remains on MangaSource. */
+export interface ChapterImageProvider {
+  sourceId: string | null
+  getImageUrls(): Promise<string[]>
 }

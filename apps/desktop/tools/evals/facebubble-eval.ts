@@ -23,7 +23,7 @@ import { expandBox, iou, type Box } from '../../main/shared/media/panelGeometry'
 import { cropRaw, type RawImage } from '../../main/shared/media/rawImage'
 import { score, type Face, type Truth } from './grouping-eval'
 import { labelFileFor, type FaceLabel } from './export-labels'
-import { cropPanel, detectCached, loadStrip, openDb, panelsOf } from './panelCrops'
+import { cropPanels, detectCached, loadStrip, openDb, panelsOf } from './panelCrops'
 
 const MARGINS = [0, 0.1, 0.2, 0.28]
 const MATCH_IOU = 0.5
@@ -146,10 +146,8 @@ async function main() {
 
       const panels = panelsOf(db, id)
       const strip = await loadStrip(db, id)
-      const crops = panels.flatMap((row) => {
-        const image = cropPanel(strip, row.bbox)
-        return image ? [{ row, image }] : []
-      })
+      const crops = await cropPanels(strip, panels)
+      strip.close()
       process.stdout.write(`${tag}: ${panels.length} panels, ${labels.length} labels...\n`)
       const dets = await detectCached(crops, castConfig.facebubble.thresholds, castConfig.facebubble.size)
       const byIndex = new Map(crops.map((c) => [c.row.panelIndex, c]))

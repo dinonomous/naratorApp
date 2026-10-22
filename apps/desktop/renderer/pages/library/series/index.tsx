@@ -26,7 +26,7 @@ function Overview({ slug }: { slug: string }) {
   useRunRefresh(slug, refetchChapters, refetchCharacters)
   const { stages } = useSeriesStages(slug, chapters)
 
-  const withImage = chapters.filter((c) => c.rawImageUrl)
+  const withImage = chapters.filter((c) => c.hasRawImage)
   const rendered = chapters.filter((c) => c.videoUrl)
   const states = new Map(
     withImage.map((c) => [c.id, chapterState(stages[c.id] ?? {}, { hasImage: true, complete: c.status === 'complete' })]),

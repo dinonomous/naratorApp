@@ -119,6 +119,9 @@ export const chapters = sqliteTable(
     videoAssetId: text('video_asset_id').references(() => assets.id),
     sourceUrl: text('source_url'),
     rawImageAssetId: text('raw_image_asset_id').references(() => assets.id),
+    rawImageWidth: integer('raw_image_width'),
+    rawImageHeight: integer('raw_image_height'),
+    rawImageRevision: text('raw_image_revision'),
     ...timestamps,
     updatedAt: text('updated_at')
       .notNull()
@@ -132,6 +135,27 @@ export const chapters = sqliteTable(
 
 export type Chapter = typeof chapters.$inferSelect
 export type NewChapter = typeof chapters.$inferInsert
+
+export const chapterImageStrips = sqliteTable(
+  'chapter_image_strips',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    chapterId: integer('chapter_id')
+      .notNull()
+      .references(() => chapters.id),
+    stripIndex: integer('strip_index').notNull(),
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => assets.id),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    offsetY: integer('offset_y').notNull(),
+  },
+  (t) => [uniqueIndex('chapter_image_strips_chapter_index_unique').on(t.chapterId, t.stripIndex)],
+)
+
+export type ChapterImageStrip = typeof chapterImageStrips.$inferSelect
+export type NewChapterImageStrip = typeof chapterImageStrips.$inferInsert
 
 /**
  * Chunk stage creates exactly one default scene per chapter and assigns every

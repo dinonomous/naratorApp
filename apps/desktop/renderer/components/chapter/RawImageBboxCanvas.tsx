@@ -46,10 +46,10 @@ function putBbox(panelId: number, box: Box) {
 
 /**
  * Overlay `<div>`s positioned by
- * percentage over the raw chapter image (not a `<canvas>`; a full-res webtoon
+ * percentage over a logical chapter container (not a `<canvas>`; a full-res webtoon
  * image would make a canvas allocate a huge GPU texture). All bbox math is in
  * natural (full-resolution) image pixels; percentages keep the overlay
- * pixel-aligned with the `<img>` regardless of its rendered CSS size.
+ * pixel-aligned with its preview bands regardless of their rendered CSS size.
  *
  * Character tagging is never hand-drawn here — the castId stage finds every
  * face and its bbox, so the interaction is click-to-correct on the model's own
@@ -58,7 +58,7 @@ function putBbox(panelId: number, box: Box) {
  * per-panel gallery. Omit them and the canvas is panels-only, as before.
  */
 export function RawImageBboxCanvas({
-  imageUrl,
+  imageRevision,
   chapterId,
   panels,
   faces = [],
@@ -71,7 +71,7 @@ export function RawImageBboxCanvas({
   className,
   side = false,
 }: {
-  imageUrl: string
+  imageRevision: string | null
   chapterId: number
   panels: BboxPanel[]
   /** castId face boxes in raw-image pixel space — see `RawFace`. */
@@ -96,10 +96,12 @@ export function RawImageBboxCanvas({
    */
   side?: boolean
 }) {
-  const imgRef = useRef<HTMLImageElement>(null)
+  const imgRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const followedSelection = useRef<string | null>(null)
 
   const [natSize, setNatSize] = useState<NatSize>({ w: 0, h: 0 })
-  const [imgLoaded, setImgLoaded] = useState(false)
+  const [visible, setVisible] = useState({ top: 0, bottom: 8000 })
   const [bboxes, setBboxes] = useState<Record<number, Box>>({})
   const [dirty, setDirty] = useState<Set<number>>(new Set())
   const dirtyRef = useRef(dirty)
@@ -172,18 +174,14 @@ export function RawImageBboxCanvas({
     })
   }, [panels])
 
-  /**
-   * Prefer the downscaled preview: the raw strip is a ~100k-pixel-tall PNG the
-   * renderer has to decode whole before anything paints. Boxes stay in RAW
-   * coordinates — natSize comes from the query's true width/height, never from
-   * the displayed image — so nothing about the geometry changes.
-   */
-  const [preview, setPreview] = useState<{ url: string; width: number; height: number } | null>(null)
-  // Nothing is requested until this resolves: naming the raw image as a
-  // fallback `src` would start the very download the preview exists to avoid.
-  const [previewSettled, setPreviewSettled] = useState(false)
+  const [preview, setPreview] = useState<RouterOutputs['chapters']['preview']>(null)
+  const [previewError, setPreviewError] = useState(false)
+  const [previewAttempt, setPreviewAttempt] = useState(0)
   useEffect(() => {
     let cancelled = false
+    setPreview(null)
+    setNatSize({ w: 0, h: 0 })
+    setPreviewError(false)
     getTrpc()
       .chapters.preview.query(chapterId)
       .then((p) => {
@@ -191,24 +189,90 @@ export function RawImageBboxCanvas({
         if (p) {
           setPreview(p)
           setNatSize({ w: p.width, h: p.height })
-        }
+        } else setPreviewError(true)
       })
-      .catch((err) => reportError('Could not load the chapter preview', err))
-      .finally(() => {
-        if (!cancelled) setPreviewSettled(true)
+      .catch((err) => {
+        if (!cancelled) {
+          setPreviewError(true)
+          reportError('Could not load the chapter preview', err)
+        }
       })
     return () => {
       cancelled = true
     }
-  }, [chapterId])
+  }, [chapterId, imageRevision, previewAttempt])
 
-  const handleImgLoad = () => {
-    const img = imgRef.current
-    // Only the full-size fallback describes the raw space; the preview's own
-    // pixels are smaller, and its true size already came from the query.
-    if (img && !preview) setNatSize({ w: img.naturalWidth, h: img.naturalHeight })
-    setImgLoaded(true)
-  }
+  useEffect(() => {
+    const page = imgRef.current
+    const scroll = scrollRef.current
+    if (!preview || !page || !scroll) return
+    const update = () => {
+      const bounds = page.getBoundingClientRect()
+      const viewport = scroll.getBoundingClientRect()
+      if (bounds.width <= 0) return
+      const scale = preview.width / bounds.width
+      setVisible({
+        top: Math.max(0, (viewport.top - bounds.top - viewport.height) * scale),
+        bottom: Math.min(preview.height, (viewport.bottom - bounds.top + viewport.height) * scale),
+      })
+    }
+    update()
+    scroll.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(scroll)
+    observer.observe(page)
+    return () => {
+      scroll.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [preview])
+
+  useEffect(() => {
+    if (activePanelId === null) {
+      followedSelection.current = null
+      return
+    }
+    if (!preview || !scrollRef.current || !imgRef.current) return
+    const selection = `${preview.revision}:${activePanelId}`
+    if (followedSelection.current === selection) return
+    const panel = panels.find((p) => p.id === activePanelId)
+    if (panel?.bboxY1 == null || panel.bboxY2 == null) return
+    followedSelection.current = selection
+    const scroll = scrollRef.current
+    const page = imgRef.current
+    const scale = page.getBoundingClientRect().width / preview.width
+    const top = panel.bboxY1 * scale + page.offsetTop
+    const bottom = panel.bboxY2 * scale + page.offsetTop
+    if (top < scroll.scrollTop || bottom > scroll.scrollTop + scroll.clientHeight) scroll.scrollTo({ top: Math.max(0, top - 24) })
+  }, [activePanelId, panels, preview])
+
+  const [faceImageUrl, setFaceImageUrl] = useState<string | null>(null)
+  const [faceImageError, setFaceImageError] = useState(false)
+  const [faceImageAttempt, setFaceImageAttempt] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    setFaceImageUrl(null)
+    setFaceImageError(false)
+    if (!activeFace) return
+    const rect = { left: activeFace.x1, top: activeFace.y1, width: activeFace.x2 - activeFace.x1, height: activeFace.y2 - activeFace.y1 }
+    getTrpc()
+      .chapters.region.query({ chapterId, rect })
+      .then((url) => {
+        if (!cancelled) {
+          setFaceImageUrl(url)
+          setFaceImageError(!url)
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setFaceImageError(true)
+          reportError('Could not load the face preview', error)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeFace, chapterId, imageRevision, faceImageAttempt])
 
   /** A box moved, resized or nudged: keep it locally and mark it unsaved. */
   const changeBox = (panelId: number, box: Box) => {
@@ -437,12 +501,38 @@ export function RawImageBboxCanvas({
       />
 
       {/* ── Image + overlay ─────────────────────────────────────── */}
-      <div className={cn('custom-scrollbar relative overflow-auto bg-muted/10 p-2', side ? 'w-1/2 min-w-88 shrink-0 border-x' : 'flex-1')}>
+      <div
+        ref={scrollRef}
+        data-chapter-scroll
+        className={cn('custom-scrollbar relative overflow-auto bg-muted/10 p-2', side ? 'w-1/2 min-w-88 shrink-0 border-x' : 'flex-1')}
+      >
+        {!preview && (
+          <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
+            {previewError ? (
+              <>
+                Could not load chapter preview.{' '}
+                <button type="button" className="underline" onClick={() => setPreviewAttempt((v) => v + 1)}>
+                  Retry preview
+                </button>
+              </>
+            ) : (
+              <>
+                <Loader2 className="size-4 animate-spin" /> Loading chapter preview…
+              </>
+            )}
+          </div>
+        )}
         <div
+          ref={imgRef}
+          data-chapter-image={chapterId}
+          data-image-revision={preview?.revision}
+          aria-label="Chapter image with panel boxes"
           className="relative w-full select-none"
           style={{
             touchAction: 'none',
             cursor: drawing ? 'crosshair' : 'default',
+            aspectRatio: preview ? `${preview.width} / ${preview.height}` : undefined,
+            display: preview ? undefined : 'none',
           }}
           onPointerDown={beginDraft}
           onPointerMove={onPointerMove}
@@ -455,16 +545,11 @@ export function RawImageBboxCanvas({
             if (mode === 'idle') setSelected(null)
           }}
         >
-          {previewSettled && (
-            <img
-              ref={imgRef}
-              src={preview?.url ?? imageUrl}
-              alt="Full chapter"
-              className="block h-auto w-full rounded-md"
-              draggable={false}
-              onLoad={handleImgLoad}
-            />
-          )}
+          {preview?.bands
+            .filter((band) => band.top + band.height >= visible.top && band.top <= visible.bottom)
+            .map((band) => (
+              <ChapterPreviewBand key={`${preview.revision}-${band.top}`} band={band} totalHeight={preview.height} />
+            ))}
 
           {showBoxes &&
             panels.map((panel, i) => {
@@ -513,7 +598,7 @@ export function RawImageBboxCanvas({
             </div>
           )}
 
-          {imgLoaded && panels.length === 0 && mode === 'idle' && (
+          {preview && panels.length === 0 && mode === 'idle' && (
             <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center p-4">
               <div className="pointer-events-auto rounded-md border bg-background/90 px-3 py-2 text-center text-xs text-muted-foreground shadow-sm backdrop-blur">
                 No panels yet — run the chunk stage, or{' '}
@@ -534,7 +619,9 @@ export function RawImageBboxCanvas({
       {activeFace && menuAnchor && (
         <FaceTagMenu
           anchor={menuAnchor}
-          imageUrl={imageUrl}
+          regionImageUrl={faceImageUrl}
+          regionImageError={faceImageError}
+          onRetryRegion={() => setFaceImageAttempt((value) => value + 1)}
           box={activeFace}
           natSize={natSize}
           characters={characters}
@@ -567,6 +654,47 @@ export function RawImageBboxCanvas({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  )
+}
+
+function ChapterPreviewBand({ band, totalHeight }: { band: { top: number; height: number; url: string }; totalHeight: number }) {
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  return (
+    <div
+      data-preview-band-top={band.top}
+      className="absolute inset-x-0 bg-muted/20"
+      style={{ top: `${(band.top / totalHeight) * 100}%`, height: `${(band.height / totalHeight) * 100}%` }}
+    >
+      {failed ? (
+        <div
+          className="sticky top-2 z-30 flex items-center justify-center gap-2 bg-background/90 p-2 text-xs text-muted-foreground"
+          role="status"
+        >
+          Preview could not load.
+          <button
+            type="button"
+            className="underline"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              setFailed(false)
+              setAttempt((v) => v + 1)
+            }}
+          >
+            Retry image
+          </button>
+        </div>
+      ) : (
+        <img
+          src={`${band.url}&retry=${attempt}`}
+          alt={`Chapter image at row ${band.top}`}
+          draggable={false}
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          onError={() => setFailed(true)}
+        />
+      )}
     </div>
   )
 }

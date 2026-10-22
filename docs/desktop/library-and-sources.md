@@ -1,6 +1,6 @@
 # Library and sources
 
-The library feature is the tRPC layer over series, chapters, panels and stored files plus the cascade deletes that keep them consistent; the sources feature pulls chapter images from Webtoons, MangaDex, Asura Scans, or any page via Puppeteer and stitches them into one tall raw image.
+The library feature is the tRPC layer over series, chapters, panels and stored files plus the cascade deletes that keep them consistent; the sources feature pulls chapter images from Webtoons, MangaDex, Asura Scans, or any page via Puppeteer and stores them as bounded ordered strips.
 
 ## Key files
 
@@ -11,11 +11,13 @@ The library feature is the tRPC layer over series, chapters, panels and stored f
 | `apps/desktop/main/features/library/routers/panels.ts` | `panels.*`: gallery read model, add, remove, updateBbox, setTrimBbox. |
 | `apps/desktop/main/features/library/routers/files.ts` | `files.*`: pick/import, saveAs, paged `library`, reveal, remove. |
 | `apps/desktop/main/features/library/chapterMaintenance.ts` | `clearPanelResults`, `clearDownstreamOutputs`, `deleteChapterCascade`. |
-| `apps/desktop/main/features/sources/index.ts` | `scrapeChapter`: URL router, download, stitch, register. Writes a `scrape` job. |
-| `apps/desktop/main/features/sources/{registry,types,router}.ts` | `MangaSource` interface, the source list, `scrapers.*` router. |
+| `apps/desktop/main/features/sources/index.ts` | `scrapeChapter`: URL router, download, normalize/store strips, register. Writes a `scrape` job. |
+| `apps/desktop/main/features/sources/{factory,registry,types,router}.ts` | Source contracts, the small chapter-image factory, source list and `scrapers.*` router. The factory selects a linked source, known host/UUID, or generic reader. |
 | `apps/desktop/main/features/sources/webtoons/`, `mangadex/`, `asura/` | Per-source `api.ts` (HTTP/HTML/JSON) and `source.ts` (adapter to `MangaSource`). |
 | `apps/desktop/main/features/sources/puppeteer/genericScraper.ts` | Headless Chrome fallback for arbitrary reader pages. |
-| `apps/desktop/main/features/sources/shared/{download,stitch}.ts` | Concurrent download with retry; sharp stitch. |
+| `apps/desktop/main/features/sources/shared/download.ts` | Concurrent download with retry. |
+| `apps/desktop/main/shared/media/chapterImagePrepare.ts` | Proportional common-width normalization, bounded lossless strips. |
+| `apps/desktop/main/shared/media/chapterImageImport.ts` | Stage managed assets, atomically publish source and invalidate dependent results. |
 | `apps/desktop/main/core/config.ts` | `scraperConfig`. |
 | `apps/desktop/.puppeteerrc.cjs` | Skips the bundled Chromium download. |
 
@@ -35,7 +37,7 @@ Fields shaping a series: `title`, `genre`, `defaultTone`, `userHints`, `narrator
 
 ### Chapters (`chapters.*`)
 
-`register` (optionally with a `rawImagePath`, imported as an asset), `scrapeAndRegister` (awaited mutation, no progress events, documented v1 simplification: IPC has no HTTP-style timeout), `preview` (downscaled JPEG url plus the raw image's **true** size; bboxes stay in raw coordinates and the canvas maps against that size), `list`/`get`/`getByNumber` (adds `videoUrl`, `rawImageUrl`, latest story `summary`), `update` (sourceUrl), `remove` (cascade, also drops chapters from ranges and deletes ranges that become empty, then `rebuildFullRecap`).
+`register` optionally normalizes a `rawImagePath` into managed strips through the same importer as scraping. Registration without a path still creates metadata only. `scrapeAndRegister` remains awaited (IPC has no HTTP-style timeout). `preview` returns logical dimensions, revision and bounded JPEG band URLs; `region` returns a token-protected small PNG URL for a global chapter rectangle. `list`/`get`/`getByNumber` add `hasRawImage`, `imageRevision`, `videoUrl`, legacy-only `rawImageUrl`, and latest story `summary`. `update` changes sourceUrl. `remove` cascades, drops the chapter from ranges and deletes emptied ranges, then rebuilds the full recap.
 
 ### Panels (`panels.*`)
 
@@ -61,11 +63,12 @@ interface MangaSource {
   search(query): SourceSearchResult[]      // {externalId, title, coverUrl, publicUrl}
   getSeries(externalId): SourceSeriesDetails
   getChapters(externalId): SourceChapter[] // {externalId, number, title, viewerUrl, uploadDateMillis}
+  getChapterImageUrls(viewerUrl): string[] // ordered source images for one owned chapter
   browseDefault?(): SourceSearchResult[]   // popular list
 }
 ```
 
-`registry.ts` exports `sources = [webtoons, mangadex, asura]`. The `scrapers.*` router exposes `listSources`, `search` and `browse` (both capped at 10), `getSeries`, `getChapters`. Adding a source = an `api.ts` + `source.ts` and a registry entry, plus a branch in `scrapeChapterInner` for its image URLs.
+`registry.ts` exports `sources = [webtoons, mangadex, asura]`. The `scrapers.*` router exposes `listSources`, `search` and `browse` (both capped at 10), `getSeries`, `getChapters`. Adding a source = an `api.ts` + `source.ts` implementing `getChapterImageUrls`, a registry entry, and (when appropriate) a host/identifier rule in `factory.ts`; `scrapeChapterInner` contains no source-specific branch.
 
 | Source | Approach | Notes |
 |---|---|---|
@@ -77,11 +80,12 @@ interface MangaSource {
 ### Scrape flow (`scrapeChapter`)
 
 1. Create a `scrape` job keyed to the *series* (the chapter row may not exist yet) so Activity shows it ran or failed.
-2. Route by input: MangaDex UUID; `webtoons.com`; `asurascans.com`/`asuracomic.net`; else `scrapeEpisode(url)` (Puppeteer).
+2. The source factory selects a linked series adapter first, then a MangaDex UUID or known host, otherwise `scrapeEpisode(url)` (Puppeteer).
 3. **Puppeteer path:** resolve Chrome (`PUPPETEER_EXECUTABLE_PATH`, puppeteer's own, or common system paths; the bundled Chromium download is skipped on purpose, see `.puppeteerrc.cjs`), launch headless with `--no-sandbox`, abort `media` requests, navigate, wait `pageLoadWait`, auto-scroll by `scrollStep` every `scrollDelay` ms to trigger lazy loading, force eager loading from `data-url`/`data-src`/`data-lazy-src`, wait up to `imageLoadWait` for all images, then read `img.src` URLs. The image selector is `#_imageList img` with per-host overrides (`hostImageSelectors`, currently `mgeko.cc`). Zero images throws (selector out of date or the site blocked the request). The browser always closes.
 4. `downloadPanels` into `storage/tmp/scrape-<uuid>` with concurrency 3, 15 s timeout, 3 attempts with linear backoff, a Webtoons `Referer` header for `webtoon-phinf.pstatic.net`.
-5. `stitchPanels`: canvas width = the widest image, every image resized to that width, stacked with `panelGap` (0) on white, PNG.
-6. Existing chapter number: `replaceAsset(old raw image, stitched, cb)` (no orphan) and update `sourceUrl`; new: `importFile(stitched, 'generated')` then `insertChapter`. Always removes the scrape dir.
+5. `prepareChapterStrips`: common width = `min(800, widest source)`, proportional resize on white, zero-gap source order, lossless PNG parts no taller than 8,000 px. Offsets come from actual encoded heights. No chapter-wide image is assembled.
+6. The source factory chooses the linked adapter first, then a known host (or MangaDex UUID), then the generic browser reader. The chosen adapter owns its `getChapterImageUrls` call; `scrapeChapter` has no source-specific branching.
+7. Stage generated strip assets before publishing the source. Replacement invalidates old dependent data, resets derived series story memory (its compressed summary/hooks have no chapter provenance), and publishes a fresh source revision in one synchronous transaction; failed preparation/publication preserves the previous chapter and results. Detached generated assets are cleaned after commit. It refuses an active pipeline/job/range render rather than racing its pixels. Always removes the scrape dir; originals are not retained as duplicate managed downloads. Existing chapters are never automatically converted on upgrade.
 
 ### UI
 
@@ -96,4 +100,4 @@ Browse (`/browse`, `/browse/series`): pick a source, browse or search, open a se
 - Scraping is best-effort and site-shaped: selectors and endpoints break when a site changes; the three API-backed sources are far more stable than the Puppeteer fallback.
 - `series.setThumbnail`'s comment still mentions Gemini + Pollinations; the generator is now OpenRouter ([thumbnail](./stages/thumbnail.md)).
 - `CLAUDE.md` lists only Webtoons and MangaDex adapters; Asura exists too.
-- Re-scraping a chapter replaces its raw image but leaves panels and results pointing at old geometry; re-chunk afterwards.
+- Explicit re-imports invalidate panels, downstream results, and derived series story memory together with source replacement. Re-detect panels afterwards; app upgrades do not reset existing results.

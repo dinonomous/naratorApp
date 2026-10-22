@@ -26,6 +26,8 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import sharp from 'sharp'
 import { defaultDbPath } from '../dbPath'
+import { openStoredChapter } from '../chapterSources'
+import { rawInput } from '../../../main/shared/media/rawImage'
 import { CROPS_DIR, OUT_DIR, VECTORS_DIR, cropFile, writeVectors, type FaceTags, type UniverseFace, type UniverseRef } from './common'
 
 const SERIES = ['the-mafia-nanny-legacy', 'morgana-and-oz']
@@ -84,7 +86,7 @@ interface Row {
   bx2: number
   by2: number
   chapter: number
-  raw: string
+  chapterId: number
   gstatus: string | null
   gby: string | null
 }
@@ -164,9 +166,9 @@ async function main() {
       .prepare(
         `SELECT f.id, f.name, f.embedding, f.x1, f.y1, f.x2, f.y2, p.panel_index AS panelIndex, p.id AS panelId,
                 p.bbox_x1 AS bx1, p.bbox_y1 AS by1, p.bbox_x2 AS bx2, p.bbox_y2 AS by2,
-                c.chapter_number AS chapter, a.rel_path AS raw, g.status AS gstatus, g.resolved_by AS gby
+                c.chapter_number AS chapter, c.id AS chapterId, g.status AS gstatus, g.resolved_by AS gby
            FROM panel_faces f JOIN panels p ON p.id = f.panel_id JOIN chapters c ON c.id = p.chapter_id
-           JOIN assets a ON a.id = c.raw_image_asset_id LEFT JOIN face_groups g ON g.id = f.group_id
+           LEFT JOIN face_groups g ON g.id = f.group_id
           WHERE c.series_slug = ? AND f.embedding IS NOT NULL
           ORDER BY c.chapter_number, p.panel_index`,
       )
@@ -180,16 +182,10 @@ async function main() {
       .all(series) as { pid: number; n: number }[])
       perPanel.set(r.pid, r.n)
 
-    // One decode per chapter: a webtoon strip is tens of thousands of pixels
-    // tall, and re-decoding it per face would dominate the run.
-    const byRaw = new Map<string, Row[]>()
-    for (const r of rows) (byRaw.get(r.raw) ?? byRaw.set(r.raw, []).get(r.raw)!).push(r)
-    for (const [raw, chapterRows] of byRaw) {
-      const { data, info } = await sharp(path.join(STORAGE, raw), { limitInputPixels: false })
-        .removeAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true })
-      const source = () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } })
+    const byChapter = new Map<number, Row[]>()
+    for (const r of rows) (byChapter.get(r.chapterId) ?? byChapter.set(r.chapterId, []).get(r.chapterId)!).push(r)
+    for (const [chapterId, chapterRows] of byChapter) {
+      const source = await openStoredChapter(db, chapterId, STORAGE)
 
       for (const r of chapterRows) {
         const key = `${series}/${r.chapter}/${r.panelIndex}/${r.x1},${r.y1},${r.x2},${r.y2}`
@@ -199,8 +195,8 @@ async function main() {
         const width = r.x2 - r.x1
         const height = r.y2 - r.y1
         const crop = cropFile(key)
-        const face = await source().extract({ left, top, width, height }).raw().toBuffer({ resolveWithObject: true })
-        await sharp(face.data, { raw: face.info }).png().toFile(path.join(CROPS_DIR, crop))
+        const face = (await source.readRegion({ left, top, width, height }))!
+        await sharp(face.data, rawInput(face)).png().toFile(path.join(CROPS_DIR, crop))
 
         // Context for the reviewer: the face plus its hair, clothes and
         // neighbours, which is how a person tells two lookalikes apart.
@@ -210,13 +206,13 @@ async function main() {
         const cy1 = Math.max(0, r.y1 - height * 0.6)
         const cx2 = Math.min(pw, r.x2 + width)
         const cy2 = Math.min(ph, r.y2 + height * 1.4)
-        await source()
-          .extract({
-            left: Math.round(r.bx1 + cx1),
-            top: Math.round(r.by1 + cy1),
-            width: Math.round(cx2 - cx1),
-            height: Math.round(cy2 - cy1),
-          })
+        const context = (await source.readRegion({
+          left: Math.round(r.bx1 + cx1),
+          top: Math.round(r.by1 + cy1),
+          width: Math.round(cx2 - cx1),
+          height: Math.round(cy2 - cy1),
+        }))!
+        await sharp(context.data, rawInput(context))
           .resize(260, 260, { fit: 'inside' })
           .jpeg({ quality: 80 })
           .toFile(path.join(OUT_DIR, 'context', crop.replace(/\.png$/, '.jpg')))
@@ -225,7 +221,7 @@ async function main() {
           minSide: Math.min(width, height),
           truncated: r.x1 <= 1 || r.y1 <= 1 || r.x2 >= pw - 1 || r.y2 >= ph - 1,
           facesInPanel: perPanel.get(r.panelId) ?? 1,
-          ...stats(face.data, face.info.channels),
+          ...stats(face.data, face.channels),
         }
         const dbName = r.name ? (canonical.get(r.name.trim().toLowerCase()) ?? null) : null
         const ignored = r.gstatus === 'ignored'
@@ -235,6 +231,7 @@ async function main() {
           prefill.set(key, { label: '__extra__', source: r.gby === 'human' ? 'you ignored its group' : 'the LLM ignored its group' })
       }
       console.log(`[bench] ${series} ch${chapterRows[0].chapter}: ${chapterRows.length} faces`)
+      source.close()
     }
   }
 

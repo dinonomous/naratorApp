@@ -79,20 +79,24 @@ export function mediaUrlOrNull(id: string | null | undefined): string | null {
  * no stored file behind this URL. The bbox rides along as a cache key so the
  * response can be cached hard yet a bbox edit still shows up immediately.
  */
-export function panelUrl(panel: Panel, opts: { framed?: boolean } = {}): string {
+export function panelUrl(panel: Panel, opts: { framed?: boolean; clean?: string } = {}): string {
   const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}`
   // The effective framing rect (hand trim, else auto frame — see panelImage.effectiveTrim) rides along too
   // so a changed one busts the cache — same reason the bbox itself is in the URL rather than just the id.
   const framed = opts.framed ? `&f=1&r=${encodeURIComponent(panel.trimBbox ?? panel.autoTrimBbox ?? '')}` : ''
-  return `${base}/panel/${panel.id}?t=${token}&b=${box}${framed}`
+  // The text-removal key (features/cleaning cleanKey), when the monitor shows the cleaned panel.
+  const clean = opts.clean ? `&c=${encodeURIComponent(opts.clean)}` : ''
+  const revision = chapterImageCacheIdentity(panel.chapterId) ?? ''
+  return `${base}/panel/${panel.id}?t=${token}&v=${revision}&b=${box}${framed}${clean}`
 }
 
-/**
- * Downscaled whole-chapter strip for the bbox canvas. Keyed by the raw image's
- * asset id, which never changes for given bytes (a re-pull is a new asset).
- */
-export function chapterPreviewUrl(chapterId: number, rawImageAssetId: string): string {
-  return `${base}/preview/${chapterId}?t=${token}&a=${rawImageAssetId}`
+/** A bounded preview band, keyed by the immutable chapter source revision. */
+export function chapterPreviewUrl(chapterId: number, revision: string, top: number): string {
+  return `${base}/preview/${chapterId}?t=${token}&v=${revision}&y=${top}`
+}
+
+export function chapterRegionUrl(chapterId: number, revision: string, rect: PixelRect): string {
+  return `${base}/region/${chapterId}?t=${token}&v=${revision}&x=${rect.left}&y=${rect.top}&w=${rect.width}&h=${rect.height}`
 }
 
 /** Panel narration audio, synthesized on demand. `version` busts the cache after a re-synth. */
@@ -142,19 +146,29 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
  * every time, which is what made a panel take seconds to appear while TTS had
  * the CPU. `panelCropCachedFile` does it once per bbox.
  */
-async function servePanelCrop(res: http.ServerResponse, panelId: number, framed: boolean): Promise<void> {
+async function servePanelCrop(res: http.ServerResponse, panelId: number, framed: boolean, revision: string | null, clean: boolean): Promise<void> {
   const panel = Number.isFinite(panelId) ? panelsRepo.getPanel(panelId) : undefined
-  const cropPath = panel
-    ? await panelCropCachedFile(panel, { framed }).catch((err) => {
-        log.warn(`[media] panel ${panelId} crop failed: ${(err as Error).message}`)
-        return null
-      })
-    : null
-  if (!cropPath) {
+  if (!panel || !revision || chapterImageCacheIdentity(panel.chapterId) !== revision) {
+    res.writeHead(404).end('not found')
+    return
+  }
+  // Cleaned only when the URL asks for it (`panelUrl`'s `clean`, the editor's monitor). Every other picture is the
+  // original crop: castId's cards need the lettering, and this used to blank it everywhere.
+  const cropPath = await (async () => (clean && (await resolvePanelClean(panel, { framed }))) || (await panelCropCachedFile(panel, { framed })))().catch(
+    (err) => {
+      log.warn(`[media] panel ${panelId} crop failed: ${(err as Error).message}`)
+      return null
+    },
+  )
+  if (!cropPath || chapterImageCacheIdentity(panel.chapterId) !== revision) {
     res.writeHead(404).end('not found')
     return
   }
   const buf = await fsp.readFile(cropPath)
+  if (chapterImageCacheIdentity(panel.chapterId) !== revision) {
+    res.writeHead(404).end('not found')
+    return
+  }
   // Safe to cache forever: `panelUrl` puts the bbox in the query string, so a
   // different crop is a different URL.
   res.writeHead(200, {
@@ -165,21 +179,94 @@ async function servePanelCrop(res: http.ServerResponse, panelId: number, framed:
   res.end(buf)
 }
 
-/** Downscaled chapter strip for the bbox canvas — see chapterPreviewFile. */
-async function serveChapterPreview(req: http.IncomingMessage, res: http.ServerResponse, chapterId: number): Promise<void> {
-  // Logged, not swallowed: a failing preview degrades to the raw PNG in the
-  // canvas, which looks like a broken image rather than an error.
-  const previewPath = Number.isFinite(chapterId)
-    ? await chapterPreviewFile(chapterId).catch((err) => {
-        log.warn(`[preview] chapter ${chapterId} failed:`, err)
-        return null
-      })
-    : null
-  if (!previewPath) {
+/** Bounded chapter preview; failures remain visible and retryable in the canvas. */
+async function serveChapterPreview(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  chapterId: number,
+  params: URLSearchParams,
+): Promise<void> {
+  const revision = params.get('v')
+  const top = params.has('y') ? Number(params.get('y')) : NaN
+  if (
+    !Number.isSafeInteger(chapterId) ||
+    !Number.isSafeInteger(top) ||
+    top < 0 ||
+    !revision ||
+    chapterImageCacheIdentity(chapterId) !== revision
+  ) {
     res.writeHead(404).end('not found')
     return
   }
-  return streamFile(req, res, previewPath, 'image/jpeg')
+  const stop = new AbortController()
+  res.once('close', () => {
+    if (!res.writableEnded) stop.abort()
+  })
+  const previewPath = await chapterPreviewBandFile(chapterId, top, revision, stop.signal).catch((err) => {
+    log.warn(`[preview] chapter ${chapterId} failed:`, err)
+    return null
+  })
+  if (!previewPath || chapterImageCacheIdentity(chapterId) !== revision) {
+    res.writeHead(404).end('not found')
+    return
+  }
+  const buffer = await fsp.readFile(previewPath)
+  if (chapterImageCacheIdentity(chapterId) !== revision) return void res.writeHead(404).end('not found')
+  res.writeHead(200, {
+    'Content-Type': 'image/jpeg',
+    'Content-Length': buffer.length,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+  })
+  res.end(buffer)
+}
+
+async function serveChapterRegion(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  chapterId: number,
+  params: URLSearchParams,
+): Promise<void> {
+  const revision = params.get('v')
+  const rect = {
+    left: Number(params.get('x')),
+    top: Number(params.get('y')),
+    width: Number(params.get('w')),
+    height: Number(params.get('h')),
+  }
+  if (
+    !Number.isSafeInteger(chapterId) ||
+    !['x', 'y', 'w', 'h'].every((name) => params.has(name)) ||
+    !Object.values(rect).every(Number.isFinite) ||
+    rect.width <= 0 ||
+    rect.height <= 0
+  ) {
+    res.writeHead(400).end('invalid region')
+    return
+  }
+  if (!revision || chapterImageCacheIdentity(chapterId) !== revision) return void res.writeHead(404).end('not found')
+  const stop = new AbortController()
+  res.once('close', () => {
+    if (!res.writableEnded) stop.abort()
+  })
+  let buffer: Buffer | null
+  try {
+    // The source clamps to the chapter bounds before enforcing its allocation
+    // limit, so a mostly off-image rectangle is allowed when its actual crop is small.
+    buffer = await chapterRegionBuffer(chapterId, rect, revision, stop.signal)
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('region exceeds 64 MiB')) {
+      res.writeHead(413).end('Region exceeds the 64 MiB RGB limit; request a smaller region')
+      return
+    }
+    throw error
+  }
+  if (!buffer || chapterImageCacheIdentity(chapterId) !== revision) return void res.writeHead(404).end('not found')
+  res.writeHead(200, {
+    'Content-Type': 'image/png',
+    'Content-Length': buffer.length,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+  })
+  res.end(buffer)
 }
 
 const THUMB_PX = 96

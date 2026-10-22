@@ -1,6 +1,7 @@
 import path from 'path'
 import os from 'os'
 import { app } from 'electron'
+import { SMOKE } from './smokeMode'
 import dotenv from 'dotenv'
 
 /**
@@ -62,7 +63,9 @@ export const WEB_URL = app.isPackaged ? 'https://narrator.dineshwar.me' : str('N
 export const OAUTH_CLIENT_ID = 'narator-desktop'
 // Squirrel.Mac only applies updates to a signed app. Flip once macOS builds are signed (plan 02 R7).
 export const UPDATES_MAC_AUTO = false
-export const AUTH_REQUIRED = app.isPackaged || str('NARATOR_AUTH').toLowerCase() === 'on'
+// Smoke has isolated throwaway data and no network; it must exercise the
+// packaged UI rather than the account gate.
+export const AUTH_REQUIRED = (!SMOKE && app.isPackaged) || str('NARATOR_AUTH').toLowerCase() === 'on'
 // Separate flag from AUTH_REQUIRED: testing auth in dev shouldn't require publishing models too.
 export const MODELS_REMOTE = app.isPackaged || str('NARATOR_MODELS').toLowerCase() === 'remote'
 

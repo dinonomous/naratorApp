@@ -48,7 +48,7 @@ type PipelineSidebarProps = {
  * checkpoint read as "continue", not as something having gone wrong.
  */
 function nextStep(chapter: Chapter | null, panelsCount: number, status: (s: ChapterStage) => string | undefined) {
-  if (!chapter?.rawImageUrl) {
+  if (!chapter?.hasRawImage) {
     return chapter?.sourceUrl
       ? {
           label: 'Pull chapter image',
@@ -143,7 +143,7 @@ export function PipelineSidebar({
         <StageTimeline
           stages={pipeline.stages}
           running={pipeline.running}
-          onRunStage={chapter?.rawImageUrl ? runStage : undefined}
+          onRunStage={chapter?.hasRawImage ? runStage : undefined}
           selected={selected}
           onSelect={onSelect}
         />

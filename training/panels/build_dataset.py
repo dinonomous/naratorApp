@@ -62,6 +62,9 @@ from typing import NamedTuple
 import yaml
 from PIL import Image, ImageDraw
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from chapter_images import ChapterImage  # noqa: E402
+
 Image.MAX_IMAGE_PIXELS = None   # strip images can exceed Pillow's default bomb limit
 
 SCRIPT_DIR = Path(__file__).parent
@@ -122,7 +125,7 @@ class PanelBox(NamedTuple):
 class ChapterMeta(NamedTuple):
     slug: str
     chapter_number: float
-    rel_path: str
+    image: ChapterImage
     panels: list[PanelBox]
     split: str   # "train" | "val" | "test"
 
@@ -151,22 +154,16 @@ def load_chapters(db_path: Path, storage: Path, cfg: dict) -> list[ChapterMeta]:
         all_wanted = train_chs | val_chs | test_chs
 
         rows = con.execute(
-            """SELECT c.chapter_number, a.rel_path, c.id
+            """SELECT c.chapter_number, c.id
                FROM chapters c
-               JOIN assets a ON a.id = c.raw_image_asset_id
                WHERE c.series_slug = ?
                ORDER BY c.chapter_number""",
             (slug,),
         ).fetchall()
 
-        for ch_num, rel_path, cid in rows:
+        for ch_num, cid in rows:
             ch_key = round(ch_num)
             if ch_key not in all_wanted:
-                continue
-
-            raw_path = storage / rel_path
-            if not raw_path.exists():
-                print(f"  WARN  {slug} ch{ch_num}: raw image missing — skip", file=sys.stderr)
                 continue
 
             panel_rows = con.execute(
@@ -190,7 +187,8 @@ def load_chapters(db_path: Path, storage: Path, cfg: dict) -> list[ChapterMeta]:
             else:
                 split = "train"
 
-            chapters.append(ChapterMeta(slug, ch_num, rel_path, panels, split))
+            image = ChapterImage(con, storage, cid)
+            chapters.append(ChapterMeta(slug, ch_num, image, panels, split))
             print(f"  loaded  {slug} ch{ch_num}: {len(panels)} panels  [{split}]")
 
     con.close()
@@ -215,9 +213,7 @@ def plan_chapter_windows(
     We only need img dimensions, which we get from Image.open() metadata (fast).
     Returns (plans, n_positive, n_negative).
     """
-    raw_path = storage / ch.rel_path
-    with Image.open(raw_path) as img:
-        img_w, img_h = img.size
+    img_w, img_h = ch.image.size
 
     slug_tag = ch.slug.replace("-", "_")
     ch_tag   = f"ch{int(ch.chapter_number):03d}"
@@ -298,18 +294,16 @@ def write_windows_for_chapter(
     coco: "CocoBuilder",
 ) -> None:
     """
-    Open the chapter image ONCE and write all its windows.
-    This is the key performance fix: one disk read per chapter, not one per window.
+    Reuse one chapter reader while writing windows; segmented sources decode only
+    intersecting strips, retaining a bounded cache between nearby requests.
     """
     if not plans:
         return
-    raw_path = storage / ch.rel_path
-    with Image.open(raw_path) as img:
-        img = img.convert("RGB")
+    with ch.image as img:
         img_w, img_h = img.size
 
         for wp in plans:
-            crop = img.crop((0, wp.win_y0, img_w, wp.win_y1))
+            crop = img.read_region((0, wp.win_y0, img_w, wp.win_y1))
             stem_png  = dirs[(ch.split, "images")] / f"{wp.stem}.png"
             stem_lbl  = dirs[(ch.split, "labels")] / f"{wp.stem}.txt"
 
@@ -538,9 +532,8 @@ def main() -> int:
           f"{sum(1 for p in direct_plans if p.chapter.split=='val')} val  "
           f"{sum(1 for p in direct_plans if p.chapter.split=='test')} test  windows")
 
-    # ── PASS 2: write — one image open per chapter ───────────────────────────
-    # Group all plans by chapter so we open each strip image exactly once.
-    print("\nWriting windows (one image open per chapter) …")
+    # ── PASS 2: write — one bounded region reader per chapter ────────────────
+    print("\nWriting windows (one region reader per chapter) …")
     coco_train = CocoBuilder()
     coco_val   = CocoBuilder()
     coco_test  = CocoBuilder()
@@ -557,6 +550,9 @@ def main() -> int:
         write_windows_for_chapter(
             wp_list[0].chapter, wp_list, storage,
             dirs, qa_root, coco_map[split])
+
+    for chapter in chapters:
+        chapter.image.close()
 
     # ── COCO JSON ────────────────────────────────────────────────────────────
     print("Writing COCO JSON …")

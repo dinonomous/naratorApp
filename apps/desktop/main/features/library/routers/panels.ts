@@ -139,7 +139,7 @@ export const panelsRouter = router({
   add: publicProcedure.input(z.object({ chapterId: z.number(), bbox: bboxSchema })).mutation(({ input }) => {
     const chapter = chaptersRepo.getChapter(input.chapterId)
     if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${input.chapterId}` })
-    if (!chapter.rawImageAssetId) {
+    if (!hasChapterImage(chapter)) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
     }
 

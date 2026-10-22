@@ -26,7 +26,7 @@ export function useBboxDrag({
   onBoxChanged,
   onDrawn,
 }: {
-  imgRef: React.RefObject<HTMLImageElement | null>
+  imgRef: React.RefObject<HTMLDivElement | null>
   drawing: boolean
   natSize: NatSize
   bboxes: Record<number, Box>
@@ -49,7 +49,11 @@ export function useBboxDrag({
     dragRef.current = { kind: 'draft', start }
     draggedRef.current = false
     setDraft({ x1: start.x, y1: start.y, x2: start.x, y2: start.y })
-    e.currentTarget.setPointerCapture(e.pointerId)
+    // Some embedded Chromium surfaces reject capture after a transient focus
+    // change. The canvas still receives its own pointer events in that case.
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {}
   }
 
   const beginBoxDrag = (e: React.PointerEvent<HTMLDivElement>, panelId: number, handle?: HandleId) => {
@@ -63,7 +67,9 @@ export function useBboxDrag({
       ? { kind: 'resize', panelId, handle, origBox: box, startNat }
       : { kind: 'move', panelId, origBox: box, startNat }
     draggedRef.current = false
-    e.currentTarget.setPointerCapture(e.pointerId)
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {}
   }
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {

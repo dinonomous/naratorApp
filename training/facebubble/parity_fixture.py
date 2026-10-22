@@ -15,6 +15,9 @@ from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from chapter_images import ChapterImage  # noqa: E402
+
 sys.path.insert(0, str(HERE))
 from src.evaluate import Student  # noqa: E402
 
@@ -41,8 +44,8 @@ for old in (OUT / "facebubble").glob("*.png"):  # a re-run replaces the set
     old.unlink()
 panels = []
 for series, ch in CHAPTERS:
-    rel, = db.execute(
-        "select a.rel_path from chapters c join assets a on a.id=c.raw_image_asset_id where c.series_slug=? and c.chapter_number=?",
+    cid, = db.execute(
+        "select id from chapters where series_slug=? and chapter_number=?",
         (series, ch),
     ).fetchone()
     rows = db.execute(
@@ -50,14 +53,14 @@ for series, ch in CHAPTERS:
         "where c.series_slug=? and c.chapter_number=? and p.bbox_x1 is not null order by p.panel_index",
         (series, ch),
     ).fetchall()
-    strip = Image.open(USER_DATA / "storage" / rel).convert("RGB")
+    strip = ChapterImage(db, USER_DATA / "storage", cid)
     taken = 0
     for pid, x1, y1, x2, y2 in rows[::3]:
         left, top = max(0, x1), max(0, y1)
         right, bottom = min(strip.width, x2), min(strip.height, y2)
         if right - left < 200 or not 200 <= bottom - top <= MAX_H:
             continue
-        crop = strip.crop((left, top, right, bottom))
+        crop = strip.read_region((left, top, right, bottom))
         raw = student.predict(crop, conf=min(THRESH.values()))
         res = {c: [[float(v) for v in b] for b in raw[c] if b[4] >= THRESH[c]] for c in CLASSES}
         if not (res["face"] and res["bubble"]):
@@ -68,6 +71,7 @@ for series, ch in CHAPTERS:
         taken += 1
         if taken == PER_CHAPTER:
             break
+    strip.close()
 (OUT / "facebubble-parity.json").write_text(json.dumps({"thresholds": THRESH, "panels": panels}, indent=1))
 shutil.rmtree(tmp)
 print(f"{len(panels)} panels", {c: sum(len(p['boxes'][c]) for p in panels) for c in CLASSES})

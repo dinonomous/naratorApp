@@ -71,7 +71,7 @@ export function ChunkView({
         // stretching one wide multiplies how far there is to scroll. The tools
         // take the spare width beside it rather than height above it.
         <RawImageBboxCanvas
-          imageUrl={chapter.rawImageUrl}
+          imageRevision={chapter.imageRevision}
           chapterId={chapter.id}
           panels={panels}
           characters={characters}

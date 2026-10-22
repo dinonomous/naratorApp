@@ -21,7 +21,7 @@ const ULTRALYTICS_DEFAULT_IOU = 0.7
 
 /** */
 async function slidingWindowDetect(
-  imagePath: string,
+  imagePath: string | ChapterImageSource,
   imgWidth: number,
   imgHeight: number,
   options: { signal?: AbortSignal; onProgress?: (current: number, total: number, message?: string) => void } = {},
@@ -43,8 +43,12 @@ async function slidingWindowDetect(
     // the sweep is over, and this loop IS the minutes the stage takes.
     options.onProgress?.(y, imgHeight, `scanning ${Math.round((y / imgHeight) * 100)}%`)
 
-    const image = await decodeImage(imagePath, { left: 0, top: y, width: imgWidth, height: winH })
-    const survivors: ScoredBox[] = await pool.run({
+    const rect = { left: 0, top: y, width: imgWidth, height: winH }
+    const image = typeof imagePath === 'string' ? await decodeImage(imagePath, rect) : await imagePath.readRegion(rect, options.signal)
+    if (!image) throw new Error('Empty chapter image detection window')
+    // Through the GPU queue like every other WebGPU pool: two sessions encoding at once in one process
+    // segfault inside onnxruntime (a chunk run beside another chapter's OCR did, 2026-10-16).
+    const survivors = await runGpuInference<ScoredBox[]>(pool, {
       image,
       inputSize: chunkerConfig.yoloInputSize,
       confThresh: chunkerConfig.yoloConf,
@@ -84,10 +88,10 @@ async function slidingWindowDetect(
  * transition art and credits into panels (7 of 8 deleted by hand on a reviewed chapter).
  */
 export async function detectPanels(
-  imagePath: string,
+  imagePath: string | ChapterImageSource,
   options: { signal?: AbortSignal; onProgress?: (current: number, total: number, message?: string) => void } = {},
 ): Promise<{ panels: Box[]; width: number; height: number }> {
-  const meta = await sharp(imagePath).metadata()
+  const meta = typeof imagePath === 'string' ? await sharp(imagePath, { limitInputPixels: false }).metadata() : imagePath
   const width = meta.width ?? 0
   const height = meta.height ?? 0
 
@@ -121,22 +125,22 @@ export async function runChunkStage(
 ): Promise<{ panelCount: number }> {
   const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
   if (!chapter) throw new Error(`No such chapter: ${seriesSlug} #${chapterNumber}`)
-  if (!chapter.rawImageAssetId) {
+  const source = await openChapterImage(chapter.id)
+  if (!source) {
     throw new Error(`Chapter has no raw image to chunk: ${seriesSlug} #${chapterNumber}`)
   }
-  const rawImagePath = resolvePath(chapter.rawImageAssetId)
-  if (!rawImagePath) throw new Error(`Raw image asset missing on disk: ${chapter.rawImageAssetId}`)
 
   const job = jobsRepo.createJob({ type: 'chunk', entityType: 'chapter', entityId: String(chapter.id) })
   jobsRepo.markRunning(job.id)
 
   try {
-    // Re-chunking invalidates downstream work.
+    const { panels, width: imgWidth, height: imgHeight } = await detectPanels(source, options)
+    options.signal?.throwIfAborted()
+    // Only a successful detection may discard the previous panels and results.
     if (chapter.panelCount > 0) {
       await clearExistingPanels(chapter.id)
     }
 
-    const { panels, width: imgWidth, height: imgHeight } = await detectPanels(rawImagePath, options)
     const scene = scenesRepo.getOrCreateDefaultScene(chapter.id)
 
     const newPanels = []

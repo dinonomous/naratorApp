@@ -88,7 +88,7 @@ export async function exportChapterVectors(
     for (const panel of panels) {
       const rows = facesByPanel.get(panel.id) ?? []
       if (rows.length === 0) continue
-      const image = chapter.crop(panel)
+      const image = await chapter.crop(panel)
       if (!image) continue
 
       // One batched encode per panel per margin — the same reason

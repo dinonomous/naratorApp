@@ -285,9 +285,9 @@ export default function EditorPage() {
 
             <div className="min-h-0 flex-1 p-2">
               <div className={cn('h-full', tab !== 'canvas' && 'hidden')}>
-                {chapter?.rawImageUrl ? (
+                {chapter?.hasRawImage ? (
                   <RawImageBboxCanvas
-                    imageUrl={chapter.rawImageUrl}
+                    imageRevision={chapter.imageRevision}
                     chapterId={chapter.id}
                     panels={panels}
                     characters={characters}

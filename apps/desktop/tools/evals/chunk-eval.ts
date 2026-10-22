@@ -44,7 +44,9 @@ import {
   type RawBox,
   type ScoredBox,
 } from '../../main/shared/media/panelGeometry'
-import { cropRaw, decodeImage, letterboxTensor, type RawImage } from '../../main/shared/media/rawImage'
+import { letterboxTensor, type RawImage } from '../../main/shared/media/rawImage'
+import type { ChapterImageSource } from '../../main/shared/media/chapterImage'
+import { openStoredChapter } from './chapterSources'
 
 // The gate chapters (plan 11): one per test series.
 const CHAPTERS: [string, number][] = [
@@ -196,7 +198,7 @@ async function cached(cache: Cache, key: string, run: () => Promise<ScoredBox[]>
 }
 
 /** Today's path: window loop + edgeClipped flags exactly as slidingWindowDetect, then pickPanels, then the write-time clamp. */
-async function oldPipeline(img: RawImage, session: InferenceSession, cache: Cache): Promise<{ boxes: Box[]; sec: number }> {
+async function oldPipeline(img: ChapterImageSource, session: InferenceSession, cache: Cache): Promise<{ boxes: Box[]; sec: number }> {
   let ms = 0
   const raw: RawBox[] = []
   let y = 0
@@ -205,7 +207,7 @@ async function oldPipeline(img: RawImage, session: InferenceSession, cache: Cach
     const winH = yEnd - y
     if (winH < 64) break
     const hit = await cached(cache, `old:${y}:${yEnd}`, async () => {
-      const win = cropRaw(img, { left: 0, top: y, width: img.width, height: winH })!
+      const win = (await img.readRegion({ left: 0, top: y, width: img.width, height: winH }))!
       const tensor = new Tensor('float32', await letterboxTensor(win, OLD.imgsz), [1, win.channels, OLD.imgsz, OLD.imgsz])
       const out = (await session.run({ [session.inputNames[0]]: tensor }))[session.outputNames[0]]
       const lb = computeLetterbox(win.width, win.height, OLD.imgsz)
@@ -235,7 +237,7 @@ async function oldPipeline(img: RawImage, session: InferenceSession, cache: Cach
 
 /** window -> runPanelWindow -> combine -> holes -> refill windows -> combine again -> joinPieces -> clamp. */
 async function newPipeline(
-  img: RawImage,
+  img: ChapterImageSource,
   blank: Uint8Array,
   session: InferenceSession,
   cache: Cache,
@@ -244,7 +246,7 @@ async function newPipeline(
   let ms = 0
   const detect = async (y0: number, y1: number): Promise<DetectWindow> => {
     const hit = await cached(cache, `new:${y0}:${y1}`, async () => {
-      const win = cropRaw(img, { left: 0, top: y0, width: img.width, height: y1 - y0 })!
+      const win = (await img.readRegion({ left: 0, top: y0, width: img.width, height: y1 - y0 }))!
       return runPanelWindow(session, (d, dims) => new Tensor('float32', d, dims), win, NEW.inputSize, NEW.conf, NEW.nmsIou)
     })
     ms += hit.ms
@@ -279,17 +281,20 @@ async function newPipeline(
 }
 
 /** Row is blank when its luma std over the strip width is under NEW.blankStd (full-res, one pass over the decoded strip). */
-function blankRows(img: RawImage): Uint8Array {
-  const out = new Uint8Array(img.height)
-  const luma = new Float64Array(img.width)
-  for (let y = 0; y < img.height; y++) {
-    let sum = 0
-    for (let x = 0, o = y * img.width * 3; x < img.width; x++, o += 3)
-      sum += luma[x] = (img.data[o] * 299 + img.data[o + 1] * 587 + img.data[o + 2] * 114) / 1000
-    const mean = sum / img.width
-    let sq = 0
-    for (let x = 0; x < img.width; x++) sq += (luma[x] - mean) ** 2
-    out[y] = Math.sqrt(sq / img.width) < NEW.blankStd ? 1 : 0
+async function blankRows(source: ChapterImageSource): Promise<Uint8Array> {
+  const out = new Uint8Array(source.height)
+  const luma = new Float64Array(source.width)
+  for (let top = 0; top < source.height; top += 4000) {
+    const img = (await source.readRegion({ left: 0, top, width: source.width, height: Math.min(4000, source.height - top) }))!
+    for (let y = 0; y < img.height; y++) {
+      let sum = 0
+      for (let x = 0, o = y * img.width * 3; x < img.width; x++, o += 3)
+        sum += luma[x] = (img.data[o] * 299 + img.data[o + 1] * 587 + img.data[o + 2] * 114) / 1000
+      const mean = sum / img.width
+      let sq = 0
+      for (let x = 0; x < img.width; x++) sq += (luma[x] - mean) ** 2
+      out[top + y] = Math.sqrt(sq / img.width) < NEW.blankStd ? 1 : 0
+    }
   }
   return out
 }
@@ -300,7 +305,7 @@ const COLS = 4
 const MAX_TILES = 40
 
 /** One tile per miss (GT red) / extra (pred magenta) / ignored caption (grey), +-200px of context; other boxes in the crop drawn thin. */
-async function contactSheet(img: RawImage, gt: Box[], pred: Box[], m: Result, outFile: string): Promise<void> {
+async function contactSheet(img: ChapterImageSource, gt: Box[], pred: Box[], m: Result, outFile: string): Promise<void> {
   const items = [
     ...m.missedGt.map((i) => ({
       label: `MISS gt#${i + 1} y${Math.round(gt[i].y1)} h${Math.round(gt[i].y2 - gt[i].y1)}`,
@@ -333,7 +338,7 @@ async function contactSheet(img: RawImage, gt: Box[], pred: Box[], m: Result, ou
     shown.map(async (it) => {
       const top = Math.max(0, Math.floor(it.box.y1) - 200)
       const bottom = Math.min(img.height, Math.ceil(it.box.y2) + 200)
-      const region = cropRaw(img, { left: 0, top, width: img.width, height: bottom - top })!
+      const region = (await img.readRegion({ left: 0, top, width: img.width, height: bottom - top }))!
       const s = Math.min(CELL_W / region.width, (CELL_H - 18) / region.height)
       const w = Math.round(region.width * s)
       const h = Math.round(region.height * s)
@@ -413,8 +418,8 @@ function residualSaliency(crop: RawImage, det: FacebubbleDetections): number {
   return n < MIN_UNMASKED_FRAC * (cr - cl) * (cbt - ct) ? 0 : sum / n
 }
 
-async function captionOnly(strip: RawImage, key: string, box: Box): Promise<{ flag: boolean; sal: number }> {
-  const crop = cropRaw(strip, {
+async function captionOnly(strip: ChapterImageSource, key: string, box: Box): Promise<{ flag: boolean; sal: number }> {
+  const crop = await strip.readRegion({
     left: Math.max(0, box.x1),
     top: Math.max(0, box.y1),
     width: Math.min(strip.width, box.x2) - Math.max(0, box.x1),
@@ -457,22 +462,18 @@ async function main() {
   const holeCounts: number[] = []
 
   for (const [slug, ch] of CHAPTERS) {
-    const row = db
-      .prepare(
-        'SELECT c.id, a.rel_path FROM chapters c JOIN assets a ON a.id = c.raw_image_asset_id WHERE c.series_slug = ? AND c.chapter_number = ?',
-      )
-      .get(slug, ch) as { id: number; rel_path: string }
+    const row = db.prepare('SELECT id FROM chapters WHERE series_slug = ? AND chapter_number = ?').get(slug, ch) as { id: number }
     const gt = db
       .prepare(
         'SELECT bbox_x1 x1, bbox_y1 y1, bbox_x2 x2, bbox_y2 y2 FROM panels WHERE chapter_id = ? AND bbox_x1 IS NOT NULL ORDER BY panel_index',
       )
       .all(row.id) as Box[]
     console.log(`\n== ${slug} #${ch}: ${gt.length} GT panels`)
-    const img = await decodeImage(path.join(storage, row.rel_path))
+    const img = await openStoredChapter(db, row.id, storage)
     console.log(`   strip ${img.width}x${img.height}`)
-    const blank = blankRows(img)
+    const blank = await blankRows(img)
 
-    const key = `${slug}:${ch}`
+    const key = `${slug}:${ch}:${img.revision}`
     const ignoredGt = new Set<number>()
     for (const [i, g] of gt.entries()) {
       const c = await captionOnly(img, key, g)
@@ -512,6 +513,7 @@ async function main() {
       }
     }
     fs.writeFileSync(CAP_CACHE, JSON.stringify(capCache))
+    img.close()
   }
 
   const total = (r: Map<string, Metrics[]>, n: string) => r.get(n)!.reduce((s, m) => s + m.missed + m.extra + m.over40, 0)

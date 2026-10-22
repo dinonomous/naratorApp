@@ -1,5 +1,5 @@
 import { MangaSource, SourceSearchResult, SourceSeriesDetails, SourceChapter } from '../types'
-import { searchAsura, getAsuraPopular, getAsuraSeries, getAsuraChapters, AsuraSeries } from './api'
+import { searchAsura, getAsuraPopular, getAsuraSeries, getAsuraChapters, getAsuraChapterImageUrls, AsuraSeries } from './api'
 
 const toResult = (s: AsuraSeries): SourceSearchResult => ({
   externalId: s.slug,
@@ -31,4 +31,5 @@ export const asuraSource: MangaSource = {
       uploadDateMillis: c.publishedAtMillis,
     }))
   },
+  getChapterImageUrls: getAsuraChapterImageUrls,
 }

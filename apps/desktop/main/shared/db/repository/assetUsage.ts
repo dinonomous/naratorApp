@@ -64,6 +64,26 @@ export function listAssetUsage(): Map<string, AssetUse[]> {
   }
 
   for (const row of db
+    .select({
+      assetId: chapterImageStrips.assetId,
+      number: chapters.chapterNumber,
+      slug: chapters.seriesSlug,
+      chapterId: chapters.id,
+      index: chapterImageStrips.stripIndex,
+    })
+    .from(chapterImageStrips)
+    .innerJoin(chapters, eq(chapters.id, chapterImageStrips.chapterId))
+    .all()) {
+    push(uses, row.assetId, {
+      role: 'chapter-raw-image',
+      label: `Chapter ${row.number} image strip ${row.index + 1}`,
+      seriesSlug: row.slug,
+      chapterId: row.chapterId,
+      chapterNumber: row.number,
+    })
+  }
+
+  for (const row of db
     .select({ slug: series.slug, thumb: series.thumbnailAssetId, cover: series.coverAssetId, outro: series.endCreditsAssetId })
     .from(series)
     .all()) {

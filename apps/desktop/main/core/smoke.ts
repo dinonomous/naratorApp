@@ -4,6 +4,7 @@ import { app, type BrowserWindow } from 'electron'
 import { sql } from 'drizzle-orm'
 import { getDb, getMigrationsFolder } from '~/shared/db'
 import { mediaUrl } from '~/shared/storage/server'
+import { chapterImageSmoke } from './chapterImageSmoke'
 
 /**
  * `--smoke` (see smokeMode.ts): proves a PACKAGED build actually runs. A green `pnpm build` doesn't:
@@ -62,6 +63,7 @@ export async function runSmoke(win: BrowserWindow, startupError: unknown): Promi
     const children = await win.webContents.executeJavaScript('document.getElementById("__next")?.childElementCount ?? 0')
     if (!children) throw new Error('renderer root is empty')
   })
+  await check('chapterImages', () => chapterImageSmoke(win))
   await check('consoleErrors', () => {
     if (consoleErrors.length) throw new Error(consoleErrors.join(' | '))
   })

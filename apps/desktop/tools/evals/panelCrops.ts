@@ -4,14 +4,14 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import Database from 'better-sqlite3'
 import { InferenceSession, Tensor } from 'onnxruntime-node'
-import { cropRaw, decodeImage, type RawImage } from '../../main/shared/media/rawImage'
+import type { RawImage } from '../../main/shared/media/rawImage'
+import type { ChapterImageSource } from '../../main/shared/media/chapterImage'
+import { openStoredChapter } from './chapterSources'
 import { runFacebubble } from '../../main/ml/facebubble'
 import type { FacebubbleDetections } from '../../main/ml/rfdetrDecode'
 
-const userData = path.join(os.homedir(), '.config', 'my-nextron-app (development)')
 const OUT = path.join('tools', 'evals', 'out')
 
 export interface PanelRow {
@@ -20,6 +20,7 @@ export interface PanelRow {
   /** Chapter-strip window, panel-crop origin. */
   bbox: [number, number, number, number]
   trim: [number, number, number, number] | null
+  sourceRevision?: string
 }
 
 export function panelsOf(db: Database.Database, chapterId: number): PanelRow[] {
@@ -31,23 +32,25 @@ export function panelsOf(db: Database.Database, chapterId: number): PanelRow[] {
   return rows.map((r) => ({ id: r.id, panelIndex: r.panelIndex, bbox: [r.a, r.b, r.c, r.d], trim: r.trim ? JSON.parse(r.trim) : null }))
 }
 
-/** The chapter strip decoded once (a webtoon strip is one tall PNG; per-panel decodes cost seconds each). */
-export async function loadStrip(db: Database.Database, chapterId: number): Promise<RawImage> {
-  const row = db
-    .prepare('SELECT a.rel_path p FROM chapters c JOIN assets a ON a.id = c.raw_image_asset_id WHERE c.id = ?')
-    .get(chapterId) as { p: string } | undefined
-  if (!row) throw new Error(`chapter ${chapterId} has no raw image`)
-  return decodeImage(path.join(userData, 'storage', row.p))
-}
+/** Lightweight reader; decoded strips are cached within the shared byte budget. */
+export const loadStrip = openStoredChapter
 
 /**
  * Mirrors panelImage.ts cropWindow (unframed): bbox clamped to the strip. Not imported: panelImage pulls in
  * the DB/storage layer, which needs electron.
  */
-export function cropPanel(strip: RawImage, [x1, y1, x2, y2]: PanelRow['bbox']): RawImage | null {
-  const left = Math.max(0, x1)
-  const top = Math.max(0, y1)
-  return cropRaw(strip, { left, top, width: Math.min(strip.width, x2) - left, height: Math.min(strip.height, y2) - top })
+export function cropPanel(strip: ChapterImageSource, [x1, y1, x2, y2]: PanelRow['bbox']): Promise<RawImage | null> {
+  return strip.readRegion({ left: x1, top: y1, width: x2 - x1, height: y2 - y1 })
+}
+
+export async function cropPanels(source: ChapterImageSource, rows: PanelRow[], trimmedOnly = false) {
+  const crops: Array<{ row: PanelRow; image: RawImage }> = []
+  for (const row of rows) {
+    if (trimmedOnly && !row.trim) continue
+    const image = await cropPanel(source, row.bbox)
+    if (image) crops.push({ row: { ...row, sourceRevision: source.revision }, image })
+  }
+  return crops
 }
 
 export function openDb(): Database.Database {
@@ -74,7 +77,7 @@ export async function detectCached(
     const saved: Cache = JSON.parse(fs.readFileSync(CACHE, 'utf8'))
     if (JSON.stringify(saved.thresholds) === JSON.stringify(thresholds)) cache = saved
   }
-  const key = (r: PanelRow) => `${r.id}:${r.bbox.join(',')}`
+  const key = (r: PanelRow) => `${r.id}:${r.sourceRevision ?? 'legacy'}:${r.bbox.join(',')}`
   const todo = panels.filter((p) => !cache.dets[key(p.row)])
   let session: InferenceSession | undefined
   const t0 = Date.now()

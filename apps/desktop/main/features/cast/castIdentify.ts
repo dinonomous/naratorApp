@@ -83,8 +83,12 @@ export async function castIdStage(
     )
   }
 
-  const chapter = await openChapter(ctx.chapterId)
-  if (!chapter || chapter.panels.length === 0) return
+  const chapter = await openChapter(ctx.chapterId, ctx.signal)
+  if (!chapter) return
+  if (chapter.panels.length === 0) {
+    chapter.close()
+    return
+  }
 
   const { panels } = chapter
   const cached = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
@@ -151,7 +155,7 @@ export async function castIdStage(
         // faces that no longer exist. Without a gallery every face is a box
         // with no verdict — the shape nameFace returns for a face it cannot
         // encode, so `toRow` writes name = NULL and grouping picks it up.
-        found = await detectPanelFaces(getCrop())
+        found = await detectPanelFaces(await getCrop())
         const detected = found?.faces ?? []
         faceBoxes = detected.map((f) => f.box)
         const matches = detected.map((face) => (gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf }))
@@ -169,7 +173,7 @@ export async function castIdStage(
       // bubbles: existing face rows, names and groups are never touched ("new runs only").
       if (panel.bubblesModel !== bubblesTag && !ctx.signal.aborted) {
         if (!found) {
-          const image = getCrop()
+          const image = await getCrop()
           if (image) {
             const { bubble, text_free } = await detectPanel(image)
             found = { faces: [], bubbles: { bubble, text_free }, width: image.width, height: image.height }

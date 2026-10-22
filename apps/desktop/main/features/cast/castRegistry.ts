@@ -1,7 +1,10 @@
-import sharp from 'sharp'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { importFile, deleteAsset, tmpFile } from '~/shared/storage'
 import type { Box } from '~/shared/media/panelGeometry'
+import { openChapterImage } from '~/shared/media/chapterImageSource'
+import type { RawImage } from '~/shared/media/rawImage'
+import { encodeFaceReference } from './faceReference'
+import fsp from 'fs/promises'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import type { CastMember } from '~/shared/db/schema'
 
@@ -10,9 +13,6 @@ import type { CastMember } from '~/shared/db/schema'
  * and registered every face in them); the narrator flags who is worth keeping
  * and this module does the byte/db work behind that decision.
  */
-
-/** A 512x512 square reference crop. */
-const FACE_REFERENCE_SIZE = 512
 
 /** Below this the crop is mush once it's upscaled to the reference size. */
 const MIN_FACE_PX = 24
@@ -41,7 +41,7 @@ const FACE_MARGIN = 0.12
  */
 export async function upsertCharacterFace(input: {
   seriesSlug: string
-  rawImagePath: string
+  chapterId: number
   bbox: Box
   name: string
   description?: string
@@ -70,16 +70,21 @@ export async function upsertCharacterFace(input: {
 }): Promise<CastMember> {
   const { bbox } = input
   const cropPath = tmpFile('.jpg')
-  await sharp(input.rawImagePath)
-    .extract({
+  const source = await openChapterImage(input.chapterId)
+  if (!source) throw new Error(`Chapter ${input.chapterId} has no raw image`)
+  let image: RawImage | null
+  try {
+    image = await source.readRegion({
       left: Math.round(bbox.x1),
       top: Math.round(bbox.y1),
       width: Math.max(4, Math.round(bbox.x2 - bbox.x1)),
       height: Math.max(4, Math.round(bbox.y2 - bbox.y1)),
     })
-    .resize(FACE_REFERENCE_SIZE, FACE_REFERENCE_SIZE, { fit: 'cover' })
-    .jpeg()
-    .toFile(cropPath)
+  } finally {
+    source.close()
+  }
+  if (!image) throw new Error('Face reference box is outside the chapter image')
+  await fsp.writeFile(cropPath, await encodeFaceReference(image))
   const asset = await importFile(cropPath, 'generated')
 
   // Identity first, name second. An explicit id wins; otherwise the name is

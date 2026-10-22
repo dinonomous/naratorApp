@@ -16,6 +16,9 @@ from pathlib import Path
 
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from chapter_images import ChapterImage  # noqa: E402
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from src.common import KIT, load_config, log  # noqa: E402
 
@@ -43,12 +46,11 @@ def main() -> None:
         sys.exit("refusing to open a DB under ~/.config: copy app.db elsewhere first")
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     rows = db.execute(
-        """select p.id, ch.series_slug, ch.chapter_number, p.panel_index, a.rel_path,
+        """select p.id, ch.series_slug, ch.chapter_number, p.panel_index, ch.id,
                   p.bbox_x1, p.bbox_y1, p.bbox_x2, p.bbox_y2, p.trim_bbox
            from panels p join chapters ch on ch.id = p.chapter_id
-           join assets a on a.id = ch.raw_image_asset_id
            where p.bbox_x1 is not null and p.bbox_y1 is not null and p.bbox_x2 is not null and p.bbox_y2 is not null
-           order by a.rel_path, p.panel_index"""
+           order by ch.id, p.panel_index"""
     ).fetchall()
 
     chapters: dict[str, set[int]] = {}
@@ -60,23 +62,27 @@ def main() -> None:
     (out / "real").mkdir(parents=True, exist_ok=True)
     storage, q, min_side = Path(a.storage), cfg["export_local"]["jpeg_quality"], cfg["export_local"]["min_side"]
     manifest, cur, img = [], None, None
-    for pid, series, chn, pidx, rel, x1, y1, x2, y2, trim in rows:
-        if cur != rel:
+    for pid, series, chn, pidx, cid, x1, y1, x2, y2, trim in rows:
+        if cur != cid:
             if img:
                 img.close()
-            img, cur = Image.open(storage / rel).convert("RGB"), rel
+            img, cur = ChapterImage(db, storage, cid), cid
         iw, ih = img.size
         left, top = max(0, int(x1)), max(0, int(y1))
         w, h = min(iw, int(x2)) - left, min(ih, int(y2)) - top
         if w < min_side or h < min_side:
             continue
         name = f"real/{series}__ch{chn:03d}__p{pid}.jpg"
-        img.crop((left, top, left + w, top + h)).save(out / name, quality=q)
+        with img.read_region((left, top, left + w, top + h)) as crop:
+            crop.save(out / name, quality=q)
         manifest.append({
             "file": name, "panel_id": pid, "series": series, "chapter": chn, "panel_index": pidx,
             "w": w, "h": h, "split": split_of(series, chn, chapters[series], cfg),
             "trim_bbox": json.loads(trim) if trim else None,
         })
+    if img:
+        img.close()
+    db.close()
     (out / "manifest.json").write_text(json.dumps(manifest))
 
     # a test chapter must never leak into train/val

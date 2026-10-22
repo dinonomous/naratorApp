@@ -10,6 +10,7 @@ Reference = cv2.imread (BGR) -> YOLOX `preproc` (copied verbatim below) -> onnx 
 import json
 import shutil
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 
@@ -17,6 +18,9 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from chapter_images import ChapterImage  # noqa: E402
 
 DESKTOP = Path(__file__).resolve().parents[2] / "apps/desktop"
 MODEL = DESKTOP / "resources/models/panel_detector.onnx"
@@ -94,18 +98,20 @@ for old in (OUT / "panels").glob("*.png"):  # a re-run replaces the set
 
 windows = []
 for series, ch, y0 in WINDOWS:
-    (rel,) = db.execute(
-        "select a.rel_path from chapters c join assets a on a.id=c.raw_image_asset_id where c.series_slug=? and c.chapter_number=?",
+    (cid,) = db.execute(
+        "select id from chapters where series_slug=? and chapter_number=?",
         (series, ch),
     ).fetchone()
-    strip = Image.open(USER_DATA / "storage" / rel)
+    strip = ChapterImage(db, USER_DATA / "storage", cid)
     if y0 is None:
         y0 = 0  # the app's loop stops at the first window that reaches the image end
         while y0 + WIN_H < strip.height:
             y0 += STRIDE
     y1 = min(y0 + WIN_H, strip.height)
     file = f"{series}-ch{ch}-y{y0}.png"
-    strip.crop((0, y0, strip.width, y1)).convert("RGB").save(OUT / "panels" / file, compress_level=9)
+    with strip.read_region((0, y0, strip.width, y1)) as crop:
+        crop.save(OUT / "panels" / file, compress_level=9)
+    strip.close()
 
     img = cv2.imread(str(OUT / "panels" / file))  # BGR, exactly what training read
     blob, r = preproc(img, INPUT)

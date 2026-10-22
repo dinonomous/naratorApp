@@ -16,12 +16,14 @@ import { bindElectronStorageRoot } from '~/shared/storage/electronRoot'
 import { setModelSource, shutdownWorkerPools } from '~/ml/workerPool'
 import { killAllFfmpeg } from '~/shared/media/ffmpeg'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
+import { cleanedPanelCachedFile } from '~/features/cleaning/clean'
 import { requireAccountForPaidCall, restoreSession, onAccountChange } from '~/features/account/session'
 import { flush as flushTelemetry, track } from '~/features/account/telemetry'
 import { initModelStore, resolveModelSource } from '~/features/models/store'
 import { initUpdater } from '~/features/updates/updater'
-import { listActiveRuns } from '~/pipeline/jobRunner'
+import { findActiveRunForChapter, listActiveRuns } from '~/pipeline/jobRunner'
 import { setAccountGate } from '~/shared/settings'
+import { setChapterImageImportGate } from '~/shared/media/chapterImageImport'
 import { appRouter } from '~/trpc/router'
 
 const isProd = process.env.NODE_ENV === 'production'
@@ -74,7 +76,16 @@ let startupError: unknown = null
     const reclaimed = reclaimOrphanedRunningJobs()
     if (reclaimed > 0) log.info(`[startup] reclaimed ${reclaimed} interrupted job(s)`)
     await initStorage()
-    await startMediaServer({ panelAudio: (panelId) => ensurePanelAudio(panelId) })
+    await startMediaServer({
+      panelAudio: (panelId) => ensurePanelAudio(panelId),
+      panelClean: (panel, opts) => cleanedPanelCachedFile(panel, opts),
+    })
+    // A re-import discards geometry-dependent work, so it must not race a
+    // pipeline run that is reading or writing those same pixels.
+    setChapterImageImportGate(({ seriesSlug, chapterNumber }) => {
+      const active = findActiveRunForChapter(seriesSlug, chapterNumber)
+      if (active) throw new Error(`Cancel the active ${active.lastStage ?? 'pipeline'} run before replacing this chapter image`)
+    })
     setAccountGate(requireAccountForPaidCall)
     setModelSource(resolveModelSource)
     initModelStore()

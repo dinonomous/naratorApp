@@ -11,9 +11,11 @@ import * as jobsRepo from '~/shared/db/repository/jobs'
 import { clearPanelResults, deleteChapterCascade } from '../chapterMaintenance'
 import { rebuildFullRecap } from '~/features/video/video'
 import { scrapeChapter } from '~/features/sources'
-import { deleteAsset, importFile } from '~/shared/storage'
-import { chapterPreviewUrl, mediaUrlOrNull } from '~/shared/storage/server'
-import { chapterRawSize } from '~/shared/media/panelImage'
+import { deleteAsset } from '~/shared/storage'
+import { importChapterImages } from '~/shared/media/chapterImageImport'
+import { chapterPreviewUrl, chapterRegionUrl, mediaUrlOrNull } from '~/shared/storage/server'
+import { chapterPreviewBands } from '~/shared/media/panelImage'
+import { openChapterImage, hasChapterImage, chapterImageCacheIdentity } from '~/shared/media/chapterImageSource'
 import type { Chapter } from '~/shared/db/schema'
 
 /** Attaches resolved media URLs + the latest generated chapter summary — same pattern as files.ts's `withUrl`. */
@@ -21,6 +23,8 @@ const withUrl = (c: Chapter) => ({
   ...c,
   videoUrl: mediaUrlOrNull(c.videoAssetId),
   rawImageUrl: mediaUrlOrNull(c.rawImageAssetId),
+  hasRawImage: hasChapterImage(c),
+  imageRevision: chapterImageCacheIdentity(c),
   summary: chapterSummariesRepo.getLatestChapterSummary(c.id, 'story')?.text ?? null,
 })
 
@@ -39,8 +43,7 @@ function requireChapterByNumber(seriesSlug: string, chapterNumber: number) {
 }
 
 export const chaptersRouter = router({
-  // Registers a chapter from an already-stitched raw image on disk.
-  // Scraping/stitching itself is main/features/sources.
+  // A selected image uses the same bounded normalization and publication as scraping.
   register: publicProcedure
     .input(
       z.object({
@@ -51,11 +54,10 @@ export const chaptersRouter = router({
       }),
     )
     .mutation(async ({ input: { rawImagePath, ...values } }) => {
-      const rawImageAssetId = rawImagePath ? (await importFile(rawImagePath)).id : undefined
-      return withUrl(chaptersRepo.insertChapter({ ...values, rawImageAssetId }))
+      return withUrl(rawImagePath ? await importChapterImages(values, [rawImagePath]) : chaptersRepo.insertChapter(values))
     }),
 
-  // Scrapes a webtoon URL, stitches it, and registers/updates the chapter's
+  // Scrapes a webtoon URL and registers/updates the chapter's segmented
   // raw image in one call — the renderer's "add chapter from URL" flow.
   // Plain awaited mutation (no background job/event stream): real wall time
   // is page-load + scroll + image-wait (Puppeteer), typically tens of
@@ -69,23 +71,41 @@ export const chaptersRouter = router({
       return { ...result, chapter: withUrl(requireChapter(result.chapterId)) }
     }),
 
-  /**
-   * What the bbox canvas loads instead of the raw strip: a downscaled JPEG plus
-   * the raw image's TRUE size. Panel bboxes stay in raw coordinates — the
-   * canvas maps them against `width`/`height`, not against the preview's own
-   * pixels — so a box dragged over the preview is still written back in the
-   * space every other consumer reads.
-   *
-   * Its own query rather than a field on `chapters.get`: the size comes from
-   * reading the image header, and the chapter list has no use for it.
-   */
+  /** Preview bands use logical chapter coordinates, independent of their encoded dimensions. */
   preview: publicProcedure.input(z.number()).query(async ({ input: chapterId }) => {
-    const chapter = requireChapter(chapterId)
-    if (!chapter.rawImageAssetId) return null
-    const size = await chapterRawSize(chapterId)
-    if (!size) return null
-    return { url: chapterPreviewUrl(chapterId, chapter.rawImageAssetId), ...size }
+    requireChapter(chapterId)
+    const source = await openChapterImage(chapterId)
+    if (!source) return null
+    try {
+      const revision = chapterImageCacheIdentity(source)!
+      return {
+        width: source.width,
+        height: source.height,
+        revision,
+        bands: chapterPreviewBands(source).map((band) => ({ ...band, url: chapterPreviewUrl(chapterId, revision, band.top) })),
+      }
+    } finally {
+      source.close()
+    }
   }),
+
+  region: publicProcedure
+    .input(
+      z.object({
+        chapterId: z.number(),
+        rect: z.object({
+          left: z.number().finite(),
+          top: z.number().finite(),
+          width: z.number().finite().positive(),
+          height: z.number().finite().positive(),
+        }),
+      }),
+    )
+    .query(({ input }) => {
+      const chapter = requireChapter(input.chapterId)
+      const revision = chapterImageCacheIdentity(chapter)
+      return revision ? chapterRegionUrl(chapter.id, revision, input.rect) : null
+    }),
 
   list: publicProcedure.input(z.string()).query(({ input }) => chaptersRepo.listChaptersBySeries(input).map(withUrl)),
 

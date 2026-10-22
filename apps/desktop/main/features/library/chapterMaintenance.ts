@@ -113,7 +113,9 @@ export async function deleteChapterCascade(chapterId: number): Promise<void> {
   }
   artifactsRepo.deleteByEntity('chapter', String(chapterId))
   jobsRepo.deleteByEntity('chapter', String(chapterId))
+  const stripAssetIds = chapterImagesRepo.deleteChapterImageStrips(chapterId)
   chaptersRepo.deleteChapter(chapterId)
+  for (const assetId of stripAssetIds) await detachAsset(assetId)
   if (chapter.videoAssetId) await deleteAsset(chapter.videoAssetId)
   if (chapter.rawImageAssetId) await deleteAsset(chapter.rawImageAssetId)
 }

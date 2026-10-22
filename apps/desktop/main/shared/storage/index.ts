@@ -35,22 +35,28 @@ export async function importFile(sourcePath: string, origin: AssetOrigin = 'impo
   // Write to a temp sibling then rename — an atomic op, so a crash never leaves
   // a half-written file that looks complete.
   const partial = `${abs}.part`
-  await fsp.copyFile(sourcePath, partial)
-  await fsp.rename(partial, abs)
+  try {
+    await fsp.copyFile(sourcePath, partial)
+    await fsp.rename(partial, abs)
 
-  return getDb()
-    .insert(assets)
-    .values({
-      id,
-      kind,
-      mime,
-      size: stat.size,
-      relPath,
-      origin,
-      originalName: path.basename(sourcePath),
-    })
-    .returning()
-    .get()
+    return getDb()
+      .insert(assets)
+      .values({
+        id,
+        kind,
+        mime,
+        size: stat.size,
+        relPath,
+        origin,
+        originalName: path.basename(sourcePath),
+      })
+      .returning()
+      .get()
+  } catch (error) {
+    await fsp.rm(partial, { force: true }).catch(() => {})
+    await fsp.rm(abs, { force: true }).catch(() => {})
+    throw error
+  }
 }
 
 export function getAsset(id: string): Asset | undefined {

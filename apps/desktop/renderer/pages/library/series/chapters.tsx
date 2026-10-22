@@ -24,7 +24,7 @@ function Chapters({ slug, series }: SeriesContext) {
   useRunRefresh(slug, refetch)
 
   const canSync = Boolean(series.sourceId && series.sourceExternalId)
-  const pulled = chapters.filter((c) => c.rawImageUrl).length
+  const pulled = chapters.filter((c) => c.hasRawImage).length
 
   const refreshAll = async () => {
     await Promise.all([refetch(), refetchStages()])

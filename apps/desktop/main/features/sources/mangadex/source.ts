@@ -1,5 +1,5 @@
 import { MangaSource, SourceSearchResult, SourceSeriesDetails, SourceChapter } from '../types'
-import { searchMangaDex, getMangaDexRanking, getMangaDexSeries, getMangaDexChapters } from './api'
+import { searchMangaDex, getMangaDexRanking, getMangaDexSeries, getMangaDexChapters, getMangaDexChapterImageUrls } from './api'
 
 export const mangadexSource: MangaSource = {
   id: 'mangadex',
@@ -45,4 +45,5 @@ export const mangadexSource: MangaSource = {
       uploadDateMillis: c.publishAtMillis,
     }))
   },
+  getChapterImageUrls: getMangaDexChapterImageUrls,
 }
