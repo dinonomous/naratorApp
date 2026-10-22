@@ -15,9 +15,23 @@
 // castResolve is not a stage of its own: it runs as a side step at the end of
 // narration (pipeline/run.ts), because all it needs is the narration and all it
 // feeds is the NEXT chapter's castId — tts and video have nothing to do with it.
-export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video'] as const
+// `clean` (text removal, features/cleaning) sits right before video: it only cleans panels that became
+// clips, which is known once narration ran, and video is its one reader. It is an OPTIONAL stage.
+export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'clean', 'video'] as const
 
 export type Stage = (typeof STAGE_ORDER)[number]
+
+/**
+ * Stages a series can switch off. An off stage is not run, gets no `jobs` row, is skipped when
+ * working out where a run resumes, and is absent from every status the renderer is sent, which
+ * is the renderer's whole rule for showing it: an optional stage is in play iff it has a status.
+ */
+export const OPTIONAL_STAGES: ReadonlySet<string> = new Set<Stage>(['clean'])
+
+/** `clean` runs only while the series removes text (series.remove_text, the Settings toggle). */
+export function stageEnabled(stage: string, series: { removeText?: string | null } | undefined): boolean {
+  return stage !== 'clean' || (series?.removeText ?? 'off') !== 'off'
+}
 
 /**
  * Stages a run stops after, so a person checks the work before anything paid

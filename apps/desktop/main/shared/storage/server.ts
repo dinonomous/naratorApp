@@ -37,9 +37,14 @@ const token = randomBytes(24).toString('hex')
 export type PanelAudioResolver = (panelId: number) => Promise<string | null>
 let resolvePanelAudio: PanelAudioResolver = async () => null
 
-export function startMediaServer(opts: { panelAudio: PanelAudioResolver }): Promise<void> {
+/** The text-removed panel JPEG (features/cleaning), or null to serve the plain crop. Injected, same reason as audio. */
+export type PanelCleanResolver = (panel: Panel, opts: { framed: boolean }) => Promise<string | null>
+let resolvePanelClean: PanelCleanResolver = async () => null
+
+export function startMediaServer(opts: { panelAudio: PanelAudioResolver; panelClean: PanelCleanResolver }): Promise<void> {
   if (base) return Promise.resolve()
   resolvePanelAudio = opts.panelAudio
+  resolvePanelClean = opts.panelClean
   const server = http.createServer((req, res) => {
     // One net for every route: an async throw here would otherwise surface as
     // an unhandled rejection (the crash dialog in a packaged build) and leave

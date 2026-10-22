@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { getTrpc } from '@/lib/trpc'
 import { errorCode, reportError } from '@/lib/report'
-import { CHAPTER_STAGES, STAGE_INFO, type ChapterStage, type Stage } from '@/lib/stages'
+import { CHAPTER_STAGES, OPTIONAL_STAGES, STAGE_INFO, type ChapterStage, type Stage } from '@/lib/stages'
 
 export type { ChapterStage, Stage }
 export type StageStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -30,7 +30,10 @@ export interface UsePipelineRunOptions {
  * progress bar survive navigating away mid-run and back.
  */
 export function usePipelineRun(seriesSlug: string, chapterNumber: number, options?: UsePipelineRunOptions) {
-  const [stages, setStages] = useState<StageState[]>(CHAPTER_STAGES.map((stage) => ({ stage, status: 'pending' })))
+  const [stages, setStages] = useState<StageState[]>(
+    // Optional stages appear only once main says the series has them on (refreshStatus).
+    CHAPTER_STAGES.filter((stage) => !OPTIONAL_STAGES.has(stage)).map((stage) => ({ stage, status: 'pending' })),
+  )
   const [running, setRunning] = useState(false)
   const [runId, setRunId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -202,7 +205,8 @@ export function usePipelineRun(seriesSlug: string, chapterNumber: number, option
         // timeline of a run main refused because another is already going.
         setStages((prev) => {
           const targetStage = fromStage || prev.find((s) => s.status !== 'done' && s.stage !== 'chunk')?.stage || 'vision'
-          const targetIdx = CHAPTER_STAGES.indexOf(targetStage)
+          // Looked up in the list itself: it is shorter than CHAPTER_STAGES when an optional stage is off.
+          const targetIdx = prev.findIndex((s) => s.stage === targetStage)
           return prev.map((s, i) => {
             if (i === targetIdx) return { ...s, status: 'running', current: 0 }
             if (i > targetIdx) return { ...s, status: 'pending', current: undefined }

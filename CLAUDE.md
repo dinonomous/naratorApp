@@ -249,6 +249,23 @@ main/
                       # `thumbnail_prompt` on chapter_ranges/series: the creator's saved direction,
                       #   read by shortlist, hook pick and prompt writer; safety limits still win.
                       # openrouterImage.ts, router.ts
+    cleaning/         # text removal for the VIDEO only (vision/castId/thumbnail keep the original crop).
+                      #   ONE path, LaMa, and only the video FRAME (effectiveTrim) is cleaned; text-only panels
+                      #   are skipped. The cleaning worker (ml/workers/cleaning.worker.ts) finds text with the
+                      #   multilingual PP-OCRv5 detector; textMask.ts (pure, tools/checks/textMask.check.ts) keeps
+                      #   what a facebubble bubble/text_free box covers PLUS any region the detector is sure of
+                      #   (unboxed sound effects, any script), never a face; ml/lamaInpaint.ts
+                      #   (tools/checks/lamaInpaint.check.ts) paints it out in square 512 windows at native
+                      #   resolution. No recognizer is involved in removal. cleaning.config.ts holds every number.
+                      #   clean.ts: cleanedPanelRaw (video.ts) + cleanedPanelCachedFile
+                      #   (INJECTED into the media server like panelAudio); full-crop PNG cached under
+                      #   cache/clean/ keyed by bbox + frame + bubblesModel + CLEANING.version.
+                      #   series.remove_text 'off'|'empty', panels.keep_text = the editor inspector's opt-out.
+                      #   cleanStage.ts — the `clean` pipeline STAGE (after tts, before video): cleans every panel
+                      #   that became a clip, filling the cache video reads. OPTIONAL (pipeline/types.ts
+                      #   OPTIONAL_STAGES + stageEnabled): while series.remove_text is 'off' it is not run, gets no
+                      #   jobs row, is skipped by resume, and is left out of every status sent to the renderer,
+                      #   whose rule is "an optional stage is in play iff it has a status" (lib/stages.ts stagesInPlay).
     usage/            # router.ts — usage.* read side of the llm_calls ledger (Usage page)
     updates/          # app self-update (electron-updater) from the R2 feed baked in by electron-builder.yml.
                       #   status.ts is import-free (tools/checks/updates.check.ts). Windows downloads and

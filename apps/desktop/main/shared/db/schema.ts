@@ -87,6 +87,9 @@ export const series = sqliteTable('series', {
   narratorMode: text('narrator_mode').notNull().default(''),
   narrationPerson: text('narration_person').notNull().default(''),
   narratorVoicePath: text('narrator_voice_path').notNull().default(''),
+  // Video-only text removal (features/cleaning): 'off' | 'empty' (erase the text, keep the bubble).
+  // Vision always reads the original crop.
+  removeText: text('remove_text').notNull().default('off'),
   // The creator's own direction for the series cover thumbnail — the same
   // field chapterRanges.thumbnailPrompt is for a range. See thumbnail/graph.ts.
   thumbnailPrompt: text('thumbnail_prompt').notNull().default(''),
@@ -191,6 +194,8 @@ export const panels = sqliteTable(
     // Ken Burns zoom). Set in bulk by video.effects.apply, one row at a time by nothing
     // else today.
     videoEffect: text('video_effect').notNull().default(''),
+    // The editor's per-panel opt-out from the series' removeText (features/cleaning).
+    keepText: integer('keep_text', { mode: 'boolean' }).notNull().default(false),
     ...timestamps,
   },
   (t) => [
@@ -729,6 +734,7 @@ export const jobs = sqliteTable(
         'castResolve',
         'tts',
         'music',
+        'clean',
         'video',
         'thumbnail',
         'panel_narration_refresh',

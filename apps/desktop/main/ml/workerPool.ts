@@ -35,6 +35,10 @@ export const MODEL_FILES = {
   'face-embed': 'vision_model.onnx',
   kokoro: 'kokoro-v1.0.onnx',
   'kokoro-voices': 'voices-v1.0.bin',
+  'text-detector': 'ppocrv5_det.onnx',
+  'text-recognizer': 'ppocrv5_en_rec.onnx',
+  'text-recognizer-ko': 'ppocrv5_ko_rec.onnx',
+  lama: 'anime_lama_fp32.onnx',
 } as const
 export type ModelName = keyof typeof MODEL_FILES
 
@@ -136,8 +140,40 @@ export function getKokoroPool(): Piscina {
   return kokoroPool
 }
 
-/** Cast inference is serialized process-wide — see main/ml/inferenceQueue.ts for why. */
-export function runCastInference<T>(pool: Piscina, task: unknown): Promise<T> {
+/** One serialized OCR + inpainting session. Its result is cached per panel, so each crop is scanned once. */
+export function getCleaningPool(): Piscina {
+  if (!cleaningPool) {
+    cleaningPool = new Piscina({
+      filename: workerFile('cleaning.worker.js'),
+      workerData: {
+        detector: resolveModel('text-detector'),
+        recognizer: resolveModel('text-recognizer'),
+        recognizerKo: optionalModel('text-recognizer-ko'),
+        lama: resolveModel('lama'),
+        tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
+      },
+      maxThreads: 1,
+      ...IDLE_RELEASE,
+    })
+  }
+  return cleaningPool
+}
+
+/** A model the pool can do without: undefined (logged) when this build's model store has no entry for it yet. */
+function optionalModel(name: ModelName): ModelSource | undefined {
+  try {
+    return resolveModel(name)
+  } catch (err) {
+    console.warn(`[models] ${name} unavailable, continuing without it: ${(err as Error).message}`)
+    return undefined
+  }
+}
+
+/**
+ * EVERY pool that may run on the GPU goes through this: inference is serialized process-wide (see
+ * main/ml/inferenceQueue.ts). A pool that bypasses it crashes the app when its pass overlaps another's.
+ */
+export function runGpuInference<T>(pool: Piscina, task: unknown): Promise<T> {
   return runSerialized<T>(pool, task, castConfig.gpuBreathMs)
 }
 
@@ -148,4 +184,5 @@ export async function shutdownWorkerPools(): Promise<void> {
   facebubblePool = undefined
   faceEmbedPool = undefined
   kokoroPool = undefined
+  cleaningPool = undefined
 }

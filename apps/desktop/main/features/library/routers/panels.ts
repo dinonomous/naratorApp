@@ -63,7 +63,12 @@ export const panelsRouter = router({
         // option) — the hand trim, else the auto frame, else the full panel,
         // same as the render does. The editor's program monitor uses this pair so
         // it never disagrees with the export.
-        framedImageUrl: panelUrl(panel, { framed: true }),
+        // Text removal (features/cleaning) is video-only, so only the monitor's URL is the cleaned picture.
+        framedImageUrl: panelUrl(panel, { framed: true, clean: cleanKey(panel, series) }),
+        keepText: panel.keepText,
+        // Whether the series removes text at all (the editor shows the toggle only then), and whether THIS panel is cleaned.
+        removeText: series?.removeText ?? 'off',
+        textRemoved: cleanMode(panel, series) !== null,
         framedWidth: framed ? framed.x2 - framed.x1 : (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0),
         framedHeight: framed ? framed.y2 - framed.y1 : (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0),
         bboxX1: panel.bboxX1,
@@ -234,5 +239,12 @@ export const panelsRouter = router({
 
     panelsRepo.updatePanelTrimBbox(input.panelId, JSON.stringify([x1, y1, x2, y2]))
     return { trimBbox: { x1, y1, x2, y2 } }
+  }),
+
+  // Opts one panel out of the series' text removal (or back in). Video-only; vision never sees the cleaned crop.
+  setKeepText: publicProcedure.input(z.object({ panelId: z.number(), keepText: z.boolean() })).mutation(({ input }) => {
+    if (!panelsRepo.updatePanelKeepText(input.panelId, input.keepText))
+      throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${input.panelId}` })
+    return { keepText: input.keepText }
   }),
 })

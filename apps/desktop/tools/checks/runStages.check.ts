@@ -17,7 +17,8 @@ sqlite.exec(`
   INSERT INTO chapters (id,series_slug,chapter_number) VALUES (1,'s',1),(2,'s',2),(3,'s',3),(4,'s',4);
 `)
 
-function harness(overrides: Partial<Record<Stage, StageHandler>> = {}) {
+/** `cleanOn` is the series' text-removal toggle: off (the default here) makes the optional `clean` stage not exist. */
+function harness(overrides: Partial<Record<Stage, StageHandler>> = {}, cleanOn = false) {
   const calls: Stage[] = []
   const tracked: string[] = []
   const scopes: string[] = []
@@ -40,6 +41,7 @@ function harness(overrides: Partial<Record<Stage, StageHandler>> = {}) {
   }
   const deps: StageDeps = {
     handlers,
+    enabled: (stage) => stage !== 'clean' || cleanOn,
     track: (name) => tracked.push(name),
     withScope: (scope, fn) => {
       scopes.push(`${scope.seriesSlug}#${scope.chapterNumber}:${scope.stage}`)

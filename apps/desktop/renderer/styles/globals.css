@@ -80,6 +80,8 @@
   --st-narration-bg: #f8e0ea;
   --st-tts: #7449b8;
   --st-tts-bg: #ece3f9;
+  --st-clean: #8a5a16;
+  --st-clean-bg: #f6ead2;
   --st-video: #1d746a;
   --st-video-bg: #dcefec;
 
@@ -136,12 +138,14 @@
   --st-vision: #9aa9f0;
   --st-narration: #eb8fb9;
   --st-tts: #b99af0;
+  --st-clean: #e0b46a;
   --st-video: #6fc7bb;
   --st-chunk-bg: color-mix(in oklch, var(--st-chunk) 18%, transparent);
   --st-castId-bg: color-mix(in oklch, var(--st-castId) 18%, transparent);
   --st-vision-bg: color-mix(in oklch, var(--st-vision) 18%, transparent);
   --st-narration-bg: color-mix(in oklch, var(--st-narration) 18%, transparent);
   --st-tts-bg: color-mix(in oklch, var(--st-tts) 18%, transparent);
+  --st-clean-bg: color-mix(in oklch, var(--st-clean) 18%, transparent);
   --st-video-bg: color-mix(in oklch, var(--st-video) 18%, transparent);
 
   --card-foreground: var(--foreground);
@@ -292,6 +296,10 @@
   .tile-tts {
     background: var(--st-tts-bg);
     color: var(--st-tts);
+  }
+  .tile-clean {
+    background: var(--st-clean-bg);
+    color: var(--st-clean);
   }
   .tile-video {
     background: var(--st-video-bg);

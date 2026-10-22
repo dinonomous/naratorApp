@@ -133,8 +133,13 @@ packages/model-format/         new: .enc encrypt/decrypt, shared by BOTH apps
 | `preprocessor_config.json` (CLIP) | 520 B | Tied to the CLIP version | Plain, same list entry as CLIP | `clip.worker.ts` |
 | `kokoro-v1.0.onnx` | 326 MB | Public | Plain (D3) | `getKokoroPool`, N threads |
 | `voices-v1.0.bin` | 28 MB | Public | Plain | `getKokoroPool` |
+| `ppocrv5_det.onnx`, `ppocrv5_en_rec.onnx` (PP-OCRv5 mobile detector, PP-OCRv5 English mobile recognizer) | generated | Public, Apache-2.0 upstream | **Encrypted** | `getCleaningPool`, 1 thread |
+| `ppocrv5_ko_rec.onnx` (PP-OCRv5 Korean mobile recognizer, ONNX conversion from monkt/paddleocr-onnx) | generated | Public, Apache-2.0 upstream | **Encrypted** | `getCleaningPool` (optional) |
+| `anime_lama_fp32.onnx` (big-lama fine-tuned on manga/anime by dreMaz, MIT; built into Carve's Apache-2.0 fp32 LaMa ONNX graph) | generated | Public, MIT + Apache-2.0 | **Encrypted** | `getCleaningPool`, 1 thread |
 
 The face detector and CLIP get encrypted from day one, even while still public. That way fine-tuned versions ship through the same path with no client change. Every encrypted model runs in a single-thread pool, so decrypting in memory costs one copy per model, not one per thread.
+
+The cleaning model sources and deterministic conversion commands live in `apps/desktop/tools/models/build-cleaning-models.sh`. Record the three printed SHA-256 values in the release notes before invoking `publish:model`; the temporary Manga Cleaner export is never a release input.
 
 ### 5.2 Encrypted file format (`.enc`)
 

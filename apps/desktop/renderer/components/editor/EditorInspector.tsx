@@ -3,8 +3,10 @@ import { Disc3, Loader2, Music, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import { getTrpc } from '@/lib/trpc'
+import { reportError } from '@/lib/report'
 import { MAX_GAIN } from '~/features/video/audioMix'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 import { formatTime } from './EditorTimeline'
@@ -226,6 +228,22 @@ export function EditorInspector({
             Save &amp; regenerate audio
           </Button>
         </Field>
+
+        {panel.removeText !== 'off' && (
+          <Field label="Text removal">
+            <label className="flex items-center gap-2 text-xs">
+              <Checkbox
+                checked={panel.keepText}
+                onCheckedChange={(checked) =>
+                  getTrpc()
+                    .panels.setKeepText.mutate({ panelId: panel.id, keepText: checked === true })
+                    .then(onNarrationSaved, (err) => reportError('Keep original text', err))
+                }
+              />
+              Keep original text in this panel
+            </label>
+          </Field>
+        )}
 
         <Field label="Scene">
           <p data-selectable className="text-xs leading-relaxed text-muted-foreground">

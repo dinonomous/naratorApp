@@ -6,10 +6,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBody, Section } from '@/components/layout/Page'
 import { SeriesLayout, type SeriesContext } from '@/components/series/SeriesLayout'
 import { EndCreditsCard, ThumbnailCard } from '@/components/series/SeriesMedia'
 import { getTrpc } from '@/lib/trpc'
+import { reportError } from '@/lib/report'
 
 /**
  * The series' own media, with the destructive action fenced off at the bottom:
@@ -45,6 +47,10 @@ function Settings({ slug, series, refetchSeries }: SeriesContext) {
             <ThumbnailCard slug={slug} series={series} onChanged={refetchSeries} />
             <EndCreditsCard slug={slug} series={series} onChanged={refetchSeries} />
           </div>
+        </Section>
+
+        <Section title="Video">
+          <TextRemovalCard slug={slug} removeText={series.removeText} onChanged={refetchSeries} />
         </Section>
 
         <Section title="Danger zone">
@@ -85,5 +91,39 @@ function Settings({ slug, series, refetchSeries }: SeriesContext) {
         </Section>
       </div>
     </PageBody>
+  )
+}
+
+/** Video-only: the narrator still reads the original panels. Saves on change, like a toggle. */
+function TextRemovalCard({ slug, removeText, onChanged }: { slug: string; removeText: string; onChanged: () => void | Promise<void> }) {
+  const change = async (value: string) => {
+    try {
+      await getTrpc().series.update.mutate({ slug, removeText: value as 'off' | 'empty' })
+      await onChanged()
+    } catch (err) {
+      reportError('Text removal setting', err)
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Detected text in panels</CardTitle>
+        <CardDescription>
+          Erases detected dialogue and sound-effect text in the video, while the narrator still reads the original panels. Unsafe or uncertain
+          regions are preserved. Turn it off for a single panel in the editor&apos;s inspector.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Select value={removeText} onValueChange={change}>
+          <SelectTrigger className="w-60" aria-label="Detected text in panels">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="off">Keep the text</SelectItem>
+            <SelectItem value="empty">Remove detected text</SelectItem>
+          </SelectContent>
+        </Select>
+      </CardContent>
+    </Card>
   )
 }

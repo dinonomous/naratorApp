@@ -58,11 +58,14 @@ export async function runStages(deps: StageDeps, seriesSlug: string, chapterNumb
   if (!chapter) throw new Error(`No such chapter: ${seriesSlug} #${chapterNumber}`)
 
   const signal = options.signal ?? new AbortController().signal
-  const startIdx = computeStartIndex(chapter.id, options.fromStage)
+  const enabled = (stage: Stage) => deps.enabled?.(stage, seriesSlug) ?? true
+  const startIdx = computeStartIndex(chapter.id, options.fromStage, enabled)
 
   const ranStages: Stage[] = []
   for (const stage of STAGE_ORDER.slice(startIdx)) {
     if (signal.aborted) return { status: 'cancelled', ranStages }
+    // Switched off for this series: not run, no job row, no event.
+    if (!enabled(stage)) continue
 
     const job = jobsRepo.createJob({ type: stage, entityType: 'chapter', entityId: String(chapter.id) })
     options.onStageEvent?.(stage, 'start')
@@ -144,6 +147,8 @@ function computeStartIndex(chapterId: number, fromStage?: Stage): number {
   const latest = jobsRepo.listLatestJobsForEntity('chapter', String(chapterId), [...STAGE_ORDER])
   const byType = new Map(latest.map((job) => [job.type, job]))
   for (let i = 0; i < STAGE_ORDER.length; i++) {
+    // A switched-off stage never ran and never will: it is not where a run resumes.
+    if (!enabled(STAGE_ORDER[i])) continue
     const job = byType.get(STAGE_ORDER[i])
     if (!job || job.status !== 'done') return i
   }

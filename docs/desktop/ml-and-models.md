@@ -7,7 +7,7 @@ Local ONNX inference (`main/ml/`: sessions, execution providers, piscina worker 
 | Path | Role |
 |---|---|
 | `apps/desktop/main/ml/session.ts` | `createSession`, `ManagedSession`: provider cascade and runtime CPU fallback |
-| `apps/desktop/main/ml/workerPool.ts` | Lazy piscina pools, `MODEL_FILES`, `setModelSource`, `runCastInference`, `shutdownWorkerPools` |
+| `apps/desktop/main/ml/workerPool.ts` | Lazy piscina pools, `MODEL_FILES`, `setModelSource`, `runGpuInference`, `shutdownWorkerPools` |
 | `apps/desktop/main/ml/inferenceQueue.ts` | `runSerialized`: one cast inference at a time, with an idle gap |
 | `apps/desktop/main/ml/modelSource.ts` | `ModelSource` type (`path`, optional `key`/`aad`/`version`); a leaf so workers can import it |
 | `apps/desktop/main/ml/onnx.ts` | `modelPath()`: the plain-file location in dev/packaged resources |
@@ -23,7 +23,7 @@ Local ONNX inference (`main/ml/`: sessions, execution providers, piscina worker 
 | `apps/desktop/renderer/components/models/ModelDownloadDialog.tsx` | The download/update dialog (mounted from `_app.tsx`) |
 | `apps/desktop/renderer/components/models/ModelDownloadIndicator.tsx` | Compact download indicator |
 | `apps/desktop/renderer/hooks/useModelStatus.ts` | Seeds from `models.status`, then follows `models.events` |
-| `apps/desktop/nextron.config.js` | Adds the four worker files (yolo, facebubble, clip, kokoro) as webpack entries |
+| `apps/desktop/nextron.config.js` | Adds the worker files (yolo, facebubble, clip, kokoro, cleaning) as webpack entries |
 
 ## Models
 
@@ -36,6 +36,10 @@ Local ONNX inference (`main/ml/`: sessions, execution providers, piscina worker 
 | `face-embed` | `vision_model.onnx` (CLIP ViT-B/32 vision tower) | cast (`features/cast/faceEmbedding.ts`) | `getFaceEmbedPool()` (1 thread, batched) |
 | `kokoro` | `kokoro-v1.0.onnx` | tts (`features/tts/ttsSynth.ts`) | `getKokoroPool()` (`TTS_PARALLEL_WORKERS` threads) |
 | `kokoro-voices` | `voices-v1.0.bin` (an `.npz`) | tts | same pool |
+| `text-detector` | `ppocrv5_det.onnx` (PP-OCRv5 mobile, multilingual, Apache-2.0) | finds text: video text removal (`features/cleaning`) and reading text-only panels (`features/vision/textOnly.ts`) | `getCleaningPool()` (shared serialized worker) |
+| `text-recognizer` | `ppocrv5_en_rec.onnx` (PP-OCRv5 English mobile, Apache-2.0; dictionary in `main/ml/ppocrv5EnDict.json`) | reads text-only panels (not used by text removal) | same pool |
+| `text-recognizer-ko` | `ppocrv5_ko_rec.onnx` (PP-OCRv5 Korean mobile, Apache-2.0, ONNX from monkt/paddleocr-onnx; OPTIONAL, cleaning works without it) | text removal's verifier: an unboxed detector hit is kept only if this reads ANY character in it (art reads as nothing), or by the big-and-certain rescue rule; no dictionary used (`ml/ppocr.ts` readsAsText) | cleaning pool |
+| `lama` | `anime_lama_fp32.onnx` (AnimeMangaInpainting weights, MIT, in Carve's fp32 LaMa graph, Apache-2.0; GPU when available) | paints out all removed text (`ml/lamaInpaint.ts`) | same pool |
 
 In a dev checkout these are `apps/desktop/resources/models/*` (LFS objects, except the two large CV models, which are gitignored). The delivered app does not ship them; see below.
 
@@ -60,7 +64,7 @@ In a dev checkout these are `apps/desktop/resources/models/*` (LFS objects, exce
 
 ## Cast inference queue (`inferenceQueue.ts`)
 
-`runCastInference(pool, task)` chains every cast inference on one promise: never two ONNX devices encoding at once (that is where Dawn failed), plus an idle gap of `CAST_GPU_BREATH_MS` (default 150 ms) after each run so a laptop GPU that also draws the desktop is not starved. The chain survives a failed run and does not hold results. The module is import-free (the gap is passed in) so `apps/desktop/tools/checks/inferenceQueue.check.ts` can run it. The gap is a fixed pause, not a scheduler; onnxruntime-node exposes no GPU priority knob.
+`runGpuInference(pool, task)` chains every cast inference on one promise: never two ONNX devices encoding at once (that is where Dawn failed), plus an idle gap of `CAST_GPU_BREATH_MS` (default 150 ms) after each run so a laptop GPU that also draws the desktop is not starved. The chain survives a failed run and does not hold results. The module is import-free (the gap is passed in) so `apps/desktop/tools/checks/inferenceQueue.check.ts` can run it. The gap is a fixed pause, not a scheduler; onnxruntime-node exposes no GPU priority knob.
 
 ## Model delivery
 

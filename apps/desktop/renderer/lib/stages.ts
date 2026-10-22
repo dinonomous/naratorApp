@@ -1,9 +1,9 @@
 // pipeline/types.ts is import-free, so the renderer reads the real stage order
 // instead of keeping a copy that drifts.
-import { AudioLines, Clapperboard, Eye, Feather, LayoutGrid, ScanFace, type LucideIcon } from 'lucide-react'
-import { CHAPTER_STAGES, REVIEW_AFTER, STAGE_ORDER, type ChapterStage, type Stage } from '~/pipeline/types'
+import { AudioLines, Clapperboard, Eraser, Eye, Feather, LayoutGrid, ScanFace, type LucideIcon } from 'lucide-react'
+import { CHAPTER_STAGES, OPTIONAL_STAGES, REVIEW_AFTER, STAGE_ORDER, type ChapterStage, type Stage } from '~/pipeline/types'
 
-export { CHAPTER_STAGES, STAGE_ORDER, type ChapterStage, type Stage }
+export { CHAPTER_STAGES, OPTIONAL_STAGES, STAGE_ORDER, type ChapterStage, type Stage }
 
 /**
  * What each stage is called, what it does in words a reader of the timeline
@@ -15,6 +15,7 @@ export const STAGE_INFO: Record<ChapterStage, { label: string; does: string; ico
   vision: { label: 'Vision', does: 'Read what happens in each panel', icon: Eye },
   narration: { label: 'Narration', does: 'Write the narration, then name new faces for later chapters', icon: Feather },
   tts: { label: 'TTS', does: 'Voice each line', icon: AudioLines },
+  clean: { label: 'Clean', does: 'Remove the lettering from each panel', icon: Eraser },
   video: { label: 'Video', does: 'Render the chapter video', icon: Clapperboard },
 }
 
@@ -47,6 +48,14 @@ export function reviewAfter(stage: ChapterStage): string | null {
 
 export type StageStatuses = Partial<Record<ChapterStage, string>>
 
+/**
+ * The stages that count for one chapter. An optional stage (Clean) is in play only when main sent
+ * a status for it, which it does exactly while the series has it switched on (pipeline/types.ts).
+ */
+export function stagesInPlay(stages: StageStatuses): ChapterStage[] {
+  return CHAPTER_STAGES.filter((s) => !OPTIONAL_STAGES.has(s) || stages[s] !== undefined)
+}
+
 export interface ChapterState {
   label: string
   tone: 'brand' | 'success' | 'destructive' | 'warning' | 'secondary'
@@ -68,19 +77,20 @@ export interface ChapterState {
  */
 export function chapterState(stages: StageStatuses, chapter: { hasImage: boolean; complete: boolean }): ChapterState {
   if (!chapter.hasImage) return { label: 'Not pulled', tone: 'secondary' }
-  const running = CHAPTER_STAGES.find((s) => stages[s] === 'running')
+  const order = stagesInPlay(stages)
+  const running = order.find((s) => stages[s] === 'running')
   if (running) return { label: `${STAGE_INFO[running].label} running`, tone: 'brand', running: true }
   if (chapter.complete) return { label: 'Done', tone: 'success' }
-  const failed = CHAPTER_STAGES.find((s) => stages[s] === 'failed')
+  const failed = order.find((s) => stages[s] === 'failed')
   if (failed) return { label: `Failed at ${STAGE_INFO[failed].label}`, tone: 'destructive', needsYou: true }
   let lastDone = -1
-  CHAPTER_STAGES.forEach((s, i) => {
+  order.forEach((s, i) => {
     if (stages[s] === 'done') lastDone = i
   })
   if (lastDone === -1) return { label: 'Ready to chunk', tone: 'secondary' }
-  const next = CHAPTER_STAGES.slice(lastDone + 1).find((s) => stages[s] !== 'done')
+  const next = order.slice(lastDone + 1).find((s) => stages[s] !== 'done')
   if (!next) return { label: 'Done', tone: 'success' }
-  const review = reviewAfter(CHAPTER_STAGES[lastDone])
+  const review = reviewAfter(order[lastDone])
   if (review) return { label: review, tone: 'warning', needsYou: true }
   return { label: `Stopped before ${STAGE_INFO[next].label}`, tone: 'secondary' }
 }

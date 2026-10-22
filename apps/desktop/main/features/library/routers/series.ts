@@ -24,6 +24,7 @@ const seriesFields = {
   userHints: z.string().optional(),
   narratorMode: z.string().optional(),
   narrationPerson: z.string().optional(),
+  removeText: z.enum(['off', 'empty']).optional(),
   narratorVoicePath: z.string().optional(),
   sourceId: z.string().optional(),
   sourceExternalId: z.string().optional(),

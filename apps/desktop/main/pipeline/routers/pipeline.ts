@@ -6,6 +6,7 @@ import { requireSignedIn } from '~/features/account/session'
 import { requireModelsReady } from '~/features/models/store'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
+import * as seriesRepo from '~/shared/db/repository/series'
 import { clearDownstreamOutputs } from '~/features/library/chapterMaintenance'
 import {
   cancelRun,
@@ -17,7 +18,7 @@ import {
   startChunkRun,
   type PipelineEvent,
 } from '../jobRunner'
-import { CHAPTER_STAGES, STAGE_ORDER, type ChapterStage } from '../types'
+import { CHAPTER_STAGES, OPTIONAL_STAGES, STAGE_ORDER, stageEnabled, type ChapterStage } from '../types'
 
 /** Latest job row per stage, in `CHAPTER_STAGES` (so `chunk` shows up too). */
 function getChapterStageStatus(seriesSlug: string, chapterNumber: number) {
@@ -27,7 +28,9 @@ function getChapterStageStatus(seriesSlug: string, chapterNumber: number) {
   }
   const jobs = jobsRepo.listLatestJobsForEntity('chapter', String(chapter.id), [...CHAPTER_STAGES])
   const byType = new Map(jobs.map((job) => [job.type, job]))
-  return CHAPTER_STAGES.map((stage) => {
+  // A stage this series switched off is simply not listed: that is how the renderer knows to hide it.
+  const series = seriesRepo.getSeries(seriesSlug)
+  return CHAPTER_STAGES.filter((stage) => stageEnabled(stage, series)).map((stage) => {
     const job = byType.get(stage)
     return {
       stage,
@@ -137,6 +140,16 @@ export const pipelineRouter = router({
     const out: Record<number, Partial<Record<ChapterStage, string>>> = {}
     for (const job of jobsRepo.listLatestJobsForEntities('chapter', ids, [...CHAPTER_STAGES])) {
       ;(out[Number(job.entityId)] ??= {})[job.type as ChapterStage] = job.status
+    }
+    // Optional stages are the exception to "absent = pending": present iff the series has them on
+    // (so one that never ran is spelled out as pending, and one switched off is dropped).
+    const series = seriesRepo.getSeries(seriesSlug)
+    for (const stages of Object.values(out)) {
+      for (const stage of CHAPTER_STAGES) {
+        if (!OPTIONAL_STAGES.has(stage)) continue
+        if (stageEnabled(stage, series)) stages[stage] ??= 'pending'
+        else delete stages[stage]
+      }
     }
     return out
   }),
