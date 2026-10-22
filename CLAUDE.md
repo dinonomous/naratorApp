@@ -169,6 +169,13 @@ main/
                       # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot),
                       # enrollment/ (castResolve's prompt, state and group resolution — castResolve runs as
                       # narration's side step in pipeline/run.ts, not as a stage; it toasts what it named)
+                      # tags.ts — NAME TAGS (docs/plans/desktop/18): unnamed face groups are drawn as `#N` for
+                      #   vision, the narrator writes `{#3|the scarred man}` / its own `{n1|…}`, narration_results
+                      #   keeps that as `template` and `text` is rendered (name, else description). castResolve
+                      #   decides every tag (name / ignore / ask → `chapter_tags`); an open question pauses the run
+                      #   after narration (runStages `pauseAfter`) until answered in the Narration view
+                      #   (pipeline/routers/chapterTags.ts). Story memory is written AFTER castResolve, from rendered
+                      #   text (finalizeNarrationMemory) — no tag ever leaves its chapter.
     cast/             # castIdentify.ts (castId stage), castResolve.ts, faceMatch/faceGroups/faceVector/
                       # faceEmbedding.ts (CLIP), castRegistry.ts, castMaintenance.ts, exportVectors.ts,
                       # prompts.ts. router.ts is thin (validate + shape); the logic is castFaces.ts

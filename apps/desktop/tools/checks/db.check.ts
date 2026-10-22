@@ -21,6 +21,7 @@ import * as schema from '../../main/shared/db/schema'
 import { setDb } from '../../main/shared/db/connection'
 import * as castRepo from '../../main/shared/db/repository/castMembers'
 import * as summaryRepo from '../../main/shared/db/repository/chapterSummaries'
+import * as tagsRepo from '../../main/shared/db/repository/chapterTags'
 import * as stateRepo from '../../main/shared/db/repository/storyState'
 import * as visionRepo from '../../main/shared/db/repository/visionResults'
 import * as narrationRepo from '../../main/shared/db/repository/narrationResults'
@@ -177,6 +178,7 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
       VALUES (900,900,900,1.0);
     INSERT INTO panel_faces (id,panel_id,x1,y1,x2,y2,name) VALUES (900,900,0,0,1,1,'Ghost');
     INSERT INTO chapter_summaries (id,chapter_id,type,text) VALUES (900,900,'detailed','t');
+    INSERT INTO chapter_tags (id,chapter_id,tag) VALUES (900,900,'#1');
     INSERT INTO cast_members (id,series_slug,name) VALUES (900,'${seriesSlug}','Ghost');
     INSERT INTO cast_member_refs (id,cast_member_id,asset_id,label,chapter_number)
       VALUES (900,900,'a-face','face',1);
@@ -202,6 +204,7 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
   }
   scenesRepo.deleteByChapter(900)
   summaryRepo.deleteByChapter(900)
+  tagsRepo.deleteByChapter(900)
   artifactsRepo.deleteByEntity('chapter', '900')
   jobsRepo.deleteByEntity('chapter', '900')
   chaptersRepo.deleteChapter(900)
@@ -225,6 +228,7 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
     'audio_results',
     'panel_faces',
     'chapter_summaries',
+    'chapter_tags',
     'cast_members',
     'cast_member_refs',
     'chapter_ranges',

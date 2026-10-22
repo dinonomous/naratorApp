@@ -41,21 +41,22 @@ function continuityHint(spokenSoFar: string[]): string {
   )
 }
 
-function persistBatchHooks(seriesSlug: string, chunks: NarrativeChunk[]): void {
+/**
+ * The open story threads as the tag pass sees them during THIS chapter: the stored ones plus what earlier
+ * batches opened or closed. Kept in memory, not written: story memory is written once, from the rendered text,
+ * after the chapter's name tags are decided (finalizeNarrationMemory) — so nothing leaves the chapter with a
+ * `{#3}` in it.
+ */
+function applyHooks(hooks: string[], chunks: NarrativeChunk[]): string[] {
+  let out = hooks
   for (const chunk of chunks) {
-    if (chunk.narration.trim()) {
-      storyMemory.appendRecentChunk(seriesSlug, {
-        panelId: chunk.panelId,
-        narration: chunk.narration,
-        emotion: chunk.emotion,
-        intensity: chunk.intensity,
-        openHook: chunk.openHook,
-        resolvedHook: chunk.resolvedHook,
-      })
+    if (chunk.openHook && !out.includes(chunk.openHook)) out = [...out, chunk.openHook]
+    if (chunk.resolvedHook) {
+      const needle = chunk.resolvedHook.toLowerCase()
+      out = out.filter((h) => !h.toLowerCase().includes(needle))
     }
-    if (chunk.openHook) storyMemory.addOpenHook(seriesSlug, chunk.openHook)
-    if (chunk.resolvedHook) storyMemory.resolveHook(seriesSlug, chunk.resolvedHook)
   }
+  return out
 }
 
 /**
@@ -176,6 +177,8 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   // Narrated-but-not-yet-attributed panels get half credit so the bar still
   // moves during the long narrate call instead of sitting still for minutes.
   // Both counters only ever increase, so the bar cannot run backwards.
+  let openHooks = storyMemory.getOpenHooks(ctx.seriesSlug)
+
   let narrated = 0
   let tagged = 0
   const reportProgress = (note: string) => {
@@ -196,7 +199,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     pending = null
     const { chunks } = await promise
     console.log(`[Narration Stage] Generated ${chunks.length} narration chunks for batch`)
-    persistBatchHooks(ctx.seriesSlug, chunks)
+    openHooks = applyHooks(openHooks, chunks)
     masterChunks.push(...chunks)
     tagged += panels
     reportProgress('attributed')
@@ -283,14 +286,29 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   // back it should be gated on "did this chapter reveal anything new", not run
   // unconditionally over the whole registry. See docs/jev.md.
 
-  console.log(`[Narration Stage] Finalizing chapter story memory...`)
-  await storyMemory.finalizeChapter(
-    llm,
-    ctx.seriesSlug,
+  // The chapter's name tags. castResolve decides the open ones next (pipeline/run.ts) and the text is rendered
+  // again then. A `#N` whose group is already decided starts decided — a re-run must not re-ask what a person
+  // answered — and one matching no group (a typo) is kept without a face: it renders as its description.
+  const groupByLabel = chapterGroupsByLabel(ctx.chapterId)
+  const tags = collectTags(finalChunks.flatMap((c) => [c.narration, c.openHook ?? '', c.resolvedHook ?? '']))
+  chapterTagsRepo.replaceForChapter(
     ctx.chapterId,
-    ctx.chapterNumber,
-    finalChunks.map((c) => ({ panelId: c.panelId, narration: c.narration })),
+    [...tags].map(([tag, description]) => {
+      const group = groupByLabel.get(tag)
+      const name = group?.status === 'named' && group.castMemberId ? (castRepo.getCastMember(group.castMemberId)?.name ?? null) : null
+      return {
+        tag,
+        description,
+        faceGroupId: group?.id ?? null,
+        status: name ? ('named' as const) : group?.status === 'ignored' ? ('nameless' as const) : ('open' as const),
+        name,
+        resolvedBy: group?.resolvedBy ?? null,
+      }
+    }),
   )
+  const decidedNames = new Map(chapterTagsRepo.listByChapter(ctx.chapterId).map((t) => [t.tag, t.name]))
+  const describe = (id: string) => ({ name: decidedNames.get(id), description: tags.get(id) })
+  if (tags.size > 0) console.log(`[Narration Stage] ${tags.size} name tag(s): ${[...tags.keys()].join(', ')}`)
 
   // One write for the whole chapter: anything this run did NOT narrate must not
   // keep the previous run's line (see replaceChapterNarration).
@@ -299,10 +317,12 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     finalChunks.flatMap((chunk) => {
       const panelDbId = panelIndexToDbId.get(chunk.panelId)
       if (!panelDbId) return []
+      const hasTags = parseTags(chunk.narration).length > 0
       return [
         {
           panelId: panelDbId,
-          text: chunk.narration,
+          text: hasTags ? renderTags(chunk.narration, describe) : chunk.narration,
+          template: hasTags ? chunk.narration : null,
           emotion: chunk.emotion,
           intensity: chunk.intensity,
           // Dead column: video reads audio_results.durationSeconds, never this. See schema.ts.
@@ -312,6 +332,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
           voicePause: chunk.voicePause,
           exaggeration: null,
           delivery: null,
+          // Kept with their tags; finalizeNarrationMemory renders them once the names are known.
           openHook: chunk.openHook,
           resolvedHook: chunk.resolvedHook,
         },
@@ -320,4 +341,81 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   )
 
   console.log(`[Narration Stage] Completed narration stage for ${ctx.seriesSlug} #${ctx.chapterNumber}`)
+}
+
+/** The chapter's face groups by their chapter-local label (`#3`) — the number vision saw on the face. */
+function chapterGroupsByLabel(chapterId: number) {
+  const groups = faceGroupsRepo.listByChapter(chapterId).map(({ group }) => group)
+  const labels = groupLabels(groups.map((g) => g.id))
+  return new Map(groups.map((g) => [labels.get(g.id)!, g]))
+}
+
+/** How a chapter's tags render now: decided names, else descriptions. */
+function chapterTagLookup(chapterId: number): (id: string) => TagValue | undefined {
+  const tags = new Map(chapterTagsRepo.listByChapter(chapterId).map((t) => [t.tag, t]))
+  return (id) => {
+    const t = tags.get(id)
+    return t && { name: t.status === 'named' ? t.name : null, description: t.description }
+  }
+}
+
+/**
+ * Re-renders a chapter's narration text from its templates and the current tag decisions. Returns how many
+ * panels' text changed. A panel with no template (no tags, or a hand edit) is left alone.
+ */
+export function renderChapterNarration(chapterId: number): number {
+  const lookup = chapterTagLookup(chapterId)
+  const changed = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).flatMap((row) => {
+    if (!row.template) return []
+    const text = renderTags(row.template, lookup)
+    return text === row.text ? [] : [{ id: row.id, text }]
+  })
+  narrationResultsRepo.updateTexts(changed)
+  return changed.length
+}
+
+/**
+ * Writes what leaves the chapter — recent lines, open threads, the chapter summary — from RENDERED text.
+ * Runs after castResolve (pipeline/run.ts), so a name the resolver found is in the summary, and again with
+ * `summaryOnly` when a person answers a name question: the summary is replaced (latest row wins), while the
+ * recent lines and threads keep the description — they only seed the next chapter's opening batch.
+ */
+export async function finalizeNarrationMemory(
+  ctx: Pick<StageRunContext, 'chapterId' | 'seriesSlug' | 'chapterNumber' | 'signal'>,
+  options: { summaryOnly?: boolean } = {},
+): Promise<void> {
+  const rows = narrationResultsRepo.listLatestNarrationResultsByChapter(ctx.chapterId).sort((a, b) => a.panelIndex - b.panelIndex)
+  if (rows.length === 0) return
+  const lookup = chapterTagLookup(ctx.chapterId)
+  const render = (s: string | null) => (s ? renderTags(s, lookup) : null)
+
+  if (!options.summaryOnly) {
+    for (const row of rows) {
+      const openHook = render(row.openHook)
+      const resolvedHook = render(row.resolvedHook)
+      if (row.text.trim()) {
+        storyMemory.appendRecentChunk(ctx.seriesSlug, {
+          panelId: row.panelIndex,
+          narration: row.text,
+          emotion: row.emotion,
+          intensity: row.intensity,
+          openHook,
+          resolvedHook,
+        })
+      }
+      if (openHook) storyMemory.addOpenHook(ctx.seriesSlug, openHook)
+      if (resolvedHook) storyMemory.resolveHook(ctx.seriesSlug, resolvedHook)
+    }
+  }
+
+  console.log(`[Narration Stage] Finalizing chapter story memory...`)
+  // The schema-capable general slot, as before: summarising needs no creative sampling.
+  const llm = new LLMService({ slot: 'general', signal: ctx.signal, label: 'summary' })
+  await storyMemory.finalizeChapter(
+    llm,
+    ctx.seriesSlug,
+    ctx.chapterId,
+    ctx.chapterNumber,
+    rows.map((r) => ({ panelId: r.panelIndex, narration: r.text })),
+  )
 }

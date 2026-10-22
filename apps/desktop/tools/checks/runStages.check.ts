@@ -73,10 +73,42 @@ async function main() {
   assert.equal(r.status, 'done')
   assert.equal(r.pausedAfter, undefined)
 
+  // ── a stop decided by the stage's own output (a name question after narration) ──
+  {
+    const q = harness()
+    let asking = true
+    q.deps.pauseAfter = (stage, chapterId) => stage === 'narration' && chapterId === 4 && asking
+    await runStages(q.deps, 's', 4) // castId, then the fixed stop
+    const paused = await runStages(q.deps, 's', 4)
+    assert.deepEqual(q.calls, ['castId', 'vision', 'narration'])
+    assert.equal(paused.pausedAfter, 'narration', 'an open question stops the run before anything voices it')
+    asking = false
+    const resumed = await runStages(q.deps, 's', 4)
+    assert.deepEqual(q.calls.slice(3), ['tts', 'video'], 'answered: the next run resumes after narration')
+    assert.equal(resumed.pausedAfter, undefined)
+  }
+
   // ── everything done: a plain re-run starts over from the first stage ──
   h = harness()
   await runStages(h.deps, 's', 1)
   assert.equal(h.calls[0], 'castId')
+
+  // ── an optional stage that is OFF has no job, and a finished chapter must not read as "resume at clean" ──
+  assert.equal(latest(1, 'clean'), undefined, 'a switched-off stage writes no job row')
+
+  // ── switched ON for that finished chapter: it is the one stage missing, so the run resumes there ──
+  h = harness({}, true)
+  r = await runStages(h.deps, 's', 1)
+  assert.deepEqual(h.calls, ['clean', 'video'])
+  assert.equal(latest(1, 'clean').status, 'done')
+
+  // ── and switched OFF again: its old job row is ignored, everything else is done, so a re-run starts over ──
+  h = harness()
+  await runStages(h.deps, 's', 1)
+  assert.equal(h.calls[0], 'castId')
+  assert.ok(!h.calls.includes('clean'))
+  h = harness()
+  await runStages(h.deps, 's', 1)
 
   // ── an explicit fromStage wins over what the jobs table says ──
   h = harness()

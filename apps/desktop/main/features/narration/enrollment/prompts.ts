@@ -25,7 +25,13 @@ Face detection has already run. Each GROUP below is one person: every face in it
 by vector similarity, not by you. You are not deciding who is new or how many people there
 are — only what the story CALLS each group, if anything.
 
-You decide every group in ONE pass, against each other, because who is NOT someone is as
+Every group has a TAG, like #3. The panel text uses the same tag for the same person: vision
+wrote "#3:" before their lines, and the narration wrote {#3|a description} where their name goes.
+So a line spoken TO #3 ("Get up, Rhea") or a narration line about {#3} is direct evidence.
+EXTRA TAGS are people the narrator tagged who have no face group (n1, n2…). Decide them too,
+by the same rules — they only ever name text.
+
+You decide every tag in ONE pass, against each other, because who is NOT someone is as
 useful as who is.
 
 ## Rules
@@ -53,19 +59,26 @@ useful as who is.
 7. IGNORE IS A CORRECT ANSWER, not a failure to decide. An unnamed group costs one
    re-run; a wrong name poisons every later chapter's matching. When the prose does not
    name someone, say so rather than reaching for the nearest available name.
+8. ASK when the story DOES name this person but you cannot tell which name is theirs — two
+   people addressed in one exchange, a name heard but not clearly aimed. Give 2-4 candidate
+   names, most likely first, and a person will choose. Never ask about someone the story never
+   names: that is ignore. Never ask when you are sure: that is name.
 
-Return one decision per group id. EVERY group id must appear exactly once, including the
-ones you are ignoring — a group you leave out is treated as ignored.`
+Return one decision per tag. EVERY tag must appear exactly once, groups and extra tags, including
+the ones you are ignoring — a tag you leave out is treated as ignored.`
 
 export const ResolveGroupsSchema = z.object({
   decisions: z
     .array(
       z.object({
-        groupId: z.number(),
+        /** The group's or extra tag's tag: `#3`, `n1`. */
+        tag: z.string(),
         /**
-         * `name` this group, or `ignore` it.
+         * `name` this person, `ignore` them, or `ask` a person to choose between candidates.
          *
-         * Two values, not four. Abstention is a real decision the model makes,
+         * `ask` is the third value since name tags (docs/plans/desktop/18): a question costs a person one
+         * click, which is cheaper than a wrong name and better than dropping a name the story does say.
+         * Abstention is a real decision the model makes,
          * and it needs somewhere structural to put it — dropping the field
          * entirely did not stop it abstaining, it just made it write the word
          * "IGNORE" into `name`, and a character called "IGNORE," was enrolled.
@@ -76,9 +89,11 @@ export const ResolveGroupsSchema = z.object({
          * Asked for it against an empty registry it said "attach" for every
          * name and every one was rejected.
          */
-        action: z.enum(['name', 'ignore']).default('ignore'),
+        action: z.enum(['name', 'ignore', 'ask']).default('ignore'),
         /** Required when action is `name`. */
         name: z.string().default(''),
+        /** Required when action is `ask`: 2-4 names, most likely first. */
+        candidates: z.array(z.string()).default([]),
         /** One line: appearance and role. Only used when the member is new. */
         description: z.string().default(''),
         /** Why — the panel or line the name came from. Kept for diagnosis. */

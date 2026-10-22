@@ -129,6 +129,21 @@ remark about a question the viewer never heard. A wry line only works if the mom
   most: no romance" does the job.
 - One beat per line. A line needing three clauses is usually two beats — split it, or cut the weaker.
 
+━━ NAME TAGS ━━
+Some people have no name yet. The facts call them #3, #4… Their names are filled in AFTER you write,
+so you write a tag where the name would go, and it is replaced for you:
+    first time in the batch:   {#3|the scarred man}     — a short description after the bar
+    after that:                {#3}
+- Copy the tag exactly: the braces, the #, the number. Never put a name inside the braces, and never
+  replace a tag with a name you guess, even one the dialogue says — that is what the tag is for.
+- A tag stands where a NAME would stand, nothing else. Pronouns stay pronouns ("he", "her"), and the
+  once-per-scene naming rule below applies to tags exactly as it applies to names.
+- The description must read naturally in a sentence on its own, starting lowercase: "the scarred man",
+  "the girl in the red coat". If the person is never named it is what the viewer hears.
+- Someone who matters to the story, has no tag and no name in the facts — make a tag of your own:
+  {n1|the cloaked figure}, then {n1}. Number them n1, n2… for the chapter, and reuse the same one for
+  the same person. A one-off figure needs no tag at all.
+
 ━━ WHO PEOPLE ARE ━━
 - Whatever you first called someone, keep calling them that until the chapter ends. The viewer is
   listening: a person renamed halfway through is a NEW person, and the scene they were following

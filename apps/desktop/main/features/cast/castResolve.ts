@@ -5,8 +5,10 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
+import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
+import { renderChapterNarration } from '~/features/narration/narration'
 import { withUsageScope } from '~/shared/llm/usageTracker'
-import { resolvePath } from '~/shared/storage'
+import { hasChapterImage } from '~/shared/media/chapterImageSource'
 import { resolveChapterGroups } from '~/features/narration/enrollment/resolveGroups'
 import type { StageNotice, StageRunContext } from '~/pipeline/types'
 import { upsertCharacterFace } from './castRegistry'
@@ -98,8 +100,29 @@ export async function nameGroup(
   return castMemberId
 }
 
+/**
+ * A person named or ignored a face group from the Cast ID view: the chapter's `#N` tag for that group follows,
+ * and the text is re-rendered, so the narration says what the person decided (docs/plans/desktop/18).
+ */
+export function syncGroupTag(groupId: number, name: string | null): void {
+  const group = faceGroupsRepo.getGroup(groupId)
+  if (!group) return
+  const tag = chapterTagsRepo.listByChapter(group.chapterId).find((t) => t.faceGroupId === groupId)
+  if (!tag) return
+  chapterTagsRepo.decide(group.chapterId, tag.tag, {
+    status: name ? 'named' : 'nameless',
+    name,
+    candidates: tag.candidates,
+    evidence: tag.evidence,
+    resolvedBy: 'human',
+  })
+  renderChapterNarration(group.chapterId)
+}
+
 export interface ResolveSummary {
   ignored: number
+  /** Name questions left for a person: the run pauses after narration until they are answered. */
+  asked: number
   skipped: string[]
   named: {
     name: string
@@ -141,25 +164,46 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
   // People, not groups: several groups of one person collapse onto one
   // member, so counting decisions would report "8 Morganas".
   const members = new Map<number, ResolveSummary['named'][number]>()
-  const applied = { ignored: 0, skipped: [] as string[] }
+  const applied = { ignored: 0, asked: 0, skipped: [] as string[] }
+  const decideTag = (tag: string, patch: Parameters<typeof chapterTagsRepo.decide>[2]) => chapterTagsRepo.decide(chapterId, tag, patch)
 
   for (const decision of decisions) {
     signal.throwIfAborted()
+    const { tag, groupId, evidence } = decision
+    if (decision.action === 'ask') {
+      // A group asked about stays unresolved: the answer names it through the same path a click does.
+      const candidates = decision.candidates.filter((c) => !isDescriptor(c))
+      if (candidates.length === 0) {
+        if (groupId !== null) faceGroupsRepo.markIgnored(groupId, 'model')
+        decideTag(tag, { status: 'nameless', name: null, candidates: '[]', evidence, resolvedBy: 'model' })
+        applied.ignored++
+        continue
+      }
+      decideTag(tag, { status: 'question', name: null, candidates: JSON.stringify(candidates), evidence, resolvedBy: 'model' })
+      applied.asked++
+      continue
+    }
     if (decision.action === 'ignore') {
-      faceGroupsRepo.markIgnored(decision.groupId, 'model')
+      if (groupId !== null) faceGroupsRepo.markIgnored(groupId, 'model')
+      decideTag(tag, { status: 'nameless', name: null, candidates: '[]', evidence, resolvedBy: 'model' })
       applied.ignored++
       continue
     }
     if (isDescriptor(decision.name)) {
-      applied.skipped.push(`${decision.groupId}: "${decision.name}" is a descriptor`)
+      applied.skipped.push(`${tag}: "${decision.name}" is a descriptor`)
+      continue
+    }
+    // An extra tag has no face: it names this chapter's text and nothing else.
+    if (groupId === null) {
+      decideTag(tag, { status: 'named', name: decision.name, candidates: '[]', evidence, resolvedBy: 'model' })
       continue
     }
     const known = castRepo.findByNameOrAlias(chapter.seriesSlug, decision.name)
-    const faces = faceGroupsRepo.listFaces(decision.groupId).length
+    const faces = faceGroupsRepo.listFaces(groupId).length
     try {
       const memberId = await nameGroup(
         {
-          groupId: decision.groupId,
+          groupId,
           castMemberId: known?.id,
           name: decision.name,
           description: decision.description || undefined,
@@ -167,6 +211,7 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
         'model',
       )
       const member = castRepo.getCastMember(memberId)
+      decideTag(tag, { status: 'named', name: member?.name ?? decision.name, candidates: '[]', evidence, resolvedBy: 'model' })
       const description = member?.description.trim() ?? ''
       const entry = members.get(memberId)
       if (entry) {
@@ -184,9 +229,11 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
         })
       }
     } catch (err) {
-      applied.skipped.push(`${decision.groupId}: ${(err as Error).message}`)
+      applied.skipped.push(`${tag}: ${(err as Error).message}`)
     }
   }
+  // The decisions are in: the chapter's text now says the names it can.
+  renderChapterNarration(chapterId)
   return { ...applied, named: [...members.values()] }
 }
 
@@ -225,6 +272,7 @@ export async function castResolveStage(ctx: StageRunContext): Promise<void> {
   )
   for (const s of summary.skipped) log.warn(`[Cast Resolve]   skipped ${s}`)
   ctx.onNotice?.(castNotices(ctx.chapterNumber, summary))
+  if (summary.asked > 0) log.info(`[Cast Resolve] ${ctx.seriesSlug} #${ctx.chapterNumber}: ${summary.asked} name question(s) for a person`)
   ctx.onProgress?.(1, 1, `named ${summary.named.length}, ignored ${summary.ignored}`)
 }
 
@@ -246,6 +294,12 @@ export function castNotices(chapterNumber: number, summary: ResolveSummary): Sta
   }
   for (const m of summary.named.filter((m) => m.descriptionAdded)) {
     notices.push({ title: `Description added: ${m.name}`, description: clip(m.description) })
+  }
+  if (summary.asked > 0) {
+    notices.push({
+      title: `Ch ${chapterNumber}: ${summary.asked} name ${summary.asked === 1 ? 'question' : 'questions'}`,
+      description: "Open the chapter's Narration view to answer. The run continues to voicing once they are answered.",
+    })
   }
   const known = summary.named.filter((m) => !m.isNew)
   if (known.length || summary.ignored) {

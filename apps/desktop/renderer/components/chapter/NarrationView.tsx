@@ -35,6 +35,7 @@ const EMOTION_DOT: Record<string, string> = {
  * whose lit state changed, not the whole chapter.
  */
 export function NarrationView({
+  chapterId,
   seriesSlug,
   chapterNumber,
   summary,
@@ -42,6 +43,7 @@ export function NarrationView({
   onNarrationSaved,
   onClose,
 }: {
+  chapterId: number | undefined
   seriesSlug: string
   chapterNumber: number
   summary: string | null | undefined
@@ -86,6 +88,7 @@ export function NarrationView({
           <div ref={textRef} className="custom-scrollbar min-w-0 flex-1 overflow-y-auto px-10">
             <div className="mx-auto max-w-2xl">
               <div className="flex min-h-[40vh] flex-col justify-end pb-10 pt-8">
+                <NameQuestions chapterId={chapterId} onSaved={onSaved} />
                 {summary && (
                   <>
                     <h3 className="section-label mb-2">Summary</h3>

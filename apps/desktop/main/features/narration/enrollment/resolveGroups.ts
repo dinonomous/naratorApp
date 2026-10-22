@@ -6,6 +6,8 @@ import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
+import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
+import { groupLabels, parseTags } from '../tags'
 import { RESOLVE_GROUPS_SYSTEM, ResolveGroupsSchema } from './prompts'
 import { buildResolutionState, reconcileDecisions, type Decision } from './state'
 
@@ -29,8 +31,25 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
   const panels = panelsRepo.listPanelsByChapter(chapterId)
   const indexById = new Map(panels.map((p) => [p.id, p.panelIndex]))
 
-  const unresolved = faceGroupsRepo.listByChapter(chapterId).filter(({ group, faces }) => group.status === 'unresolved' && faces.length > 0)
-  if (unresolved.length === 0) return []
+  const allGroups = faceGroupsRepo.listByChapter(chapterId)
+  const labels = groupLabels(allGroups.map(({ group }) => group.id))
+  const unresolved = allGroups.filter(({ group, faces }) => group.status === 'unresolved' && faces.length > 0)
+  const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId)
+  // The template is the evidence: `{#3|…}` says which person a line is about. Rendered text has lost that.
+  const narrationByPanel = new Map(narrationRows.map((n) => [n.panelIndex, n.template ?? n.text]))
+
+  // The chapter's name tags. One whose group is being decided here rides on that group; the rest — the
+  // narrator's own `n1`, or a `#N` with no undecided group behind it — are decided as extra tags.
+  const tags = chapterTagsRepo.listByChapter(chapterId).filter((t) => t.status === 'open')
+  const groupTags = new Set(unresolved.map(({ group }) => labels.get(group.id)))
+  const extraTags = tags
+    .filter((t) => !groupTags.has(t.tag))
+    .map((t) => ({
+      tag: t.tag,
+      description: t.description,
+      panels: [...narrationByPanel].filter(([, text]) => parseTags(text).some((m) => m.id === t.tag)).map(([index]) => index),
+    }))
+  if (unresolved.length === 0 && extraTags.length === 0) return []
 
   const facesByPanel = new Map<number, { id: number; name: string | null }[]>()
   for (const [panelId, faces] of panelFacesRepo.listByPanelIds(panels.map((p) => p.id))) {
@@ -46,11 +65,14 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
     knownCast: castRepo.listCastMembersBySeries(seriesSlug).map((m) => ({ name: m.name, description: m.description })),
     groups: unresolved.map(({ group, faces }) => ({
       id: group.id,
+      tag: labels.get(group.id) ?? `#${group.id}`,
+      description: tags.find((t) => t.tag === labels.get(group.id))?.description ?? '',
       faceIds: faces.map((f) => f.id),
       panelIndexes: faces.map((f) => indexById.get(f.panelId)).filter((i): i is number => i !== undefined),
     })),
+    extraTags,
     facesByPanel,
-    narrationByPanel: new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n.text])),
+    narrationByPanel,
     visionByPanel: new Map(
       visionResultsRepo
         .listLatestVisionResultsByChapter(chapterId)
@@ -84,22 +106,25 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
   const answer = await llm.generateParsed(`${RESOLVE_GROUPS_SYSTEM}\n\n## Chapter\n${JSON.stringify(state, null, 1)}`, ResolveGroupsSchema)
   const decisions = reconcileDecisions(state, answer)
   const returned = Array.isArray(answer.decisions) ? answer.decisions.length : 0
-  if (returned < state.groups.length) {
+  const wanted = state.groups.length + state.extraTags.length
+  if (returned < wanted) {
     log.warn(
-      `[Cast Resolve] model returned ${returned} decisions for ${state.groups.length} groups — ` +
+      `[Cast Resolve] model returned ${returned} decisions for ${wanted} tags — ` +
         `the missing ones default to ignore. A truncated answer looks exactly like a confident "no".`,
     )
   }
 
   const named = decisions.filter((d) => d.action !== 'ignore')
+  const asked = decisions.filter((d) => d.action === 'ask')
   log.info(
-    `[Cast Resolve] ${seriesSlug} chapter ${chapterId}: ${state.groups.length} groups -> ` +
-      `${named.length} named, ${decisions.length - named.length} ignored`,
+    `[Cast Resolve] ${seriesSlug} chapter ${chapterId}: ${state.groups.length} groups + ${state.extraTags.length} extra tags -> ` +
+      `${named.length - asked.length} named, ${asked.length} asked, ${decisions.length - named.length} ignored`,
   )
-  // Evidence only for what it decided to name: a wrong name is what needs
+  // Evidence only for what it decided to name or ask: a wrong name is what needs
   // auditing, and printing 40 reasons for "ignore" buries it.
   for (const d of named) {
-    log.info(`[Cast Resolve]   group ${d.groupId} ${d.action} "${d.name}"${d.evidence ? ` — ${d.evidence}` : ''}`)
+    const what = d.action === 'name' ? `"${d.name}"` : `[${d.candidates.join(' | ')}]`
+    log.info(`[Cast Resolve]   ${d.tag} ${d.action} ${what}${d.evidence ? ` — ${d.evidence}` : ''}`)
   }
   return decisions
 }

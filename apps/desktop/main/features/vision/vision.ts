@@ -5,23 +5,40 @@ import { LLMService, type ContentPart } from '~/shared/llm/llmService'
 import { PANEL_VISION_SYSTEM, PanelVisionBatchSchema, buildBatchParts, type PanelVisionOut } from './panelVision'
 import { createVisionGraph, placeholderFacts, planBatches, type EncodedPanel, type VisionFacts } from './graph'
 import { panelCropFile } from '~/shared/media/panelImage'
+import { readTextOnlyPanels } from './textOnly'
 import { panelFacesToTags } from '~/shared/media/panelAnnotate'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
+import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
+import { groupLabels } from '~/features/narration/tags'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
+import { TEXT_ONLY_MODEL } from '~/shared/db/repository/visionResults'
 import type { Panel } from '~/shared/db/schema'
 import type { StageRunContext } from '~/pipeline/types'
 
 /** Above this share of unusable panels the chapter is not worth narrating. */
 const MAX_FAILED_PANEL_SHARE = 0.25
 
-/** Crop, tag with castId's named faces, and encode one panel. Null on crop failure. */
-async function encodePanel(panel: Panel): Promise<EncodedPanel | null> {
+/**
+ * Who a face is, as the vision model is told: its name, or — for an unnamed face castId put in a group nobody
+ * has decided yet — the group's chapter-local label (`#3`). Vision writes that label as the speaker, and the
+ * narrator turns it into a name tag (docs/plans/desktop/18-chapter-name-tags.md). Ignored groups are scenery: no tag.
+ */
+function chapterFaceLabeller(chapterId: number): (face: { name: string | null; groupId: number | null }) => string | null {
+  const groups = faceGroupsRepo.listByChapter(chapterId).map(({ group }) => group)
+  const labels = groupLabels(groups.map((g) => g.id))
+  const undecided = new Set(groups.filter((g) => g.status === 'unresolved').map((g) => g.id))
+  return (face) => face.name ?? (face.groupId !== null && undecided.has(face.groupId) ? (labels.get(face.groupId) ?? null) : null)
+}
+
+/** Crop, tag with castId's faces (names, or `#N` labels), and encode one panel. Null on crop failure. */
+async function encodePanel(panel: Panel, labelOf: ReturnType<typeof chapterFaceLabeller>): Promise<EncodedPanel | null> {
   const imagePath = await panelCropFile(panel)
   if (!imagePath) return null
 
   try {
-    const faceTags = panelFacesToTags(panel, panelFacesRepo.listByPanel(panel.id))
+    const faces = panelFacesRepo.listByPanel(panel.id).map((f) => ({ ...f, name: labelOf(f) }))
+    const faceTags = panelFacesToTags(panel, faces)
     const encoded = await encodePanelImage(imagePath, config.panelMaxPx, faceTags)
     return {
       panelDbId: panel.id,
@@ -81,14 +98,27 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     return
   }
 
-  const batches = planBatches(panels, config.panelVisionBatchSize)
-  console.log(`[Vision Stage] ${panels.length} panels in ${batches.length} batches, ${config.visionConcurrency} at a time`)
+  // Before the first paid call, like every model a flow needs: an unset slot must fail here, not after the OCR pass.
+  const llm = new LLMService({ slot: 'vision', signal: ctx.signal })
   ctx.onProgress?.(0, panels.length, `0/${panels.length} panels`)
 
-  const llm = new LLMService({ slot: 'vision', signal: ctx.signal })
-  let done = 0
+  // Lone bubbles and caption cards are read locally; the vision model's batches (and each batch's
+  // context image) are planned over what is left, so it goes straight to the next drawn panel.
+  const { read, rest } = await readTextOnlyPanels(panels, ctx.signal)
+  for (const pf of read) {
+    const { panelDbId, panelId: _index, ...row } = pf
+    visionResultsRepo.insertVisionResult({ panelId: panelDbId, model: TEXT_ONLY_MODEL, ...row })
+  }
+
+  const batches = planBatches(rest, config.panelVisionBatchSize)
+  console.log(
+    `[Vision Stage] ${panels.length} panels (${read.length} text-only, read by OCR), ${rest.length} in ${batches.length} batches, ${config.visionConcurrency} at a time`,
+  )
+  let done = read.length
+  ctx.onProgress?.(done, panels.length, `${done}/${panels.length} panels`)
+  const labelOf = chapterFaceLabeller(ctx.chapterId)
   const graph = createVisionGraph<Panel>({
-    encode: encodePanel,
+    encode: (panel) => encodePanel(panel, labelOf),
     analyze: (items, context, isChapterOpen) => analyzeBatch(llm, items, context, isChapterOpen),
     persist: (facts) => {
       for (const pf of facts) {

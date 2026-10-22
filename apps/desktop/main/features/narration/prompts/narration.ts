@@ -3,6 +3,7 @@ import { CHAPTER_OPEN_BLOCK, FINAL_CHECK, PROSE_OUTPUT, TAG_OUTPUT } from './com
 import { EMOTIONS } from '../pacing.config'
 import type { PanelFactsLike } from './continuity'
 import { getNarrationSystem } from './personality'
+import { braceSpans } from '../tags'
 
 /**
  * Narration prompt builders: personality voice + shared rules + mode DNA.
@@ -63,7 +64,10 @@ const SEGMENT_BOUNDARY = /(?<=[.!?,।॥])\s+|\s+(?=(?:and|but|so|then|before|u
 export function splitIntoSegments(text: string): string[] {
   const t = text.trim()
   if (!t) return []
-  const cuts = [0, ...[...t.matchAll(SEGMENT_BOUNDARY)].map((m) => m.index + m[0].length)]
+  // Never inside a name tag: its description is a phrase ("the man before the gate") the boundary would split.
+  const spans = braceSpans(t)
+  const inTag = (i: number) => spans.some(([a, b]) => i > a && i < b)
+  const cuts = [0, ...[...t.matchAll(SEGMENT_BOUNDARY)].filter((m) => !inTag(m.index)).map((m) => m.index + m[0].length)]
   return cuts.map((start, i) => t.slice(start, cuts[i + 1] ?? t.length)).filter((seg) => seg.trim())
 }
 
@@ -166,12 +170,21 @@ export interface NarrationPanelFacts extends PanelFactsLike {
   skipReason?: string | null
 }
 
+/**
+ * Vision's `#3` for an unnamed person, shown to the narrator already in tag form (`{#3}`). The rule to write tags
+ * sits ~20k characters up in CHANNEL_DNA_CORE, which a model loses by the facts (measured: GLM 5.3 wrote "the
+ * glasses boy" for `#10`); the syntax next to the data is what it copies.
+ */
+export function tagFacts(text: string): string {
+  return text.replace(/(?<![{\w])#(\d+)\b/g, '{#$1}')
+}
+
 function toFactsLine(pf: NarrationPanelFacts): string {
   const parts = [`Panel ${pf.panelId}`]
-  if (pf.scene) parts.push(`Scene: ${pf.scene}`)
-  if (pf.continuity) parts.push(`Continuity: ${pf.continuity}`)
-  if (pf.environment) parts.push(`Environment: ${pf.environment}`)
-  if (pf.characterDialogue) parts.push(`Dialogue: ${pf.characterDialogue}`)
+  if (pf.scene) parts.push(`Scene: ${tagFacts(pf.scene)}`)
+  if (pf.continuity) parts.push(`Continuity: ${tagFacts(pf.continuity)}`)
+  if (pf.environment) parts.push(`Environment: ${tagFacts(pf.environment)}`)
+  if (pf.characterDialogue) parts.push(`Dialogue: ${tagFacts(pf.characterDialogue)}`)
   if (pf.extractionFailed) parts.push(`(extraction failed${pf.skipReason ? `: ${pf.skipReason}` : ''})`)
   return parts.join('. ')
 }

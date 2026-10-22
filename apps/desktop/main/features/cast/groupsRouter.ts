@@ -9,7 +9,7 @@ import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
 import * as castRepo from '~/shared/db/repository/castMembers'
-import { autoResolveChapter, nameGroup } from './castResolve'
+import { autoResolveChapter, nameGroup, syncGroupTag } from './castResolve'
 import { exportChapterVectors } from './exportVectors'
 import { groupChapterFaces } from './castIdentify'
 import { embeddingModel } from './faceEmbedding'
@@ -92,7 +92,11 @@ export const groupsRouter = router({
         description: z.string().optional(),
       }),
     )
-    .mutation(async ({ input }) => withUrl(requireCharacter(await nameGroup(input, 'human')))),
+    .mutation(async ({ input }) => {
+      const memberId = await nameGroup(input, 'human')
+      syncGroupTag(input.groupId, castRepo.getCastMember(memberId)?.name ?? null)
+      return withUrl(requireCharacter(memberId))
+    }),
 
   /** The model names every unresolved group — see `autoResolveChapter` in ./castResolve. */
   autoResolve: publicProcedure
@@ -105,6 +109,7 @@ export const groupsRouter = router({
       throw new TRPCError({ code: 'NOT_FOUND', message: `No such face group: ${groupId}` })
     }
     faceGroupsRepo.markIgnored(groupId, 'human')
+    syncGroupTag(groupId, null)
     return true
   }),
 

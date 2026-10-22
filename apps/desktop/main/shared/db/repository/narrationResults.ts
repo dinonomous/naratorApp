@@ -41,6 +41,14 @@ export function replaceChapterNarration(chapterId: number, rows: NewNarrationRes
   })
 }
 
+/** Rewrites rendered text in place (name tags decided). The audio is redone by the next tts run, which re-voices every panel. */
+export function updateTexts(rows: { id: number; text: string }[]): void {
+  if (rows.length === 0) return
+  getDb().transaction((tx) => {
+    for (const row of rows) tx.update(narrationResults).set({ text: row.text }).where(eq(narrationResults.id, row.id)).run()
+  })
+}
+
 export function getLatestNarrationResult(panelId: number): NarrationResult | undefined {
   return getDb()
     .select()

@@ -22,8 +22,15 @@ import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
  */
 export interface StageDeps {
   handlers: Record<Stage, StageHandler>
+  /** False for an optional stage this series has switched off (types.ts stageEnabled). Omitted = every stage runs. */
+  enabled?: (stage: Stage, seriesSlug: string) => boolean
   /** Telemetry. */
   track: (name: string, props?: Record<string, unknown>) => void
+  /**
+   * A review stop decided by what the stage produced, on top of REVIEW_AFTER's fixed ones: narration
+   * stops while a name question waits on a person (docs/plans/desktop/18). Omitted = fixed stops only.
+   */
+  pauseAfter?: (stage: Stage, chapterId: number) => boolean
   /** Books every model call the stage makes to this chapter (llm_calls ledger). */
   withScope: <T>(scope: { seriesSlug: string; chapterNumber: number; stage: Stage }, fn: () => Promise<T>) => Promise<T>
 }
@@ -132,13 +139,14 @@ export async function runStages(deps: StageDeps, seriesSlug: string, chapterNumb
     ranStages.push(stage)
 
     const isLast = stage === STAGE_ORDER[STAGE_ORDER.length - 1]
-    if (REVIEW_AFTER.has(stage) && !isLast) return { status: 'done', ranStages, pausedAfter: stage }
+    if ((REVIEW_AFTER.has(stage) || deps.pauseAfter?.(stage, chapter.id)) && !isLast)
+      return { status: 'done', ranStages, pausedAfter: stage }
   }
 
   return { status: 'done', ranStages }
 }
 
-function computeStartIndex(chapterId: number, fromStage?: Stage): number {
+function computeStartIndex(chapterId: number, fromStage: Stage | undefined, enabled: (stage: Stage) => boolean): number {
   if (fromStage) {
     const idx = STAGE_ORDER.indexOf(fromStage)
     return idx >= 0 ? idx : 0

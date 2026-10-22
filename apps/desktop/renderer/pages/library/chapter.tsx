@@ -247,6 +247,7 @@ export default function ChapterWorkspacePage() {
       case 'narration':
         return (
           <NarrationView
+            chapterId={chapter?.id}
             seriesSlug={slug}
             chapterNumber={chapterNumber}
             summary={chapter?.summary}

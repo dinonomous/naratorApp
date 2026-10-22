@@ -25,21 +25,23 @@ const facesByPanel = new Map([
 const state = buildResolutionState({
   knownCast: [{ name: 'Martha', description: 'Appearance: … | Role: …' }],
   groups: [
-    { id: 1, faceIds: [10, 11], panelIndexes: [1, 2] },
-    { id: 2, faceIds: [20, 21], panelIndexes: [2, 3] },
+    { id: 1, tag: '#1', faceIds: [10, 11], panelIndexes: [1, 2] },
+    { id: 2, tag: '#2', faceIds: [20, 21], panelIndexes: [2, 3] },
   ],
+  extraTags: [{ tag: 'n1', description: 'the cloaked figure', panels: [4] }],
   facesByPanel,
   narrationByPanel: new Map([
     [1, '  She slams the door.  '],
     [2, 'Martha turns.'],
+    [4, '{n1|the cloaked figure} watches.'],
   ]),
   visionByPanel: new Map([[2, { scene: 'A hallway', dialogue: '"Where is she?"' }]]),
 })
 
-// Only panels holding a group. Panel 9 has a face but no group, so it is noise.
+// Only panels holding a group or an extra tag. Panel 9 has a face but neither, so it is noise.
 assert.deepEqual(
   state.panels.map((p) => p.index),
-  [1, 2, 3],
+  [1, 2, 3, 4],
 )
 
 // Solo panels are where the prose is unambiguous: one face in the panel.
@@ -55,7 +57,7 @@ assert.deepEqual(
 // answer, and co-presence is meant to be an exclusion, not a hint.
 const panel2 = state.panels.find((p) => p.index === 2)!
 assert.deepEqual(panel2.namedFaces, [], 'the only named face in panel 2 belongs to a group here')
-assert.deepEqual(panel2.groupsPresent, [1, 2])
+assert.deepEqual(panel2.groupsPresent, ['#1', '#2'], 'the model knows people by their tag')
 
 // Text is trimmed and missing vision degrades to empty, never undefined.
 assert.equal(state.panels[0].narration, 'She slams the door.')
@@ -66,7 +68,7 @@ assert.equal(panel2.dialogue, '"Where is she?"')
 {
   const s = buildResolutionState({
     knownCast: [],
-    groups: [{ id: 7, faceIds: [11], panelIndexes: [2] }],
+    groups: [{ id: 7, tag: '#1', faceIds: [11], panelIndexes: [2] }],
     facesByPanel,
     narrationByPanel: new Map(),
     visionByPanel: new Map(),
@@ -75,38 +77,56 @@ assert.equal(panel2.dialogue, '"Where is she?"')
 }
 
 // ── reconcile ──────────────────────────────────────────────────────────────
-// Every group gets exactly one decision, in group order. A group the model
-// left out defaults to ignore — and a TRUNCATED answer looks exactly like a
+// Every tag gets exactly one decision: groups first, then extra tags. A tag the
+// model left out defaults to ignore — and a TRUNCATED answer looks exactly like a
 // confident "no", which is why resolveChapterGroups warns when the count is short.
 {
-  const d = reconcileDecisions(state, { decisions: [{ groupId: 2, action: 'name', name: 'Martha', evidence: 'p3' }] })
+  const d = reconcileDecisions(state, { decisions: [{ tag: '#2', action: 'name', name: 'Martha', evidence: 'p3' }] })
   assert.deepEqual(
-    d.map((x) => x.groupId),
-    [1, 2],
+    d.map((x) => [x.tag, x.groupId]),
+    [
+      ['#1', 1],
+      ['#2', 2],
+      ['n1', null],
+    ],
   )
-  assert.equal(d[0].action, 'ignore', 'a group the model skipped defaults to ignore')
-  assert.equal(d[1].action, 'name')
-  assert.equal(d[1].name, 'Martha')
+  assert.equal(d[0].action, 'ignore', 'a tag the model skipped defaults to ignore')
+  assert.ok(d[1].action === 'name' && d[1].name === 'Martha')
+  assert.equal(d[2].action, 'ignore')
 }
 
 // A blank name has nothing to apply — ignore, not a member called "".
 {
-  const d = reconcileDecisions(state, { decisions: [{ groupId: 1, action: 'name', name: '   ' }] })
+  const d = reconcileDecisions(state, { decisions: [{ tag: '#1', action: 'name', name: '   ' }] })
   assert.equal(d[0].action, 'ignore')
 }
 
-// Junk cannot reach the applier: unknown ids dropped, duplicates keep the first.
+// Ask carries its candidates, deduplicated and capped; an ask with nothing to choose is an ignore.
 {
   const d = reconcileDecisions(state, {
     decisions: [
-      { groupId: 999, action: 'name', name: 'Ghost' },
-      { groupId: 1, action: 'name', name: 'Oz' },
-      { groupId: 1, action: 'name', name: 'Someone Else' },
-      { groupId: 2, action: 'ignore', name: 'Martha' },
+      { tag: 'n1', action: 'ask', candidates: ['Rhea', ' Rhea', 'Mara', 'Ilse', 'Oz', 'Vex'] },
+      { tag: '#1', action: 'ask', candidates: [] },
     ],
   })
-  assert.equal(d.length, 2, 'unknown group id dropped')
-  assert.equal(d[0].name, 'Oz', 'first decision for a group wins')
+  const ask = d.find((x) => x.tag === 'n1')!
+  assert.ok(ask.action === 'ask')
+  assert.deepEqual(ask.candidates, ['Rhea', 'Mara', 'Ilse', 'Oz'])
+  assert.equal(d[0].action, 'ignore', 'a question with no candidates is the story never naming them')
+}
+
+// Junk cannot reach the applier: unknown tags dropped, duplicates keep the first.
+{
+  const d = reconcileDecisions(state, {
+    decisions: [
+      { tag: '#99', action: 'name', name: 'Ghost' },
+      { tag: '#1', action: 'name', name: 'Oz' },
+      { tag: '#1', action: 'name', name: 'Someone Else' },
+      { tag: '#2', action: 'ignore', name: 'Martha' },
+    ],
+  })
+  assert.equal(d.length, 3, 'unknown tag dropped')
+  assert.ok(d[0].action === 'name' && d[0].name === 'Oz', 'first decision for a tag wins')
   assert.equal(d[1].action, 'ignore', 'action ignore wins over a name being present')
 }
 
@@ -117,7 +137,7 @@ for (const junk of ['IGNORE,', 'ignore', 'none', 'N/A', 'scenery'])
 // A malformed answer must not throw — the whole chapter defers instead.
 for (const raw of [{}, { decisions: null }, { decisions: 'nope' }] as { decisions?: unknown }[]) {
   const d = reconcileDecisions(state, raw)
-  assert.equal(d.length, 2)
+  assert.equal(d.length, 3)
   assert.ok(d.every((x) => x.action === 'ignore'))
 }
 

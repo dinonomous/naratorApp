@@ -9,11 +9,14 @@ import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
+import * as chapterImagesRepo from '~/shared/db/repository/chapterImages'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
+import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import * as storyStateRepo from '~/shared/db/repository/storyState'
 import { deleteAsset } from '~/shared/storage'
+import { detachAsset } from '~/shared/storage/lifecycle'
 import type { Job } from '~/shared/db/schema'
 
 /**
@@ -55,6 +58,8 @@ export async function clearDownstreamOutputs(
   // Before the panel loop: clearPanelResults drops panel_faces, and a group
   // whose faces are gone is junk that also blocks deleting the chapter.
   faceGroupsRepo.deleteForChapter(chapterId)
+  // The narration they name is cleared below.
+  chapterTagsRepo.deleteByChapter(chapterId)
   for (const panel of panelsRepo.listPanelsByChapter(chapterId)) {
     await clearPanelResults(panel.id)
   }
@@ -106,6 +111,7 @@ export async function deleteChapterCascade(chapterId: number): Promise<void> {
   }
   scenesRepo.deleteByChapter(chapterId)
   chapterSummariesRepo.deleteByChapter(chapterId)
+  chapterTagsRepo.deleteByChapter(chapterId)
   // Placed SFX/ambience go with the chapter. Their assets are freed here
   // rather than left to the startup orphan sweep, same as the video below.
   for (const layer of audioLayersRepo.deleteByChapter(chapterId)) {

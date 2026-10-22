@@ -43,6 +43,10 @@ SORT EVERY PIECE OF TEXT BEFORE WRITING ANYTHING:
 
 WHO IS SPEAKING — take the first of these that resolves, then stop:
   1. A green name tag on the face the bubble's tail points to. Use that printed name exactly.
+     A tag that is a NUMBER, like  #3 , is a person the face matcher grouped but nobody has named
+     yet. Write  #3  as the speaker, exactly, and call them #3 everywhere in this chapter — in the
+     scene too. Do NOT swap it for a name, even one the dialogue says: the name is attached later,
+     from the lines themselves.
   2. The bubble's tail — the short pointed spur on its outline. Locate it before you decide
      anything, then follow the direction it points; the figure at that end is the speaker.
      THE TAIL OVERRIDES EVERY OTHER CUE: which figure the bubble sits nearest, which is largest,
@@ -65,6 +69,7 @@ WHO IS SPEAKING — take the first of these that resolves, then stop:
 
 THESE APPLY AT EVERY STEP OF THE LADDER, NOT ONLY THE LAST:
 An untagged face means the face matcher was not confident — not that the figure is a stranger.
+A figure with a #N tag is always written as #N, never as a description of them.
 Keep going down the ladder for them.
 Never invent a name, and never lift one from a sign, title, heading or credit: text on the page
 names a place or a product far more often than it names the person talking. A name only counts once
