@@ -85,8 +85,10 @@ export async function chapterImageSmoke(win: BrowserWindow) {
   statuses.push((await fetch(chapterPreviewUrl(segmented.id, 'stale', 0))).status)
   statuses.push((await fetch(chapterPreviewUrl(segmented.id, revision, 1))).status)
   statuses.push((await fetch(chapterRegionUrl(segmented.id, revision, { left: 0, top: 0, width: -1, height: 1 }))).status)
+  // Clamp first: 800 x 30000 asked of a 9000-high chapter is the whole chapter (21.6 MB), under the 64 MiB budget.
+  // The 413 itself is the region reader's (tools/checks/chapterImage.check.ts).
   statuses.push((await fetch(chapterRegionUrl(segmented.id, revision, { left: 0, top: 0, width: 800, height: 30000 }))).status)
-  assert.deepEqual(statuses, [403, 404, 404, 400, 413])
+  assert.deepEqual(statuses, [403, 404, 404, 400, 200])
   const cleaned = await cleanedPanelRaw(currentPanel)
   assert.deepEqual(cleaned, await panelCropRaw(currentPanel, { framed: true }))
   const monitor = await fetch(panelUrl(currentPanel, { framed: true, clean: 'empty-smoke' }))
