@@ -1,7 +1,10 @@
 import { eq } from 'drizzle-orm'
 import { getDb } from '../db/connection'
 import { artifacts, assets, audioLayers, castMemberRefs, chapterRanges, chapters, musicTracks, series } from '../db/schema'
+import { chapterImageStrips } from '../db/schema'
 import { cleanupTmp, deleteAsset, importFile } from './index'
+import { reconcileDerivedCache } from './cache'
+import { watermarkImageAssetId } from '../db/repository/appSettings'
 import { ensureDirs } from './paths'
 import type { Asset, AssetOrigin } from '../db/schema'
 

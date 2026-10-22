@@ -12,13 +12,13 @@ import { updateSeries } from './series'
  * distinction this table is built around.
  */
 
-export function recordChapterVideo(chapterId: number, assetId: string): Artifact {
+export function recordChapterVideo(chapterId: number, assetId: string, watermark = ''): Artifact {
   const artifact = getDb()
     .insert(artifacts)
     .values({ entityType: 'chapter', entityId: String(chapterId), role: 'chapter_video', assetId })
     .returning()
     .get()
-  updateChapter(chapterId, { videoAssetId: assetId, status: 'complete' })
+  updateChapter(chapterId, { videoAssetId: assetId, videoWatermark: watermark, status: 'complete' })
   return artifact
 }
 

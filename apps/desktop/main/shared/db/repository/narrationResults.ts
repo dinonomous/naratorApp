@@ -90,3 +90,16 @@ export function listLatestNarrationResultsByChapter(chapterId: number): (Narrati
     .orderBy(panels.panelIndex)
     .all()
 }
+
+/** The most recently narrated panel — a real frame for the Settings watermark preview. */
+export function latestNarratedPanelId(): number | null {
+  return (
+    getDb()
+      .select({ panelId: narrationResults.panelId })
+      .from(narrationResults)
+      .where(sql`length(trim(${narrationResults.text})) > 0`)
+      .orderBy(desc(narrationResults.id))
+      .limit(1)
+      .get()?.panelId ?? null
+  )
+}

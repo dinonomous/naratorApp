@@ -22,3 +22,19 @@ export function setSetting(key: string, value: string): void {
 export function deleteSetting(key: string): void {
   getDb().delete(appSettings).where(eq(appSettings.key, key)).run()
 }
+
+/** The video watermark's row (features/video/watermarkRender.ts owns its shape). */
+export const WATERMARK_SETTING_KEY = 'video.watermark'
+
+/**
+ * The watermark image's asset id, for the two readers that must agree on asset references: assetUsage (the
+ * Assets page) and the orphan sweep. A JSON column, not an FK, so it is read here rather than joined.
+ */
+export function watermarkImageAssetId(): string | null {
+  try {
+    const id = JSON.parse(getSetting(WATERMARK_SETTING_KEY) ?? '{}')?.imageAssetId
+    return typeof id === 'string' && id ? id : null
+  } catch {
+    return null
+  }
+}

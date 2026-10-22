@@ -139,6 +139,9 @@ export const chapters = sqliteTable(
     status: text('status').notNull().default('pending'),
     panelCount: integer('panel_count').notNull().default(0),
     videoAssetId: text('video_asset_id').references(() => assets.id),
+    // watermarkKey() of the mark burned into that video ('' = none, null = rendered before watermarks).
+    // Differs from the current setting = the video is out of date (plan 21).
+    videoWatermark: text('video_watermark'),
     sourceUrl: text('source_url'),
     rawImageAssetId: text('raw_image_asset_id').references(() => assets.id),
     rawImageWidth: integer('raw_image_width'),

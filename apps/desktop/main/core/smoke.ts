@@ -48,6 +48,16 @@ export async function runSmoke(win: BrowserWindow, startupError: unknown): Promi
       .png()
       .toBuffer()
   })
+  // The video watermark's text is drawn by sharp/Pango from this bundled font (features/video/watermarkRender.ts).
+  await check('watermarkFont', async () => {
+    const sharp = (await import('sharp')).default
+    const fontfile = path.join(process.resourcesPath, 'fonts', 'Figtree-Bold.ttf')
+    if (!fs.existsSync(fontfile)) throw new Error(`missing ${fontfile}`)
+    const { info } = await sharp({ text: { text: '@narator', fontfile, font: 'Figtree Bold 40', rgba: true, dpi: 72 } })
+      .png()
+      .toBuffer({ resolveWithObject: true })
+    if (!info.width || !info.height) throw new Error('rendered nothing')
+  })
   await check('onnxruntime', async () => {
     const ort = await import('onnxruntime-node')
     if (typeof ort.InferenceSession?.create !== 'function') throw new Error('InferenceSession missing')

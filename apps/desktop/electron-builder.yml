@@ -20,6 +20,9 @@ asarUnpack:
 extraResources:
   - from: drizzle
     to: drizzle
+  # The video watermark's text font (main/features/video/watermarkRender.ts), with its OFL licence.
+  - from: resources/fonts
+    to: fonts
 # No models here: the app downloads them after sign-in (main/features/models).
 # Installers and the update feed live on the public R2 bucket `narator-releases` (infra/cloudflare.tf).
 # electron-updater reads <url>/latest.yml (win) and latest-mac.yml. CI builds with `--publish never`

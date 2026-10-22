@@ -247,6 +247,11 @@ main/
                       #   DB + ffprobe + save dialog. Ranges (chapterRanges.saveSrt) offset each
                       #   chapter by its probed video length and caption the end-credits line.
                       # router.ts   — audioLayers CRUD (the editor writes here).
+                      # watermark.ts (import-free: settings, normalize, markBox placement, key) + watermarkRender.ts
+                      #   (app_settings `video.watermark`, sharp rasterizes logo/text to one RGBA PNG). The mark is
+                      #   overlaid per clip in renderPanelClip, after the fade, so recaps/ranges inherit it via stream
+                      #   copy; text never uses ffmpeg drawtext (system ffmpeg may lack freetype). End credits stay
+                      #   unmarked. chapters.video_watermark = the key burned in; the Videos tab flags stale ones. Plan 21.
     music/            # the `music` pipeline STAGE: background music chosen from emotion tags
                       # music.config.ts — every tuning number (cue length, fades, target bed
                       #   loudness, the energy formula). Same role PACING has for narration:

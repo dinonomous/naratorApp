@@ -43,6 +43,8 @@ export interface PanelClipSpec {
   audioFadeInS: number
   audioFadeOutS: number
   outputPath: string
+  /** The prepared watermark PNG (watermarkRender.ts), overlaid last so it holds steady through the fade. */
+  watermark?: { path: string; x: number; y: number } | null
   signal?: AbortSignal
 }
 
@@ -62,6 +64,8 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
       `[0:v][fgscaled]overlay=x='${expr.x}':y='${expr.y}':eval=frame`
     const fade = transitionFilter(spec.scene)
     if (fade) filterComplex += `,${fade}`
+    // Input 3, after the audio, so `-map 2:a` stays put.
+    if (spec.watermark) filterComplex += `[base];[base][3:v]overlay=x=${spec.watermark.x}:y=${spec.watermark.y}`
     filterComplex += '[outv]'
 
     const afParts: string[] = []
@@ -90,6 +94,7 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
       fgPath,
       '-i',
       spec.audioPath,
+      ...(spec.watermark ? ['-loop', '1', '-t', String(duration), '-i', spec.watermark.path] : []),
       '-filter_complex',
       filterComplex,
     ]

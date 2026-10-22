@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { artifacts, audioLayers, castMemberRefs, castMembers, chapterRanges, chapters, musicTracks, series } from '../schema'
+import { chapterImageStrips } from '../schema'
+import { watermarkImageAssetId } from './appSettings'
 
 /**
  * Who points at an asset, and from where.
@@ -47,6 +49,7 @@ function push(map: Map<string, AssetUse[]>, assetId: string | null, use: AssetUs
 export function listAssetUsage(): Map<string, AssetUse[]> {
   const db = getDb()
   const uses = new Map<string, AssetUse[]>()
+  push(uses, watermarkImageAssetId(), { role: 'watermark', label: 'Video watermark' })
 
   for (const row of db
     .select({

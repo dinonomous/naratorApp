@@ -4,13 +4,17 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import * as musicTracksRepo from '~/shared/db/repository/musicTracks'
 import * as panelsRepo from '~/shared/db/repository/panels'
-import { getAsset, resolvePath } from '~/shared/storage'
+import sharp from 'sharp'
+import { getAsset, importFile, resolvePath } from '~/shared/storage'
 import { detachAsset } from '~/shared/storage/lifecycle'
-import { mediaUrl } from '~/shared/storage/server'
+import { mediaUrl, mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
+import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { probeDuration } from '~/shared/media/ffmpeg'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { chapterSubtitleCues, saveSrtFile } from './subtitles'
 import { VIDEO_EFFECTS } from './effects'
+import { MARGIN_RANGE, OPACITY_RANGE, SIZE_RANGE, TEXT_MAX, WATERMARK_POSITIONS, watermarkKey } from './watermark'
+import { appWatermark, setAppWatermark } from './watermarkRender'
 import type { AudioLayer } from '~/shared/db/schema'
 
 /** Attaches the media-server url so the renderer can drop it into an <audio>. */
@@ -21,7 +25,61 @@ const withUrl = (layer: AudioLayer) => ({ ...layer, url: mediaUrl(layer.assetId)
  * render is what they ultimately mean — the editor places them, `videoStage`
  * mixes them in (see audioMix.ts for the shape both sides share).
  */
+const watermarkInput = z.object({
+  enabled: z.boolean(),
+  kind: z.enum(['image', 'text']),
+  imageAssetId: z.string().nullable(),
+  text: z.string().max(TEXT_MAX),
+  textColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+  position: z.enum(WATERMARK_POSITIONS),
+  size: z.number().min(SIZE_RANGE[0]).max(SIZE_RANGE[1]),
+  opacity: z.number().min(OPACITY_RANGE[0]).max(OPACITY_RANGE[1]),
+  margin: z.number().min(MARGIN_RANGE[0]).max(MARGIN_RANGE[1]),
+})
+
+/** The app-wide watermark plus what the Settings card needs to draw it: the image url and the current key. */
+function watermarkView() {
+  const settings = appWatermark()
+  return { settings, imageUrl: mediaUrlOrNull(settings.imageAssetId), key: watermarkKey(settings) }
+}
+
 export const videoRouter = router({
+  /** The watermark burned into every video (plan 21). Set in Settings; no series level. */
+  watermark: router({
+    get: publicProcedure.query(() => watermarkView()),
+    set: publicProcedure.input(watermarkInput).mutation(({ input }) => {
+      if (input.imageAssetId && !resolvePath(input.imageAssetId)) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'That image is no longer in the library. Pick it again.' })
+      }
+      try {
+        setAppWatermark(input)
+      } catch (err) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: (err as Error).message })
+      }
+      return watermarkView()
+    }),
+    /** Imports a picked file as the watermark image (not saved yet). Refuses anything sharp can't read as an image. */
+    importImage: publicProcedure.input(z.string()).mutation(async ({ input: filePath }) => {
+      const meta = await sharp(filePath)
+        .metadata()
+        .catch(() => null)
+      if (!meta?.width || !meta.height || !['png', 'jpeg', 'webp', 'svg', 'gif', 'avif'].includes(meta.format ?? '')) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'That file is not an image. Use a PNG (transparent works best), JPEG, WebP or SVG.',
+        })
+      }
+      const asset = await importFile(filePath)
+      return { assetId: asset.id, url: mediaUrl(asset.id), width: meta.width, height: meta.height }
+    }),
+    /** A real panel for the preview frame; null when nothing is narrated yet. */
+    previewPanel: publicProcedure.query(() => {
+      const id = narrationResultsRepo.latestNarratedPanelId()
+      const panel = id === null ? undefined : panelsRepo.getPanel(id)
+      return panel ? panelUrl(panel, { framed: true }) : null
+    }),
+  }),
+
   audioLayers: router({
     list: publicProcedure
       .input(z.object({ chapterId: z.number() }))

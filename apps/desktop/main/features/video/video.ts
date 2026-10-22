@@ -11,10 +11,13 @@ import { resolvePath, tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
 import { planClips, type PlannedClip } from './clipPlan'
 import { buildScene } from './scene'
-import { panelCropRaw } from '~/shared/media/panelImage'
-import { ensurePanelAudio } from '~/features/tts/ttsSynth'
+import { cleanedPanelRawWithStatus } from '~/features/cleaning/clean'
+import { ensurePanelAudioWithStatus } from '~/features/tts/ttsSynth'
+import { reconcileDerivedCache } from '~/shared/storage/cache'
 import { mixAudioLayers, renderPanelClip } from './videoRender'
 import { ffmpegConcat, rebuildFullRecapVideo } from './videoConcat'
+import { appWatermark, prepareWatermark } from './watermarkRender'
+import { watermarkKey } from './watermark'
 import { mixFilterGraph, type AudioLayerClip } from './audioMix'
 import type { StageRunContext } from '~/pipeline/types'
 import type { Panel } from '~/shared/db/schema'
@@ -49,7 +52,7 @@ interface ValidPanel {
  * its own crop at render time, so a 200-panel chapter never has 200 PNGs on
  * disk at once.
  */
-async function collectValidPanels(chapterId: number, signal?: AbortSignal): Promise<ValidPanel[]> {
+async function collectValidPanels(chapterId: number, signal?: AbortSignal): Promise<{ panels: ValidPanel[]; restoredAudio: number }> {
   const panels = panelsRepo.listPanelsByChapter(chapterId).sort((a, b) => a.panelIndex - b.panelIndex)
 
   // Two passes: gather what each panel actually has, then let clipPlan decide
@@ -67,6 +70,7 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
     number,
     { panel: Panel; audioPath: string; narration: string; emotion: string; duration: number | null; pause: number | null }
   >()
+  let restoredAudio = 0
   for (const panel of panels) {
     const narrationResult = narrationResultsRepo.getLatestNarrationResult(panel.id)
     if (!narrationResult) {
@@ -85,7 +89,9 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
       console.warn(`[video] Skipping panel ${panel.panelIndex}: no bbox`)
       continue
     }
-    const audioPath = await ensurePanelAudio(panel.id, signal)
+    const ensuredAudio = await ensurePanelAudioWithStatus(panel.id, signal)
+    if (ensuredAudio.restored) restoredAudio++
+    const audioPath = ensuredAudio.path
     if (!audioPath) {
       console.warn(`[video] Skipping panel ${panel.panelIndex}: audio synthesis unavailable`)
       continue
@@ -125,7 +131,7 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
     return { panel: r.panel, audioPath: r.audioPath, clip }
   })
 
-  return valid
+  return { panels: valid, restoredAudio }
 }
 
 /**
@@ -182,11 +188,13 @@ async function renderChapterVideo(
   chapterId: number,
   valid: ValidPanel[],
   outputPath: string,
+  watermark: { path: string; x: number; y: number } | null,
   signal: AbortSignal,
-  onProgress?: (current: number, total: number) => void,
+  onProgress?: (current: number, total: number, restoredClean: number) => void,
 ): Promise<void> {
   const clipPaths: string[] = new Array(valid.length)
   let completed = 0
+  let restoredClean = 0
   try {
     await runWithConcurrencyLimit(valid, videoConfig.parallelRenders, async (vp, i) => {
       const clipPath = tmpFile('.mp4')
@@ -195,7 +203,9 @@ async function renderChapterVideo(
       const audioFadeInS = i === 0 ? 0.06 : 0
       const audioFadeOutS = i === valid.length - 1 ? 0.08 : 0
 
-      const image = await panelCropRaw(vp.panel, { framed: true })
+      const cleaned = await cleanedPanelRawWithStatus(vp.panel)
+      if (cleaned.restored) restoredClean++
+      const image = cleaned.image
       if (!image) throw new Error(`Panel ${vp.panel.panelIndex}: could not crop from the raw image`)
       await renderPanelClip({
         image,
@@ -208,11 +218,12 @@ async function renderChapterVideo(
         audioFadeInS,
         audioFadeOutS,
         outputPath: clipPath,
+        watermark,
         signal,
       })
 
       completed++
-      onProgress?.(completed, valid.length)
+      onProgress?.(completed, valid.length, restoredClean)
     })
 
     await ffmpegConcat(clipPaths, outputPath, signal)
@@ -225,40 +236,65 @@ async function renderChapterVideo(
 }
 
 export async function videoStage(ctx: StageRunContext): Promise<void> {
-  const valid = await collectValidPanels(ctx.chapterId, ctx.signal)
+  const collected = await collectValidPanels(ctx.chapterId, ctx.signal)
+  const valid = collected.panels
   if (valid.length === 0) return
   ctx.signal.throwIfAborted()
 
-  ctx.onProgress?.(0, valid.length, `0/${valid.length} clips`)
+  const restoredAudio = collected.restoredAudio
+  ctx.onProgress?.(
+    0,
+    valid.length,
+    restoredAudio
+      ? `Restored ${restoredAudio} missing audio file${restoredAudio === 1 ? '' : 's'}; 0/${valid.length} clips`
+      : `0/${valid.length} clips`,
+  )
+
+  // Once per chapter, before the first clip and outside the retries: a broken setting fails here in
+  // milliseconds. The key stored with the video is the mark actually burned in.
+  const mark = appWatermark()
+  const markKey = watermarkKey(mark)
+  const watermark = await prepareWatermark(mark)
 
   let lastError: unknown
   let succeeded = false
-  for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
-    ctx.signal.throwIfAborted()
-    const tmpChapterVideo = tmpFile('.mp4')
-    try {
-      await renderChapterVideo(ctx.chapterId, valid, tmpChapterVideo, ctx.signal, (current, total) => {
-        ctx.onProgress?.(current, total, `${current}/${total} clips`)
-      })
+  try {
+    for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
+      ctx.signal.throwIfAborted()
+      const tmpChapterVideo = tmpFile('.mp4')
+      try {
+        await renderChapterVideo(ctx.chapterId, valid, tmpChapterVideo, watermark, ctx.signal, (current, total, restoredClean) => {
+          const restored = restoredAudio + restoredClean
+          ctx.onProgress?.(
+            current,
+            total,
+            `${current}/${total} clips${restored ? ` · restored ${restored} derived input${restored === 1 ? '' : 's'}` : ''}`,
+          )
+        })
 
-      const oldVideoAssetId = chaptersRepo.getChapter(ctx.chapterId)?.videoAssetId
-      await replaceAsset(oldVideoAssetId, tmpChapterVideo, (newAssetId) => {
-        artifactsRepo.deleteByEntityAndRole('chapter', String(ctx.chapterId), 'chapter_video')
-        artifactsRepo.recordChapterVideo(ctx.chapterId, newAssetId)
-      })
-      succeeded = true
-      break
-    } catch (err) {
-      if (isCancelled(err)) throw err
-      lastError = err
-      if (attempt === config.pipelineMaxRetries) {
-        console.warn(`[video] Failed to stitch video after ${attempt} attempts:`, err)
-      } else {
-        console.warn(`[video] Retry video stitch (${attempt}/${config.pipelineMaxRetries}):`, err)
+        const oldVideoAssetId = chaptersRepo.getChapter(ctx.chapterId)?.videoAssetId
+        await replaceAsset(oldVideoAssetId, tmpChapterVideo, (newAssetId) => {
+          artifactsRepo.deleteByEntityAndRole('chapter', String(ctx.chapterId), 'chapter_video')
+          artifactsRepo.recordChapterVideo(ctx.chapterId, newAssetId, markKey)
+        })
+        succeeded = true
+        // Best effort only: a completed video is durable even if cache maintenance fails.
+        void reconcileDerivedCache()
+        break
+      } catch (err) {
+        if (isCancelled(err)) throw err
+        lastError = err
+        if (attempt === config.pipelineMaxRetries) {
+          console.warn(`[video] Failed to stitch video after ${attempt} attempts:`, err)
+        } else {
+          console.warn(`[video] Retry video stitch (${attempt}/${config.pipelineMaxRetries}):`, err)
+        }
+      } finally {
+        await fsp.rm(tmpChapterVideo, { force: true }).catch(() => {})
       }
-    } finally {
-      await fsp.rm(tmpChapterVideo, { force: true }).catch(() => {})
     }
+  } finally {
+    if (watermark) await fsp.rm(watermark.path, { force: true }).catch(() => {})
   }
 
   // Rethrow rather than return. Returning normally here made the pipeline mark

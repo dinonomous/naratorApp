@@ -10,9 +10,12 @@ import { PageBody, PageHeader, Section } from '@/components/layout/Page'
 import { ModelsCard } from '@/components/settings/ModelsCard'
 import { ProvidersCard } from '@/components/settings/ProvidersCard'
 import { AccountCard } from '@/components/settings/AccountCard'
+import { VoiceCard } from '@/components/voice/VoiceCard'
+import { WatermarkCard } from '@/components/settings/WatermarkCard'
+import { Segmented } from '@/components/Segmented'
 import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
-import { cn, formatBytes } from '@/lib/utils'
+import { formatBytes } from '@/lib/utils'
 import { useTheme, type ThemePref } from '@/lib/theme'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
@@ -125,6 +128,15 @@ export default function SettingsPage() {
                   description="Which provider and model each stage runs. A change applies from the next stage that starts — no restart."
                 >
                   <ModelsCard settings={settings} onChange={refetchSettings} />
+                </Section>
+                <Section
+                  title="Narrator voice"
+                  description="The default voice for every series. A series can have its own, set from a chapter's TTS view."
+                >
+                  <VoiceCard />
+                </Section>
+                <Section title="Watermark" description="Burned into every chapter, recap and range video, from every series.">
+                  <WatermarkCard />
                 </Section>
               </>
             )}
