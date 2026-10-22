@@ -1,0 +1,8 @@
+# Installed by notebook cell 2 on Kaggle (torch, opencv, numpy, pillow come with the image).
+# onnxruntime-gpu, not onnxruntime: phase A runs the detector over every frame (1.05 s/frame on Kaggle's CPUs = 16 h).
+# PINNED to the newest CUDA 12 build. Kaggle's torch is cu128 and onnxruntime borrows its CUDA/cuDNN libraries
+# (features.session -> preload_dlls). From 1.28 on the wheels need CUDA 13: preflight v1 installed 1.31.0, which could
+# not create the CUDA provider and silently ran on CPU. Raise this pin only when Kaggle's torch moves to cu13x.
+onnx
+onnxruntime-gpu==1.26.0
+pyyaml

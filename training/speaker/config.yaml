@@ -1,0 +1,27 @@
+# Every tunable lives here. Notebook and src/ read nothing else. Design: docs/training/speaker-assignment.md
+owner: "Dineshwar Nagubothu"          # stamped into the ONNX metadata
+platform: auto                      # auto | kaggle | local (kaggle if /kaggle/input exists)
+manga109:
+  root: ~/datasets/manga109-s/Manga109s_released_2026_05_21
+  annotations: annotations.v2021.12.30   # the version Manga109Dialog's ids resolve against; the 2026 annotations/ folder matches none
+  dialog: ~/datasets/manga109-public-annotations/Manga109Dialog
+  min_side: 150                     # skip frames smaller than this
+  inside: 0.8                       # share of a text's area that must lie in a frame (and, on Kaggle, in a detected bubble)
+  jpeg_quality: 92
+split: {every: 8, test: 7, val: 6}  # by BOOK, sorted by title: index % every == test -> test, == val -> val
+detector:
+  model: ../../apps/desktop/resources/models/facebubble.onnx   # the shipped detector, frozen; only a feature output is added
+  feature_output: /transformer/decoder/norm/LayerNormalization_output_0   # [1,300,256], what class_embed reads
+  size: 768
+  classes: [face, bubble, text_free]
+  thresholds: {face: 0.45, bubble: 0.35}   # castConfig.facebubble.thresholds in the app
+  calibrate_on: 200                 # time the first N frames, extrapolate, stop if the split does not fit the budget
+head: {hidden: 256, dropout: 0.1, lr: 1.0e-3, weight_decay: 1.0e-2, epochs: 30, batch_frames: 256, seed: 0}
+budget_hours: {features: 4.0, train: 0.5, eval_export: 0.25, session_hard_stop: 11.25}
+limit: {train: 0, val: 0, test: 0}  # frames per split, 0 = all (preflight sets small numbers)
+# `push --finetune`: the Manga109-trained heads (out/full4) continued on the app's own hand-made labels (build_manhwa.py).
+# About 900 bubbles, so small batches, a lower rate, and the best epoch picked on held-out validation chapters.
+finetune: {lr: 3.0e-4, epochs: 60, batch_frames: 32, pretrained: out/full4/out/ckpt}
+# Written by `./kaggle_run.sh build` / `build-manhwa`. The notebook stops when Kaggle mounted a different (stale) dataset version.
+expect_frames_manhwa: 575
+expect_frames: 54860

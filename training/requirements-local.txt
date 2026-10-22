@@ -17,3 +17,7 @@ torch
 torchvision
 ultralytics   # AGPL: facebubble's face TEACHER only (labels), never shipped
 jupyter       # FB_DRY=1 notebook dry run
+
+# Face-identity dataset pull (training/faceid/build_dataset.py, plan 16)
+cheesechaser
+duckdb

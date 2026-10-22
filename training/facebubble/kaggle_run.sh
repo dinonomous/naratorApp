@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Local driver for the Kaggle run.  Usage: ./kaggle_run.sh build|upload|render|push [--preflight|--smoke|--full] [--resume-from <kernel>]|status|pull|watch
+# Local driver for the Kaggle run.  Usage: ./kaggle_run.sh build|upload|render|push [--preflight|--smoke|--full] [--labels] [--resume-from <kernel>]|status|pull|watch
+#   --labels: phase A only (teacher labels incl. MagiV2 tails + QA sheets); a later --full --resume-from reuses them
 # Prerequisites (you, once): Kaggle account + phone verification, kaggle.json in ~/.kaggle (chmod 600), `uv tool install kaggle`.
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"   # uv tool install puts kaggle here
@@ -23,7 +24,8 @@ sub() { sed "s#@@USER@@#$USER_#g" "$1"; }
 cmd_build() {
   need
   mkdir -p "$STG/dataset" "$STG/kernel"
-  cp "$DB" "$STG/app.db.copy"        # never read the live DB
+  # never read the live DB; sqlite's backup, not cp: the running app keeps recent writes in the -wal file
+  DB="$DB" python3 -c "import os,sqlite3; s=sqlite3.connect('file:'+os.environ['DB']+'?mode=ro',uri=True); d=sqlite3.connect('$STG/app.db.copy'); s.backup(d)"
   uv run --quiet --with pyyaml --with pillow python build_dataset.py --db "$STG/app.db.copy" --storage "$STORAGE" --out "$STG/dataset/local_panels"
   rm -rf "$STG/dataset/kit" "$STG/kit"; mkdir -p "$STG/kit"   # code ships inside the notebook (set_run.py), not the dataset
   cp -r src exps config.yaml requirements-kaggle.txt "$STG/kit/"
@@ -47,11 +49,12 @@ cmd_upload() {
 # render the exact notebook that push sends: code kit embedded + run overrides. Usable without credentials.
 cmd_render() {
   [ -n "${USER_:-}" ] || USER_=$(kaggle config view 2>/dev/null | sed -n 's/^- username: //p'); USER_=${USER_:-offline}
-  local mode="" resume=""
-  while [ $# -gt 0 ]; do case "$1" in --preflight) mode=preflight;; --smoke) mode=smoke;; --full) mode=full;; --resume-from) resume="$2"; shift;; esac; shift; done
+  local mode="" resume="" labels=""
+  while [ $# -gt 0 ]; do case "$1" in --preflight) mode=preflight;; --smoke) mode=smoke;; --full) mode=full;; --labels) labels=1;; --resume-from) resume="$2"; shift;; esac; shift; done
   [ -n "$mode" ] || { echo "needs --preflight, --smoke or --full"; exit 1; }
   local run='{}'
   case "$mode" in preflight) run='{"preflight": True}';; smoke) run='{"smoke": True}';; full) run='{"smoke": False}';; esac
+  [ -z "$labels" ] || run="${run%\}}, \"RUN\": {\"B_bakeoff\": False, \"C_train\": False, \"D_eval_export\": False}}"
   mkdir -p "$STG/kernel"
   rm -rf "$STG/kit"; mkdir -p "$STG/kit"; cp -r src exps config.yaml requirements-kaggle.txt "$STG/kit/"   # always the current code
   find "$STG/kit" -name __pycache__ -prune -exec rm -rf {} +

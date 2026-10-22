@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 STG=staging
 SLUG=narrator-panels
-DATA_DIR="${DATA_DIR:-datasets/panels_v2}"   # bump the name for a new dataset version: DATA_DIR=datasets/panels_v3
+DATA_DIR="${DATA_DIR:-datasets/panels_v3}"   # bump the name for a new dataset version: DATA_DIR=datasets/panels_v3
 DB="${DB:-$HOME/.config/my-nextron-app (development)/app.db}"
 STORAGE="${STORAGE:-$HOME/.config/my-nextron-app (development)/storage}"
 

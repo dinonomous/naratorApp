@@ -29,14 +29,14 @@ def load_config(path: Path | None = None, run: dict | None = None) -> dict:
     if cfg["smoke"]:  # prove installs, GPU, both trainers, export, eval, collection and resume in <= 45 min
         cfg["teachers"]["face"]["passes"] = cfg["teachers"]["face"]["passes"][:2]
         cfg["teachers"]["calibrate_on"] = 10
-        cfg["budget_hours"].update(labels=0.3, bakeoff_each=0.1, full_train=0.17, eval_export=0.15)
+        cfg["budget_hours"].update(labels=0.3, tails=0.3, bakeoff_each=0.1, full_train=0.17, eval_export=0.15)
         cfg["eval"].update(int8_calib_images=20, sheets_max=20, latency_images=10)
         cfg["yolox"]["calib_iters"] = 5
     if run and run.get("preflight"):  # GPU preflight: every step for real, fixed tiny epochs, fail fast (~20 min)
         cfg["smoke"] = True
         cfg["teachers"]["face"]["passes"] = cfg["teachers"]["face"]["passes"][:2]
         cfg["teachers"]["calibrate_on"] = 10
-        cfg["budget_hours"].update(labels=0.3, bakeoff_each=0.15, full_train=0.15, eval_export=0.15, session_hard_stop=1.5)
+        cfg["budget_hours"].update(labels=0.3, tails=0.3, bakeoff_each=0.15, full_train=0.15, eval_export=0.15, session_hard_stop=1.5)
         cfg["eval"].update(int8_calib_images=20, sheets_max=20, latency_images=10)
         cfg["yolox"]["calib_iters"] = 5
         cfg["preflight_epochs"] = 2

@@ -1,0 +1,17 @@
+{
+  "id": "@@USER@@/narrator-speaker-teacher",
+  "title": "narrator-speaker-teacher",
+  "code_file": "teacher.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "@@USER@@/narrator-speaker-manhwa-data"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

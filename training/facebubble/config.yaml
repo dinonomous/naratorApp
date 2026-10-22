@@ -6,8 +6,12 @@ classes: [face, bubble, text_free]  # student class order; COCO category ids 1..
 split:
   # Held-out chapters, never trained on. Add one per newly imported series before the full run.
   test_chapters:
-    the-mafia-nanny-legacy: [40]
+    the-mafia-nanny-legacy: [40, 45]
     morgana-and-oz: [3]
+    # the last hand-labelled speaker chapter of each series: the tail rule is scored on panels the detector never saw
+    lore-olympus: [4]
+    raising-villains-the-right-way: [2]
+    true-beauty: [8]
     rendezvous: [1]
     return-of-the-mad-demon: [1]
   val_every: 6                      # per series, chapters sorted, index % 6 == 5 -> val (test chapters excluded)
@@ -50,6 +54,14 @@ teachers:
     tall_ratio: 1.6                 # h > tall_ratio * w -> tile vertically
     tile_h_over_w: 1.4
     tile_overlap: 0.30
+  tail:                             # MagiV2, author's permission 2026-10-14 (docs/training/tail-detection.md); own venv, src/tails.py
+    transformers: "4.45.2"          # Magi's remote code fails to load on transformers 5.x
+    batch: 8
+    detect_conf: 0.15               # Magi's own default is 0.34; lower so the ambiguous band is visible
+    keep_conf: 0.34
+    link_conf: 0.3                  # text->tail score; Magi's own default
+    ambiguous_band: [0.2, 0.34]
+    qa_panels: 200
   wbf: {iou_thr: 0.55, skip_box_thr: 0.10, conf_type: max}   # max, not avg: avg diluted a face seen by 2 of 4 passes into the ambiguous band (29% safebooru drops)
   face_expand: {top: 0.35, side: 0.12, bottom: 0.05}   # student's face box grows to cover hair/head; fractions of the teacher box h/w. NOTE: the app adds castConfig.faceMargin on top, so lower that when integrating
   keep_conf: 0.5                    # fused score to keep a box
@@ -57,7 +69,7 @@ teachers:
   ambiguous_band: [0.25, 0.5]       # any fused box in this band -> drop the whole image
   max_drop_rate: 0.20               # above this for a source -> stop and report
   calibrate_on: 200                 # time the first N images, extrapolate, abort if over budget
-budget_hours: {labels: 1.5, bakeoff_each: 1.0, full_train: 8.0, eval_export: 0.5, session_hard_stop: 11.25}
+budget_hours: {labels: 1.5, tails: 2.5, bakeoff_each: 1.0, full_train: 8.0, eval_export: 0.5, session_hard_stop: 11.25}
 yolox:
   repo_commit: 6ddff4824372906469a7fae2dc3206c7aa4bbaee   # YOLOX main HEAD, 2026-10-01 (commit date 2025-06-08)
   weights_url: https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth

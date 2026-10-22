@@ -32,8 +32,13 @@ golden:
     val:   [2]
     test:  [4]
 
+  raising-villains-the-right-way:   # added 2026-10-16: huge tall panels the model kept merging; ch1-10 corrected by hand
+    train: [1, 2, 3, 4, 5, 6, 7, 8]
+    val:   [9]
+    test:  [10]
+
 # Image counts of the dataset version this run expects (datasets/panels_v2): src/common.py stops on a mismatch.
-expect_images: {train: 789, val: 55, test: 251}
+expect_images: {train: 1678, val: 169, test: 361}
 
 # ---- labelling (v2, 2026-10-03) ----
 # clipped = the OLD model's labelling (the pre-YOLOX exporter, removed; git history): every panel is labelled in every window it

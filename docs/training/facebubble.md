@@ -8,6 +8,9 @@ One model, three classes, run on each panel crop by the castId stage:
 - `bubble`: stored in `panel_bubbles`, drives the auto video frame;
 - `text_free`: text outside bubbles, stored but unused.
 
+A fourth class, `tail`, is being added: MagiV2 is its teacher, used with its author's permission. The plan and
+its status are in [tail-detection.md](tail-detection.md).
+
 **Nobody hand-labels this data.** Two older detectors (the *teachers*) label our panels plus about 8,000 safebooru
 images; a small clean-licence model (the *student*) learns from those labels.
 
@@ -85,7 +88,7 @@ FB_DRY=1 ../.venv/bin/jupyter nbconvert --to notebook --execute _nb_smoke.ipynb
 
 | Phase | What | Budget (`budget_hours`) |
 |---|---|---|
-| A | safebooru fetch (resumable), teacher labels (TTA + WBF), COCO + QA sheets | 1.5 h |
+| A | safebooru fetch (resumable), teacher labels (TTA + WBF), MagiV2 tails (`src/tails.py`, own venv), COCO + QA sheets | 1.5 h + 2.5 h tails |
 | B | bake-off: YOLOX-S @ 960 vs RF-DETR-S @ 640, 1 h each on 40 % of the data; winner = best face recall under the latency gate | 2 × 1 h |
 | C | the winner on all data | up to 8 h |
 | D | gates, size sweep, INT8 trial (kept only if faster and still passing), framing vs hand trims, ONNX stamp + model card | 0.5 h |

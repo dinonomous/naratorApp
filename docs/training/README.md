@@ -9,7 +9,10 @@ model in the app without needing any other context.
 | `panel_detector.onnx` | panels in a 4000 px window of a chapter strip | `training/panels` | [panels.md](panels.md) | YOLOX-S, input 1280×256 (Apache-2.0) | Kaggle `narrator-panels` **v9**, 2026-10-03 | chunk stage |
 | `facebubble.onnx` | faces, speech bubbles, free text in a panel | `training/facebubble` | [facebubble.md](facebubble.md) | RF-DETR-S, input 768 (Apache-2.0) | Kaggle `narrator-facebubble` **v11**, 2026-10-02 | castId stage (faces + auto framing) |
 
+A third kit, `training/faceid`, fine-tunes the cast face encoder (CLIP ViT-B/32). It has the same shape, and its runbook is [plan 16](../plans/desktop/16-face-encoder-finetune.md) until a first model ships.
+
 Also here: [panel-labelling.md](panel-labelling.md), the rule for drawing panel boxes in the app (the training labels).
+The planned successor to `facebubble` is documented in [speaker-assignment.md](speaker-assignment.md): one relation-aware RF-DETR that detects panel objects and assigns bubbles to visible speakers.
 
 ## Layout
 

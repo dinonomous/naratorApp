@@ -10,7 +10,7 @@ import shutil
 from glob import glob
 from pathlib import Path
 
-from . import build_coco, evaluate as ev, export, framing, latency, safebooru, teachers, train_rfdetr, train_yolox
+from . import build_coco, evaluate as ev, export, framing, latency, safebooru, tails, teachers, train_rfdetr, train_yolox
 from .common import KAGGLE, Clock, load_config, log, ngpu, paths
 
 DRY = bool(os.environ.get("FB_DRY"))
@@ -74,7 +74,7 @@ def smoke_pick(man: list, counts: dict) -> list:
 
 def phase_a(c: Ctx) -> None:
     cfg = c.cfg
-    c.guard("A", cfg["budget_hours"]["labels"] + 0.5)
+    c.guard("A", cfg["budget_hours"]["labels"] + cfg["budget_hours"]["tails"] + 0.5)
     lp = c.P["panels"]
     man = json.loads((lp / "manifest.json").read_text())
     if cfg["smoke"]:
@@ -85,6 +85,10 @@ def phase_a(c: Ctx) -> None:
     led = [json.loads(l) for l in ledger.read_text().splitlines()] if ledger.exists() else []
     items += [{"path": str(c.data / "safebooru" / f"{d['md5']}.jpg"), "source": "safebooru"} for d in led]
     c.state["teacher_report"] = teachers.label_all(cfg, items, c.data / "labels")
+    c.state["tail_report"] = tails.run(cfg, items, c.data, c.P["scratch"], cfg["budget_hours"]["tails"])
+    log(f"tail report: {json.dumps(c.state['tail_report'])}")
+    tails.qa_sheets(items, c.data, c.P["out"] / "qa_tails", cfg["teachers"]["tail"], cfg["teachers"]["tail"]["qa_panels"])
+    c.save()
     c.state["stats"] = build_coco.build(cfg, items, c.data / "labels", c.coco)
     shutil.copytree(c.coco / "qa", c.P["out"] / "qa", dirs_exist_ok=True)
     shutil.copy(c.cocodir / "stats.json", c.P["out"] / "stats.json")
