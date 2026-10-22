@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
@@ -187,6 +188,7 @@ export const panelsRouter = router({
 
   // The panel card's speaker editor: who speaks each bubble, confirmed by a person. The whole panel is saved at once,
   // boxes included (see `speaker_labels`: the labels must outlive the detection rows they were drawn on).
+  // Developer data collection: dev builds only (the renderer hides it behind SPEAKER_LABELLING).
   saveSpeakers: publicProcedure
     .input(
       z.object({
@@ -202,6 +204,7 @@ export const panelsRouter = router({
       }),
     )
     .mutation(({ input }) => {
+      if (app.isPackaged) throw new TRPCError({ code: 'FORBIDDEN', message: 'Speaker labelling is a development tool' })
       if (!panelsRepo.getPanel(input.panelId)) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${input.panelId}` })
       const bad = input.labels.find((l) => (l.speaker === 'face') !== (l.face !== null))
       if (bad)

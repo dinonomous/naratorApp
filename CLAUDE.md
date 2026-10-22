@@ -505,7 +505,8 @@ Binary bytes never go over tRPC — media is served by the http server (see File
   never overwritten. `updateBbox` (the crop moved) clears the bubbles and both markers. Hence
   FramingEditor's "Full panel" saves `[0,0,w,h]`, not null: null now means "follow the auto frame".
 - **`speaker_labels` is hand-made training data and carries its own boxes.** Who speaks each bubble, confirmed in the
-  Cast ID view's "Label speakers" pass (docs/training/speaker-assignment.md). A row stores the bubble box and the face
+  Cast ID view's "Label speakers" pass (docs/training/speaker-assignment.md), which exists in dev builds only
+  (`SPEAKER_LABELLING` in SpeakerOverlay.tsx; `panels.saveSpeakers` refuses in a packaged app). A row stores the bubble box and the face
   box, never `panel_bubbles` / `panel_faces` ids: those rows are replaced on every re-detection, and a retrained
   detector is when the labels matter most. `features/cast/speakers.ts` (pure) matches a label onto today's boxes;
   a box with no detection behind it is one the person DREW (missed bubble, head turned away) and exists only here.

@@ -8,7 +8,7 @@ import { PanelCard } from '@/components/PanelCard'
 import { getTrpc } from '@/lib/trpc'
 import { FaceGroupCard } from './FaceGroupCard'
 import { StagePane } from './StagePane'
-import { readSpeakersPref, writeSpeakersPref } from './SpeakerOverlay'
+import { SPEAKER_LABELLING, readSpeakersPref, writeSpeakersPref } from './SpeakerOverlay'
 import { resolveLabels } from '~/features/cast/speakers'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
@@ -207,7 +207,7 @@ export function FaceGroupsSection({
               {showBackground ? 'Hide' : 'Show'} {hidden} more
             </Button>
           )}
-          {tab === 'panels' && withBubbles.length > 0 && (
+          {SPEAKER_LABELLING && tab === 'panels' && withBubbles.length > 0 && (
             <Button
               size="sm"
               variant={labelling ? 'secondary' : 'ghost'}

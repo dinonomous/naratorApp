@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { FaceBoxOverlay, type Face } from '@/components/FaceBoxOverlay'
 import { FaceTagMenu } from '@/components/chapter/FaceTagMenu'
-import { SpeakerOverlay, describe, readSpeakersPref, writeSpeakersPref } from '@/components/chapter/SpeakerOverlay'
+import { SPEAKER_LABELLING, SpeakerOverlay, describe, readSpeakersPref, writeSpeakersPref } from '@/components/chapter/SpeakerOverlay'
 import { guess, resolveLabels, type Box, type Speaker } from '~/features/cast/speakers'
 import { reportError } from '@/lib/report'
 import { getTrpc } from '@/lib/trpc'
@@ -56,7 +56,7 @@ export function PanelCard({
   // was just clicked here, else the saved label, else a nearest-face guess. Nothing is stored until Confirm, which
   // saves the whole panel, guesses included: one click when the guesses are right, which is most panels.
   const [ownSpeakers, setShowSpeakers] = useState(readSpeakersPref)
-  const showSpeakers = speakers ?? ownSpeakers
+  const showSpeakers = SPEAKER_LABELLING && (speakers ?? ownSpeakers)
   const [activeBubbleId, setActiveBubbleId] = useState<number | null>(null)
   const [edits, setEdits] = useState<Map<number, Speaker>>(new Map())
   const [savingSpeakers, setSavingSpeakers] = useState(false)
@@ -315,7 +315,7 @@ export function PanelCard({
                 <ScanFace className="size-3.5" />
               </Button>
             )}
-            {
+            {SPEAKER_LABELLING && (
               <Button
                 size="icon"
                 variant="ghost"
@@ -330,7 +330,7 @@ export function PanelCard({
               >
                 {allConfirmed ? <Check className="size-3.5" /> : <MessageCircle className="size-3.5" />}
               </Button>
-            }
+            )}
           </div>
           <AlertDialog>
             <AlertDialogTrigger asChild>

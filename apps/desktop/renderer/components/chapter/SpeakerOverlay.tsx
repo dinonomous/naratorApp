@@ -114,9 +114,16 @@ export function describe(answer: Speaker | undefined): string {
   return answer.kind === 'offscreen' ? `${how} by someone off-panel` : `${how} by the linked face`
 }
 
+/**
+ * Speaker labelling is the developer's training-data collection, not a product feature: it exists in `pnpm dev`
+ * and is compiled out of the packaged renderer (Next inlines NODE_ENV). main refuses the save in a packaged app too.
+ */
+export const SPEAKER_LABELLING = process.env.NODE_ENV !== 'production'
+
 // A per-viewer convenience: someone labelling a chapter wants the editor open on every card, not one click each.
 const SPEAKERS_KEY = 'narator.showSpeakers'
 export function readSpeakersPref(): boolean {
+  if (!SPEAKER_LABELLING) return false
   try {
     return window.localStorage.getItem(SPEAKERS_KEY) === '1'
   } catch {
