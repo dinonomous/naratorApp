@@ -265,19 +265,23 @@ export const castConfig = {
     frameBand: 0.04,
     lineFrac: 0.9,
     lineTol: 12,
+    lineThick: 0.012,
     cell: 16,
     minScale: 0.7,
-    sizeSteps: 6,
+    sizeSteps: 10,
     posStep: 0.05,
     wContent: 1,
-    w169: 0.3,
+    w169: 0.2,
     textOnlyFrac: 0.1,
     maxInBubble: 0.5,
     wFace: 0.25,
     wBubble: 0.5,
-    wBlank: 0.3,
+    wBlank: 0.8,
     blankThresh: 8,
-    keepMin: 0.8,
+    // 0 = a frame is always a preset ratio. 0.8 (the earlier value) handed tall art panels the whole content box,
+    // at no ratio and with its edges through the bubbles. Against the 732 hand trims the difference is small:
+    // TEST mean IoU 0.75 at 0 against 0.77 at 0.8 (tools/evals/framing-eval.ts prints both).
+    keepMin: 0,
   },
   /**
    * Applied on top of facebubble's own face_expand box (top 0.35, sides 0.12, bottom 0.05), so 0 is already

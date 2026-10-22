@@ -14,19 +14,20 @@ const cfg: FramingConfig = {
   frameBand: 0.04,
   lineFrac: 0.9,
   lineTol: 12,
+  lineThick: 0.012,
   cell: 16,
   minScale: 0.7,
-  sizeSteps: 6,
+  sizeSteps: 10,
   posStep: 0.05,
   wContent: 1,
-  w169: 0.3,
+  w169: 0.2,
   textOnlyFrac: 0.1,
   maxInBubble: 0.5,
   wFace: 0.25,
   wBubble: 0.5,
-  wBlank: 0.3,
+  wBlank: 0.8,
   blankThresh: 8,
-  keepMin: 0.8,
+  keepMin: 0,
   minFacePx: 32,
 }
 
@@ -125,10 +126,51 @@ const insideFrac = (f: number[], b: FrameBox) => {
   assert.ok(!inside(c.run([speck], [], { w169: 0 }), speck))
 }
 
-// 5. A tall strip of busy art loses most of itself to any preset: the content box, at its own shape.
+// 5. A tall strip of busy art: still a preset ratio (the tall 9:16 keeps the most of it), not the strip's own shape.
+// With the ratio break switched back on (keepMin 0.8) it is the content box, as it used to be.
 {
   const c = new Canvas(640, 2440).noise(20, 20, 620, 2420)
-  assert.deepEqual(c.run(), [20, 20, 620, 2420])
+  const f = c.run()
+  assert.ok(Math.abs(ratioOf(f) / (9 / 16) - 1) < 0.02, `not 9:16: ${f}`)
+  assert.deepEqual(c.run([], [], { keepMin: 0.8 }), [20, 20, 620, 2420])
+}
+
+// 5b. A white bubble at the top edge is not a border to cut at. The old rule took any near-solid row in the outer
+// band for a frame line, ate down through the bubble's white, and started the content box inside the bubble.
+{
+  const bubble = box(100, 0, 700, 300)
+  const c = new Canvas(800, 2400).noise(0, 0, 800, 2400).solid(bubble.x1, bubble.y1, bubble.x2, bubble.y2, 255).noise(250, 80, 550, 200)
+  assert.deepEqual(contentBox(c.gray, c.w, c.h, cfg, [bubble]), [0, 0, 800, 2400])
+}
+
+// 5c. A panel border with a bubble drawn across most of it is still the border: the frame stops at it
+// instead of sitting a few pixels above it in the gutter.
+{
+  const bubble = box(60, 0, 620, 260) // covers 70% of the border's length
+  const c = new Canvas(800, 1600)
+    .noise(0, 0, 800, 24, 235, 255) // a noisy gutter the margin rule cannot strip
+    .solid(0, 24, 800, 28, 0) // the 4px border
+    .noise(0, 28, 800, 1600)
+    .solid(bubble.x1, bubble.y1, bubble.x2, bubble.y2, 255)
+  assert.equal(contentBox(c.gray, c.w, c.h, cfg, [bubble])![1], 28)
+  assert.ok(contentBox(c.gray, c.w, c.h, cfg)![1] < 28, 'without the bubble box the hidden border is not found: the box stops in the gutter')
+  assert.ok(c.run([], [bubble])[1] >= 28)
+}
+
+// 5d. No frame edge runs through a bubble when sliding the frame clear is possible: an edge bubble top and bottom
+// of a tall panel, each either wholly in the frame or wholly out.
+{
+  const top = box(100, 0, 700, 400)
+  const bottom = box(100, 2600, 700, 2990)
+  const face = box(280, 600, 720, 1100)
+  const c = new Canvas(800, 3000).noise(0, 0, 800, 3000).solid(top.x1, top.y1, top.x2, top.y2, 255).solid(bottom.x1, bottom.y1, bottom.x2, bottom.y2, 255)
+  const f = c.run([face], [top, bottom])
+  assert.ok(isPreset(f), `not a preset ratio: ${f}`)
+  assert.ok(inside(f, face), `face cut by ${f}`)
+  for (const b of [top, bottom]) {
+    const share = insideFrac(f, b)
+    assert.ok(share === 0 || share > 0.999, `bubble cut by ${f}: ${share.toFixed(2)} of it inside`)
+  }
 }
 
 // 6. Faceless: the crop follows the busy blob, not the bubble's text on the other side.

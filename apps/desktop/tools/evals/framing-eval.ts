@@ -14,8 +14,9 @@ import sharp, { type OverlayOptions } from 'sharp'
 import { castConfig } from '../../main/core/config'
 import { frame, toGray, type FrameBox, type FramingConfig } from '../../main/features/cast/framing'
 import { expandBox } from '../../main/shared/media/panelGeometry'
-import { rawInput, type RawImage } from '../../main/shared/media/rawImage'
-import { cropPanel, detectCached, loadStrip, openDb, panelsOf } from './panelCrops'
+import { rawInput } from '../../main/shared/media/rawImage'
+import type { ChapterImageSource } from '../../main/shared/media/chapterImage'
+import { cropPanel, cropPanels, detectCached, loadStrip, openDb, panelsOf } from './panelCrops'
 import { iouFrames, type GridPanel } from './framing-grid-worker'
 
 const TRAIN = [83, 112, 113, 114, 115, 116, 117] // ch2, ch31-36
@@ -47,6 +48,7 @@ const OLD_DEFAULTS: FramingConfig = {
   frameBand: 0.04,
   lineFrac: 0.9,
   lineTol: 12,
+  lineThick: 0.012,
   cell: 16,
   minScale: 0.5,
   sizeSteps: 6,
@@ -94,10 +96,8 @@ async function main() {
 
   for (const chapterId of [...TRAIN, ...TEST]) {
     const strip = await loadStrip(db, chapterId)
-    const crops = panelsOf(db, chapterId).flatMap((row) => {
-      const image = cropPanel(strip, row.bbox)
-      return image && row.trim ? [{ row, image }] : []
-    })
+    const crops = await cropPanels(strip, panelsOf(db, chapterId), true)
+    strip.close()
     const dets = await detectCached(crops, castConfig.facebubble.thresholds, castConfig.facebubble.size)
     for (const { row, image } of crops) {
       const d = dets.get(row.id)!
@@ -160,6 +160,12 @@ async function main() {
   console.log(row('TRAIN prev tuned', prevTrain))
   console.log(row('TEST  old defaults', defTest))
   console.log(row('TEST  prev tuned', prevTest))
+  // The rule as shipped (castConfig.framing), with the ratio break off and on: `keepMin` is the knob.
+  const shipped: FramingConfig = { ...castConfig.framing, minFacePx: castConfig.minFacePx }
+  for (const keepMin of [0, 0.8]) {
+    console.log(row(`TRAIN shipped keepMin ${keepMin}`, ious(run(train, { ...shipped, keepMin }))))
+    console.log(row(`TEST  shipped keepMin ${keepMin}`, ious(run(test, { ...shipped, keepMin }))))
+  }
 
   // What separates a text-only panel: masked/unmasked saliency, for TRAIN panels where the plain content box
   // beats the round-1 frame by 0.1 IoU or more.
@@ -374,12 +380,12 @@ async function contactSheet(worst: { p: Item; box: readonly number[]; iou: numbe
   const CW = 330
   const CH = 440
   const rows = Math.ceil(worst.length / COLS)
-  const strips = new Map<number, RawImage>()
+  const strips = new Map<number, ChapterImageSource>()
   const db = openDb()
   const cells: OverlayOptions[] = []
   for (const [i, { p, box, iou }] of worst.entries()) {
     if (!strips.has(p.chapterId)) strips.set(p.chapterId, await loadStrip(db, p.chapterId))
-    const image = cropPanel(strips.get(p.chapterId)!, p.bbox)!
+    const image = (await cropPanel(strips.get(p.chapterId)!, p.bbox))!
     const s = Math.min((CW - 8) / p.width, (CH - 30) / p.height)
     const w = Math.max(1, Math.round(p.width * s))
     const h = Math.max(1, Math.round(p.height * s))
@@ -403,6 +409,7 @@ async function contactSheet(worst: { p: Item; box: readonly number[]; iou: numbe
     const y = Math.floor(i / COLS) * CH
     cells.push({ input: img, left: x + 4, top: y + 26 }, { input: label, left: x, top: y + 2 })
   }
+  for (const source of strips.values()) source.close()
   db.close()
   fs.mkdirSync(path.dirname(file), { recursive: true })
   await sharp({ create: { width: COLS * CW, height: rows * CH, channels: 3, background: '#222' } })

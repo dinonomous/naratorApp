@@ -5,8 +5,11 @@ import { PRESETS } from './framingPresets'
  * so tools/checks/framing.check.ts runs it under plain node; every number arrives in `cfg`
  * (`castConfig.framing`).
  *
- * 1. Content box: strip near-uniform edge rows/columns (white margins, black borders), then panel frame
- *    LINES inside the outer band, until stable. Nothing left -> the full panel.
+ * 1. Content box: strip near-uniform edge rows/columns (white margins, black borders), then panel BORDER
+ *    lines inside the outer band, until stable. Nothing left -> the full panel. A border is a THIN near-solid
+ *    line that contrasts with what lies just inside it, judged on the pixels outside every bubble: a bubble
+ *    drawn across the border must not hide it, and the white inside a bubble is not a border to cut at
+ *    (the old "any near-solid row" rule ate its way down through edge bubbles and started frames inside them).
  * 2. Saliency: Sobel magnitude pooled into cells; cells touching a bubble are zeroed (text is high-edge).
  *    A text-only panel (saliency almost all inside bubbles, a flat ground) gets the largest 16:9 window of the
  *    PANEL centred on its bubbles. Not the content box: step 1 strips the white inside a bubble as margin, so the
@@ -15,8 +18,11 @@ import { PRESETS } from './framingPresets'
  *    must be wholly inside, and a crop may not lie mostly (`maxInBubble`) inside one bubble. Score rewards saliency
  *    kept, a centred face group and the 16:9 preset (the video is 16:9); it penalises half-cut bubbles and blank
  *    area. (A saliency-DENSITY term against the bias towards big crops was tried and lost 0.01-0.03 mean IoU.)
- * 4. Ratio break: the best crop keeps too little of the content's saliency (art panel), or none satisfies the
- *    faces -> the content box at its own shape (the video already pans tall images).
+ * 4. Slide: the winner is moved, size unchanged, by the smallest step that stops its edges cutting through a
+ *    bubble (the candidate grid is 5% steps, so the penalty alone leaves slivers of bubble at an edge).
+ * 5. Ratio break: with `keepMin` above 0, a best crop that keeps less than that share of the content's saliency
+ *    gives way to the content box at its own shape. Shipped at 0: a frame is always a preset ratio unless no
+ *    candidate can hold the faces.
  */
 
 export interface FrameBox {
@@ -31,6 +37,8 @@ export interface FramingConfig {
   frameBand: number
   lineFrac: number
   lineTol: number
+  /** A border line is at most this fraction of the panel WIDTH thick (and at least 3px is always allowed). */
+  lineThick: number
   cell: number
   minScale: number
   sizeSteps: number
@@ -46,6 +54,7 @@ export interface FramingConfig {
   wBubble: number
   wBlank: number
   blankThresh: number
+  /** Ratio break: the best crop must keep this share of the saliency, else the content box. 0 = always a preset ratio. */
   keepMin: number
   /** Faces whose shorter side is under this may be cut. */
   minFacePx: number
@@ -107,20 +116,68 @@ function colStd(g: Uint8Array, W: number, x: number, t: number, b: number): numb
 
 const hist = new Int32Array(256)
 
-/** Near-solid line of any colour: `lineFrac` of the samples within +-`lineTol` of their median. */
-function isLine(g: Uint8Array, start: number, stride: number, n: number, cfg: FramingConfig): boolean {
+/**
+ * The grey level of a near-solid line (`lineFrac` of the samples within +-`lineTol` of their median), or -1 when
+ * the samples are not one. Samples for which `skip` is true are left out; with under a fifth left there is no verdict.
+ */
+function lineLevel(g: Uint8Array, start: number, stride: number, n: number, cfg: FramingConfig, skip?: Uint8Array): number {
   hist.fill(0)
-  for (let k = 0, i = start; k < n; k++, i += stride) hist[g[i]]++
+  let used = 0
+  for (let k = 0, i = start; k < n; k++, i += stride) {
+    if (skip?.[k]) continue
+    hist[g[i]]++
+    used++
+  }
+  if (used * 5 < n) return -1
   let acc = 0
   let med = 0
-  while (med < 255 && (acc += hist[med]) < n / 2) med++
+  while (med < 255 && (acc += hist[med]) < used / 2) med++
   let near = 0
   for (let v = Math.max(0, med - cfg.lineTol); v <= Math.min(255, med + cfg.lineTol); v++) near += hist[v]
-  return near >= cfg.lineFrac * n
+  return near >= cfg.lineFrac * used ? med : -1
 }
 
-/** [left, top, right, bottom) with margins, borders and frame lines removed, or null when nothing is left. */
-export function contentBox(g: Uint8Array, W: number, H: number, cfg: FramingConfig): [number, number, number, number] | null {
+/**
+ * How far to cut in from one side to get past a panel border. `level(k)` is the line level of the k-th row/column
+ * counted inwards (k in [0, band]). A border is a run of same-level lines no thicker than `maxThick` whose inner
+ * neighbour is something else: art, or a solid of another colour. Returns the count to cut (0 = no border).
+ */
+function borderDepth(level: (k: number) => number, band: number, maxThick: number, tol: number): number {
+  let cut = 0
+  for (let k = 0; k < band; ) {
+    const first = level(k)
+    if (first < 0) {
+      k++
+      continue
+    }
+    let end = k + 1
+    let next = level(end)
+    while (end < band && next >= 0 && Math.abs(next - first) <= tol) next = level(++end)
+    // `next` is the level just inside the run; a run still going at the band's end has no known inner side.
+    if (end < band && end - k <= maxThick) cut = end
+    k = end
+  }
+  return cut
+}
+
+/**
+ * [left, top, right, bottom) with margins and panel borders removed, or null when nothing is left.
+ * `bubbles` (panel pixels) are looked past when hunting for a border, never cut at.
+ */
+export function contentBox(g: Uint8Array, W: number, H: number, cfg: FramingConfig, bubbles: FrameBox[] = []): [number, number, number, number] | null {
+  // Per row / per column: which samples lie inside a bubble.
+  const inBubbleX = (y: number) => {
+    const skip = new Uint8Array(W)
+    for (const b of bubbles) if (y >= b.y1 && y < b.y2) skip.fill(1, Math.max(0, b.x1), Math.min(W, b.x2))
+    return skip
+  }
+  const inBubbleY = (x: number) => {
+    const skip = new Uint8Array(H)
+    for (const b of bubbles) if (x >= b.x1 && x < b.x2) skip.fill(1, Math.max(0, b.y1), Math.min(H, b.y2))
+    return skip
+  }
+  const maxThick = Math.max(3, Math.round(W * cfg.lineThick))
+
   let l = 0
   let t = 0
   let r = W
@@ -149,19 +206,17 @@ export function contentBox(g: Uint8Array, W: number, H: number, cfg: FramingConf
       }
     }
     if (l >= r || t >= b) return null
-    // b. frame lines inside the outer band: cut up to the innermost one on each side.
-    const bandY = Math.max(1, Math.round((b - t) * cfg.frameBand))
-    const bandX = Math.max(1, Math.round((r - l) * cfg.frameBand))
+    // b. panel borders inside the outer band: cut to just inside the innermost one on each side.
     const h = b - t
     const w = r - l
-    let nt = t
-    let nb = b
-    let nl = l
-    let nr = r
-    for (let y = t; y < Math.min(b, t + bandY); y++) if (isLine(g, y * W + l, 1, w, cfg)) nt = y + 1
-    for (let y = b - 1; y >= Math.max(t, b - bandY); y--) if (isLine(g, y * W + l, 1, w, cfg)) nb = y
-    for (let x = l; x < Math.min(r, l + bandX); x++) if (isLine(g, t * W + x, W, h, cfg)) nl = x + 1
-    for (let x = r - 1; x >= Math.max(l, r - bandX); x--) if (isLine(g, t * W + x, W, h, cfg)) nr = x
+    const bandY = Math.min(h - 1, Math.max(1, Math.round(h * cfg.frameBand)))
+    const bandX = Math.min(w - 1, Math.max(1, Math.round(w * cfg.frameBand)))
+    const row = (y: number) => lineLevel(g, y * W + l, 1, w, cfg, bubbles.length ? inBubbleX(y).subarray(l, r) : undefined)
+    const col = (x: number) => lineLevel(g, t * W + x, W, h, cfg, bubbles.length ? inBubbleY(x).subarray(t, b) : undefined)
+    const nt = t + borderDepth((k) => row(t + k), bandY, maxThick, cfg.lineTol)
+    const nb = b - borderDepth((k) => row(b - 1 - k), bandY, maxThick, cfg.lineTol)
+    const nl = l + borderDepth((k) => col(l + k), bandX, maxThick, cfg.lineTol)
+    const nr = r - borderDepth((k) => col(r - 1 - k), bandX, maxThick, cfg.lineTol)
     if (nt >= nb || nl >= nr) return null
     ;[l, t, r, b] = [nl, nt, nr, nb]
     if (`${l},${t},${r},${b}` === before) return [l, t, r, b]
@@ -198,7 +253,7 @@ function textWindow({ width: W, height: H, bubbles }: FramingInput): Frame {
 export function frame(input: FramingInput, cfg: FramingConfig, debug?: { textRatio?: number }): Frame {
   const { width: W, height: H, gray: g } = input
   const full: Frame = [0, 0, W, H]
-  const cb = contentBox(g, W, H, cfg)
+  const cb = contentBox(g, W, H, cfg, input.bubbles)
   if (!cb) return full
   const [cl, ct, cr, cbt] = cb
   const content: Frame = [cl, ct, cr, cbt]
@@ -341,6 +396,76 @@ export function frame(input: FramingInput, cfg: FramingConfig, debug?: { textRat
       }
     }
   }
-  // 4. Ratio break.
-  return best && bestKeep >= cfg.keepMin ? best : content
+  // 5. No preset holds the faces, or the ratio break (off when keepMin is 0): the content box at its own shape.
+  if (!best || bestKeep < cfg.keepMin) return contentOffBubbles(content, input.bubbles, faces)
+  // 4. Slide off the bubbles the winner's edges cut through.
+  return slideOffBubbles(best, bubbles, faces, content)
+}
+
+/**
+ * The content box as a frame. Its top and bottom can land inside an edge bubble (the white above a bubble's
+ * lettering is stripped as margin), so an edge that runs through a bubble is moved to leave that bubble out,
+ * or, where that would cut a subject face, to take the whole bubble in.
+ */
+function contentOffBubbles(content: Frame, bubbles: FrameBox[], faces: FrameBox[]): Frame {
+  const [x1, , x2] = content
+  let [, y1, , y2] = content
+  const across = (b: FrameBox) => b.x1 < x2 && b.x2 > x1
+  const top = bubbles.filter((b) => across(b) && b.y1 < y1 && y1 < b.y2)
+  if (top.length) {
+    const below = Math.max(...top.map((b) => b.y2))
+    y1 = below < y2 && !faces.some((f) => f.y1 < below) ? below : Math.max(0, Math.min(...top.map((b) => b.y1)))
+  }
+  const bottom = bubbles.filter((b) => across(b) && b.y1 < y2 && y2 < b.y2)
+  if (bottom.length) {
+    const above = Math.min(...bottom.map((b) => b.y1))
+    y2 = above > y1 && !faces.some((f) => f.y2 > above) ? above : Math.max(...bottom.map((b) => b.y2))
+  }
+  return [x1, y1, x2, y2]
+}
+
+/**
+ * Moves the frame, size unchanged, along each axis by the smallest step that leaves fewer bubbles cut by its
+ * edges on that axis: far enough to leave a bubble out, or to take all of it in. Never out of the content box,
+ * never off a subject face, never more than half the frame's own length.
+ */
+function slideOffBubbles(frame: Frame, bubbles: FrameBox[], faces: FrameBox[], content: Frame): Frame {
+  let [x1, y1, x2, y2] = frame
+  for (const axis of ['y', 'x'] as const) {
+    const lo = axis === 'y' ? 'y1' : 'x1'
+    const hi = axis === 'y' ? 'y2' : 'x2'
+    const [a, b] = axis === 'y' ? [y1, y2] : [x1, x2]
+    const [min, max] = axis === 'y' ? [content[1], content[3]] : [content[0], content[2]]
+    const at = (d: number): FrameBox => (axis === 'y' ? { x1, y1: y1 + d, x2, y2: y2 + d } : { x1: x1 + d, y1, x2: x2 + d, y2 })
+    // A bubble is cut when it overlaps the frame and one of the frame's two edges on this axis runs through it.
+    const cuts = (d: number) => {
+      const f = at(d)
+      return bubbles.filter((bb) => overlap(f, bb) > 0 && ((bb[lo] < f[lo] && f[lo] < bb[hi]) || (bb[lo] < f[hi] && f[hi] < bb[hi]))).length
+    }
+    const now = cuts(0)
+    if (now === 0) continue
+    let bestD = 0
+    let bestCuts = now
+    for (const bb of bubbles) {
+      // Leave it out past the near edge / take it in at the near edge, then the same for the far edge.
+      for (const d of [bb[hi] - a, bb[lo] - a, bb[lo] - b, bb[hi] - b]) {
+        if (d === 0 || Math.abs(d) > (b - a) / 2 || a + d < min || b + d > max) continue
+        const f = at(d)
+        if (faces.some((fc) => fc.x1 < f.x1 || fc.x2 > f.x2 || fc.y1 < f.y1 || fc.y2 > f.y2)) continue
+        const c = cuts(d)
+        if (c < bestCuts || (c === bestCuts && bestD !== 0 && Math.abs(d) < Math.abs(bestD))) {
+          bestCuts = c
+          bestD = d
+        }
+      }
+    }
+    if (axis === 'y') {
+      y1 += bestD
+      y2 += bestD
+    } else {
+      x1 += bestD
+      x2 += bestD
+    }
+  }
+  return [x1, y1, x2, y2]
 }

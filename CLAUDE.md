@@ -194,7 +194,9 @@ main/
                       # (tag/untag a face, references, delete), castView.ts (UI row shape), groupsRouter.ts.
                       # Faces AND speech bubbles come from the facebubble model (faceMatch.ts detectPanel);
                       # bubbles are stored by castId. framing.ts — the auto video frame: a scored crop
-                      # search over bubbles + faces, no model (~8 ms/panel); framingPresets.ts is the ratio
+                      # search over bubbles + faces, no model (~8 ms/panel). Always a preset ratio (keepMin 0)
+                      # unless no preset holds the faces; panel borders are found even behind a bubble; the
+                      # winner is slid so no edge runs through a bubble. framingPresets.ts is the ratio
                       # list shared with the editor.
     tts/              # tts.ts, ttsSynth.ts, ttsText.ts, sarvamTts.ts
                       # voiceProfile.ts (import-free: voices, defaults = the old hardcoded values, normalizeProfile,
