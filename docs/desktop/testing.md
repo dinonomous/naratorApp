@@ -44,39 +44,71 @@ Scripts live in `apps/desktop/tools/checks/`, not beside the code they test. The
 | Check | Covers |
 |---|---|
 | `audioMix` | Audio mix filter graph shape and the preview's windowing (`layersAt`) |
+| `bboxGeometry` | The editor's box drag math: a move keeps size, a corner resize moves only its edges, nothing leaves the image |
+| `cachePolicy` | Derived-cache eviction: idle files go first, then least-recently-used until under the ceiling |
+| `callTrace` | `NARATOR_TRACE_LLM` lines: images shrink to a size, a line lands in its chapter's file |
+| `cancel` | A user Stop is recognised as a cancel by type, a timeout or a plain `Error('cancelled')` is not |
 | `castBox` | Normalized box to panel-box mapping for auto cast enrollment |
-| `castScoring` | Identity triage constants from the leave-one-out sweep |
+| `castScoring` | Identity triage constants, CSLS hub correction, the chapter check, consensus naming |
+| `chapterImage` | Strip seams, resize fidelity, the 64 MiB budget, the bounded decode cache, legacy band reads |
+| `chapterImageImport` | Atomic imports: a bad, cancelled or refused replacement never loses the old source or its work |
+| `chapterReaders` | Offline tools read segmented chapters, not only legacy single-image ones |
 | `cooldown` | Shared 429 window; a shorter later hint never shortens it |
-| `db` | Real repository SQL on an in-memory DB with real migrations; asset-usage vs sweep parity |
-| `faceGroups` | Average-linkage face grouping (order independence, no chaining) |
+| `db` | Real repository SQL on an in-memory DB with real migrations; asset-usage vs sweep parity; tag deletes; encoder-swap staleness |
+| `faceGroups` | Average-linkage face grouping (order independence, no chaining, the same-panel cannot-link) |
 | `faceVector` | Blob round-trip and count-neutral centroid math |
-| `graph` | Narration graph wiring with a stubbed LLM (narrate/tag phases) |
+| `ffmpeg` | Stop kills the child, a hang is bounded, quit kills stragglers |
+| `framePick` | The frame model's answer: most confident box, clamped and rounded; nothing usable = null |
+| `framing` | castId's auto-frame rule on synthetic panels: margins, frame lines, faces, bubbles, preset ratios |
+| `graph` | Narration graph wiring with a stubbed LLM (narrate/tag phases), segment coverage, repeated openings |
 | `httpRange` | Media server Range parsing |
 | `imageEncoding` | Vision panel geometry: width-capped, aspect backstop |
-| `inferenceQueue` | Cast inference serialization; a failed run does not stall the queue |
+| `inferenceQueue` | GPU inference serialization; a failed run does not stall the queue |
+| `introGraph` | The intro graph with a stub model: every panel read, the chosen scene in full, one revise with the reasons |
+| `introScript` | Intro script rules: part order, limits, panels outside the range, the required rewind line |
 | `jsonExtract` | Extracting/validating JSON from chatty replies |
+| `lamaInpaint` | LaMa windowing with a stub model: what is repainted, what the model sees, how many passes |
+| `llmRetry` | The transport retry loop and structured-output fallbacks with a stub model |
+| `logSummary` | Secrets never reach the log; one call stays one line |
 | `modelCatalog` | Provider model-list parsing and slot fit (fixtures from live replies) |
+| `modelDownload` | Model download bytes against a local server: resume, checksum, stale parts, a server ignoring Range |
 | `modelFormat` | `.enc` round trip; GCM rejects a flipped byte, wrong key/AAD, bad magic |
 | `models` | Model store pure logic: numeric version compare, layout, prune rule |
 | `musicAnalysis` | Parsing ffmpeg's interleaved analysis output (real captured sample) |
 | `musicPlan` | Cue merging, absorption, looping, gain from loudness |
+| `nameTags` | Name-tag parsing and rendering (`tags.ts`) |
 | `narration` | Narration behaviour checks (merged from the old warmth/riot scripts) |
 | `noStrayJs` | No compiled `.js` in `main/`; `main/` never imports `@/` |
+| `outroPrompt` | The end-credits line's prompt and the creator's direction |
 | `panelAnnotate` | Face-tag overlay legibility invariants |
+| `panelCombine` | The panel detector's decode and cross-window combine |
+| `panelImage` | Crop coordinates across strip seams; a source replacement invalidates derived pictures |
 | `panelLayout` | Vision batch layout: each image directly behind its own label |
 | `pickPanels` | Chunk stage's cross-window combine, on real detections |
 | `pkce` | RFC 7636 vector; `startLoopbackLogin` end to end with stubs |
 | `rawImage` | Raw-pixel crop and CHW packing helpers |
+| `reasoning` | What thinking "off" sends to OpenRouter, and the step-down per model |
+| `remoteCall` | The online-vendor transport against a fake vendor: retries, `Retry-After`, the shared 429 cooldown, errors, ledger rows |
 | `resolveGroups` | Cast resolve state building and reconcile |
+| `rfdetrDecode` | The facebubble head decode against the Python contract |
+| `runStages` | The orchestration loop with stub stages: resume, review stops, name-question pauses, optional stages, failure, cancel |
 | `sarvamTts` | Sarvam WAV decode and text splitting (not the HTTP call) |
 | `scene` | The two clip renderers (ffmpeg expressions vs sampler) agree frame for frame |
+| `sourceFactory` | Source routing: a new adapter cannot fall through to Puppeteer; MangaDex chapter UUIDs |
+| `speakers` | Speaker labels finding their boxes again after a re-detection (dev-only tool) |
 | `srt` | One subtitle cue per narrated panel on the render's own plan |
 | `stageQueue` | Cross-chapter stage serialization; a failed chapter does not wedge the queue |
+| `storage` | What decides which files get deleted: the orphan sweep and `deleteAsset`, on real files |
 | `telemetry` | The `llm_calls` allowlist mapping and error classification |
+| `textMask` | Which pixels text removal paints: boxed text, the rescue rule, strokes, growth cap, faces |
+| `textOnly` | The text-only gate and the OCR decode (CTC, unclip, line merging, reading order) |
 | `thumbnailGraph` | Thumbnail graph routing with stubbed models/loaders |
 | `thumbnailPrompt` | Thumbnail prompt assembly (digest samples across a chapter, etc.) |
+| `updates` | Unsigned macOS never downloads; "Restart to update" never quits mid-run |
 | `visionGraph` | Vision fan-out: concurrency cap, out-of-order completion, context, retry-after-fan-out |
 | `visionPrompt` | Content pins for the vision system prompt |
+| `voiceProfile` | The default voice profile reproduces the old hardcoded pacing; normalization and keys |
+| `watermark` | Watermark settings: defaults, clamping, placement |
 
 `ttsPunct.check.mjs` (in `main/ml/`) checks the Kokoro punctuation split with the real phonemizer; run `node main/ml/ttsPunct.check.mjs`. It is not in `pnpm check`.
 
@@ -84,7 +116,7 @@ To add one, follow `.claude/skills/add-check-script`.
 
 ## Evals (not tests)
 
-`apps/desktop/tools/evals/` (`pnpm eval:grouping`, `eval:identify`, `eval:labels`, `eval:facebubble-parity`, `eval:facebubble`, `eval:framing`, `eval:panel-parity`, `eval:chunk`; they read a COPY of `app.db`, never the live file), `apps/desktop/tools/scripts/*.mjs` and `apps/desktop/tools/baselines/*.json` measure model or prompt quality. Provider/model choice is a Settings row, so an A/B is: capture a baseline (`node tools/scripts/baseline.mjs "<userData dir>" <chapterId> tools/baselines/before.json`), point the slot at the other model, re-run the chapter, capture again, and `--compare`. These spend real API quota; do not run pipeline stages just to verify a change.
+`apps/desktop/tools/evals/` (`pnpm eval:grouping`, `eval:grouping-sweep`, `eval:identify`, `eval:labels`, `eval:facebubble-parity`, `eval:facebubble`, `eval:framing`, `eval:cast-naming`, `eval:panel-parity`, `eval:chunk`, the face bench `bench:*` including `bench:variants`; they read a COPY of `app.db`, never the live file), `apps/desktop/tools/scripts/*.mjs` and `apps/desktop/tools/baselines/*.json` measure model or prompt quality. Provider/model choice is a Settings row, so an A/B is: capture a baseline (`node tools/scripts/baseline.mjs "<userData dir>" <chapterId> tools/baselines/before.json`), point the slot at the other model, re-run the chapter, capture again, and `--compare`. These spend real API quota; do not run pipeline stages just to verify a change.
 
 ## Headless UI verification (CDP)
 

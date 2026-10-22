@@ -25,7 +25,7 @@ The library feature is the tRPC layer over series, chapters, panels and stored f
 
 ### Series (`series.*`)
 
-Fields shaping a series: `title`, `genre`, `defaultTone`, `userHints`, `narratorMode`, `narrationPerson`, `narratorVoicePath`, `sourceId`, `sourceExternalId`. Every read is passed through `withUrl` (thumbnail, full-recap video, end-credits URLs via the media server). `list` folds in chapter tallies from one grouped query (`total`, `withVideo`, `complete`) to avoid N+1.
+Fields shaping a series: `title`, `genre`, `defaultTone`, `userHints`, `narratorMode`, `narrationPerson`, `narratorVoicePath`, `removeText` (`off` / `empty`: video text removal), `sourceId`, `sourceExternalId`. The voice profile is set through `tts.setSeriesProfile`, not here. Every read is passed through `withUrl` (thumbnail, full-recap video, end-credits URLs via the media server). `list` folds in chapter tallies from one grouped query (`total`, `withVideo`, `complete`) to avoid N+1.
 
 | Procedure | Notes |
 |---|---|
@@ -41,7 +41,7 @@ Fields shaping a series: `title`, `genre`, `defaultTone`, `userHints`, `narrator
 
 ### Panels (`panels.*`)
 
-`listForChapter` joins each panel's latest vision, narration and audio row plus its face boxes into the editor/gallery read model, including `framedImageUrl`/`framedWidth`/`framedHeight` (what the video actually frames) and `appliedPause`. `remove` clears results, deletes the panel, renumbers the rest, decrements `panelCount`. `add` inserts at the reading-order position (`countPanelsAbove(y1)+1`) and shifts later indexes. `updateBbox` drops `panel_faces` (stale boxes and vectors) and re-anchors `trimBbox` (shifted by the crop's delta, clamped, dropped if it shrinks under 20 px). `setTrimBbox` stores `[x1,y1,x2,y2]` in panel-crop space; `null` clears it; minimum 20 px.
+`listForChapter` joins each panel's latest vision, narration and audio row plus its face boxes, bubbles and (dev) speaker labels into the editor/gallery read model, including `framedImageUrl`/`framedWidth`/`framedHeight` (what the video actually frames, the cleaned frame when the series removes text), `keepText`, `removeText`, `textRemoved`, `textOnly` and `appliedPause`. `remove` clears results, deletes the panel, renumbers the rest, decrements `panelCount`. `add` inserts at the reading-order position (`countPanelsAbove(y1)+1`) and shifts later indexes. `updateBbox` drops `panel_faces` (stale boxes and vectors), the bubbles and speaker labels, re-anchors `trimBbox` (shifted by the crop's delta, clamped, dropped if it shrinks under 20 px), and re-runs the frame model on the panel. `setTrimBbox` stores `[x1,y1,x2,y2]` in panel-crop space; `null` clears it ("follow the auto frame"); minimum 20 px. `autoFrame({chapterId})` runs the frame model over every panel without a hand frame. `setKeepText({panelId, keepText})` opts one panel out of text removal. `saveSpeakers` stores a panel's speaker labels (dev builds only; refused when packaged).
 
 ### Files (`files.*`)
 
@@ -50,8 +50,8 @@ Fields shaping a series: `title`, `genre`, `defaultTone`, `userHints`, `narrator
 ### Maintenance (`chapterMaintenance.ts`)
 
 - `clearPanelResults(panelId)`: vision, panel_faces, audio, scratch wav, narration, in FK order (audio references narration; faces reference panels). Shared by reset/delete and re-chunk.
-- `clearDownstreamOutputs(chapterId, stages, options)`: face groups first (a group whose faces are gone is junk that blocks deleting the chapter), each panel's results, chapter artifacts and video asset, status back to `pending`, optional summary/recent-chunk clearing, then a fresh `pending` job per stage. The stage list is a parameter because library must not import `pipeline/`.
-- `deleteChapterCascade(chapterId)`: face groups, panels (results, panel-entity jobs, the row), scenes, summaries, audio layers (and their assets), artifacts, jobs, the chapter row, then its video and raw image assets. Order is load-bearing: nothing is deleted while a live row still points at it. `series.remove` reuses it; the recap rebuild is deliberately excluded.
+- `clearDownstreamOutputs(chapterId, stages, options)`: face groups first (a group whose faces are gone is junk that blocks deleting the chapter), the chapter's name tags, each panel's results, chapter artifacts and video asset, status back to `pending`, optional summary/recent-chunk clearing, then a fresh `pending` job per stage. The stage list is a parameter because library must not import `pipeline/`.
+- `deleteChapterCascade(chapterId)`: face groups, name tags, panels (results, panel-entity jobs, the row), scenes, summaries, audio layers (and their assets), artifacts, jobs, the chapter row, then its video, raw image and image-strip assets. Order is load-bearing: nothing is deleted while a live row still points at it. `series.remove` reuses it; the recap rebuild is deliberately excluded.
 
 ## Sources
 
@@ -93,7 +93,7 @@ Browse (`/browse`, `/browse/series`): pick a source, browse or search, open a se
 
 ## Scraper config (`scraperConfig`)
 
-`imageItemsSelector`, `hostImageSelectors`, `viewport` 1280x900, desktop `userAgent`, `pageLoadWait` 3000, `scrollDelay` 80, `scrollStep` 600, `imageLoadWait` 60000, `downloadConcurrency` 3, `downloadTimeout` 15000, `downloadRetries` 3, `stitchBackground` white, `panelGap` 0. Constants, not env-backed.
+`imageItemsSelector`, `hostImageSelectors`, `viewport` 1280x900, desktop `userAgent`, `pageLoadWait` 3000, `scrollDelay` 80, `scrollStep` 600, `imageLoadWait` 60000, `downloadConcurrency` 3, `downloadTimeout` 15000, `downloadRetries` 3. Constants, not env-backed. (Nothing is stitched any more: the downloaded pages go to the strip importer.)
 
 ## Gotchas
 

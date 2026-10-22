@@ -72,7 +72,7 @@ Serializing a 90 MB webtoon strip or a video over IPC would copy and block. Inst
 
 ## The media server
 
-`main/shared/storage/server.ts`, started in `main.ts` via `startMediaServer({ panelAudio })`.
+`main/shared/storage/server.ts`, started in `main.ts` via `startMediaServer({ panelAudio, panelClean })`.
 
 **Why HTTP rather than a `media://` protocol:** a custom scheme is rejected with `net::ERR_UNKNOWN_URL_SCHEME` when loaded cross-origin from the Next dev server's http origin. `127.0.0.1` is treated as trustworthy by Chromium (no mixed-content block), works from both the dev origin and the packaged `app://` origin, and http gives range requests for free. Do not re-attempt the custom protocol.
 
@@ -81,15 +81,18 @@ Serializing a 90 MB webtoon strip or a video over IPC would copy and block. Inst
 | Route | Builder | Serves | Cache |
 |---|---|---|---|
 | `/media/<assetId>` | `mediaUrl(id)`, `mediaUrlOrNull` | The stored file, streamed with Range (`206`/`416`). MIME from the `assets` row | None set |
-| `/panel/<panelId>` | `panelUrl(panel, { framed })` | JPEG crop of the panel from the chapter's raw image, via `panelCropCachedFile` (on-disk cache under `storage/cache/panels/`). `f=1` is the video-framing crop | `immutable`, 1 year; the bbox (and `trimBbox` when framed) is in the query string, so an edit is a new URL |
-| `/preview/<chapterId>` | `chapterPreviewUrl(chapterId, rawImageAssetId)` | Downscaled whole-chapter strip for the bbox canvas (`storage/cache/previews/<assetId>.jpg`), streamed with Range | keyed by the raw asset id |
-| `/audio/<panelId>` | `panelAudioUrl(panelId, version)` | Panel narration wav. Calls the injected `panelAudio` resolver, which re-synthesizes when the scratch wav is missing | `v=` busts it after a re-synth |
+| `/panel/<panelId>` | `panelUrl(panel, { framed, clean })` | JPEG crop of the panel from the chapter image, via `panelCropCachedFile` (on-disk cache under `storage/cache/panels/`). `f=1` is the video frame; `c=<cleanKey>` asks for the text-removed frame through the injected `panelClean` resolver (the editor's monitor only; every other picture keeps the lettering). `v=` must equal the chapter image's current revision or it is `404` | `immutable`, 1 year; revision, bbox and frame are in the query string, so an edit or a re-import is a new URL |
+| `/preview/<chapterId>?v=&y=` | `chapterPreviewUrl(chapterId, revision, top)` | One preview band (≤ 4,000 rows, ≤ 600 px wide JPEG) of the chapter for the bbox canvas (`storage/cache/preview-bands/`). Wrong revision or a `y` that is not a band top: `404` | `immutable`, 1 year |
+| `/region/<chapterId>?v=&x=&y=&w=&h=` | `chapterRegionUrl(chapterId, revision, rect)` | A PNG of any chapter rectangle (the face menu's preview). The rect is clamped to the chapter first; a clamped result over 64 MiB RGB is `413`, a malformed rect `400` | `immutable`, 1 year |
+| `/audio/<panelId>` | `panelAudioUrl(panelId, version)` | Panel narration wav. Calls the injected `panelAudio` resolver, which re-synthesizes when the scratch wav is missing or stale | `v=` busts it after a re-synth |
+| `/tmpaudio/<name>` | `tmpAudioUrl(name)` | A voice-editor preview, `storage/tmp/tts-preview-<uuid>.wav` only (the name is matched against that shape, so it cannot reach any other file) | none |
 | `/thumb/<assetId>` | `assetThumbUrl(id)` | 96px square JPEG of an image asset (`storage/cache/thumbs/`). Exists because the Assets page listed full-resolution strips (one was 91 MB) into 48px `<img>` tags | `immutable`, 1 year |
 
 Notes:
 
-- `CLAUDE.md` lists only three routes; the code has five (`thumb` and `preview` are the additions), and the panel route reads a **disk cache**, not a live per-request crop. (The live-crop functions `panelCropBuffer`/`panelCropFile` still exist for other consumers such as vision and ffmpeg.)
+- The panel route reads a **disk cache**, not a live per-request crop. (The live-crop functions `panelCropBuffer`/`panelCropFile` still exist for other consumers such as vision and ffmpeg.) The panel, preview and region routes re-check the revision after their work, so an image replaced mid-request is never served under the old URL.
+- Cached files served here are booked in the derived cache (`noteCacheFile`).
 - Any throw in a route is caught at one net: logged, `500`, and the request ended, so it never becomes an unhandled rejection (a crash dialog when packaged).
 - File streams get an `error` listener: `pipe()` does not forward errors, and a file deleted mid-stream (a re-synth replacing a wav, the orphan sweep) must end the response, not the main process.
-- `panelAudio` is injected rather than imported because `shared/` must not import `features/` ([Architecture](architecture.md)).
+- `panelAudio` and `panelClean` are injected rather than imported because `shared/` must not import `features/` ([Architecture](architecture.md)).
 - Thumb and panel-cache writes go to a `.part` file then `rename`, so a concurrent request never reads a half-written image.

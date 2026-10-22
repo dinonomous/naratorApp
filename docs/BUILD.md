@@ -14,12 +14,16 @@ The release steps and the rules (versions only go up; `MIN_APP_VERSION` follows 
 
 `pnpm -C apps/desktop smoke` builds the unpacked app for this OS and boots it with `--smoke`
 (`main/core/smoke.ts`). It checks that the startup had no error, that the migrations applied, that the media server
-answers, that sharp and onnxruntime load, that the worker files are present, and that the renderer mounted with no
-console errors. It prints one JSON line and exits 0 or 1.
+answers, that sharp and onnxruntime load, that the bundled watermark font renders, that the worker files are present,
+that the renderer mounted, that chapter images work end to end (strip and legacy sources, preview bands, the region
+and panel routes, the text-removal fallback, scrolling the canvas; `main/core/chapterImageSmoke.ts`), and that there
+were no console errors. It prints one JSON line and exits 0 or 1.
 - It uses a throwaway userData, so it never touches a real `app.db`.
 - CI runs the same script (`tools/scripts/smoke.mjs`) on every release build, and a Linux smoke
   (`desktop-smoke.yml`) runs on changes to dependencies, the builder config or startup code.
-- **Stop `pnpm dev` first.** Dev writes its own dev-mode `app/main.js`, which the packager would pick up.
+- **Stop `pnpm dev` first.** Dev writes its own dev-mode `app/main.js`, which the packager would pick up, and the
+  build's `next build` overwrites `renderer/.next`, so a dev server left running then serves 500s until you stop it,
+  `rm -rf apps/desktop/renderer/.next` and start it again.
 
 ## Why each platform builds on its own runner
 

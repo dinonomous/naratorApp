@@ -198,7 +198,7 @@ main/
                       # unless no preset holds the faces; panel borders are found even behind a bubble; the
                       # winner is slid so no edge runs through a bubble. framingPresets.ts is the ratio
                       # list shared with the editor.
-    tts/              # tts.ts, ttsSynth.ts, ttsText.ts, sarvamTts.ts
+    tts/              # tts.ts (stage), ttsSynth.ts (synthesizeWaveform, ensurePanelAudio), ttsText.ts
                       # voiceProfile.ts (import-free: voices, defaults = the old hardcoded values, normalizeProfile,
                       #   profileKey) + voiceSettings.ts (app default in app_settings, per-series `series.voice_profile`)
                       #   + router.ts (tts.*: profile get/set, preview via /tmpaudio/, chapterLines). Plan 19.
@@ -211,14 +211,12 @@ main/
                       #   the editor shows sections by capability (blend), never by id. SAMPLE_RATE / SPEED_RANGE in types.ts.
                       #   synthesizeWaveform is the one gate: a profile with a profileProblem never reaches an engine. Output is always
                       #   24 kHz mono. Sarvam is reached only via TTS_PROVIDER=sarvam (not a profile choice yet).
-                      # TWO backends behind one `synthesizeWaveform`, picked by TTS_PROVIDER:
-                      #   kokoro — local ONNX via the piscina pool, free, voice BLENDING.
-                      #   sarvam — Bulbul v3 over one REST POST, paid per character, NO blending
-                      #     (so voice_tension does nothing there; only pace carries over).
-                      # Both return {samples, sampleRate} at 24kHz, which is why nothing
-                      # downstream of ttsSynth knows the swap happened. The remote path is why
-                      # ttsStage now caps its own concurrency and the retry loop backs off — the
-                      # pool used to do the first, and a local model made the second pointless.
+                      #   kokoro — local ONNX via the piscina pool, free, the only engine that BLENDS voices.
+                      #   openrouter — /audio/speech over remoteCall; speed applied locally (ffmpeg atempo).
+                      #   sarvam — Bulbul v3 over remoteCall, paid per character, NO blending.
+                      # Every engine returns a 24 kHz Waveform, which is why nothing downstream of
+                      # ttsSynth knows which one spoke. Online engines are why ttsStage caps its own
+                      # concurrency and the retry loop backs off; auth/quota errors stop the stage once.
                       # NARRATION_LANGUAGE (en|hi) is ONE knob driving two things: the narrate
                       # prompt's LANGUAGE_BLOCK and Bulbul's language_code — a Hindi voice
                       # reading English text is the failure it exists to prevent. Only `narrate`

@@ -37,7 +37,7 @@ Parsing helpers: `str` trims, `num` falls back to the default if unset or not fi
 | UI | `http://localhost:<port>/home` + DevTools | `app://./home` via `core/serve.ts` |
 | `API_URL` | `NARATOR_API_URL` or `http://localhost:8787` | `https://narrator-api.dineshwar.me` (fixed) |
 | `WEB_URL` | `NARATOR_WEB_URL` or `http://localhost:3000` | `https://narrator.dineshwar.me` (fixed) |
-| `AUTH_REQUIRED` | off unless `NARATOR_AUTH=on` | always on |
+| `AUTH_REQUIRED` | off unless `NARATOR_AUTH=on` | on, except under `--smoke` (throwaway data, no network) |
 | `MODELS_REMOTE` | off unless `NARATOR_MODELS=remote` | always on |
 | Models | `resources/models/*` | downloaded after sign-in ([ML and models](ml-and-models.md)) |
 | Crash handler | logs only | logs and shows a dialog |
@@ -53,18 +53,19 @@ Parsing helpers: `str` trims, `num` falls back to the default if unset or not fi
 | `NARATOR_MODELS` | unset | `remote` downloads versioned models in dev instead of using `resources/models` |
 | `NARATOR_API_URL` | `http://localhost:8787` | Dev API origin (`pnpm -C apps/api dev`) |
 | `NARATOR_WEB_URL` | `http://localhost:3000` | Dev web origin (`pnpm -C apps/web dev`) |
+| `NARATOR_TRACE_LLM` | off | Developer: append every model call's full prompt and response to `userData/traces/<series>/ch<NNN>.jsonl` (images as their size), each line carrying its `llm_calls` id. Prompts hold the chapter's text, hence off |
 
 ## Providers
 
 | Variable | Default | Effect |
 |---|---|---|
-| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Chat and catalog base URL |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Chat, catalog, image and speech base URL (the remote transport reads it too) |
 | `OPENROUTER_DENY_PROVIDERS` | `modelrun` | Comma list of OpenRouter hosts never routed to (`modelrun` returned empty results for image+schema requests). Set to empty to disable |
 | `OPENROUTER_PREFER_PROVIDERS` | empty | Comma list used as `provider.order` (first choice, fallbacks stay on) so prompt caches can warm |
 | `SARVAM_BASE_URL` | `https://api.sarvam.ai/v1` | Sarvam chat and catalog base URL |
 | `SARVAM_REASONING_EFFORT` | `low` | `low|medium|high` (no "off"); sent on every Sarvam request |
 | `SARVAM_MAX_TOKENS` | `96000` | Output cap shared with the prompt; 128000 itself is invalid |
-| `SARVAM_TIMEOUT_MS` | `300000` | Per-request deadline |
+| `SARVAM_TIMEOUT_MS` | `300000` | Per-request deadline (chat and the remote transport's TTS calls) |
 | `RATE_LIMIT_RETRIES` | `6` | 429 budget, separate from transport retries |
 | `STRUCTURED_VALIDATION_ATTEMPTS` | `2` | Schema-invalid retries before schema-in-prompt |
 
@@ -79,7 +80,7 @@ Why the Sarvam numbers are what they are is in [LLM and settings](llm-and-settin
 | `PANEL_MAX_PX` | `768` | Panel **width** sent to vision (not a square box: width carries bubble text and tails) |
 | `NARRATION_LANGUAGE` | `en` | `en` or `hi`. One knob driving both the narrate prompt's language block and Bulbul's `language_code`. Non-`en` requires `TTS_PROVIDER=sarvam` |
 | `NARRATION_MEMORY_TIER_CHAPTERS` | `3` | Chapters kept as detailed summaries before folding into the rolling series summary |
-| `NARRATION_WORDS_PER_PANEL` | `13` | Target words per panel: the length dial for the whole video (22/panel produced 8.4 min on one 62-panel chapter; 13 lands near 5) |
+| `NARRATION_WORDS_PER_PANEL` | `13` | Meant as the length dial for the whole video (22/panel produced 8.4 min on one 62-panel chapter; 13 lands near 5). **Not wired yet**: see [narration](stages/narration.md#gotchas) |
 
 Fixed (not env): `recentWindow: 20`, `narrationBatchSize: 20`, `pipelineMaxRetries: 3`.
 
@@ -87,32 +88,26 @@ Fixed (not env): `recentWindow: 20`, `narrationBatchSize: 20`, `pipelineMaxRetri
 
 | Variable | Default | Effect |
 |---|---|---|
-| `TTS_PROVIDER` | `kokoro` | `kokoro` (local, free) or `sarvam` (Bulbul v3, paid per character). Only this variable moves it; holding a Sarvam key does not |
+| `TTS_PROVIDER` | `kokoro` | Anything but `sarvam` means "follow the voice profile" (Kokoro or OpenRouter speech). `sarvam` forces Bulbul v3 (paid per character) for every series. Holding a Sarvam key does not switch it |
 | `SARVAM_TTS_MODEL` | `bulbul:v3` | Bulbul model |
 | `SARVAM_TTS_SPEAKER` | `varun` | Lowercase, case-sensitive speaker name |
 | `SARVAM_TTS_LANGUAGE` | `<NARRATION_LANGUAGE>-IN` | Override only to deliberately mismatch voice and text |
-| `TTS_VOICE_BASE` | `am_adam` | Kokoro voice at `voice_tension = 0` |
-| `TTS_VOICE_TENSION` | `am_michael` | Kokoro voice at `voice_tension = 1` (blended between) |
-| `TTS_VOICE_DEFAULT_TENSION` | `0.5` | Blend when none is given |
-| `TTS_VOICE_BLEND_POWER` | `1.0` | Blend weight = `clamp(tension,0,1) ** power` |
 | `TTS_PARALLEL_WORKERS` | `min(8, max(1, cpus-1))` | Kokoro sessions/panels synthesized concurrently; one core is left over so the app stays responsive |
 | `TTS_EXECUTION_PROVIDERS` | `cpu` | Kokoro providers (measured slower on WebGPU). `cuda,cpu` is how to re-test on a real CUDA box |
 
-Bulbul has no voice blending, so the `TTS_VOICE_*` variables and `voice_tension` do nothing on the Sarvam path.
+Voices, blend and per-emotion pacing used to be `TTS_VOICE_*` variables; they are now the **voice profile**, set in the app (app default in Settings, per series in the chapter's TTS view) and stored in `app_settings` / `series.voice_profile` ([TTS](stages/tts.md)). Bulbul has no voice blending, so the profile's emotion pull does nothing on the Sarvam path.
 
 ## Cast (face identification)
 
 | Variable | Default | Effect |
 |---|---|---|
-| `CAST_FACE_IMGSZ` | `1280` | Face detector input size (a P6 model trained at 1280; 640 halves small-face recall) |
-| `CAST_FACE_CONF` / `CAST_FACE_IOU` | `0.5` / `0.5` | Detection confidence and NMS IoU |
-| `CAST_FACE_MARGIN` | `0.28` | Crop margin around a face (hair carries identity) |
-| `CAST_GROUP_SIM` | `0.45` | Average-linkage cut for "one person" within a chapter (loosest cut with no impure group in the sweep; precision-first). |
+| `CAST_FACE_MARGIN` | `0.20` | Extra crop margin around a face, on top of the facebubble model's own face expansion |
+| `CAST_GROUP_SIM` | `0.40` | Average-linkage cut for "one person" within a chapter, for the stock encoder (a fine-tuned encoder uses its own, `faceMatch.operatingPoint`) |
 | `CAST_MIN_FACE_PX` | `32` | Shorter side below which a face is recorded but not identified |
 | `CAST_PANEL_CONCURRENCY` | `2` | Panels whose crop+encode may overlap a detector pass |
 | `CAST_EXECUTION_PROVIDERS` | empty | Empty = default cascade `cuda,webgpu,cpu`; `cpu` skips the GPU attempt |
-| `CAST_ONNX_THREADS` | `max(1, cpus-2)` | ORT intra-op threads (CPU path) |
-| `CAST_GPU_BREATH_MS` | `150` | Idle gap after each cast inference; `0` runs flat out |
+| `CAST_ONNX_THREADS` | `max(1, floor(cpus/2))` | ORT intra-op threads on the CPU path, for cast and the text models (half the logical CPUs = the physical cores on an SMT machine) |
+| `CAST_GPU_BREATH_MS` | `150` | Idle gap after each GPU inference (every pool, `runGpuInference`); `0` runs flat out |
 
 ## Video and thumbnail
 
@@ -125,6 +120,7 @@ Bulbul has no voice blending, so the `TTS_VOICE_*` variables and `voice_tension`
 | `THUMBNAIL_DIGEST_PANELS` | `30` | Panels per chapter in the hook-picking digest |
 | `THUMBNAIL_DETAIL_CHAPTERS` | `10` | Chapters the hook pick reads in detail before a shortlist pass |
 | `THUMBNAIL_SHORTLIST_WINDOW` | `25` | Chapter summaries per shortlist call |
+| `THUMBNAIL_FIX_ROUNDS` | `2` | Repaints after the review finds a blocking problem; each is a paid image call plus one review. `0` = review only |
 
 ## Process-level
 
@@ -133,22 +129,25 @@ Bulbul has no voice blending, so the `TTS_VOICE_*` variables and `voice_tension`
 | `ONNX_EXECUTION_PROVIDERS` | unset | Comma list overriding the provider order for every model. Read from `process.env` inside workers |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe` on `PATH` | ffmpeg is not bundled; a packaged build can override without a code change |
 | `PUPPETEER_EXECUTABLE_PATH` | unset | System Chrome for the generic scraper |
-| `NODE_ENV` | set by nextron | `production` selects the packaged UI load path in `main.ts` |
+| `NODE_ENV` | set by nextron | `production` selects the packaged UI load path in `main.ts`; in the renderer it compiles out dev-only tools (speaker labelling) |
+| `DERIVED_CACHE_MAX_BYTES` / `DERIVED_CACHE_MAX_IDLE_DAYS` | 1 GB / 30 | The derived cache's ceiling and idle eviction ([Data and storage](data-and-storage.md#derived-cache)). Read in `shared/storage/cache.ts`, which stays electron-free |
 
 ## Constants that are not env-backed
 
 | Object | Contents |
 |---|---|
-| `chunkerConfig` | YOLO window 4000, stride 2000, `imgsz` 512, conf 0.5, min panel height 100, edge clip margin 24 |
+| `chunkerConfig` | Window 4000, stride 2000, panel model input [1280, 256], conf 0.5, min panel height 100, edge clip margin 24; the frame model's input [960, 640], conf 0.01, NMS 0.5 |
 | `scraperConfig` | Image selector, per-host selectors, viewport, user agent, waits, download concurrency/timeout/retries |
 | `thumbnailConfig` | 1280x720 output |
+| `castConfig.framing` | castId's auto-frame weights (`keepMin` 0, `lineThick`, `sizeSteps` 10, …), tuned against the hand frames by `pnpm eval:framing` |
+| `cleaning.config.ts`, `intro.config.ts` | Text-removal and range-intro tuning, one reviewed file each ([Cleaning](stages/cleaning.md), [Video](stages/video.md#range-intro-plan-22)) |
 | `music.config.ts`, `pacing.config.ts` | Music tuning and narration pacing: calibration reached by listening, kept in one reviewed file each ([Music](stages/music.md), [Narration](stages/narration.md)) |
 | FPS / output resolution | Hard-coded in `kenBurnsGeometry.ts` to keep it pure |
 
 ## Gotchas
 
-- `.env.example` is partly stale against `config.ts`: it shows `PANEL_VISION_BATCH_SIZE=8` and "batch of 8" (default is 6), and `PANEL_MAX_PX=512` (default is 768). It also omits `VISION_CONCURRENCY`, all `CAST_*`, `TTS_EXECUTION_PROVIDERS`, `OPENROUTER_DENY_PROVIDERS`, `OPENROUTER_PREFER_PROVIDERS`, `VIDEO_*`, `THUMBNAIL_*`, `NARRATION_WORDS_PER_PANEL`, `NARRATION_MEMORY_TIER_CHAPTERS`, `RATE_LIMIT_RETRIES`, `STRUCTURED_VALIDATION_ATTEMPTS` and `ONNX_EXECUTION_PROVIDERS`. Trust `config.ts`.
+- `.env.example` documents only a subset of `config.ts`: it omits all `CAST_*`, `TTS_EXECUTION_PROVIDERS`, `OPENROUTER_DENY_PROVIDERS`, `OPENROUTER_PREFER_PROVIDERS`, `VIDEO_*`, `THUMBNAIL_*`, `NARRATION_WORDS_PER_PANEL`, `NARRATION_MEMORY_TIER_CHAPTERS`, `RATE_LIMIT_RETRIES`, `STRUCTURED_VALIDATION_ATTEMPTS` and `ONNX_EXECUTION_PROVIDERS`. Trust `config.ts`.
 - `.env` is read once at import; restart after editing. In dev, saving `main/` files restarts Electron anyway.
 - `TTS_PROVIDER=sarvam` bills per character; do not set it casually. There is no key-inferred switch.
 - Workers cannot import `core/config.ts` (it imports electron); values a worker needs are resolved on the main thread and passed via `workerData`, except `ONNX_EXECUTION_PROVIDERS`, which they read from `process.env`.
-- `system.info` reports only a subset of the knobs (batch sizes, workers, voices, YOLO conf, recent window).
+- `system.info` reports only a subset of the knobs (batch sizes, workers, YOLO conf, recent window) plus storage and derived-cache sizes.

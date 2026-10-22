@@ -38,7 +38,8 @@ pnpm build  (= nextron build)
 | `npmRebuild: false` | The native modules are N-API prebuilds that load in Electron as installed, so nothing is recompiled. electron-builder's `install-app-deps` would also hit a node-gyp `node_gyp_bins` symlink bug here |
 | `asarUnpack`: `sharp/**`, `@img/**` | sharp `dlopen()`s libvips from `@img/sharp-libvips-*`, and dlopen cannot read inside an asar |
 | `extraResources`: `drizzle` -> `drizzle` | Migrations must exist on disk at runtime (`process.resourcesPath/drizzle`) |
-| **no `models`** | Deliberate: "the app downloads them after sign-in" ([ML and models](ml-and-models.md)). A packaged app's `resources/` holds `app.asar`, `app.asar.unpacked` and `drizzle` only |
+| `extraResources`: `resources/fonts` -> `fonts` | The watermark's text font (`Figtree-Bold.ttf` with its OFL licence), read by sharp/Pango from `process.resourcesPath/fonts` |
+| **no `models`** | Deliberate: "the app downloads them after sign-in" ([ML and models](ml-and-models.md)). A packaged app's `resources/` holds `app.asar`, `app.asar.unpacked`, `drizzle` and `fonts` only |
 | `publish: generic`, `https://narrator-dl.dineshwar.me/stable/` | Baked into the app as `resources/app-update.yml` for electron-updater (`main/features/updates`). CI builds with `--publish never` and a separate job uploads (`build.yml`); a `test` build rewrites `/stable/` to `/test/` |
 | `artifactName: ${productName}-${version}-${os}-${arch}.${ext}` | Predictable, per-platform names; the publish job adds stable-name copies for the download page |
 | `electronFuses` | See below |
@@ -65,7 +66,7 @@ They stop anyone attaching a debugger, using `ELECTRON_RUN_AS_NODE`, or swapping
 
 After touching dependencies, the builder config, or workers, **boot the packaged app**, not just `pnpm build`. Nextron's unresolved-dependency setting means a green build can still be a dead app.
 
-1. Stop `pnpm dev` (a running dev instance holds the ports and restarts on file changes).
+1. Stop `pnpm dev` (a running dev instance holds the ports and restarts on file changes, and the build overwrites the `renderer/.next` it serves from).
 2. `pnpm build`, then run the unpacked output, for example `apps/desktop/dist/linux-unpacked/my-nextron-app` (Linux; the executable is named after the npm `name`, not `productName`), or the `.dmg`/`.exe` on macOS/Windows.
 3. Check startup: the window opens and lands on the sign-in gate (packaged always requires auth). `main.log` (path shown in Settings, `system.info` `paths.logFile`) must have no `[startup] backend initialization failed`. A native-module or migration failure is logged there and the window still opens.
 4. Check the pieces a bundle can silently lose: DB opens (migrations applied from `resources/drizzle`), the media server serves an image, and the model download dialog appears after sign-in (models are fetched, not shipped).

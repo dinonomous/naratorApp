@@ -1,6 +1,6 @@
 # Video
 
-Renders a chapter's panels into a 1080p Ken Burns clip sequence with the narration audio, mixes any placed sound layers, concatenates to one chapter video, and rebuilds the series' full recap; also owns subtitles, the effects picker and the editor's audio-layer CRUD. A [pipeline](../pipeline.md) stage after `tts`.
+Renders a chapter's panels into a 1080p Ken Burns clip sequence with the narration audio, mixes any placed sound layers, concatenates to one chapter video, and rebuilds the series' full recap; also owns the watermark, range intros, subtitles, the effects picker and the editor's audio-layer CRUD. A [pipeline](../pipeline.md) stage after `tts` (and after the optional [`clean`](./cleaning.md) stage).
 
 ## Key files
 
@@ -12,12 +12,16 @@ Renders a chapter's panels into a 1080p Ken Burns clip sequence with the narrati
 | `apps/desktop/main/features/video/scene.ts` | THE shared look of a clip (`SceneSpec`, `buildScene`, `sampleScene`, `sceneExpr`). Two backends consume it. |
 | `apps/desktop/main/features/video/kenBurnsGeometry.ts` | Pure layout maths: frame size (1920x1080, 24 fps), zoom ranges, fit/pan geometry. |
 | `apps/desktop/main/features/video/kenBurnsRender.ts` | sharp backend: writes the blurred background layer and shadowed foreground layer. |
-| `apps/desktop/main/features/video/videoRender.ts` | ffmpeg: `renderPanelClip`, `ffmpegConcat`, `mixAudioLayers`, `renderEndCredits`, `rebuildFullRecapVideo`. |
+| `apps/desktop/main/features/video/videoRender.ts` | ffmpeg: `renderPanelClip` (with the watermark overlay), `mixAudioLayers`, `renderEndCredits`. |
+| `apps/desktop/main/features/video/videoConcat.ts` | `ffmpegConcat` (chapter clips) and `rebuildFullRecapVideo` (chapters, ranges, intros). |
 | `apps/desktop/main/features/video/effects.ts` | The named pan/zoom effect ids; import-free. |
 | `apps/desktop/main/features/video/audioMix.ts` | Pure audio-layer timing/gain and `mixFilterGraph`; two backends (ffmpeg, editor `<audio>`). |
 | `apps/desktop/main/features/video/srt.ts`, `subtitles.ts` | SubRip cues (pure) and DB + probe + save dialog. |
 | `apps/desktop/main/features/video/outro.ts`, `prompts/outro.ts` | End-credits pivot line (used by chapter ranges). |
-| `apps/desktop/main/features/video/router.ts` | `video.audioLayers.*`, `video.saveChapterSrt`, `video.effects.*`. |
+| `apps/desktop/main/features/video/watermark.ts` | Import-free: `WatermarkSettings`, defaults, `normalizeWatermark`, `markBox` placement, `watermarkKey`. The Settings preview places the mark with the same `markBox`. |
+| `apps/desktop/main/features/video/watermarkRender.ts` | The `app_settings` row (`video.watermark`) and rasterizing the mark to one RGBA PNG (`prepareWatermark`). |
+| `apps/desktop/main/features/video/intro.ts`, `introGraph.ts`, `introRender.ts`, `introScript.ts`, `intro.config.ts`, `prompts/intro.ts` | The range intro (plan 22): wiring, the fixed graph, rendering, the pure script rules, tuning, prompts. |
+| `apps/desktop/main/features/video/router.ts` | `video.watermark.*`, `video.audioLayers.*`, `video.saveChapterSrt`, `video.effects.*`. |
 | `apps/desktop/main/shared/media/{ffmpeg,panelImage}.ts` | spawn wrapper + `CONCURRENT_FFMPEG_FLAGS`; live panel crop (`framed` option). |
 | `apps/desktop/renderer/components/editor/*`, `pages/library/editor.tsx` | The editor's program monitor and timeline (see [renderer](../renderer.md)). |
 
@@ -25,18 +29,19 @@ Renders a chapter's panels into a 1080p Ken Burns clip sequence with the narrati
 
 | | |
 |---|---|
-| Reads | `panels` (bbox, `trimBbox`, `videoEffect`), latest `narration_results`, `audio_results` (duration, appliedPause), scratch wavs, `audio_layers`. |
-| Writes | a chapter video asset (`replaceAsset`), `artifacts` row `chapter_video`, `chapters.videoAssetId` and `status='complete'` (via `recordChapterVideo`), and the series `full_recap` artifact. |
+| Reads | `panels` (bbox, effective frame = `trimBbox` ?? `autoTrimBbox`, `videoEffect`), latest `narration_results`, `audio_results` (duration, appliedPause), scratch wavs, cleaned frames, `audio_layers`, the watermark setting. |
+| Writes | a chapter video asset (`replaceAsset`), `artifacts` row `chapter_video`, `chapters.videoAssetId`, `videoWatermark` and `status='complete'` (via `recordChapterVideo`), and the series `full_recap` artifact. |
 
 ## Flow
 
-1. **`collectValidPanels`** gathers what each panel really has, sequentially: skip a panel with no narration row, **empty narration** (the narration stage judged it a hold-frame/duplicate; checked *before* `ensurePanelAudio` so a cut panel is not re-synthesized), or no bbox. `ensurePanelAudio` re-synthesizes a missing wav (see [tts](./tts.md)); then the `audio_results` row is read *after* (a re-synthesis rewrites it). Recovery is sequential on purpose: pre-queueing with `Promise.all` was no faster (ONNX already saturates the CPU) and broke cancellation (14 more panels synthesized after Stop).
+1. **`collectValidPanels`** gathers what each panel really has, sequentially: skip a panel with no narration row, **empty narration** (the narration stage judged it a hold-frame/duplicate; checked *before* `ensurePanelAudio` so a cut panel is not re-synthesized), or no bbox. `ensurePanelAudioWithStatus` re-synthesizes a missing or stale wav (voiced with other voice settings, see [tts](./tts.md)) and the count is shown in the progress line; then the `audio_results` row is read *after* (a re-synthesis rewrites it). Recovery is sequential on purpose: pre-queueing with `Promise.all` was no faster (ONNX already saturates the CPU) and broke cancellation (14 more panels synthesized after Stop).
 2. **`planClips`** turns those into the clip sequence. Same module the editor's monitor draws from, so preview and export cannot disagree. Rules: empty narration and no-bbox panels are excluded; `duration = max(0.05, pause + speech)` where speech is the wav duration (or a word-count estimate at 164 wpm when no audio exists yet); pan `direction` alternates over the *kept* clips (a cut panel must not hand two neighbours the same pan); `zoomDirection` is `out` for sadness else `in`; humour maps to neutral zoom; `crossfadeDur` (fade-from-black at the clip head) by emotion: hype 0.05, tension 0.12, sadness 0.22, warmth 0.25, default 0.12, and 0 for the first clip.
-3. **`renderChapterVideo`** renders clips with `videoConfig.parallelRenders` concurrent ffmpeg processes (`VIDEO_PARALLEL_WORKERS`, default `min(8, cpus)`; throughput is flat from 8 up, and each holds decoded 1080p frames). Per clip: `panelCropRaw(panel, {framed: true})` (the crop, inset by `trimBbox` when set), `buildScene`, then `renderPanelClip` (sharp writes uncompressed TIFF layers because ffmpeg re-reads them once per frame under `-loop 1`: PNG cost 134 ms vs 37 ms and the render 1.92 s vs 1.61 s; then one ffmpeg run overlays the per-frame-scaled foreground on the looped background with an `overlay`/`scale=eval=frame` graph, optional fade, and audio with `adelay` for the pause and fades on the first/last clip).
-4. **`ffmpegConcat`**: single clip is copied; otherwise the concat demuxer with `-c copy`, falling back to a libx264 re-encode.
-5. **`applyAudioLayers`**: mixes `audio_layers` in one pass over the finished chapter (video stream-copied, only audio decoded/mixed/re-encoded, AAC 192k). A layer is positioned in *absolute chapter seconds* and may sound across a cut, which per-clip renders cannot express. A layer whose asset is missing is skipped, not fatal.
-6. **Retry loop:** up to `pipelineMaxRetries`; on each attempt a fresh temp file; `replaceAsset(old, tmp, cb)` swaps the asset and records the artifact. If every attempt failed it **throws** ("Video stitch failed after N attempts"): returning would mark the stage `done` and show a green stage with no video.
-7. **`rebuildFullRecap(slug)`**: concatenates every chapter that has a video, in chapter order, into the series `full_recap` artifact via `rebuildFullRecapVideo`.
+3. **Watermark**, once per chapter before the first clip and outside the retries: `prepareWatermark(appWatermark())` rasterizes the mark (or returns null when it is off), so a broken setting fails in milliseconds. Its `watermarkKey` is recorded with the video.
+4. **`renderChapterVideo`** renders clips with `videoConfig.parallelRenders` concurrent ffmpeg processes (`VIDEO_PARALLEL_WORKERS`, default `min(8, cpus)`; throughput is flat from 8 up, and each holds decoded 1080p frames). Per clip: `cleanedPanelRawWithStatus(panel)` (the panel's video frame, text removed when the series asks for it, else exactly `panelCropRaw(panel, {framed: true})`; see [cleaning](./cleaning.md)), `buildScene`, then `renderPanelClip` (sharp writes uncompressed TIFF layers because ffmpeg re-reads them once per frame under `-loop 1`: PNG cost 134 ms vs 37 ms and the render 1.92 s vs 1.61 s; then one ffmpeg run overlays the per-frame-scaled foreground on the looped background with an `overlay`/`scale=eval=frame` graph, optional fade, then the watermark PNG as a third input overlaid **after** the fade so it holds steady, and audio with `adelay` for the pause and fades on the first/last clip).
+5. **`ffmpegConcat`**: single clip is copied; otherwise the concat demuxer with `-c copy`, falling back to a libx264 re-encode.
+6. **`applyAudioLayers`**: mixes `audio_layers` in one pass over the finished chapter (video stream-copied, only audio decoded/mixed/re-encoded, AAC 192k). A layer is positioned in *absolute chapter seconds* and may sound across a cut, which per-clip renders cannot express. A layer whose asset is missing is skipped, not fatal.
+7. **Retry loop:** up to `pipelineMaxRetries`; on each attempt a fresh temp file; `replaceAsset(old, tmp, cb)` swaps the asset and records the artifact. If every attempt failed it **throws** ("Video stitch failed after N attempts"): returning would mark the stage `done` and show a green stage with no video. After a success the derived cache is reconciled (best effort).
+8. **`rebuildFullRecap(slug)`**: concatenates every chapter that has a video, in chapter order, into the series `full_recap` artifact via `rebuildFullRecapVideo`.
 
 ## Two backends, one scene (`scene.ts`)
 
@@ -55,7 +60,22 @@ CPU x264 on purpose. The encode is nearly free (1.74 s for the filter graph alon
 ## Effects and framing
 
 - `video.effects.apply({chapterId, scope: 'chapter'|'series', pool})` assigns a random effect from the pool to every panel (returns `previous` for the client's Undo); `restore` is the plain setter. UI: `EffectsDialog` previews with the same scene code.
-- `panels.setTrimBbox` sets the video-framing rect (in panel-crop pixel space; the panel bbox intentionally includes speech bubbles for vision, the frame is what the video shows). UI: Chunk view -> Frames (`FramingEditor`).
+- **The video frame** is a rect in panel-crop pixel space (the panel bbox intentionally includes speech bubbles for vision, the frame is what the video shows). The hand frame `panels.trimBbox` (`panels.setTrimBbox`, Chunk view → Frames, `FramingEditor`) always wins; otherwise `autoTrimBbox`, written by the frame model at chunking ([chunking](./chunking.md#the-frame-model)) or, when that model is absent, by castId's rule ([cast](./cast.md)). `panelImage.effectiveTrim` is the one reader.
+
+## Watermark (plan 21)
+
+One app-wide image or text mark (no series level, by the user's call), stored as the `app_settings` row `video.watermark`. Defaults: off, top-right (clear of YouTube's own bottom-right mark, captions and controls), 60% opacity, 5% margin. Both kinds become **one RGBA PNG with the opacity baked in**, so ffmpeg only ever runs `overlay`. Text is drawn by sharp/Pango from the bundled `resources/fonts/Figtree-Bold.ttf` (OFL), never ffmpeg `drawtext`: the machine's ffmpeg may lack freetype. The packaged smoke test checks the font renders.
+
+The mark goes on each **panel clip**, so ranges and the full recap inherit it by stream copy; end credits stay unmarked. `chapters.video_watermark` stores the key that was burned in, and the series Videos tab flags chapters whose key no longer matches the setting. An image mark is an imported asset kept alive by the setting (`assetUsage` and the orphan sweep both read it).
+
+## Range intro (plan 22)
+
+A range (see [pipeline](../pipeline.md#chapter-ranges-and-recap-videos-chapterrangests)) can open on a cold-open intro cut from its own panels: **one scene from inside the video, told as story, then a rewind line naming its question**, handing into chapter one's first recorded line. The shape follows a reference recap channel the user picked (docs/plans/desktop/22-range-intro.md).
+
+- **Graph** (`introGraph.ts`, fixed, no tool calls by the user's choice): scope (the thumbnail's `narrowRange`, so a big range is narrowed on its chapter summaries) → `pickScene` (reads every panel's stored narration, dialogue and scene, capped at `pickPanelChars` each) → `write` (the chosen scene in full, plus context panels) → `check` → `revise` once when a rule broke. `general` slot. Models and loaders are injected, so `tools/checks/introGraph.check.ts` runs it bare.
+- **Script** (`introScript.ts`, pure): a beat is one spoken line over one panel. The play order is fixed in code: hook lines, an optional ask (subscribe/comment), the required rewind (`pivot`) line, then an optional "previously" recap from the summaries of up to 8 earlier chapters (style `hook_recap`). `normalizeScript` is the one validator: the generator's output is trimmed by it, the editor's save is refused by it, and the render drops beats whose panel left the range. Limits live in `intro.config.ts` (3–9 hook lines, ≤26 words each, ~55 s in all).
+- **Render** (`introRender.ts`): each beat is a chapter-style clip (voiced in the series' voice profile, cleaned panel, scene motion, watermark), so the intro looks like the clips after it. Cached as `chapter_ranges.intro_asset_id` on `intro_key` (everything that changes pixels or voice is in it); `previewIntro` and the range render share it. Its cues are stored (`intro_cues`) for the range's subtitles, and `video_intro_key` records which intro the range video carries.
+- **UI:** the range card's Intro panel (`RangeIntro.tsx`): style, ask, direction, Generate, edit the lines, preview, enable.
 
 ## Subtitles
 
@@ -63,7 +83,7 @@ CPU x264 on purpose. The encode is nearly free (1.74 s for the filter graph alon
 
 ## tRPC (`video.*`)
 
-`audioLayers.list | addExisting | update | remove` (`remove` frees the asset only if no layer in *any* chapter and no music tag still uses it, via `detachAsset` so an imported file survives in the bin), `saveChapterSrt`, `effects.apply | restore`.
+`watermark.get | set | importImage | previewPanel` (the Settings card; `previewPanel` is the most recently narrated panel, a real frame to preview on), `audioLayers.list | addExisting | update | remove` (`remove` frees the asset only if no layer in *any* chapter and no music tag still uses it, via `detachAsset` so an imported file survives in the bin), `saveChapterSrt`, `effects.apply | restore`.
 
 ## UI
 
@@ -71,11 +91,11 @@ Chapter workspace Video view: player plus Effects. Header actions: subtitles exp
 
 ## Config
 
-`VIDEO_PARALLEL_WORKERS`, `VIDEO_QUALITY`; frame size and fps are hard-coded in `kenBurnsGeometry.ts` to stay pure.
+`VIDEO_PARALLEL_WORKERS`, `VIDEO_QUALITY`; the watermark is a Settings row, not env; frame size and fps are hard-coded in `kenBurnsGeometry.ts` to stay pure.
 
 ## Gotchas
 
-- Keep `clipPlan.ts`, `effects.ts`, `scene.ts`, `kenBurnsGeometry.ts`, `audioMix.ts`, `srt.ts` free of sharp/electron/DB imports: the renderer imports them (`renderer/next.config.js` `experimental.externalDir`).
+- Keep `clipPlan.ts`, `effects.ts`, `scene.ts`, `kenBurnsGeometry.ts`, `audioMix.ts`, `srt.ts`, `watermark.ts`, `introScript.ts` free of sharp/electron/DB imports: the renderer imports them (`renderer/next.config.js` `experimental.externalDir`).
 - Copying AAC across segment boundaries can produce malformed audio YouTube rejects; range/recap rebuilds decode and re-encode audio through the splice. The per-chapter `ffmpegConcat` uses `-c copy` first.
 - `outro.ts` says it uses "the narration slot's model" but constructs the `general` slot.
 - End credits: the background's own audio is dropped; `-stream_loop -1` plus `-shortest` loops or trims to the outro narration.

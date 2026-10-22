@@ -1,6 +1,6 @@
 # LLM and settings
 
-How the app decides which model runs each stage (slots, keys, secrets), how it calls providers (`LLMService`, structured output, retries, rate limits), and how every call is booked into the `llm_calls` ledger that the Usage page reads.
+How the app decides which model runs each stage (slots, keys, secrets), how it calls providers (`LLMService` for chat; `remoteCall` for plain-HTTP vendor calls), and how every call is booked into the `llm_calls` ledger that the Usage page reads.
 
 ## Key files
 
@@ -14,14 +14,16 @@ How the app decides which model runs each stage (slots, keys, secrets), how it c
 | `apps/desktop/main/shared/llm/cooldown.ts` | Shared 429 window per `LLMService` |
 | `apps/desktop/main/shared/llm/jsonExtract.ts` | Finds and validates a JSON object in a chatty reply |
 | `apps/desktop/main/shared/llm/openrouterRouting.ts` | Pins OpenRouter routing to hosts that enforce `structured_outputs` |
-| `apps/desktop/main/shared/llm/usageTracker.ts` | `TokenUsageCallbackHandler`, `recordUsage`, `withUsageScope` |
+| `apps/desktop/main/shared/llm/usageTracker.ts` | `TokenUsageCallbackHandler`, `recordUsage`, `withUsageScope`, and the call trace writer |
+| `apps/desktop/main/shared/llm/callTrace.ts` | Pure: the trace file per chapter and the line format (`NARATOR_TRACE_LLM`) |
+| `apps/desktop/main/shared/remote/` | `remoteCall`: the one transport for plain-HTTP vendor calls (`call.ts` electron-free, `errors.ts`, `providers.ts`, `index.ts` wiring) |
 | `apps/desktop/main/shared/llm/imageEncoding.ts` | Image to downscaled base64 data URL for vision calls |
 | `apps/desktop/main/shared/db/repository/llmCalls.ts` | Ledger writes and the Usage page's aggregate queries |
 | `apps/desktop/main/features/settings/router.ts` | `settings.*` tRPC procedures |
 | `apps/desktop/main/features/settings/modelCatalog.ts` | Per-provider model lists (cached promise per session) |
 | `apps/desktop/main/features/settings/catalogParse.ts` | Pure parsers for the three catalog reply shapes |
 | `apps/desktop/main/features/usage/router.ts` | `usage.summary`, `usage.calls` (read side of the ledger) |
-| `apps/desktop/main/features/thumbnail/openrouterImage.ts` | Raw-fetch image generation that books its own usage |
+| `apps/desktop/main/features/thumbnail/openrouterImage.ts` | Image generation over `remoteCall` |
 | `apps/desktop/main/core/config.ts` | Provider base URLs, Sarvam and retry knobs ([Configuration](configuration.md)) |
 
 ## Settings model
@@ -101,7 +103,7 @@ An empty result is reported to the repair prompt as an *emptiness* problem, not 
 - `provider.require_parameters: true` and `usage.include: true` (so the billed `cost` is returned and recorded). `reasoning.effort` is sent only when thinking is not off: reasoning models default to an unbounded budget (one narration batch spent ~18k output tokens on reasoning for ~400 words).
 - **Routing pin** (`openrouterRouting.ts`): OpenRouter fans one model id across hosts that do not share capabilities (`minimax-m3` has 13 hosts, 5 with `structured_outputs`). `require_parameters` matches on the *name* `response_format`, which broken hosts advertise while ignoring the schema, so `provider.only` is set to hosts whose endpoint lists `structured_outputs`, read from `/models/<id>/endpoints` (one lookup per model per launch, cached as a promise). `OPENROUTER_DENY_PROVIDERS` (default `modelrun`, a host verified to return 6-token empty results on image+schema requests) is filtered out here, and `OPENROUTER_PREFER_PROVIDERS` becomes `provider.order` (a per-host prompt cache never warms if a model load-balances forever). If no host qualifies it leaves routing unpinned. The pin is applied lazily on the first structured call by **mutating `modelKwargs` in place** on both the outer and the internal `completions` model, since rebinding only the outer one would silently keep the old routing.
 - Only `generate` and structured calls pin routing; `generateWithContent` does not.
-- Image generation (`thumbnailImage`) is not an `LLMService` at all: `openrouterImage.ts` posts to `POST /api/v1/images` and books its own usage.
+- Image generation (`thumbnailImage`) is not an `LLMService` at all: `openrouterImage.ts` posts to `POST /api/v1/images` through `remoteCall`, which books it.
 
 ### Sarvam specifics
 
@@ -112,13 +114,25 @@ Sarvam's chat API is OpenAI-compatible, so it reuses `ChatOpenAI` with `baseURL=
 - `SARVAM_MAX_TOKENS` default 96,000: the cap covers reasoning plus answer and is shared with the prompt (`prompt + max_tokens <= 128000`), so 128000 itself is never valid. A batch that hits the cap comes back empty, not short.
 - `SARVAM_TIMEOUT_MS` default 300,000: unbounded, one hung request stalled a chapter for 82 minutes; a legitimate batch measured 277 s.
 - No `provider` routing applies (it serves its own model). Latency is high (~17 s for a trivial structured call at `low`).
-- The Sarvam TTS path (`features/tts/sarvamTts.ts`) also reads its key via `getApiKey('sarvam')`, and is a separate, paid, per-character call ([TTS](stages/tts.md)).
+- The Sarvam TTS engine (`features/tts/engines/sarvam.ts`) goes through `remoteCall`, which reads the same key, and is a separate, paid, per-character call ([TTS](stages/tts.md)).
 
 ### Gemini specifics
 
 `ChatGoogleGenerativeAI` with `convertSystemMessageToHumanContent: true`. Thinking is honoured only for `gemini-3*` models (`thinkingConfig.thinkingLevel`). Reply `content` may be an array of blocks with `thinking`/`thought` parts, which `messageContentToText` drops.
 
 What does **not** carry across providers: `thinkingConfig` and `convertSystemMessageToHumanContent` are Gemini-only; `withStructuredOutput` needs tool-calling or `json_schema`, which most creative finetunes lack (they take the schema-in-prompt path).
+
+## Online vendors over HTTP (`shared/remote`)
+
+Plan 20. Every plain-HTTP call to an online vendor (image generation, speech, the speech-model catalog) goes through `remoteCall`. LangChain chat stays on `LLMService`, whose retry ladder is chat-specific; the two share the vendor list (`slots.ts` `PROVIDERS`), the keys and `Cooldown`.
+
+- **Key and gate:** `getApiKey(provider)`, so the sign-in gate for paid calls applies. A missing key throws before anything is sent and is not booked.
+- **Timeout** per vendor (`providers.ts`: OpenRouter 180 s, Sarvam `SARVAM_TIMEOUT_MS`), merged with the caller's Stop signal.
+- **Retries** on 408/425/429/5xx and network errors, up to 3 attempts with jittered backoff, honouring `Retry-After` (capped at 120 s). A 429 trips **one cooldown per vendor**, so parallel calls back off together instead of each spending a retry.
+- **Typed failures:** `RemoteError` with `kind` `auth | quota | rate | bad_request | server | network | timeout` and the vendor's own message. TTS uses the kind: `auth` / `quota` stop the stage, `bad_request` is not retried.
+- **One ledger row per call** (success or final failure) when the request carries `usage`; cost only when the vendor reports it. A Stop is the user's choice and is not booked.
+
+`call.ts` takes its dependencies (fetch, key store, ledger, sleep, clock) injected, so `tools/checks/remoteCall.check.ts` runs it with stubs; `index.ts` wires the real ones. A new online capability is a port in its feature plus adapters on `remoteCall`, never its own fetch loop.
 
 ## Model catalog (Settings pickers)
 
@@ -137,10 +151,11 @@ What does **not** carry across providers: `thinkingConfig` and `convertSystemMes
 Every model call writes one `llm_calls` row. It is a **ledger with no FKs**: deleting a chapter must not erase what it cost; `(series_slug, chapter_number)` still reads after the chapter is gone.
 
 - `TokenUsageCallbackHandler` is attached to each LangChain client at construction, so every current and future `generate*()` call is counted with zero code at the call site (LangChain's callback manager propagates through `.invoke()` and `.withStructuredOutput()`). It records tokens, cached tokens (the prompt-cache read, worth its own field because ~94% of a narration prompt is a byte-identical prefix), the serving OpenRouter host (`response_metadata.provider`), billed cost, latency, and the error text.
-- `recordUsage()` is the one sink: it logs a `[llm-usage]` line and inserts the row (wrapped in try/catch: bookkeeping must never fail the generation it describes). A provider LangChain cannot drive (the raw-fetch image call) calls `recordUsage()` itself. That is the whole contract for a new provider.
+- `recordUsage()` is the one sink: it logs a `[llm-usage]` line and inserts the row (wrapped in try/catch: bookkeeping must never fail the generation it describes). Plain-HTTP vendor calls are booked by `remoteCall`. That is the whole contract for a new provider.
 - **Attribution never comes from call sites.** Whoever starts work wraps it in `withUsageScope({ seriesSlug, chapterNumber, stage }, fn)` (an `AsyncLocalStorage`): `pipeline/run.ts` for every stage, and one-off tRPC paths (outro, cast resolve, thumbnail). The handler captures the scope at construction, because LangChain may run handlers from a background queue that lost the async context. So construct the `LLMService` *inside* the scoped work.
 - **Cost is only what the provider bills back** (OpenRouter's `usage.cost`). Never estimated: `cost_usd` is null for "unknown", not `$0`.
-- Sarvam TTS (per-character billing) is not booked into `llm_calls` (`sarvamTts.ts` never calls `recordUsage`), so the Usage page does not reflect TTS spend.
+- Online TTS (Sarvam, OpenRouter speech) is booked through `remoteCall` (label `tts:speech`). OpenRouter speech and Sarvam report no cost, so those rows count calls, not dollars.
+- **Call trace** (developer, `NARATOR_TRACE_LLM=1`): `recordUsage` also appends the call's full prompt and response to `userData/traces/<series>/ch<NNN>.jsonl` (`series.jsonl` outside a chapter), one JSON line per call carrying its `llm_calls` id, images written as their size. Off by default because prompts hold the chapter's text. `insertLlmCall` returns the row id for this.
 
 The `usage` router is the read side: `usage.summary({ days })` (totals plus by model, task label, chapter) and `usage.calls({ days, chapter, limit, offset })` (paged rows). `days` omitted means all time. The telemetry uploader reads the same table by id watermark ([Account and telemetry](account-and-telemetry.md)).
 

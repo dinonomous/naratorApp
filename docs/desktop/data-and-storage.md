@@ -10,11 +10,13 @@ The persistence layer: SQLite via better-sqlite3 and Drizzle (schema, repositori
 | `apps/desktop/main/shared/db/index.ts` | `initDatabase()`: opens `userData/app.db`, WAL, runs migrations. Electron-bound |
 | `apps/desktop/main/shared/db/connection.ts` | `getDb`/`setDb` only; imports types only, so repositories stay electron-free |
 | `apps/desktop/main/shared/db/repository/*.ts` | One module per table (or table group); the only place queries are written |
-| `apps/desktop/drizzle/` | Generated SQL migrations (`0000`-`0029`) plus `meta/`. Committed, never hand-edited |
+| `apps/desktop/drizzle/` | Generated SQL migrations (`0000`-`0045`) plus `meta/`. Committed, never hand-edited |
 | `apps/desktop/drizzle.config.ts` | drizzle-kit config, schema path points at `main/shared/db/schema.ts` |
 | `apps/desktop/main/shared/storage/paths.ts` | Storage-root layout, id sharding, `relPathFor`/`absFromRel` |
 | `apps/desktop/main/shared/storage/index.ts` | `importFile`, `getAsset`, `listAssets`, `resolvePath`, `deleteAsset`, `tmpFile`, `cleanupTmp` |
 | `apps/desktop/main/shared/storage/lifecycle.ts` | `initStorage`, `sweepOrphanedAssets`, `replaceAsset`, `detachAsset` |
+| `apps/desktop/main/shared/storage/cache.ts`, `cachePolicy.ts` | The derived cache: `noteCacheFile`, `reconcileDerivedCache`, `clearDerivedCache`, `cacheSummary`; the pure eviction rule |
+| `apps/desktop/main/shared/media/chapterImageSource.ts`, `chapterImagePrepare.ts`, `chapterImageImport.ts` | Open a chapter's source; normalize imports into strips; publish them atomically with the dependent-work reset |
 | `apps/desktop/main/shared/db/repository/assetUsage.ts` | Derives "who points at this asset" for the Assets page |
 | `apps/desktop/main/shared/media/chapterImage.ts` | Electron-free bounded region reader for strips and legacy single images |
 | `apps/desktop/main/shared/media/panelImage.ts` | Panel crops and preview bands through the region reader (live and cached) |
@@ -41,25 +43,27 @@ The persistence layer: SQLite via better-sqlite3 and Drizzle (schema, repositori
 
 | Table | Role |
 |---|---|
-| `series` | One row per series (PK `slug`): title, cover `thumbnail_asset_id`, source (`source_id`, `source_external_id`) for re-syncing chapters, `end_credits_asset_id`, tone/narrator settings, `thumbnail_prompt`. `thumbnail_fingerprint` is dead but kept: dropping a SQLite column costs a table rebuild |
-| `chapters` | `(series_slug, chapter_number)` unique; denormalized `status`, `panel_count`, `video_asset_id`, `source_url`; legacy `raw_image_asset_id` or segmented `raw_image_width`, `raw_image_height`, immutable `raw_image_revision` |
+| `series` | One row per series (PK `slug`): title, cover `thumbnail_asset_id`, source (`source_id`, `source_external_id`) for re-syncing chapters, `end_credits_asset_id`, tone/narrator settings, `thumbnail_prompt`, `remove_text` (`off` / `empty`: video text removal), `voice_profile` (JSON, null = the app default). `thumbnail_fingerprint` is dead but kept: dropping a SQLite column costs a table rebuild |
+| `chapters` | `(series_slug, chapter_number)` unique; denormalized `status`, `panel_count`, `video_asset_id`, `video_watermark` (the watermark key burned into that video; null = rendered before watermarks), `source_url`; legacy `raw_image_asset_id` or segmented `raw_image_width`, `raw_image_height`, immutable `raw_image_revision` |
 | `chapter_image_strips` | Ordered managed PNG assets, common width, actual encoded height and chapter-relative `offset_y`; unique `(chapter_id, strip_index)` |
 | `scenes` | One default scene per chapter today (real scene segmentation is not built). Panels FK to it |
-| `panels` | Metadata only: `bbox_*` in raw-image pixels, `trim_bbox` (JSON `[x1,y1,x2,y2]` in the panel crop's space, the hand-set video-framing rect), `auto_trim_bbox` (castId's auto frame, same space; null = not computed, full panel = `[0,0,w,h]`; consumers use hand trim ?? auto), `bubbles_model` (null = bubbles not detected), `video_effect`. No stored crop |
+| `panels` | Metadata only: `bbox_*` in raw-image pixels, `trim_bbox` (JSON `[x1,y1,x2,y2]` in the panel crop's space, the hand-set video-framing rect), `auto_trim_bbox` (castId's auto frame, same space; null = not computed, full panel = `[0,0,w,h]`; consumers use hand trim ?? auto), `bubbles_model` (null = bubbles not detected), `text_only` (castId's "only lettering" verdict; null = not decided), `keep_text` (opt this panel out of the series' text removal), `video_effect`. No stored crop |
 | `panel_bubbles` | Speech-bubble and `text_free` boxes per panel from facebubble, panel-crop pixels, `conf`, `model`. Cascades with the panel; cleared by `panels.updateBbox` |
-| `chapter_ranges` | A user-picked ordered group of chapters (`chapter_ids_json`) rendered as one recap video; own label, outro text, thumbnail, status |
+| `speaker_labels` | Hand-made training data (dev builds only): who speaks each bubble, with its own bubble and face boxes rather than ids, so labels outlive re-detection. Cascades with the panel; cleared by `panels.updateBbox` |
+| `chapter_ranges` | A user-picked ordered group of chapters (`chapter_ids_json`) rendered as one recap video; own label, outro text, thumbnail, status; the intro (`intro_enabled`, `intro_style`, `intro_ask`, `intro_prompt`, `intro_script` JSON, `intro_asset_id` + `intro_key` cache, `intro_cues`) and `video_intro_key` (the intro the video carries) |
 
 **Pipeline outputs** (one versioned table per stage, so regenerating one never touches another)
 
 | Table | Role |
 |---|---|
 | `vision_results` | Per-panel vision facts: scene, continuity, environment, dialogue, `is_meaningful`, `extraction_failed`, `skip_reason`, `model` |
-| `narration_results` | Per-panel narration text, emotion, intensity, voice params, delivery, hook open/resolved |
+| `narration_results` | Per-panel narration: rendered `text`, `template` (the words with name tags; null = none, or hand-edited), emotion, intensity, hook open/resolved. Voice params are written null now; tts derives pacing |
+| `chapter_tags` | A chapter's name tags: `tag` (`#3`, `n1`), `description`, `face_group_id` (plain integer), `status` (`open/named/nameless/question`), `name`, `candidates`, `evidence`, `resolved_by`. Rewritten by every narration run |
 | `audio_results` | Metadata only for panel audio: voice, speed, `applied_pause`, `duration_seconds` (these drive clip timing). The wav is scratch, not stored |
 | `chapter_summaries` | Versioned typed summaries (`type` e.g. `narration`, `story`) per chapter |
 | `story_state` | One JSON blob per series (`total_summary`, open hooks, recent chunks): narration's rolling memory |
 | `artifacts` | Polymorphic named outputs (`chapter_video`, `full_recap`, `thumbnail`) by `entity_type`/`entity_id` string; no FK on `entity_id`, enforced by the `record*` functions in `repository/artifacts.ts` |
-| `jobs` | Append-only execution log; latest row per `(entity, type)` is a stage's status. `type` enum: `scrape chunk castId vision narration castEnroll castResolve tts music video thumbnail panel_narration_refresh`. `depends_on` reserved/unused |
+| `jobs` | Append-only execution log; latest row per `(entity, type)` is a stage's status. `type` enum: `scrape chunk castId vision narration castEnroll castResolve tts music clean video thumbnail panel_narration_refresh`. `depends_on` reserved/unused |
 
 **Cast**
 
@@ -82,9 +86,10 @@ The persistence layer: SQLite via better-sqlite3 and Drizzle (schema, repositori
 
 | Table | Role |
 |---|---|
-| `app_settings` | Key/value JSON: `model.<slot>`, `apiKey.<provider>`, `account.refreshToken`, `account.deviceId`, `telemetry.*` ([LLM and settings](llm-and-settings.md), [Account](account-and-telemetry.md)) |
+| `app_settings` | Key/value JSON: `model.<slot>`, `apiKey.<provider>`, `tts.voiceProfile` (the app's default voice), `video.watermark`, `account.refreshToken`, `account.deviceId`, `telemetry.*` ([LLM and settings](llm-and-settings.md), [Account](account-and-telemetry.md)) |
 | `llm_calls` | Ledger, one row per model call, **no FKs** so deleting a chapter never erases its cost. Read by the Usage page and the telemetry watermark |
 | `analytics_outbox` | Queued telemetry events (UUID PK); capped at 10,000 newest rows |
+| `cache_entries` | One row per file under `storage/cache/` (`rel_path` PK, `kind`, `size`, last access), so eviction does not depend on filesystem atime. Not an asset table |
 
 ### Repositories
 
@@ -129,7 +134,7 @@ Bytes live on disk; the DB stores only metadata plus a path relative to the stor
 
 `initStorage()` (startup): `ensureDirs()`, `cleanupTmp()`, then `sweepOrphanedAssets()` (a failure is logged and non-fatal). The sweep collects every asset id referenced by the owning columns:
 
-`artifacts.asset_id`, `cast_member_refs.asset_id`, `series.thumbnail_asset_id`, `series.end_credits_asset_id`, `chapters.video_asset_id`, `chapters.raw_image_asset_id`, `chapter_image_strips.asset_id`, `chapter_ranges.video_asset_id`, `chapter_ranges.thumbnail_asset_id`, `audio_layers.asset_id`, `music_tracks.asset_id`.
+`artifacts.asset_id`, `cast_member_refs.asset_id`, `series.thumbnail_asset_id`, `series.end_credits_asset_id`, `chapters.video_asset_id`, `chapters.raw_image_asset_id`, `chapter_image_strips.asset_id`, `chapter_ranges.video_asset_id`, `chapter_ranges.thumbnail_asset_id`, `chapter_ranges.intro_asset_id`, `audio_layers.asset_id`, `music_tracks.asset_id`, and the watermark image named in the `video.watermark` setting (a JSON row, not an FK column).
 
 Then it deletes unreferenced assets **only if `origin = 'generated'`**; unreferenced imports are counted as `keptImports`. It is a safety net, not the primary cleanup mechanism.
 
@@ -143,11 +148,15 @@ Then it deletes unreferenced assets **only if `origin = 'generated'`**; unrefere
 
 Only inputs and final outputs are assets (raw chapter images, chapter/recap videos, thumbnails, character refs, imported audio). Intermediates are recomputed:
 
-- **Panel images.** `panels.bbox*` plus the logical chapter source *are* the panel. `shared/media/panelImage.ts` retains PNG buffer/scratch, raw RGB and cached JPEG interfaces. Crops crossing storage boundaries reconstruct only intersecting rows. Gallery filenames include source revision, panel id, bbox and optional trim; cleaning and browser URLs also include the revision. `openChapter()` opens metadata only and its panel crops are asynchronous. Derived disk caches are regenerable and not currently size-swept.
+- **Panel images.** `panels.bbox*` plus the logical chapter source *are* the panel. `shared/media/panelImage.ts` retains PNG buffer/scratch, raw RGB and cached JPEG interfaces. Crops crossing storage boundaries reconstruct only intersecting rows. Gallery filenames include source revision, panel id, bbox and optional trim; cleaning and browser URLs also include the revision. `openChapter()` opens metadata only and its panel crops are asynchronous. Derived disk caches are regenerable and capped (see Derived cache below).
 - **Chapter previews.** The editor loads visible bands plus a viewport buffer, up to 600 px wide, with global-coordinate overlays on a logical container. Face popups use token-protected `/region/<chapterId>` PNG requests. `rawImageUrl` is legacy-only; use `hasRawImage` for readiness. Preview queries return logical dimensions and ordered band URLs, never a fabricated giant-image URL.
 - **Chapter source storage.** New imports proportionally normalize to `min(800, widest source)` and persist ordered lossless PNG strips no taller than 8,000 px. No artwork is cropped away and no whole chapter is stitched. `chapterImage.ts` clamps a requested rectangle before enforcing its 64 MiB RGB-result limit, bounds its process-wide decoded cache to the same size, and permits two concurrent assemblies; this is not a total native/model/application memory cap. Legacy sources keep their pixels and coordinates and lazily generate bounded cache bands. An explicit replacement clears geometry-dependent outputs and derived series story memory, whose compressed summary and hooks cannot safely be attributed to individual chapters. See [the consumer and coordinate contract](../plans/desktop/chapter-image-regions.md).
 - **Panel audio.** `audio_results` holds only metadata. The wav sits in `storage/tmp` as `panel-<panelId>.wav` (`panelAudioPath`), and `ensurePanelAudio()` re-synthesizes from `narration_results` whenever it is missing. Because `tmp/` is wiped on startup, the video stage after a restart re-runs TTS for that chapter first.
 - **Panel face boxes/embeddings** in `panel_faces` are a cache of a pure function of the panel crop; the `panels.updateBbox` handler (`features/library/routers/panels.ts`) deletes them.
+
+### Derived cache
+
+Everything under `storage/cache/` (panel crop JPEGs, preview bands, legacy chapter bands, cleaned frames, asset thumbnails) is regenerable. Each file is booked in `cache_entries` when written or served (`noteCacheFile`). `reconcileDerivedCache` runs at startup, a few seconds after a new cache write, and after a chapter render: it books files it finds untracked, drops rows whose file is gone, then evicts anything idle for `DERIVED_CACHE_MAX_IDLE_DAYS` (30) and, oldest access first, whatever keeps the total over `DERIVED_CACHE_MAX_BYTES` (1 GB). Settings → Storage shows the size and can clear it, refused while a run is active (`system.clearDerivedCache`).
 
 ## Gotchas
 

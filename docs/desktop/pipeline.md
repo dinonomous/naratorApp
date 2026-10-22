@@ -6,13 +6,15 @@ How the desktop app runs a chapter through its stages: the stage list, review st
 
 | Path | Role |
 |---|---|
-| `apps/desktop/main/pipeline/types.ts` | Import-free. `STAGE_ORDER`, `Stage`, `REVIEW_AFTER`, `CHAPTER_STAGES`, `StageRunContext`, `StageHandler`. The renderer value-imports it. |
-| `apps/desktop/main/pipeline/run.ts` | `runChapterPipeline`: the sequential loop, resume computation, job rows, per-stage events, review pause. Holds the `handlers` table. |
+| `apps/desktop/main/pipeline/types.ts` | Import-free. `STAGE_ORDER`, `Stage`, `REVIEW_AFTER`, `CHAPTER_STAGES`, `OPTIONAL_STAGES`, `stageEnabled`, `StageRunContext`, `StageHandler`. The renderer value-imports it. |
+| `apps/desktop/main/pipeline/runStages.ts` | `runStages`: the sequential loop, resume computation, job rows, per-stage events, review pauses. Its dependencies (handlers, telemetry, usage scope, `enabled`, `pauseAfter`) are injected, so `tools/checks/runStages.check.ts` runs it with stub stages. |
+| `apps/desktop/main/pipeline/run.ts` | `runChapterPipeline`: binds `runStages` to the real `handlers` table, telemetry, the usage ledger, the optional-stage rule and the name-question pause. |
 | `apps/desktop/main/pipeline/stageQueue.ts` | `runInOrder` / `isQueueBusy` / `CONTINUITY_STAGES`: per-series FIFO for stages that read an earlier chapter's output. Import-free. |
 | `apps/desktop/main/pipeline/jobRunner.ts` | Background runs: `startChapterRun`, `startChunkRun`, `cancelRun`, `listActiveRuns`, the in-memory `activeRuns` map and the event bus. |
 | `apps/desktop/main/pipeline/routers/pipeline.ts` | tRPC `pipeline.*`: run, runChunk, reset, cancel, status queries, the `events` subscription. Owns the start gates. |
 | `apps/desktop/main/pipeline/routers/jobs.ts` | tRPC `jobs.listRecent`: read-only view of the `jobs` log for the Activity page. |
-| `apps/desktop/main/pipeline/routers/chapterRanges.ts` | tRPC `chapterRanges.*`: recap videos that concatenate several chapter videos, plus outro, thumbnail, SRT. |
+| `apps/desktop/main/pipeline/routers/chapterRanges.ts` | tRPC `chapterRanges.*`: recap videos that concatenate several chapter videos, plus intro, outro, thumbnail, SRT. |
+| `apps/desktop/main/pipeline/routers/chapterTags.ts` | tRPC `chapterTags.*`: a chapter's name tags and the questions left for a person (plan 18). Here because answering touches cast, narration and the run. |
 | `apps/desktop/main/features/library/chapterMaintenance.ts` | `clearDownstreamOutputs` (used by reset) and `deleteChapterCascade`; takes the stage list as an argument because library must not import `pipeline/`. |
 | `apps/desktop/main/shared/db/repository/jobs.ts` | Job row lifecycle (`createJob`, `markRunning/Done/Failed/Cancelled`, `listLatestJobsForEntity`). |
 | `apps/desktop/renderer/hooks/usePipelineRun.ts` | The renderer half: attaches to a run, mirrors events into a stage timeline. See [renderer](./renderer.md). |
@@ -20,28 +22,32 @@ How the desktop app runs a chapter through its stages: the stage list, review st
 ## The stage list
 
 ```ts
-STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'video']
+STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'clean', 'video']
 CHAPTER_STAGES = ['chunk', ...STAGE_ORDER]   // what the UI timeline shows
-REVIEW_AFTER = { 'castId' }                  // a run stops here
+REVIEW_AFTER = { 'castId' }                  // a run always stops here
+OPTIONAL_STAGES = { 'clean' }                // runs only while the series has it on
 ```
 
 | Stage | Feature page | Reads | Writes |
 |---|---|---|---|
-| `chunk` (own run, not in `STAGE_ORDER`) | [chunking](./stages/chunking.md) | raw chapter image asset | `panels` (bbox only), `chapters.panelCount/status='chunked'` |
-| `castId` | [cast](./stages/cast.md) | panels, cast gallery | `panel_faces`, `face_groups` |
-| `vision` | [vision](./stages/vision.md) | panels, `panel_faces` names | `vision_results` |
-| `narration` | [narration](./stages/narration.md) | `vision_results`, cast, story memory | `narration_results`, `chapter_summaries`, `story_state` |
-| `tts` | [tts](./stages/tts.md) | `narration_results` | `audio_results` + scratch wav in `storage/tmp` |
-| `video` | [video](./stages/video.md) | panels, narration, audio, `audio_layers` | chapter video asset, `artifacts`, `chapters.videoAssetId/status='complete'`, series `full_recap` |
+| `chunk` (own run, not in `STAGE_ORDER`) | [chunking](./stages/chunking.md) | the chapter image strips | `panels` (bbox, and `autoTrimBbox` from the frame model when it is installed), `chapters.panelCount/status='chunked'` |
+| `castId` | [cast](./stages/cast.md) | panels, cast gallery | `panel_faces`, `face_groups`, `panel_bubbles`, `panels.textOnly`, `panels.autoTrimBbox` where still null |
+| `vision` | [vision](./stages/vision.md) | panels, `panel_faces` names and `#N` group labels | `vision_results` (text-only panels read by OCR, model `ocr/ppocr-en`) |
+| `narration` | [narration](./stages/narration.md) | `vision_results`, cast, story memory | `narration_results` (`text` + `template`), `chapter_tags`, then castResolve, then `chapter_summaries`, `story_state` |
+| `tts` | [tts](./stages/tts.md) | `narration_results`, the series' voice profile | `audio_results` + scratch wav in `storage/tmp` |
+| `clean` (optional) | [cleaning](./stages/cleaning.md) | panels that became clips, `panel_bubbles`, `panel_faces` | nothing in the DB: the cleaned-frame cache under `storage/cache/clean/` |
+| `video` | [video](./stages/video.md) | panels, narration, audio, `audio_layers`, cleaned frames, the watermark setting | chapter video asset, `artifacts`, `chapters.videoAssetId/videoWatermark/status='complete'`, series `full_recap` |
 
 Not in the list, by design:
 
 - **`chunk`** is deliberately outside the execution loop. A re-chunk deletes every panel and with it the boxes a person corrected by hand, so it must never be resumed into automatically. It is still a `jobs` row and still shown on the timeline, hence `CHAPTER_STAGES`.
-- **`music`** is *disabled*: `musicStage` exists (`apps/desktop/main/features/music/musicStage.ts`) but is commented out of `handlers` in `run.ts` and absent from `STAGE_ORDER`. Music is placed by the editor's Score button (`music.score`) instead. See [music](./stages/music.md). (`CLAUDE.md` still describes it as sitting after `tts` in `STAGE_ORDER`; that is stale.)
+- **`music`** is *disabled*: `musicStage` exists (`apps/desktop/main/features/music/musicStage.ts`) but is commented out of `handlers` in `run.ts` and absent from `STAGE_ORDER`. Music is placed by the editor's Score button (`music.score`) instead. See [music](./stages/music.md).
 - **`castEnroll`** is gone entirely (only a leftover value in the `jobs.type` enum and a Activity label remain). The registry now grows from face groups.
-- **Thumbnail** and **outro** are standalone on-demand generators, not stages ([thumbnail](./stages/thumbnail.md)).
+- **Thumbnail**, **intro** and **outro** are standalone on-demand generators, not stages ([thumbnail](./stages/thumbnail.md), [video](./stages/video.md#range-intro-plan-22)).
 
-`castResolve` is not a stage: it is narration's side step (`pipeline/run.ts`). It needs only the narration and its only consumer is the *next* chapter's `castId`, so it finishes inside the stage that feeds it, never fails it, and never waits behind tts and video. Stage events also carry a `notice` type — toasts for what it named.
+**Optional stages.** `clean` runs only while `series.remove_text` is not `off` (`stageEnabled`). Switched off, it is not run, gets no `jobs` row, is skipped when working out where a run resumes, and is left out of every status sent to the renderer. That last point is the renderer's whole rule: an optional stage is in play iff it has a status (`renderer/lib/stages.ts` `stagesInPlay`).
+
+`castResolve` is not a stage: it is narration's side step (`pipeline/run.ts`). It needs only the narration, so it finishes inside the stage that feeds it, never fails it, and never waits behind tts and video. It decides the chapter's name tags (name, ignore or ask) and enrols names for the *next* chapter's `castId`. Then `finalizeNarrationMemory` writes story memory from the **rendered** text, so no `{#3}` tag ever leaves its chapter. Stage events also carry a `notice` type — toasts for what it named and how many questions it left.
 
 ## Journey of a chapter
 
@@ -54,8 +60,11 @@ flowchart TD
   D -->|vision_results| E[narration]
   E -.side step, same stage.-> H[castResolve]
   H -->|cast_members, refs<br/>panel_faces.name| I((next chapter's castId))
-  E -->|narration_results<br/>chapter_summaries, story_state| F[tts]
-  F -->|audio_results + tmp wav| G[video]
+  H -->|chapter_tags| Q{{pause while a name question is open}}
+  Q -->|answered in the Narration view| F[tts]
+  E -->|narration_results<br/>chapter_summaries, story_state| F
+  F -->|audio_results + tmp wav| K[clean<br/>optional]
+  K -->|cleaned frames, cache| G[video]
   G -.editor.-> M[music.score<br/>audio_layers]
 ```
 
@@ -63,17 +72,17 @@ flowchart TD
 
 ## Running a chapter: `runChapterPipeline`
 
-`apps/desktop/main/pipeline/run.ts` runs `STAGE_ORDER.slice(startIdx)` strictly in sequence:
+`runStages` (`apps/desktop/main/pipeline/runStages.ts`, bound by `run.ts`) runs `STAGE_ORDER.slice(startIdx)` strictly in sequence:
 
 1. Look the chapter up (`getChapterByNumber`); throw if unknown.
 2. `computeStartIndex`:
    - explicit `fromStage` wins;
-   - otherwise take the latest `jobs` row per stage for this chapter and start at the **first stage whose latest job is not `done`**; if all are done, start at 0. `cancelled`/`failed`/`pending` all count as "needs to run".
-3. For each stage: abort check, `createJob` (append-only log), emit `start`, then either run directly or, for continuity stages, through `runInOrder`.
+   - otherwise take the latest `jobs` row per stage for this chapter and start at the **first enabled stage whose latest job is not `done`**; if all are done, start at 0. `cancelled`/`failed`/`pending` all count as "needs to run". A switched-off optional stage is skipped here.
+3. For each stage: abort check, skip it if switched off for this series (no job row, no event), `createJob` (append-only log), emit `start`, then either run directly or, for continuity stages, through `runInOrder`.
 4. The stage body is `handlers[stage](ctx)` wrapped in `withUsageScope({seriesSlug, chapterNumber, stage}, ...)` so every model call in `llm_calls` is attributed to the chapter.
 5. On error: if the signal is aborted the job becomes `cancelled` and the run returns `cancelled`; otherwise `markFailed`, emit `failed`, `track('stage_failed', ...)` (telemetry, error class only) and return `failed`. Failure stops the run; nothing later is attempted.
 6. On success: `markDone`, emit `done`, `track('stage_completed', ...)`.
-7. **Review stop:** if the stage is in `REVIEW_AFTER` and is not the last stage, return `{ status: 'done', pausedAfter: stage }`. The next run resumes at the stage after it (via step 2, because that job is `done`).
+7. **Review stop:** if the stage is in `REVIEW_AFTER`, or `pauseAfter(stage, chapterId)` says so, and it is not the last stage, return `{ status: 'done', pausedAfter: stage }`. The next run resumes at the stage after it (via step 2, because that job is `done`). `pauseAfter` is true after narration while the chapter has an open name question (`chapter_tags.status = 'question'`), so nothing is voiced with a name a person still has to choose.
 
 `StageRunContext` gives each handler `chapterId`, `seriesSlug`, `chapterNumber`, an `AbortSignal` and `onProgress(current, total, message?)`. Cooperative cancellation: handlers check `ctx.signal` and throw `Error('cancelled')`.
 
@@ -112,11 +121,20 @@ The queue is FIFO in the order the user pressed Run, *not* lowest chapter number
 | `cancel({runId})` | `{cancelled: boolean}`. |
 | `runStatus({runId})` | In-memory only; NOT_FOUND after restart or 10 min. |
 | `activeRuns()` / `activeRunForChapter(...)` | Snapshot for re-attach (null when idle). |
-| `status({seriesSlug, chapterNumber})` | Durable per-stage status from `jobs`, in `CHAPTER_STAGES` order, missing = `pending`. |
-| `stagesForSeries(slug)` | Every chapter's latest status per stage in one statement (chapter table strip, "Needs you"). |
+| `status({seriesSlug, chapterNumber})` | Durable per-stage status from `jobs`, in `CHAPTER_STAGES` order, missing = `pending`. A switched-off optional stage is not listed. |
+| `stagesForSeries(slug)` | Every chapter's latest status per stage in one statement (chapter table strip, "Needs you"). An enabled optional stage with no job is spelled out as `pending`; a disabled one is dropped. |
 | `events({runId?})` | Subscription. |
 
 `jobs.listRecent({limit})` (`pipeline/routers/jobs.ts`) joins each job to a readable series/chapter/panel for the Activity page.
+
+### Name tags (`chapterTags.*`)
+
+| Procedure | Behavior |
+|---|---|
+| `list(chapterId)` | Every tag, open questions first, each with its candidates, evidence, and the panels and lines it appears in (the tag's words marked `‹…›`). |
+| `answer({chapterId, answers: [{tag, name \| null}]})` | Refused while a run is active on the chapter. A name on a tag with a face group names the group the way a click does (`nameGroup`, so the next castId knows the person); null marks it nameless (the group is ignored). Then the chapter's text is re-rendered once, its summary rewritten once, and if the chapter was already voiced a pending `tts` job is added so the next run resumes there. |
+
+Naming or ignoring a face group from the Cast ID view updates its tag too (`castResolve.syncGroupTag`). See [narration](./stages/narration.md#name-tags-plan-18).
 
 ### Gates at run start
 
@@ -129,7 +147,7 @@ A separate, looser gate (`requireAccountForPaidCall`) is injected into `getApiKe
 
 ### Reset
 
-`clearDownstreamOutputs` deletes, for the chapter: face groups, and for every panel its vision/narration/audio results **and `panel_faces`** and the scratch wav; the chapter's `artifacts`, video asset (`deleteAsset`); optionally chapter summaries and the series story `recentChunks`. It sets the chapter `status: 'pending'` and inserts a fresh `pending` job for each stage in `STAGE_ORDER` so the next `run` resumes from the top (`castId`).
+`clearDownstreamOutputs` deletes, for the chapter: face groups, name tags, and for every panel its vision/narration/audio results **and `panel_faces`** and the scratch wav; the chapter's `artifacts`, video asset (`deleteAsset`); optionally chapter summaries and the series story `recentChunks`. It sets the chapter `status: 'pending'` and inserts a fresh `pending` job for each stage in `STAGE_ORDER` so the next `run` resumes from the top (`castId`).
 
 ## Chapter ranges and recap videos (`chapterRanges.ts`)
 
@@ -139,17 +157,20 @@ A **range** (`chapter_ranges` row, `chapterIdsJson`) groups already-rendered cha
 |---|---|
 | `list(slug)` / `update` / `remove` | `withUrl` adds `videoUrl`, `thumbnailUrl`, `chapterNumbers`. `remove` deletes the video and thumbnail assets. |
 | `create({seriesSlug, chapterIds, label?})` | Every member must belong to the series and already have `videoAssetId`. Label defaults to `Chapter N` / `Chapters a-b`. |
+| `generateIntro({id, style?, ask?, direction?})` | One `general`-slot graph run (`features/video/intro.ts`) writes the cold-open script; style/ask/direction are saved first. Saved for review and switches the intro on; nothing is voiced. See [video](./stages/video.md#range-intro-plan-22). |
+| `previewIntro(id)` | Renders only the intro (cached on `intro_key`, so the range render reuses it) for the card's player. |
 | `generateOutro(id)` | One LLM call (`features/video/outro.ts`, `general` slot) writing the end-credits pivot line from the last non-empty narration of the last chapter. Stored in `outroText` for the user to review before it is ever voiced. |
-| `render(id)` | Sets status `rendering`; if the range has `outroText` **and** the series has `endCreditsAssetId`, synthesizes the outro (`synthesizeAdHocAudio(text, 'hype', 0.7)`) and builds an end-credits clip (`renderEndCredits`); then `rebuildFullRecapVideo(paths, tmp)` (audio-aligned stream-copy concat, filter re-encode fallback) and `replaceAsset`. Missing outro or end-credits just yields a plain range video. Status `complete` or `failed`. Re-runnable: replaces, never appends. |
+| `render(id)` | Sets status `rendering`; while `introEnabled`, prepends the rendered intro (skipped with a warning when no usable hook lines remain) and records its key in `videoIntroKey`; if the range has `outroText` **and** the series has `endCreditsAssetId`, synthesizes the outro (`synthesizeAdHocAudio(text, 'hype', 0.7, {seriesSlug})`, so in the series' voice) and builds an end-credits clip (`renderEndCredits`); then `rebuildFullRecapVideo(paths, tmp)` (video stream-copied and only audio re-encoded when every input shares one video format; filter re-encode fallback) and `replaceAsset`. Missing outro or end-credits just yields a plain range video. Status `complete` or `failed`. Re-runnable: replaces, never appends. |
 | `generateThumbnail({id, label?, userPrompt?})` | `generateThumbnailImage` over the members ([thumbnail](./stages/thumbnail.md)); `userPrompt` is saved on the range first. ~30 s, three model calls, explicit button. |
-| `saveSrt(id)` | Concatenates each chapter's cues shifted by the *measured* video length of the chapters before it; adds an outro cue only when the rendered file actually has a segment after the chapters. Native save dialog. |
+| `saveSrt(id)` | Concatenates each chapter's cues shifted by the *measured* video length of the chapters before it (and of the intro, whose own cues lead); adds an outro cue only when the rendered file actually has a segment after the chapters. Refused when the intro changed after the video was rendered (`videoIntroKey !== introKey`). Native save dialog. |
+| `update` | Also takes the intro fields: `introEnabled`, `introStyle`, `introAsk`, and the creator's edited beats (checked by `normalizeScript` against the range as it is now; a line that would be dropped is refused with the reason). |
 
 The per-chapter `video` stage ends by calling `rebuildFullRecap(seriesSlug)` (all chapters with a video, in order) into the series `full_recap` artifact; `chapters.remove` calls it too and also drops emptied ranges.
 
 ## Gotchas
 
-- Adding a stage: entry in `STAGE_ORDER`, handler in `run.ts`, a `tile-<stage>` class in `globals.css`, an entry in `renderer/lib/stages.ts` `STAGE_INFO` (a `Record<ChapterStage, ...>`, so it fails to compile until present), and the `jobs.type` enum. See the `add-pipeline-stage` skill.
-- `pipeline.reset` also wipes `panel_faces` (Cast ID output), although the UI copy (`PipelineSidebar`) says "Panels and faces are kept". Known inconsistency: `clearPanelResults` drops `panel_faces` because they FK into panels, and the face groups go first.
+- Adding a stage: entry in `STAGE_ORDER`, handler in `run.ts` (and `OPTIONAL_STAGES` + `stageEnabled` if a series can switch it off), a `tile-<stage>` class in `globals.css`, an entry in `renderer/lib/stages.ts` `STAGE_INFO` (a `Record<ChapterStage, ...>`, so it fails to compile until present), and the `jobs.type` enum. See the `add-pipeline-stage` skill.
+- `pipeline.reset` also wipes `panel_faces` (Cast ID output): `clearPanelResults` drops them because they FK into panels, and the face groups go first. The Reset dialog says so.
 - A stage that throws on the last retry must actually throw (video does). Returning normally marks the job `done` and the UI shows green with no output.
 - Anything that starts, resets or refuses a run belongs in `pipeline/`, not `library/`.
 - Progress is best-effort: `ctx.onProgress` is the only channel; do not write counters to the DB.

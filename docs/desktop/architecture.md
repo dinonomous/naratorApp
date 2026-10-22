@@ -23,7 +23,7 @@ How the desktop app is put together: its processes and threads, what happens at 
 |---|---|---|
 | **Electron main process** (Node) | All backend logic: DB, storage, tRPC handlers, LLM calls, pipeline orchestration, account session, model store, the localhost media server, LangGraph flows | One process, one event loop. A synchronous or CPU-heavy call here freezes IPC and the UI, which is why inference and rendering are pushed out |
 | **Renderer** (Chromium, `contextIsolation: true`, `nodeIntegration: false`) | The Next.js static export. No Node, no keys, no model calls | Reaches main only through the preload bridge (tRPC) and loads media by URL |
-| **piscina worker threads** (inside the main process) | ONNX inference: YOLO panel detector, YOLO face detector, CLIP vision tower, Kokoro TTS | Worker files are separate webpack entries under `app/ml/workers/`. Workers cannot import `core/config.ts` (it imports electron); settings reach them through `workerData` |
+| **piscina worker threads** (inside the main process) | ONNX inference: YOLOX panel and frame models, the facebubble detector, CLIP vision tower, Kokoro TTS, the text models (PP-OCR + LaMa) | Worker files are separate webpack entries under `app/ml/workers/`. Workers cannot import `core/config.ts` (it imports electron); settings reach them through `workerData` |
 | **ffmpeg / ffprobe child processes** | Clip render, concat, audio mix, probing | `child_process.spawn` from `shared/media/ffmpeg.ts`. Taken from `PATH` (or `FFMPEG_PATH`/`FFPROBE_PATH`); not bundled |
 | **Puppeteer Chrome** (child) | Generic scraper fallback in `features/sources/puppeteer/` | Uses system Chrome; `PUPPETEER_EXECUTABLE_PATH` overrides |
 | **Remote services** | `apps/api` (auth, devices, events, model blobs), LLM providers | Only main talks to them |
@@ -56,9 +56,9 @@ How the desktop app is put together: its processes and threads, what happens at 
 2. `patchWebtoonsCdnReferer()`: a session-level header rewrite so `<img>` tags pointing at webtoons' hotlink-protected CDN load.
 3. `initDatabase()`: opens `userData/app.db`, WAL mode, FKs off, runs Drizzle migrations, FKs on ([Data and storage](data-and-storage.md)).
 4. `reclaimOrphanedRunningJobs()`: marks jobs left `running` by a dead process so they do not look live forever. Must come after migrations.
-5. `initStorage()`: creates `media/ cache/ tmp/`, wipes `tmp/`, sweeps orphaned generated assets (non-fatal on failure).
-6. `startMediaServer({ panelAudio })`: binds `127.0.0.1:<random port>` with a per-launch token. The `ensurePanelAudio` resolver is passed in because `shared/` may not import `features/`.
-7. Dependency injection of feature logic into lower layers: `setAccountGate(requireAccountForPaidCall)` (so every `getApiKey()` enforces sign-in) and `setModelSource(resolveModelSource)` (so worker pools get model paths/keys from the model store). `initModelStore()` subscribes the store to account changes.
+5. `initStorage()`: creates `media/ cache/ tmp/`, wipes `tmp/`, reconciles the derived cache, sweeps orphaned generated assets (each non-fatal on failure).
+6. `startMediaServer({ panelAudio, panelClean })`: binds `127.0.0.1:<random port>` with a per-launch token. The `ensurePanelAudio` and `cleanedPanelCachedFile` resolvers are passed in because `shared/` may not import `features/`.
+7. Dependency injection of feature logic into lower layers: `setChapterImageImportGate` (a re-import is refused while a run is active on that chapter), `setAccountGate(requireAccountForPaidCall)` (so every `getApiKey()` enforces sign-in) and `setModelSource(resolveModelSource)` (so worker pools get model paths/keys from the model store). `initModelStore()` subscribes the store to account changes.
 8. `track('app_started', ...)` and a telemetry flush on every sign-in plus every 5 minutes (`setInterval(...).unref()`).
 9. `restoreSession()` is fired **without await**: the window must not wait on the network. Failure leaves the account `signed_out` or `offline`, which the UI already renders.
 10. Steps 3-9 sit in one `try/catch`. A failure is logged and the window **still opens**, so the failure is visible instead of a silent crash.
@@ -74,10 +74,10 @@ How the desktop app is put together: its processes and threads, what happens at 
 | Dir | Contents | Rule |
 |---|---|---|
 | `core/` | Runs once at startup: `config.ts`, `logger.ts`, `window.ts` | No domain logic |
-| `shared/` | `db/` (schema, connection, repositories), `storage/` (paths, StorageService, lifecycle, media server), `llm/` (LLMService, usage tracker, routing), `settings/` (slots, secrets, keys), `media/` (ffmpeg, wav, panel crops, geometry, raw image) | Used by 3+ features; knows nothing of any of them; never imports `features/` or `pipeline/` |
-| `features/` | `chunking cast vision narration tts music video thumbnail usage account models settings library sources` | One folder per stage/domain, each owning its tRPC router |
+| `shared/` | `db/` (schema, connection, repositories), `storage/` (paths, StorageService, lifecycle, media server), `llm/` (LLMService, usage tracker, call trace, routing), `remote/` (the HTTP transport for online vendors), `settings/` (slots, secrets, keys), `media/` (ffmpeg, wav, chapter image strips and regions, panel crops, geometry, raw image, the text-only rule) | Used by 3+ features; knows nothing of any of them; never imports `features/` or `pipeline/` |
+| `features/` | `chunking cast vision narration tts music cleaning video thumbnail usage account models updates settings library sources` | One folder per stage/domain, each owning its tRPC router |
 | `pipeline/` | `run.ts` (stage order/resume), `jobRunner.ts` (run lifecycle, cancellation, event bus), `stageQueue.ts` (serializes cross-chapter stages), `types.ts` (import-free stage list), `routers/` | Orchestration only. Knows every feature; no feature knows it (except the `StageRunContext` type) |
-| `ml/` | `workerPool.ts`, `session.ts`, `inferenceQueue.ts`, `modelFormat.ts`, `modelSource.ts`, `onnx.ts`, `npz.ts`, `workers/` | Local ONNX. Deliberately not under `features/` |
+| `ml/` | `workerPool.ts`, `session.ts`, `inferenceQueue.ts`, `modelFormat.ts`, `modelSource.ts`, `onnx.ts`, `npz.ts`, `facebubble.ts`, `panelDetect.ts`, `ppocr.ts`, `ocrDecode.ts`, `lamaInpaint.ts`, `workers/` | Local ONNX. Deliberately not under `features/` |
 | `trpc/` | `trpc.ts` (init), `router.ts` (root), `system.ts` (diagnostics) | Only stitches routers together |
 
 Per-feature detail is in the stage docs ([Pipeline](pipeline.md), [Library and sources](library-and-sources.md)).
@@ -85,10 +85,10 @@ Per-feature detail is in the stage docs ([Pipeline](pipeline.md), [Library and s
 ## Import rules
 
 - `~/` is an alias for `main/`; the renderer uses `@/` for itself. Relative imports inside a module, `~/` across modules, so a `~/` in a file signals "reaches outside its own feature". `main/` importing `@/` is a bug (`apps/desktop/tools/checks/noStrayJs.check.ts` guards this).
-- Direction: `features/*` -> `shared/*`, `core/*`. `pipeline/` imports features. `shared/` and `core/` never import `features/` or `pipeline/`. When lower code needs feature logic it takes it by **injection**: `setAccountGate`, `setModelSource`, and the `panelAudio` argument of `startMediaServer`. `library` also takes the stage list as an argument instead of importing `STAGE_ORDER`.
+- Direction: `features/*` -> `shared/*`, `core/*`. `pipeline/` imports features. `shared/` and `core/` never import `features/` or `pipeline/`. When lower code needs feature logic it takes it by **injection**: `setAccountGate`, `setModelSource`, `setChapterImageImportGate`, and the `panelAudio` / `panelClean` arguments of `startMediaServer`. `library` also takes the stage list as an argument instead of importing `STAGE_ORDER`.
 - Anything that starts, resets or refuses a chapter *run* is a `pipeline/` procedure, even if the data belongs to a feature.
 - Only put something in `shared/` once three features need it.
-- Import-free modules exist so both `apps/desktop/tools/checks/` (plain node) and the renderer can load them: `pipeline/types.ts`, `shared/settings/slots.ts`, `features/video/scene.ts`, `ml/inferenceQueue.ts`, `features/account/oauth.ts`, `features/account/telemetryEvents.ts`, `features/models/layout.ts`, `ml/modelFormat.ts`. Anything the renderer value-imports must not touch electron, sharp or the DB.
+- Import-free modules exist so both `apps/desktop/tools/checks/` (plain node) and the renderer can load them: `pipeline/types.ts`, `shared/settings/slots.ts`, `features/video/scene.ts`, `ml/inferenceQueue.ts`, `features/account/oauth.ts`, `features/account/telemetryEvents.ts`, `features/models/layout.ts`, `ml/modelFormat.ts`, `features/tts/voiceProfile.ts`, `features/video/{watermark,introScript}.ts`, `features/narration/tags.ts`, `features/cleaning/textMask.ts`, `shared/remote/call.ts`. Anything the renderer value-imports must not touch electron, sharp or the DB.
 
 ### Known feature -> feature edges
 
@@ -98,9 +98,15 @@ Each is deliberate. Add new ones deliberately or not at all; a helper gaining it
 |---|---|
 | narration helpers (`cleanNarrationText`, `applyChunkPacing`, `EMOTIONS`, `LANGUAGE_BLOCK`, `resolveChapterGroups`, `VisionPanelFacts`) -> tts, music, video, vision, cast | Shared narration vocabulary |
 | tts <-> narration | `synthesizePanelAudio` for narration refresh |
-| video -> tts | `ensurePanelAudio` |
+| video -> tts | `ensurePanelAudio`; the series' voice profile for the range intro |
+| vision -> narration | `groupLabels`: the `#N` drawn on an unnamed face |
+| cast -> narration | `renderChapterNarration`: naming a face group re-renders its chapter's name tag |
 | music -> video | `planClips` |
+| video -> cleaning | `cleanedPanelRaw`: the video's pixels |
+| video -> thumbnail | `narrowRange`, `spread`, `panelRef`, `storySummaries`: the range intro narrows a range the way the thumbnail does |
 | library -> video, sources, tts | Recap rebuild, scraping, a wav path |
+| library -> cleaning | `cleanKey` / `cleanMode` for the monitor URL |
+| library -> chunking | `frameChapter`: a resized box is re-framed by the frame model |
 | chunking -> library | `clearPanelResults` |
 | models -> account | `apiFetch`, `onAccountChange` (downloads need a signed-in session) |
 
