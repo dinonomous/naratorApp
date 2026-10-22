@@ -2,8 +2,13 @@ import { BaseCallbackHandler } from '@langchain/core/callbacks/base'
 import type { LLMResult } from '@langchain/core/outputs'
 import type { AIMessage } from '@langchain/core/messages'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import fs from 'node:fs'
+import path from 'node:path'
+import { app } from 'electron'
 import log from '~/core/logger'
+import { config } from '~/core/config'
 import { insertLlmCall } from '../db/repository/llmCalls'
+import { contentText, traceFile, traceLine, traceMessages } from './callTrace'
 
 /**
  * Attached once per `ChatGoogleGenerativeAI` instance (see LLMService), not
@@ -74,6 +79,8 @@ export interface LlmUsageEvent {
   error?: string
   /** Defaults to the scope the call is running in. */
   scope?: UsageScope
+  /** What was sent and what came back — written only when NARATOR_TRACE_LLM is on (callTrace.ts). */
+  trace?: { prompt: { role: string; content: string }[]; response: string; toolCalls?: unknown }
 }
 
 export function recordUsage(event: LlmUsageEvent): void {
@@ -84,8 +91,9 @@ export function recordUsage(event: LlmUsageEvent): void {
     `[llm-usage] ${label} model=${model}${via} in=${inputTokens} cached=${cachedTokens} out=${outputTokens} total=${totalTokens} ${latencyMs}ms ${status}`,
   )
   const scope = event.scope ?? scopeStore.getStore() ?? {}
+  let llmCallId: number | null = null
   try {
-    insertLlmCall({
+    llmCallId = insertLlmCall({
       label,
       provider: event.provider,
       model,
@@ -105,6 +113,32 @@ export function recordUsage(event: LlmUsageEvent): void {
   } catch (err) {
     // Bookkeeping must never fail the generation it describes.
     log.warn(`[llm-usage] could not record call: ${err}`)
+  }
+  if (config.traceLlmCalls && event.trace) writeTrace(event, scope, llmCallId)
+}
+
+function writeTrace(event: LlmUsageEvent, scope: UsageScope, llmCallId: number | null): void {
+  try {
+    const file = path.join(app.getPath('userData'), 'traces', traceFile(scope))
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.appendFileSync(
+      file,
+      traceLine({
+        llmCallId,
+        at: new Date().toISOString(),
+        stage: scope.stage ?? null,
+        label: event.label,
+        model: event.model,
+        servedBy: event.servedBy ?? null,
+        ok: event.ok,
+        error: event.error ?? null,
+        prompt: event.trace!.prompt,
+        response: event.trace!.response,
+        ...(event.trace!.toolCalls ? { toolCalls: event.trace!.toolCalls } : {}),
+      }),
+    )
+  } catch (err) {
+    log.warn(`[llm-usage] could not write trace: ${err}`)
   }
 }
 
@@ -131,6 +165,8 @@ function billedCost(message: AIMessage | undefined): number | undefined {
 export class TokenUsageCallbackHandler extends BaseCallbackHandler {
   name = 'TokenUsageCallbackHandler'
   private startedAt = new Map<string, number>()
+  /** The messages each run was sent, held only while tracing is on (NARATOR_TRACE_LLM). */
+  private prompts = new Map<string, ReturnType<typeof traceMessages>>()
   /**
    * Captured here, not per call: LangChain may run handlers from a background
    * queue that has lost the caller's async context. LLMService is constructed
@@ -146,12 +182,18 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
     super()
   }
 
-  handleLLMStart(_llm: unknown, _prompts: string[], runId: string): void {
+  handleLLMStart(_llm: unknown, prompts: string[], runId: string): void {
     this.startedAt.set(runId, Date.now())
+    if (config.traceLlmCalls)
+      this.prompts.set(
+        runId,
+        prompts.map((content) => ({ role: 'prompt', content })),
+      )
   }
 
-  handleChatModelStart(_llm: unknown, _messages: unknown, runId: string): void {
+  handleChatModelStart(_llm: unknown, messages: unknown, runId: string): void {
     this.startedAt.set(runId, Date.now())
+    if (config.traceLlmCalls) this.prompts.set(runId, traceMessages(messages))
   }
 
   handleLLMEnd(output: LLMResult, runId: string): void {
@@ -176,6 +218,7 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
       costUsd: billedCost(generation?.message),
       latencyMs: this.takeLatency(runId),
       scope: this.scope,
+      trace: this.takeTrace(runId, contentText(generation?.message?.content), generation?.message?.tool_calls),
     })
   }
 
@@ -192,7 +235,15 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
       latencyMs: this.takeLatency(runId),
       error: err instanceof Error ? err.message : String(err),
       scope: this.scope,
+      trace: this.takeTrace(runId, ''),
     })
+  }
+
+  private takeTrace(runId: string, response: string, toolCalls?: unknown[]): LlmUsageEvent['trace'] {
+    const prompt = this.prompts.get(runId)
+    this.prompts.delete(runId)
+    if (!prompt) return undefined
+    return { prompt, response, toolCalls: toolCalls?.length ? toolCalls : undefined }
   }
 
   private takeLatency(runId: string): number {

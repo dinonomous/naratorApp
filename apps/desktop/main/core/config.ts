@@ -225,6 +225,9 @@ export const config = {
   // per panel produced 8.4 minutes, so ~13 lands near 5. Raise it for a slower,
   // fuller telling; lower it for a tighter cut.
   narrationWordsPerPanel: num('NARRATION_WORDS_PER_PANEL', 13),
+  // Developer: every model call's full prompt + response appended to userData/traces/<series>/ch<NNN>.jsonl,
+  // each line carrying its llm_calls row id (shared/llm/callTrace.ts). Prompts hold the chapter's text, so off.
+  traceLlmCalls: bool('NARATOR_TRACE_LLM', false),
   pipelineMaxRetries: 3, // general pipeline stage retries (LLM calls, TTS, video stitch)
   // 429s get their own budget, separate from pipelineMaxRetries: with several
   // calls in flight a rate-limit window is expected, and waiting it out works,

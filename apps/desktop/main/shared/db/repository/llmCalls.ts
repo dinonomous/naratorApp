@@ -2,8 +2,9 @@ import { and, asc, desc, eq, gt, isNull, sql, type SQL } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { llmCalls, type LlmCall, type NewLlmCall } from '../schema'
 
-export function insertLlmCall(values: NewLlmCall): void {
-  getDb().insert(llmCalls).values(values).run()
+/** Returns the row id: a trace line (shared/llm/callTrace.ts) carries it so the two can be joined. */
+export function insertLlmCall(values: NewLlmCall): number {
+  return getDb().insert(llmCalls).values(values).returning({ id: llmCalls.id }).get().id
 }
 
 /** Rows newer than the telemetry watermark, oldest first — see features/account/telemetry.ts. */
