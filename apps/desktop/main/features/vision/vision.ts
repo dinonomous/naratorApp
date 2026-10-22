@@ -62,7 +62,7 @@ function toVisionFacts(info: EncodedPanel, out: PanelVisionOut): VisionFacts {
     characterDialogue: out.character_dialogue ?? '',
     isMeaningful: out.is_meaningful ?? true,
     extractionFailed: false,
-    skipReason: out.skip_reason ?? null,
+    skipReason: out.skip_reason || null,
   }
 }
 

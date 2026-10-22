@@ -1,0 +1,285 @@
+{
+  "label": "free-gemma26b",
+  "model": "google/gemma-4-26b-a4b-it:free",
+  "reasoning": "default",
+  "capturedAt": "2026-10-16T13:28:59.594Z",
+  "hosts": null,
+  "batchesRun": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "summary": {
+    "batchCalls": 12,
+    "failedBatches": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "reasoningTokens": 0,
+    "billedCostUsd": 0,
+    "callsWithoutBilledCost": [],
+    "wallSeconds": 565.6,
+    "medianCallSeconds": 4.7
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4474,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 2,
+      "panels": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "ok": false,
+      "attempts": 1,
+      "latencyMs": 301325,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "Cannot read properties of undefined (reading 'message')"
+    },
+    {
+      "batch": 3,
+      "panels": [
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "ok": false,
+      "attempts": 2,
+      "latencyMs": 302530,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "Cannot read properties of undefined (reading 'message')"
+    },
+    {
+      "batch": 4,
+      "panels": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4410,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 5,
+      "panels": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4316,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 6,
+      "panels": [
+        31,
+        32,
+        33,
+        34,
+        35,
+        36
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4163,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 7,
+      "panels": [
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4734,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 8,
+      "panels": [
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 5382,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 9,
+      "panels": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4437,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 10,
+      "panels": [
+        55,
+        56,
+        57,
+        58,
+        59,
+        60
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 5287,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 11,
+      "panels": [
+        61,
+        62,
+        63,
+        64,
+        65,
+        66
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 5987,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 12,
+      "panels": [
+        67,
+        68,
+        69
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 2867,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    }
+  ],
+  "panels": []
+}

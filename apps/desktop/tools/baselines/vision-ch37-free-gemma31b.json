@@ -1,0 +1,338 @@
+{
+  "label": "free-gemma31b",
+  "model": "google/gemma-4-31b-it:free",
+  "reasoning": "default",
+  "capturedAt": "2026-10-16T13:24:31.443Z",
+  "hosts": null,
+  "batchesRun": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "summary": {
+    "batchCalls": 12,
+    "failedBatches": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "inputTokens": 5175,
+    "outputTokens": 902,
+    "reasoningTokens": 0,
+    "billedCostUsd": 0,
+    "callsWithoutBilledCost": [],
+    "wallSeconds": 297.5,
+    "medianCallSeconds": 4.4
+  },
+  "calls": [
+    {
+      "batch": 1,
+      "panels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 5296,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 2,
+      "panels": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 5458,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 3,
+      "panels": [
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "ok": true,
+      "attempts": 1,
+      "latencyMs": 41367,
+      "inputTokens": 5175,
+      "outputTokens": 902,
+      "reasoningTokens": 0,
+      "costUsd": 0,
+      "servedBy": null
+    },
+    {
+      "batch": 4,
+      "panels": [
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4369,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 5,
+      "panels": [
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4165,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 6,
+      "panels": [
+        31,
+        32,
+        33,
+        34,
+        35,
+        36
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4423,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 7,
+      "panels": [
+        37,
+        38,
+        39,
+        40,
+        41,
+        42
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 3746,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 8,
+      "panels": [
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 5521,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 9,
+      "panels": [
+        49,
+        50,
+        51,
+        52,
+        53,
+        54
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4101,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 10,
+      "panels": [
+        55,
+        56,
+        57,
+        58,
+        59,
+        60
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 4012,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 11,
+      "panels": [
+        61,
+        62,
+        63,
+        64,
+        65,
+        66
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 3724,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    },
+    {
+      "batch": 12,
+      "panels": [
+        67,
+        68,
+        69
+      ],
+      "ok": false,
+      "attempts": 3,
+      "latencyMs": 2726,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "reasoningTokens": 0,
+      "costUsd": null,
+      "servedBy": null,
+      "error": "429 Provider returned error\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/MODEL_RATE_LIMIT/\n"
+    }
+  ],
+  "panels": [
+    {
+      "panelIndex": 13,
+      "scene": "A group of people are gathered, including a blonde man in a suit and a woman in a grey coat. They are all looking toward something off-panel.",
+      "continuity": "The scene shifts from the previous panel to a group of people standing in a bright, open hall.",
+      "environment": "A bright, airy hall with large windows, feeling expectant.",
+      "characterDialogue": "Off-panel: \"Something's happening.\"\nOff-panel: \"Something big.\"",
+      "isMeaningful": true,
+      "skipReason": ""
+    },
+    {
+      "panelIndex": 14,
+      "scene": "Mikey is shown in a chibi style, floating above his adult self, who looks on with a neutral expression. A woman with reddish-brown hair is beside him.",
+      "continuity": "The camera cuts to Mikey, who is now drawn in a chibi style.",
+      "environment": "The same hall, shifting to a comedic tone.",
+      "characterDialogue": "mikey: \"Too many relatives in town.\"",
+      "isMeaningful": true,
+      "skipReason": ""
+    },
+    {
+      "panelIndex": 15,
+      "scene": "Davina and Mikey, both in chibi style, are talking. Davina is holding a pencil, and a sparkle effect indicates her playful mood.",
+      "continuity": "The conversation continues between Davina and Mikey.",
+      "environment": "The same hall, a lighthearted banter between the two.",
+      "characterDialogue": "davina: \"Maybe there's a surprise party.\"\nmikey: \"And no one told me?\"\ndavina: \"Maybe it's for you.\"\nmikey: \"Then where are Isa and Vinny?\"",
+      "isMeaningful": true,
+      "skipReason": ""
+    },
+    {
+      "panelIndex": 16,
+      "scene": "Mikey, in chibi style, is now standing and holding a briefcase. Davina looks at him with apathetic expression.",
+      "continuity": "The conversation concludes, and Mikey decides to take action.",
+      "environment": "The same hall, Mikey's determination.",
+      "characterDialogue": "mikey: \"It's only grown-ups, which means it's business.\"\ndavina: \"I don't think we work things out with Louis' mama.\"\nmikey: \"I'm going to ask Papa.\"",
+      "isMeaningful": true,
+      "skipReason": "es"
+    },
+    {
+      "panelIndex": 17,
+      "scene": "A hand is picking up a red colored pencil from a set of rainbow-colored pencils. Beside them is a crumpled piece of paper with some drawings on it.",
+      "continuity": "The scene shifts to a close-up of a hand picking up a colored pencil.",
+      "environment": "A close-up, focusing on the detail of the a set of colored pencils.",
+      "characterDialogue": "Off-panel: \"He isn't here.\"\nmikey: \"You know something.\"\nOff-panel: \"I know he'll be back for dinner.\"",
+      "isMeaningful": true,
+      "skipReason": ""
+    },
+    {
+      "panelIndex": 18,
+      "scene": "Mikey, in chibi style, is close-up, his face set in a determined expression with his mouth open as if speaking.",
+      "continuity": "The camera cuts back to Mikey, who is now in a full chibi style, looking determined.",
+      "environment": "The same hall, Mikey's final determination.",
+      "characterDialogue": "mikey: \"Then I'll ask him at dinner.\"",
+      "isMeaningful": true,
+      "skipReason": ""
+    }
+  ]
+}

@@ -190,7 +190,10 @@ const PanelVisionOutSchema = z.object({
   continuity: z.string().default(''),
   environment: z.string().default(''),
   is_meaningful: z.boolean().default(true),
-  skip_reason: z.string().nullable().default(null),
+  // A plain string, never `.nullable()`: that converts to `type: ["string","null"]`, which Gemini's own
+  // API refuses outright (400 "Unknown name type ... Proto field is not repeating"), failing every batch.
+  // `.catch('')` still takes the `null` a model writes here out of habit. '' = no reason.
+  skip_reason: z.string().catch(''),
 })
 
 export const PanelVisionBatchSchema = z.object({

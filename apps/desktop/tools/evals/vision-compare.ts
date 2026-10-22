@@ -5,8 +5,8 @@
  *
  *   pnpm exec tsc -p tools/evals/tsconfig.json
  *   OPENROUTER_API_KEY=… node node_modules/.cache/evals/tools/evals/vision-compare.js \
- *     --label luna --model openai/gpt-6-luna [--reasoning default|minimal|low|medium|high]
- *     [--batches all|2,4,10] [--concurrency 4] [--no-temperature]
+ *     --db /path/to/COPY-of-app.db --label luna --model openai/gpt-6-luna [--reasoning default|minimal|low|medium|high]
+ *     [--batches all|2,4,10] [--concurrency 4] [--no-temperature] [--method jsonSchema|functionCalling]
  *
  * Runs under PLAIN node (node:sqlite, sharp's N-API build): better-sqlite3 needs
  * Electron's ABI and sharp segfaults under Electron-as-node. The prompt, schema, image encoding, face tags and CONTEXT panel
@@ -23,7 +23,8 @@ import { HumanMessage, type AIMessage } from '@langchain/core/messages'
 import { PANEL_VISION_SYSTEM, PanelVisionBatchSchema, buildBatchParts, type BatchInfoItem } from '../../main/features/vision/panelVision'
 import { encodePanelImage } from '../../main/shared/llm/imageEncoding'
 import { panelFacesToTags } from '../../main/shared/media/panelAnnotate'
-import { defaultDbPath } from './dbPath'
+import { openStoredChapter } from './chapterSources'
+import { rawInput } from '../../main/shared/media/rawImage'
 
 const { DatabaseSync } = require('node:sqlite')
 
@@ -41,6 +42,8 @@ const batchArg = arg('batches', 'all')
 const concurrency = Number(arg('concurrency', '4'))
 // Some reasoning models (GPT-6 Luna) accept no temperature; with require_parameters that is a routing 404.
 const noTemperature = process.argv.includes('--no-temperature')
+// Models without json_schema support (Gemma 4 on OpenRouter) 404 under require_parameters; tool calling still works.
+const method = arg('method', 'jsonSchema') as 'jsonSchema' | 'functionCalling'
 const baselinePath = path.join(process.cwd(), 'tools/baselines/vision-ch37-gemini-3.8-flash.json')
 const outPath = path.join(process.cwd(), `tools/baselines/vision-ch37-${label}.json`)
 
@@ -52,10 +55,9 @@ const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8')) as {
 const wanted = batchArg === 'all' ? null : new Set(batchArg.split(',').map(Number))
 const batches = baseline.run.batches.filter((b) => !wanted || wanted.has(b.batch))
 
-const db = new DatabaseSync(defaultDbPath(), { readOnly: true })
+const db = new DatabaseSync(arg('db'), { readOnly: true })
 const storageRoot = path.join(os.homedir(), '.config/my-nextron-app (development)/storage')
-const chapter = db.prepare('SELECT raw_image_asset_id FROM chapters WHERE id = ?').get(baseline.chapter.id)
-const rawPath = path.join(storageRoot, db.prepare('SELECT rel_path FROM assets WHERE id = ?').get(chapter.raw_image_asset_id).rel_path)
+const chapterSource = openStoredChapter(db, baseline.chapter.id, storageRoot)
 const panelRow = db.prepare('SELECT id, panel_index, bbox_x1, bbox_y1, bbox_x2, bbox_y2 FROM panels WHERE id = ?')
 const faceRows = db.prepare("SELECT x1, y1, x2, y2, name FROM panel_faces WHERE panel_id = ? AND name IS NOT NULL AND name <> ''")
 const dbIdOf = new Map(baseline.panels.map((p) => [p.panelIndex, p.panelDbId]))
@@ -70,13 +72,16 @@ function encodePanel(panelIndex: number): Promise<Encoded> {
   if (!hit) {
     hit = (async () => {
       const row = panelRow.get(dbIdOf.get(panelIndex))
-      const meta = await sharp(rawPath).metadata()
-      const left = Math.max(0, row.bbox_x1)
-      const top = Math.max(0, row.bbox_y1)
-      const width = Math.min(meta.width ?? 0, row.bbox_x2) - left
-      const height = Math.min(meta.height ?? 0, row.bbox_y2) - top
+      const source = await chapterSource
+      const raw = await source.readRegion({
+        left: row.bbox_x1,
+        top: row.bbox_y1,
+        width: row.bbox_x2 - row.bbox_x1,
+        height: row.bbox_y2 - row.bbox_y1,
+      })
+      if (!raw) throw new Error(`Panel ${row.id} has an empty image rectangle`)
       const file = path.join(scratch, `${row.id}.png`)
-      fs.writeFileSync(file, await sharp(rawPath).extract({ left, top, width, height }).png().toBuffer())
+      fs.writeFileSync(file, await sharp(raw.data, rawInput(raw)).png().toBuffer())
       const tags = panelFacesToTags(
         { bboxX1: row.bbox_x1, bboxY1: row.bbox_y1, bboxX2: row.bbox_x2, bboxY2: row.bbox_y2 },
         faceRows.all(row.id),
@@ -147,7 +152,7 @@ async function main() {
       ...(reasoning === 'default' ? {} : { reasoning: { effort: reasoning } }),
     },
   })
-  const structured = llm.withStructuredOutput(PanelVisionBatchSchema, { method: 'jsonSchema', includeRaw: true })
+  const structured = llm.withStructuredOutput(PanelVisionBatchSchema, { method, includeRaw: true })
   console.log(
     `[${label}] ${model} reasoning=${reasoning} batches=${batches.map((b) => b.batch).join(',')} hosts=${only?.join('|') ?? 'unpinned'}`,
   )

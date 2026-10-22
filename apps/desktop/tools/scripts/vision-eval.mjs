@@ -20,9 +20,9 @@
 // recall and cost only.
 //
 // Usage:
-//   pnpm exec tsc -p tools/checks/tsconfig.json          # refresh the compiled prompt
-//   node tools/scripts/vision-eval.mjs --dump-panels     # write crops to tools/eval-out/
-//   node tools/scripts/vision-eval.mjs                   # run every candidate
+//   pnpm exec tsc -p tools/checks/tsconfig.json && pnpm exec tsc -p tools/evals/tsconfig.json
+//   node tools/scripts/vision-eval.mjs --db /path/to/COPY-of-app.db --dump-panels
+//   node tools/scripts/vision-eval.mjs --db /path/to/COPY-of-app.db
 //   node tools/scripts/vision-eval.mjs --models a,b      # run a subset
 //   node tools/scripts/vision-eval.mjs --series <slug> --chapter 28
 //
@@ -52,6 +52,8 @@ const { PANEL_VISION_SYSTEM, buildBatchParts, PanelVisionBatchSchema } = await i
 const { panelFacesToTags } = await import(path.join(COMPILED, 'shared/media/panelAnnotate.js'))
 const { extractJson } = await import(path.join(COMPILED, 'shared/llm/jsonExtract.js'))
 const { z } = await import('zod')
+const { openStoredChapter } = await import(path.join(ROOT, 'node_modules/.cache/evals/tools/evals/chapterSources.js'))
+const { rawInput } = await import(path.join(COMPILED, 'shared/media/rawImage.js'))
 
 /**
  * The zod contract as a JSON schema, so candidates are asked for the SAME
@@ -65,7 +67,9 @@ const JSON_SCHEMA = z.toJSONSchema(PanelVisionBatchSchema, { io: 'input' })
 // ── config ─────────────────────────────────────────────────────────────────
 
 const USERDATA = path.join(process.env.HOME, '.config/my-nextron-app (development)')
-const DB_PATH = path.join(USERDATA, 'app.db')
+const dbFlag = process.argv.indexOf('--db')
+if (dbFlag < 0 || !process.argv[dbFlag + 1]) throw new Error('Pass --db /path/to/COPY-of-app.db; never use the live database')
+const DB_PATH = process.argv[dbFlag + 1]
 const STORAGE = path.join(USERDATA, 'storage')
 const OUT_DIR = path.join(ROOT, 'tools', 'eval-out')
 const TRUTH_PATH = path.join(HERE, 'vision-eval.truth.json')
@@ -161,10 +165,7 @@ const db = new Database(DB_PATH, { readonly: true })
 
 const chapter = db.prepare('select * from chapters where series_slug = ? and chapter_number = ?').get(SERIES, CHAPTER)
 if (!chapter) throw new Error(`no chapter ${CHAPTER} for ${SERIES}`)
-if (!chapter.raw_image_asset_id) throw new Error('chapter has no raw image')
-
-const rawAsset = db.prepare('select * from assets where id = ?').get(chapter.raw_image_asset_id)
-const RAW_PATH = path.join(STORAGE, rawAsset.rel_path)
+const chapterSource = await openStoredChapter(db, chapter.id, STORAGE)
 
 const allPanels = db.prepare('select * from panels where chapter_id = ? order by panel_index').all(chapter.id)
 
@@ -228,14 +229,14 @@ console.log(`${SERIES} #${CHAPTER}: ${chosen.length} dialogue panels ` + `(index
 const { buildFaceTagSvg } = await import(path.join(COMPILED, 'shared/media/panelAnnotate.js'))
 
 async function encodePanel(panel) {
-  const meta = await sharp(RAW_PATH, { limitInputPixels: false }).metadata()
-  const left = Math.max(0, panel.bboxX1)
-  const top = Math.max(0, panel.bboxY1)
-  const width = Math.min(meta.width, panel.bboxX2) - left
-  const height = Math.min(meta.height, panel.bboxY2) - top
-  if (!(width > 0 && height > 0)) return null
-
-  const cropped = await sharp(RAW_PATH, { limitInputPixels: false }).extract({ left, top, width, height }).png().toBuffer()
+  const raw = await chapterSource.readRegion({
+    left: panel.bboxX1,
+    top: panel.bboxY1,
+    width: panel.bboxX2 - panel.bboxX1,
+    height: panel.bboxY2 - panel.bboxY1,
+  })
+  if (!raw) return null
+  const cropped = await sharp(raw.data, rawInput(raw)).png().toBuffer()
 
   // Same resize + tag composite as shared/llm/imageEncoding.ts.
   const { data, info } = await sharp(cropped)
