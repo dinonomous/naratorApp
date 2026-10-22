@@ -29,9 +29,19 @@ export function updatePanelTrimBbox(id: number, trimBbox: string | null): Panel 
   return getDb().update(panels).set({ trimBbox }).where(eq(panels.id, id)).returning().get()
 }
 
+/** castId's "this panel is only lettering" verdict (shared/media/textOnlyPanel.ts). */
+export function updatePanelTextOnly(id: number, textOnly: boolean): void {
+  getDb().update(panels).set({ textOnly }).where(eq(panels.id, id)).run()
+}
+
 /** `autoTrimBbox`: same JSON as `trimBbox`; `null` means "not computed yet". */
 export function updatePanelAutoTrimBbox(id: number, autoTrimBbox: string | null): Panel | undefined {
   return getDb().update(panels).set({ autoTrimBbox }).where(eq(panels.id, id)).returning().get()
+}
+
+/** The editor's per-panel opt-out from text removal (features/cleaning). */
+export function updatePanelKeepText(id: number, keepText: boolean): Panel | undefined {
+  return getDb().update(panels).set({ keepText }).where(eq(panels.id, id)).returning().get()
 }
 
 export function updatePanelVideoEffect(id: number, videoEffect: string): Panel | undefined {

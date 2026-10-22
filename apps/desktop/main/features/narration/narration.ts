@@ -109,6 +109,15 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     }))
     .sort((a, b) => a.panelId - b.panelId)
 
+  // Text-only panels (a lone bubble, a caption card): castId's verdict, plus anything OCR read on a
+  // chapter identified before that verdict was stored. Whoever read the text (OCR, or the vision model
+  // when OCR was unsure), the narrator hears it as story facts but the panel assigner is never offered
+  // the panel: no segment, so no voice and no clip.
+  const textOnly = new Set([
+    ...panels.filter((p) => p.textOnly).map((p) => p.panelIndex),
+    ...visionRows.filter((v) => v.model === TEXT_ONLY_MODEL).map((v) => v.panelIndex),
+  ])
+
   if (panelFacts.length === 0) {
     console.log(`[Narration Stage] No vision results found for chapter #${ctx.chapterNumber}`)
     return
@@ -197,13 +206,14 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     for (const [batchIndex, batchFacts] of batches.entries()) {
       ctx.signal.throwIfAborted()
       const meaningful = batchFacts.filter((pf) => pf.isMeaningful)
+      const assignable = meaningful.filter((pf) => !textOnly.has(pf.panelId))
 
       console.log(
         `[Narration Stage] Processing batch ${batchIndex + 1}/${batches.length} (panels ${batchFacts[0].panelId} to ${batchFacts[batchFacts.length - 1].panelId})`,
       )
 
-      if (meaningful.length === 0) {
-        console.log(`[Narration Stage] Skipping batch (${batchFacts.length} non-meaningful panels)`)
+      if (assignable.length === 0) {
+        console.log(`[Narration Stage] Skipping batch (${batchFacts.length} non-meaningful or text-only panels)`)
         narrated += batchFacts.length
         tagged += batchFacts.length
         reportProgress('skipped')

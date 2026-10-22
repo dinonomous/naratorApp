@@ -3,6 +3,13 @@ import { getDb } from '../connection'
 import { panels, visionResults, type NewVisionResult, type VisionResult } from '../schema'
 
 /**
+ * `vision_results.model` for a panel that is only lettering: OCR read it, no vision model saw it
+ * (features/vision/textOnly.ts). Narration keeps its text as story facts but never assigns it a
+ * segment, so it gets no voice and no clip.
+ */
+export const TEXT_ONLY_MODEL = 'ocr/ppocr-en'
+
+/**
  * Replaces this panel's vision result rather than appending a new version.
  *
  * Every stage here is idempotent-by-rerun: re-running vision on a chapter used

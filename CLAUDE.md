@@ -156,6 +156,14 @@ main/
                       #   retried once after the fan-out (retryFailed), so a 429 burst costs a
                       #   wait, not panels. 429s share one cooldown per LLMService
                       #   (shared/llm/cooldown.ts) with their own RATE_LIMIT_RETRIES budget.
+                      #   textOnly.ts — a panel that is ONLY lettering (lone bubble, caption card) is read by
+                      #   local OCR (PP-OCRv5 detector + PP-OCRv5 English recognizer, ml/ppocr.ts, run by
+                      #   ml/workers/cleaning.worker.ts with `{read:true}`) and never
+                      #   sent to the vision model; batches are planned over the rest. The verdict is castId's
+                      #   (`panels.text_only`, null = not decided; rule in shared/media/textOnlyPanel.ts) and
+                      #   shows as "Text only" on the chapter canvas. Its row has model TEXT_ONLY_MODEL: narrate
+                      #   hears the text, the panel assigner is never offered it (no voice, no clip). An unsure
+                      #   line (< 0.9) or a missing OCR model falls back to the vision model.
     narration/        # narration.ts, graph.ts, pacing.ts + pacing.config.ts, storyMemory.ts,
                       # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
                       # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot),

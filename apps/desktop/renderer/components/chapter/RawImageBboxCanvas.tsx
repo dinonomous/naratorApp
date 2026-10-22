@@ -29,6 +29,8 @@ export type BboxPanel = {
   bboxY1: number | null
   bboxX2: number | null
   bboxY2: number | null
+  /** castId judged it to be only lettering: OCR reads it instead of the vision model. */
+  textOnly?: boolean
 }
 
 /** A castId face box translated out of its panel's crop space into raw-image pixels. */
@@ -560,6 +562,7 @@ export function RawImageBboxCanvas({
                   key={panel.id}
                   index={i}
                   panelIndex={panel.panelIndex}
+                  textOnly={panel.textOnly}
                   box={box}
                   natSize={natSize}
                   selected={selected === panel.id}

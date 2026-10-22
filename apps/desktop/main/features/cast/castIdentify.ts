@@ -1,6 +1,7 @@
 import { castConfig } from '~/core/config'
 import { openChapter } from '~/shared/media/panelImage'
 import { frame, toGray } from './framing'
+import { isTextOnlyPanel } from '~/shared/media/textOnlyPanel'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
@@ -115,11 +116,13 @@ export async function castIdStage(
       // Bubbles from this panel's own detection pass, when there is one: no second inference.
       let found: Detected | undefined
       // The panel's pixels, cut at most once per iteration (detection, bubbles and framing all want them).
-      let cropMemo: RawImage | null | undefined
+      let cropMemo: Promise<RawImage | null> | undefined
       const getCrop = () => (cropMemo === undefined ? (cropMemo = chapter.crop(panel)) : cropMemo)
       // What the auto frame reads: the faces and bubble boxes as they stand AFTER this run's writes.
       let faceBoxes: Box[] = []
       let bubbleBoxes: Box[] | undefined
+      // Bubbles AND free text: what decides a panel is only lettering (shared/media/textOnlyPanel.ts).
+      let textBoxes: Box[] = []
       const cachedRows = cached.get(panel.id)
       const previous = reusableFaces(cachedRows)
 
@@ -186,21 +189,40 @@ export async function castIdStage(
             ...toBubbleRows('text_free', bubbles.text_free, width, height),
           ]
           panelBubblesRepo.replaceForPanel(panel.id, rows, bubblesTag)
+          textBoxes = rows
           bubbleBoxes = rows.filter((r) => r.kind === 'bubble')
         }
       } else {
-        bubbleBoxes = (storedBubbles.get(panel.id) ?? []).filter((r) => r.kind === 'bubble')
+        const stored = storedBubbles.get(panel.id) ?? []
+        textBoxes = stored
+        bubbleBoxes = stored.filter((r) => r.kind === 'bubble')
+      }
+
+      // Only lettering? Decided once the bubbles are known, and kept (`textOnly` null = not decided): the
+      // chapter canvas shows it at the review stop, vision reads such a panel with OCR. Only a panel
+      // with no face and some text needs its pixels looked at.
+      let textOnly = panel.textOnly
+      if (textOnly == null && bubbleBoxes && !ctx.signal.aborted) {
+        const candidate = faceBoxes.length === 0 && textBoxes.length > 0
+        const image = candidate ? await getCrop() : null
+        if (!candidate || image) {
+          textOnly = !!image && isTextOnlyPanel(image, 0, textBoxes)
+          panelsRepo.updatePanelTextOnly(panel.id, textOnly)
+        }
       }
 
       // Auto frame (features/cast/framing.ts): `autoTrimBbox` null = not computed. Runs on the stored boxes,
       // so tuning the rule later needs only that column cleared, never the model. Only kind 'bubble' feeds it.
       if (panel.autoTrimBbox == null && bubbleBoxes && !ctx.signal.aborted) {
-        const image = getCrop()
+        const image = await getCrop()
         if (image) {
-          const box = frame(
-            { width: image.width, height: image.height, gray: toGray(image), faces: faceBoxes, bubbles: bubbleBoxes },
-            { ...castConfig.framing, minFacePx: castConfig.minFacePx },
-          )
+          // A text-only panel is read by OCR and never becomes a clip, so it gets no frame search: full panel.
+          const box = textOnly
+            ? [0, 0, image.width, image.height]
+            : frame(
+                { width: image.width, height: image.height, gray: toGray(image), faces: faceBoxes, bubbles: bubbleBoxes },
+                { ...castConfig.framing, minFacePx: castConfig.minFacePx },
+              )
           panelsRepo.updatePanelAutoTrimBbox(panel.id, JSON.stringify(box))
         }
       }

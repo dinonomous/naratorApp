@@ -80,6 +80,8 @@ export const panelsRouter = router({
         environment: vision?.environment ?? null,
         characterDialogue: vision?.characterDialogue ?? null,
         isMeaningful: vision?.isMeaningful ?? null,
+        // castId judged this panel to be only lettering: OCR reads it, the vision model never sees it, no clip.
+        textOnly: panel.textOnly === true,
         extractionFailed: vision?.extractionFailed ?? false,
         narration: narration?.text ?? null,
         emotion: narration?.emotion ?? null,

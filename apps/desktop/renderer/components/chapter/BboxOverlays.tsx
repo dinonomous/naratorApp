@@ -45,6 +45,7 @@ export function DraftRect({ box, natSize, showSize = false }: { box: Box; natSiz
 export function PanelBox({
   index,
   panelIndex,
+  textOnly,
   box,
   natSize,
   selected,
@@ -55,6 +56,8 @@ export function PanelBox({
   onPointerDown,
   onHover,
 }: {
+  /** Only lettering: read by OCR, skipped by the vision model, never a clip. */
+  textOnly?: boolean
   /** Position in the panel list, for the colour. */
   index: number
   panelIndex: number
@@ -94,6 +97,7 @@ export function PanelBox({
         style={{ backgroundColor: color }}
       >
         {panelIndex}
+        {textOnly && <span className="ml-1 font-medium">Text only</span>}
       </span>
       {selected && idle && (
         <>

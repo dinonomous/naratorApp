@@ -35,6 +35,6 @@ export function replaceForPanel(panelId: number, rows: Omit<NewPanelBubble, 'pan
 export function clearForPanel(panelId: number): void {
   getDb().transaction((tx) => {
     tx.delete(panelBubbles).where(eq(panelBubbles.panelId, panelId)).run()
-    tx.update(panels).set({ bubblesModel: null, autoTrimBbox: null }).where(eq(panels.id, panelId)).run()
+    tx.update(panels).set({ bubblesModel: null, autoTrimBbox: null, textOnly: null }).where(eq(panels.id, panelId)).run()
   })
 }

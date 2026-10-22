@@ -115,9 +115,10 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     signal: ctx.signal,
   })
 
-  let failedPanels: number
+  let failedPanels = 0
   try {
-    ;({ failedPanels } = await graph.run(batches))
+    // A chapter of nothing but text has no batch, and the graph's fan-out needs at least one.
+    if (batches.length > 0) ({ failedPanels } = await graph.run(batches))
   } catch (err) {
     // LangGraph's own abort surfaces as "Abort"; rethrow our reason instead.
     ctx.signal.throwIfAborted()

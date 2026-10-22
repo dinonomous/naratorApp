@@ -231,6 +231,10 @@ export const panels = sqliteTable(
     // yet". A panel with zero bubbles has no panel_bubbles rows to prove the detector ran, and without
     // this marker it would be re-detected every castId run (the trap reusableFaces' comment describes).
     bubblesModel: text('bubbles_model'),
+    // castId's verdict that this panel is only lettering (a lone bubble, a caption card):
+    // shared/media/textOnlyPanel.ts. null = not decided yet. Vision reads such a panel with OCR instead
+    // of the vision model, and it never becomes a clip. Cleared with the bubbles when the crop moves.
+    textOnly: integer('text_only', { mode: 'boolean' }),
     width: integer('width'),
     height: integer('height'),
     // The VideoEffect (main/features/video/effects.ts) assigned to this panel's clip —
