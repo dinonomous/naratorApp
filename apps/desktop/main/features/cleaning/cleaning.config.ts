@@ -4,7 +4,7 @@
  * asked for again.
  */
 export const CLEANING = {
-  version: 7,
+  version: 8,
 
   /** The OCR detector's per-pixel text probability at or above which a pixel is text. */
   detectorThreshold: 0.3,
@@ -22,14 +22,11 @@ export const CLEANING = {
    * Confidence alone is not enough for unboxed text: the detector scores fingers, cloth folds and
    * debris 0.7-0.95. Measured on 244 cleaned panels (2026-10-15), unboxed hits made ~157 false
    * regions against ~134 real. So an unboxed WORD (hits within `groupGap` of the width of each
-   * other) is kept only when the Korean recognizer reads any character in it at `readConfidence`
-   * (art reads as nothing: 1 of 59 false hits passed), or when it is big and near-certain, the
-   * bold outlined SFX no recognizer reads: mean score >= `rescueScore` and longest side >=
-   * `rescueSide` of the width (rescued 13/17 such SFX, let back 9/63 false ones). Together: ~37
-   * false regions, ~92% of the real ones kept.
+   * other) is kept only when it is big and near-certain, the bold outlined SFX: mean score >=
+   * `rescueScore` and longest side >= `rescueSide` of the width (rescued 13/17 such SFX, let back
+   * 9/63 false ones). Smaller unboxed lettering stays in the picture.
    */
   groupGap: 0.03,
-  readConfidence: 0.2,
   rescueScore: 0.95,
   rescueSide: 0.08,
 

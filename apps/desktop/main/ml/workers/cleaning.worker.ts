@@ -3,11 +3,11 @@ import { Tensor } from 'onnxruntime-node'
 import { ManagedSession, type ByteSource, type SessionTuning } from '../session'
 import { decryptModel } from '../modelFormat'
 import type { ModelSource } from '../modelSource'
-import { textCandidateBoxes, textMask, unboxedGroups, type TextMaskBox } from '../../features/cleaning/textMask'
+import { textCandidateBoxes, textMask, type TextMaskBox } from '../../features/cleaning/textMask'
 import { CLEANING } from '../../features/cleaning/cleaning.config'
 import type { RawImage } from '../../shared/media/rawImage'
 import { mergeIntoLines, unclip, type OcrLine } from '../ocrDecode'
-import { readsAsText, recognizeLine, textProbability, type OcrSession } from '../ppocr'
+import { recognizeLine, textProbability, type OcrSession } from '../ppocr'
 import { LAMA_SIZE, inpaint } from '../lamaInpaint'
 
 /**
@@ -18,16 +18,14 @@ import { LAMA_SIZE, inpaint } from '../lamaInpaint'
  * Electron-free; the passes themselves live in ../ppocr and ../lamaInpaint.
  */
 
-type ModelName = 'detector' | 'recognizer' | 'recognizerKo' | 'lama'
-const LABELS: Record<ModelName, string> = { detector: 'text-detector', recognizer: 'text-recognizer', recognizerKo: 'text-recognizer-ko', lama: 'lama' }
-// recognizerKo is optional: a build whose model store does not list it yet still cleans, on the rescue rule alone.
-const { tuning, ...models } = workerData as Record<Exclude<ModelName, 'recognizerKo'>, ModelSource> & { recognizerKo?: ModelSource; tuning?: SessionTuning }
+type ModelName = 'detector' | 'recognizer' | 'lama'
+const LABELS: Record<ModelName, string> = { detector: 'text-detector', recognizer: 'text-recognizer', lama: 'lama' }
+const { tuning, ...models } = workerData as Record<ModelName, ModelSource> & { tuning?: SessionTuning }
 
 /** Opened on first use: reading never loads LaMa, and removing never loads the recognizer. */
 const sessions: Partial<Record<ModelName, Promise<ManagedSession>>> = {}
 function session(name: ModelName): Promise<OcrSession> {
   const model = models[name]
-  if (!model) throw new Error(`${LABELS[name]} is not available`)
   const source: ByteSource = model.key ? () => decryptModel(model.path, Buffer.from(model.key!), model.aad!) : () => Promise.resolve(model.path)
   // LaMa takes the GPU like the rest. The int8 OpenCV Zoo export it replaced painted every hole pure
   // white on WebGPU (its quantized ops, not LaMa); this fp32 one matches CPU exactly there and runs a
@@ -69,21 +67,9 @@ async function read(image: RawImage): Promise<OcrLine[]> {
   return lines
 }
 
-/** A word's box with a margin, as the recognizer wants a line: lettering touching the crop edge reads worse. */
-function padded(box: TextMaskBox, image: RawImage): TextMaskBox {
-  const m = Math.round(0.15 * Math.max(box.x2 - box.x1, box.y2 - box.y1)) + 4
-  return { x1: Math.max(0, box.x1 - m), y1: Math.max(0, box.y1 - m), x2: Math.min(image.width, box.x2 + m), y2: Math.min(image.height, box.y2 + m) }
-}
-
 async function clean({ image, bubbles, freeText, faces }: CleaningInput): Promise<Buffer> {
   const probability = await textProbability(await session('detector'), image)
-  const input = { probability, width: image.width, height: image.height, bubbles, freeText, faces }
-  const readable: boolean[] = []
-  if (models.recognizerKo) {
-    const reader = await session('recognizerKo')
-    for (const box of unboxedGroups(input)) readable.push(await readsAsText(reader, image, padded(box, image), CLEANING.readConfidence))
-  }
-  const mask = textMask({ ...input, readable })
+  const mask = textMask({ probability, width: image.width, height: image.height, bubbles, freeText, faces })
   if (!mask.includes(1)) return image.data
 
   const lama = await session('lama')

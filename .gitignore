@@ -78,7 +78,6 @@ apps/desktop/resources/models/frame_detector.onnx
 # The text models (tools/models/build-cleaning-models.sh) and the anime LaMa inpainter: delivered, never committed.
 apps/desktop/resources/models/ppocrv*.onnx
 apps/desktop/resources/models/anime_lama_fp32.onnx
-apps/desktop/resources/models/ppocrv5_ko_rec.onnx
 
 # generated debug artifacts
 apps/desktop/cv-character-id/samples/

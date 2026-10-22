@@ -41,7 +41,6 @@ export const MODEL_FILES = {
   'kokoro-voices': 'voices-v1.0.bin',
   'text-detector': 'ppocrv5_det.onnx',
   'text-recognizer': 'ppocrv5_en_rec.onnx',
-  'text-recognizer-ko': 'ppocrv5_ko_rec.onnx',
   lama: 'anime_lama_fp32.onnx',
 } as const
 export type ModelName = keyof typeof MODEL_FILES
@@ -184,7 +183,6 @@ export function getCleaningPool(): Piscina {
       workerData: {
         detector: resolveModel('text-detector'),
         recognizer: resolveModel('text-recognizer'),
-        recognizerKo: optionalModel('text-recognizer-ko'),
         lama: resolveModel('lama'),
         tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
       },
@@ -193,16 +191,6 @@ export function getCleaningPool(): Piscina {
     })
   }
   return cleaningPool
-}
-
-/** A model the pool can do without: undefined (logged) when this build's model store has no entry for it yet. */
-function optionalModel(name: ModelName): ModelSource | undefined {
-  try {
-    return resolveModel(name)
-  } catch (err) {
-    console.warn(`[models] ${name} unavailable, continuing without it: ${(err as Error).message}`)
-    return undefined
-  }
 }
 
 /**

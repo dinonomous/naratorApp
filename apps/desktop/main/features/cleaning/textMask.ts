@@ -18,11 +18,6 @@ export interface TextMaskInput {
   bubbles: TextMaskBox[]
   freeText: TextMaskBox[]
   faces: TextMaskBox[]
-  /**
-   * The recognizer's verdict on each unboxedGroups() entry, same order: does it read as lettering.
-   * Missing (no recognizer available) = nothing reads, so only the rescue rule admits unboxed text.
-   */
-  readable?: boolean[]
 }
 
 interface Component {
@@ -43,11 +38,10 @@ interface Group {
  * Which pixels text removal paints out.
  *
  * Text inside a castId box is taken on the box's word. Anything else must be a confident, sizable
- * detector hit AND either read as lettering (`readable`, the worker's recognizer) or be big and
- * near-certain (the rescue rule: bold outlined SFX the recognizer can't read). The detector is a
- * document model and scores line art, cloth and fingers as high as lettering (0.7-0.95), which is
- * why confidence alone let ~157 false regions through on 244 real panels; this rule keeps ~37
- * while keeping ~92% of the real ones (eval 2026-10-15, docs in cleaning.config.ts).
+ * detector hit whose word is big and near-certain (the rescue rule: bold outlined SFX). The detector
+ * is a document model and scores line art, cloth and fingers as high as lettering (0.7-0.95), which
+ * is why confidence alone let ~157 false regions through on 244 real panels (eval 2026-10-15, docs
+ * in cleaning.config.ts).
  *
  * Then strokes: weaker pieces lying next to accepted text are its tails, dots and circles, and
  * join it. Regions are chosen before they are grown, each by its own capped radius, so a real
@@ -57,10 +51,10 @@ export function textMask(input: TextMaskInput, cfg = CLEANING): Uint8Array {
   const { width: w, height: h } = input
   const { boxed, groups, weak } = analyse(input, cfg)
   const kept = [...boxed]
-  groups.forEach((group, i) => {
+  for (const group of groups) {
     const side = Math.max(group.box.x2 - group.box.x1, group.box.y2 - group.box.y1)
-    if (input.readable?.[i] || (group.score >= cfg.rescueScore && side >= cfg.rescueSide * w)) kept.push(...group.members)
-  })
+    if (group.score >= cfg.rescueScore && side >= cfg.rescueSide * w) kept.push(...group.members)
+  }
 
   const near = new Uint8Array(w * h)
   const joinRadius = Math.max(1, Math.round(cfg.joinNear * w))
@@ -80,11 +74,6 @@ export function textMask(input: TextMaskInput, cfg = CLEANING): Uint8Array {
     for (let y = Math.max(0, face.y1 + dy); y < Math.min(h, face.y2 - dy); y++) out.fill(0, y * w + Math.max(0, face.x1 + dx), y * w + Math.min(w, face.x2 - dx))
   }
   return out
-}
-
-/** The regions the worker's recognizer should read, in the order `readable` answers them. */
-export function unboxedGroups(input: TextMaskInput, cfg = CLEANING): TextMaskBox[] {
-  return analyse(input, cfg).groups.map((group) => group.box)
 }
 
 function analyse(input: TextMaskInput, cfg: typeof CLEANING): { boxed: Component[]; groups: Group[]; weak: Component[] } {

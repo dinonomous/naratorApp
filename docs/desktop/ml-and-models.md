@@ -38,7 +38,6 @@ Local ONNX inference (`main/ml/`: sessions, execution providers, piscina worker 
 | `kokoro-voices` | `voices-v1.0.bin` (an `.npz`) | tts | same pool |
 | `text-detector` | `ppocrv5_det.onnx` (PP-OCRv5 mobile, multilingual, Apache-2.0) | finds text: video text removal (`features/cleaning`) and reading text-only panels (`features/vision/textOnly.ts`) | `getCleaningPool()` (shared serialized worker) |
 | `text-recognizer` | `ppocrv5_en_rec.onnx` (PP-OCRv5 English mobile, Apache-2.0; dictionary in `main/ml/ppocrv5EnDict.json`) | reads text-only panels (not used by text removal) | same pool |
-| `text-recognizer-ko` | `ppocrv5_ko_rec.onnx` (PP-OCRv5 Korean mobile, Apache-2.0, ONNX from monkt/paddleocr-onnx; OPTIONAL, cleaning works without it) | text removal's verifier: an unboxed detector hit is kept only if this reads ANY character in it (art reads as nothing), or by the big-and-certain rescue rule; no dictionary used (`ml/ppocr.ts` readsAsText) | cleaning pool |
 | `lama` | `anime_lama_fp32.onnx` (AnimeMangaInpainting weights, MIT, in Carve's fp32 LaMa graph, Apache-2.0; GPU when available) | paints out all removed text (`ml/lamaInpaint.ts`) | same pool |
 
 In a dev checkout these are `apps/desktop/resources/models/*` (LFS objects, except the two large CV models, which are gitignored). The delivered app does not ship them; see below.
