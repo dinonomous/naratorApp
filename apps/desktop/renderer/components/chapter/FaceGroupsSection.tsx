@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, ScanFace, Sparkles } from 'lucide-react'
+import { Loader2, MessageCircle, ScanFace, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,8 @@ import { PanelCard } from '@/components/PanelCard'
 import { getTrpc } from '@/lib/trpc'
 import { FaceGroupCard } from './FaceGroupCard'
 import { StagePane } from './StagePane'
+import { readSpeakersPref, writeSpeakersPref } from './SpeakerOverlay'
+import { resolveLabels } from '~/features/cast/speakers'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type FaceGroup = RouterOutputs['characters']['groups']['list'][number]
@@ -62,6 +64,15 @@ export function FaceGroupsSection({
   const [busyId, setBusyId] = useState<number | null>(null)
   const [resolving, setResolving] = useState(false)
   const [tab, setTab] = useState<'groups' | 'panels'>('groups')
+  // "Label speakers": the All-panels tab as a labelling pass (docs/training/speaker-assignment.md). Large cards, since
+  // the bubble has to be READ to say who speaks it; only panels that have a bubble; every card's editor open.
+  const [labelling, setLabelling] = useState(readSpeakersPref)
+  // A panel whose only bubble was missed by the detector has none until one is drawn, so labels count too.
+  const withBubbles = panels.filter((p) => p.bubbles.length > 0 || p.speakerLabels.length > 0)
+  const labelled = withBubbles.filter((p) => {
+    const { saved } = resolveLabels(p.speakerLabels, p.bubbles, p.faces)
+    return saved.size > 0 && p.bubbles.every((b) => saved.has(b.id))
+  }).length
 
   const refetch = useCallback(async () => {
     if (!chapterId) return
@@ -196,6 +207,20 @@ export function FaceGroupsSection({
               {showBackground ? 'Hide' : 'Show'} {hidden} more
             </Button>
           )}
+          {tab === 'panels' && withBubbles.length > 0 && (
+            <Button
+              size="sm"
+              variant={labelling ? 'secondary' : 'ghost'}
+              onClick={() => {
+                writeSpeakersPref(!labelling)
+                setLabelling(!labelling)
+              }}
+              title="Say who speaks each bubble: click a bubble, then the face. Saved as training data for the speaker model"
+            >
+              <MessageCircle />
+              {labelling ? `Speakers · ${labelled}/${withBubbles.length} panels` : 'Label speakers'}
+            </Button>
+          )}
           {tab === 'panels' && ungrouped > 0 && (
             <Button size="sm" variant="ghost" onClick={regroup}>
               Regroup {ungrouped} stray face{ungrouped === 1 ? '' : 's'}
@@ -261,9 +286,9 @@ export function FaceGroupsSection({
             {panels.length === 0 ? (
               <EmptyState icon={ScanFace} title="No panels yet" />
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] items-start gap-3">
-                {panels.map((panel) => (
-                  <PanelCard key={panel.id} panel={panel} characters={characters} onDeleted={onResolved} onFaceAssigned={onResolved} />
+              <div className={cn('grid items-start gap-3', labelling ? 'grid-cols-[repeat(auto-fill,minmax(22rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]')}>
+                {(labelling ? withBubbles : panels).map((panel) => (
+                  <PanelCard key={panel.id} panel={panel} characters={characters} onDeleted={onResolved} onFaceAssigned={onResolved} speakers={labelling} />
                 ))}
               </div>
             )}

@@ -285,6 +285,43 @@ export const panelBubbles = sqliteTable(
 export type PanelBubble = typeof panelBubbles.$inferSelect
 export type NewPanelBubble = typeof panelBubbles.$inferInsert
 
+/**
+ * Who speaks each bubble, as a PERSON confirmed it in the panel card (docs/training/speaker-assignment.md). This is
+ * training data, so a row carries its own geometry (crop px, same space as panel_bubbles) instead of pointing at
+ * panel_bubbles / panel_faces ids: those rows are replaced whenever the detector is re-run or retrained, which is
+ * exactly when these labels are needed. The renderer matches a label back onto today's boxes (cast/speakers.ts).
+ * For the same reason a box here may have NO detection behind it: a bubble the detector missed, or a speaker's head
+ * that is turned away, drawn by hand in the editor. Those live only in this table.
+ * Only a moved crop invalidates them (`panels.updateBbox` clears the panel's rows).
+ */
+export const speakerLabels = sqliteTable(
+  'speaker_labels',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    panelId: integer('panel_id')
+      .notNull()
+      .references(() => panels.id, { onDelete: 'cascade' }),
+    bx1: integer('bx1').notNull(),
+    by1: integer('by1').notNull(),
+    bx2: integer('bx2').notNull(),
+    by2: integer('by2').notNull(),
+    // face = the speaker's face is in this panel (fx1..fy2 set); offscreen = a character speaks but has no face
+    // here; narration = nobody speaks it (caption box, system window).
+    speaker: text('speaker', { enum: ['face', 'offscreen', 'narration'] }).notNull(),
+    // An inner thought, not said aloud. It still has an owner (face / offscreen); never set with 'narration'.
+    thought: integer('thought', { mode: 'boolean' }).notNull().default(false),
+    fx1: integer('fx1'),
+    fy1: integer('fy1'),
+    fx2: integer('fx2'),
+    fy2: integer('fy2'),
+    ...timestamps,
+  },
+  (t) => [index('speaker_labels_panel_id_idx').on(t.panelId)],
+)
+
+export type SpeakerLabel = typeof speakerLabels.$inferSelect
+export type NewSpeakerLabel = typeof speakerLabels.$inferInsert
+
 // --- Pipeline outputs: one versioned table per stage -------------------------
 
 export const visionResults = sqliteTable(
