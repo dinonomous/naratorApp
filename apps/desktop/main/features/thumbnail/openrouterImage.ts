@@ -1,8 +1,9 @@
 import sharp from 'sharp'
 import log from '~/core/logger'
-import { config, thumbnailConfig } from '~/core/config'
-import { recordUsage, type LlmUsageEvent } from '~/shared/llm/usageTracker'
-import { getApiKey, getModelChoice } from '~/shared/settings'
+import { thumbnailConfig } from '~/core/config'
+import { remoteCall } from '~/shared/remote'
+import { contentText } from '~/shared/llm/callTrace'
+import { getModelChoice } from '~/shared/settings'
 
 /**
  * OpenRouter image generation. This is a DIFFERENT endpoint from every other
@@ -18,12 +19,6 @@ import { getApiKey, getModelChoice } from '~/shared/settings'
  * with a per-launch token and is unreachable from OpenRouter — so if data URLs
  * are ever rejected, the fix is an upload step, not a URL swap.
  */
-
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504])
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
 
 export interface GenerateImageOptions {
   /** Data URLs of reference art. FLUX.2 conditions character/style on these. */
@@ -48,8 +43,7 @@ interface ImagesResponse {
  * supported buckets — and the video/upload side downstream assumes 16:9.
  */
 export async function generateImage(prompt: string, opts: GenerateImageOptions = {}): Promise<Buffer> {
-  // Both throw naming the Settings row to fix when unset.
-  const apiKey = getApiKey('openrouter')
+  // Throws naming the Settings row to fix when unset (the key is read by the transport).
   const model = (opts.model || getModelChoice('thumbnailImage').model).trim()
   const width = opts.width ?? thumbnailConfig.width
   const height = opts.height ?? thumbnailConfig.height
@@ -77,83 +71,34 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
       : {}),
   }
 
-  // Not a LangChain call, so it books itself: once per image, success or final failure.
-  const startedAt = Date.now()
-  const book = (outcome: Pick<LlmUsageEvent, 'ok' | 'costUsd' | 'error'>) =>
-    recordUsage({
-      label: 'thumbnail:image',
-      provider: 'openrouter',
-      model,
-      inputTokens: 0,
-      outputTokens: 0,
-      totalTokens: 0,
-      cachedTokens: 0,
-      latencyMs: Date.now() - startedAt,
-      ...outcome,
-    })
-
-  let lastError: unknown
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    opts.signal?.throwIfAborted()
-    try {
-      const controller = new AbortController()
-      const onAbort = () => controller.abort(opts.signal?.reason)
-      opts.signal?.addEventListener('abort', onAbort)
-      const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 180_000)
-
-      let response: Response
-      try {
-        response = await fetch(`${config.openrouterBaseUrl.replace(/\/$/, '')}/images`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        })
-      } finally {
-        clearTimeout(timer)
-        opts.signal?.removeEventListener('abort', onAbort)
-      }
-
-      if (RETRYABLE_STATUS.has(response.status)) {
-        const wait = Math.min(2 ** attempt, 30) * 1000
-        log.warn(`[thumbnail] OpenRouter images HTTP ${response.status}; retry in ${wait / 1000}s (${attempt}/3)`)
-        await sleep(wait)
-        continue
-      }
-
+  // Not a LangChain call: the remote transport books it (once per image), retries the transient failures,
+  // and merges Stop with the timeout (shared/remote, plan 20).
+  const payload = await remoteCall<ImagesResponse>({
+    provider: 'openrouter',
+    path: '/images',
+    body,
+    signal: opts.signal,
+    timeoutMs: opts.timeoutMs,
+    parse: async (response) => {
       const text = await response.text()
-      let payload: ImagesResponse
-      try {
-        payload = JSON.parse(text) as ImagesResponse
-      } catch {
-        throw new Error(`OpenRouter images returned non-JSON (HTTP ${response.status}): ${text.slice(0, 300)}`)
-      }
-      if (!response.ok || payload.error) {
-        throw new Error(`OpenRouter images failed (HTTP ${response.status}): ${payload.error?.message ?? text.slice(0, 300)}`)
-      }
+      const parsed = JSON.parse(text) as ImagesResponse
+      // A 200 can still carry an error, or no image at all: both are the vendor failing, said in its words.
+      if (parsed.error || !parsed.data?.[0]?.b64_json) throw new Error(parsed.error?.message ?? `no image in the answer: ${text.slice(0, 300)}`)
+      return parsed
+    },
+    usage: {
+      label: 'thumbnail:image',
+      model,
+      cost: (_response, value) => value.usage?.cost,
+      prompt: [
+        { role: 'prompt', content: prompt },
+        ...(opts.references ?? []).map((url) => ({ role: 'reference', content: contentText([{ type: 'image_url', image_url: { url } }]) })),
+      ],
+      describe: () => '[image]',
+    },
+  })
 
-      const b64 = payload.data?.[0]?.b64_json
-      if (!b64) throw new Error(`OpenRouter images returned no image: ${text.slice(0, 300)}`)
-
-      const cost = payload.usage?.cost
-      log.info(`[thumbnail] ${model} returned an image${cost != null ? ` (cost $${cost.toFixed(4)})` : ''}`)
-      book({ ok: true, costUsd: cost })
-
-      return await sharp(Buffer.from(b64, 'base64')).resize(width, height, { fit: 'cover' }).png().toBuffer()
-    } catch (err) {
-      opts.signal?.throwIfAborted()
-      lastError = err
-      if (attempt < 3) {
-        const wait = Math.min(2 ** attempt, 15) * 1000
-        log.warn(`[thumbnail] OpenRouter images error: ${err}; retry in ${wait / 1000}s`)
-        await sleep(wait)
-      }
-    }
-  }
-  const error = lastError instanceof Error ? lastError : new Error(String(lastError))
-  book({ ok: false, error: error.message })
-  throw error
+  const cost = payload.usage?.cost
+  log.info(`[thumbnail] ${model} returned an image${cost != null ? ` (cost $${cost.toFixed(4)})` : ''}`)
+  return await sharp(Buffer.from(payload.data![0].b64_json!, 'base64')).resize(width, height, { fit: 'cover' }).png().toBuffer()
 }

@@ -129,6 +129,15 @@ main/
                       # Writes the `llm_calls` ledger. Chapter attribution comes from
                       # withUsageScope() (set in pipeline/run.ts + one-off tRPC paths), never
                       # from call sites. Cost is only what the provider bills back (OpenRouter).
+                      # NARATOR_TRACE_LLM=1 (dev): every call's full prompt + response is also appended to
+                      #   userData/traces/<series>/ch<NNN>.jsonl with its llm_calls id (callTrace.ts; images → size).
+    remote/           # THE way to call an online vendor over plain HTTP (plan 20): `remoteCall` = key + sign-in gate,
+                      #   timeout merged with Stop, retry on 408/425/429/5xx honouring Retry-After, ONE 429 cooldown per
+                      #   vendor, typed RemoteError (auth|quota|rate|bad_request|server|network|timeout), a Usage-ledger
+                      #   row per billed call. providers.ts = each vendor's base URL/auth header/timeout (the vendor LIST
+                      #   is slots.ts PROVIDERS). call.ts is electron-free (deps injected; tools/checks/remoteCall.check.ts);
+                      #   index.ts wires the real key store + ledger. LangChain chat stays on LLMService (own retry ladder).
+                      #   A new online capability = a port in its feature + adapters on remoteCall, never its own fetch loop.
     settings/         # keys + per-stage model choice, stored in `app_settings` (DB, not .env)
       slots.ts        # THE slot table: vision, general, narrate, thumbnailImage — split by
                       # what a model must DO; several stages share `general`. Plus
