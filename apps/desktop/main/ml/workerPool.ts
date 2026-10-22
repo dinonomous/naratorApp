@@ -8,6 +8,7 @@ import type { ModelSource } from './modelSource'
 export type { ModelSource }
 
 let yoloPool: Piscina | undefined
+let framePool: Piscina | undefined
 let facebubblePool: Piscina | undefined
 let faceEmbedPool: Piscina | undefined
 let kokoroPool: Piscina | undefined
@@ -31,6 +32,7 @@ function workerFile(name: string): string {
 /** name -> file, for every model in the registry (docs/LICENSING.md, the plan's Model registry table). */
 export const MODEL_FILES = {
   'panel-detector': 'panel_detector.onnx',
+  'frame-detector': 'frame_detector.onnx',
   facebubble: 'facebubble.onnx',
   'face-embed': 'vision_model.onnx',
   kokoro: 'kokoro-v1.0.onnx',
@@ -74,6 +76,22 @@ export function getYoloPool(): Piscina {
     })
   }
   return yoloPool
+}
+
+/**
+ * The frame model (YOLOX-S, training/framing): one panel crop in, the video frame out. Same YOLOX contract as
+ * the panel model, at its own input size, so it reuses yolo.worker.js with its own model and session.
+ */
+export function getFramePool(): Piscina {
+  if (!framePool) {
+    framePool = new Piscina({
+      filename: workerFile('yolo.worker.js'),
+      workerData: { model: resolveModel('frame-detector'), label: 'frame-detector' },
+      maxThreads: 1,
+      ...IDLE_RELEASE,
+    })
+  }
+  return framePool
 }
 
 /**
@@ -179,8 +197,16 @@ export function runGpuInference<T>(pool: Piscina, task: unknown): Promise<T> {
 
 /** Call on app quit so no worker thread (and its loaded ONNX session) outlives the app. */
 export async function shutdownWorkerPools(): Promise<void> {
-  await Promise.all([yoloPool?.destroy(), facebubblePool?.destroy(), faceEmbedPool?.destroy(), kokoroPool?.destroy()])
+  await Promise.all([
+    yoloPool?.destroy(),
+    framePool?.destroy(),
+    facebubblePool?.destroy(),
+    faceEmbedPool?.destroy(),
+    kokoroPool?.destroy(),
+    cleaningPool?.destroy(),
+  ])
   yoloPool = undefined
+  framePool = undefined
   facebubblePool = undefined
   faceEmbedPool = undefined
   kokoroPool = undefined

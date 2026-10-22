@@ -1,14 +1,16 @@
 import sharp from 'sharp'
-import { getYoloPool } from '~/ml/workerPool'
+import { getYoloPool, runGpuInference } from '~/ml/workerPool'
 import { chunkerConfig } from '~/core/config'
 import { pickPanels, type Box, type RawBox, type ScoredBox } from '~/shared/media/panelGeometry'
 import { decodeImage } from '~/shared/media/rawImage'
+import type { ChapterImageSource } from '~/shared/media/chapterImage'
+import { openChapterImage } from '~/shared/media/chapterImageSource'
 import { clearPanelResults } from '~/features/library/chapterMaintenance'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as jobsRepo from '~/shared/db/repository/jobs'
-import { resolvePath } from '~/shared/storage'
+import { frameChapter } from './frame'
 
 /**
  * Ultralytics' own default per-window NMS threshold — the
@@ -170,11 +172,23 @@ export async function runChunkStage(
     panelsRepo.insertPanels(newPanels)
     chaptersRepo.updateChapter(chapter.id, { panelCount: newPanels.length, status: 'chunked' })
 
+    // The video frame of every new panel, from the frame model. Never fails the chunk: without the model (or on
+    // an error) the frames stay null and castId's rule fills them, as before the model existed.
+    try {
+      const { framed } = await frameChapter(chapter.id, options)
+      console.info(`[chunk] ${seriesSlug} #${chapterNumber}: ${framed} panels framed by the frame model`)
+    } catch (err) {
+      options.signal?.throwIfAborted()
+      console.warn(`[chunk] frame model skipped, castId's rule will frame: ${err instanceof Error ? err.message : String(err)}`)
+    }
+
     jobsRepo.markDone(job.id)
     console.info(`[chunk] ${seriesSlug} #${chapterNumber}: ${newPanels.length} panels`)
     return { panelCount: newPanels.length }
   } catch (err) {
     jobsRepo.markFailed(job.id, err instanceof Error ? err.message : String(err))
     throw err
+  } finally {
+    source.close()
   }
 }

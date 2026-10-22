@@ -354,6 +354,9 @@ export const chunkerConfig = {
   // A box within this many px of a window edge is a piece of a panel that window cut.
   // Set for best.onnx (one model pixel ~8 image px, cut boxes landed 15–27px in); now ~3 px, plan 14 measures ~10.
   edgeClipMargin: 24,
+  // The frame model (frame_detector.onnx, training/framing): [height, width] as trained. It returns many boxes;
+  // the most confident one is the frame (features/chunking/framePick.ts), so conf only drops noise.
+  frame: { inputSize: [960, 640] as [number, number], conf: 0.01, nmsIou: 0.5 },
 } as const
 
 /**

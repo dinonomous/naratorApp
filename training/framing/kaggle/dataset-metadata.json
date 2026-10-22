@@ -1,0 +1,6 @@
+{
+  "title": "narrator-framing-data",
+  "id": "@@USER@@/narrator-framing-data",
+  "licenses": [{"name": "other"}],
+  "subtitle": "private frame-model training data (hand video frames)"
+}

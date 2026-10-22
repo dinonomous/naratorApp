@@ -14,6 +14,9 @@ import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import { clearPanelResults } from '../chapterMaintenance'
 import { panelAudioUrl, panelUrl } from '~/shared/storage/server'
 import { effectiveTrim, parseTrimBbox } from '~/shared/media/panelImage'
+import { hasChapterImage } from '~/shared/media/chapterImageSource'
+import { cleanKey, cleanMode } from '~/features/cleaning/clean'
+import { frameChapter } from '~/features/chunking/frame'
 
 const bboxSchema = z.object({
   x1: z.number(),
@@ -230,7 +233,7 @@ export const panelsRouter = router({
   // panel crop's own pixel space and its embeddings describe those boxes, so
   // moving the crop leaves both pointing at the wrong pixels — the renderer
   // draws stale rectangles, and castId would reuse stale vectors.
-  updateBbox: publicProcedure.input(z.object({ panelId: z.number(), bbox: bboxSchema })).mutation(({ input }) => {
+  updateBbox: publicProcedure.input(z.object({ panelId: z.number(), bbox: bboxSchema })).mutation(async ({ input }) => {
     const panel = panelsRepo.getPanel(input.panelId)
     if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${input.panelId}` })
 
@@ -272,8 +275,18 @@ export const panelsRouter = router({
       panelsRepo.updatePanelTrimBbox(input.panelId, survived ? JSON.stringify([x1, y1, x2, y2]) : null)
     }
 
-    return { ...updated, imageUrl: panelUrl(updated) }
+    // The auto frame was cleared with the bubbles: the frame model draws it again for the new crop (a hand
+    // frame that survived is kept, and frameChapter skips it). Without the model, castId's rule fills it later.
+    await frameChapter(updated.chapterId, { panelIds: [input.panelId] }).catch((err) =>
+      console.warn(`[panels] frame model skipped for panel ${input.panelId}: ${err instanceof Error ? err.message : String(err)}`),
+    )
+    const framed = panelsRepo.getPanel(input.panelId) ?? updated
+    return { ...framed, imageUrl: panelUrl(framed) }
   }),
+
+  // The Frames tab's Auto-frame: the frame model over every panel without a hand frame (a chapter chunked
+  // before the model existed, or after a model update). Hand frames are never touched.
+  autoFrame: publicProcedure.input(z.object({ chapterId: z.number() })).mutation(({ input }) => frameChapter(input.chapterId)),
 
   // The video-framing rect inside a panel — hand-drawn here, later
   // model-predicted. Coordinates are in the panel CROP's own pixel space

@@ -157,6 +157,9 @@ main/
                       #   top-left letterbox on 114, 0-255)
   features/           # one folder per pipeline stage / domain
     chunking/         # chunk.ts — panel detection stage: 4000 px windows, then pickPanels joins them (plan 14).
+                      #   frame.ts — the frame model (frame_detector.onnx, training/framing) writes `autoTrimBbox` for every
+                      #   panel without a hand frame: at the end of chunking, on a box resize, and from the Frames tab's
+                      #   Auto-frame. No model -> nothing written, and castId's framing.ts rule fills the null as before.
                       #   combine.ts holds decodeYolox (used) and v1's combineWindows (rejected, eval:chunk only)
     vision/           # vision.ts + panelVision.ts (prompt) + graph.ts: a chapter's batches fan out
                       #   concurrently (LangGraph Send, VISION_CONCURRENCY). Batches never see
@@ -429,8 +432,13 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   import each other, but several do today, and each is a known edge rather than an accident:
   narration's helpers (`cleanNarrationText`, `applyChunkPacing`, `EMOTIONS`, `LANGUAGE_BLOCK`,
   `resolveChapterGroups`, the `VisionPanelFacts` type) are read by tts, music, video, vision and cast;
-  tts ↔ narration (`synthesizePanelAudio` for refresh); video → tts (`ensurePanelAudio`);
+  tts ↔ narration (`synthesizePanelAudio` for refresh); video → tts (`ensurePanelAudio`, and the series'
+  voice profile for the range intro); vision → narration (`groupLabels`: the `#N` drawn on an unnamed face);
+  cast → narration (`renderChapterNarration`: naming a face group re-renders its chapter's name tag);
   music → video (`planClips`); library → video/sources/tts (recap rebuild, scraping, a wav path);
+  video → cleaning (`cleanedPanelRaw`); video → thumbnail (`narrowRange`, `spread`, `panelRef`, `storySummaries`: the range
+  intro narrows a range the way the thumbnail does); library → cleaning (`cleanKey`/`cleanMode` for the monitor URL);
+  library → chunking (`frameChapter`: a resized panel box is re-framed by the frame model);
   chunking → library (`clearPanelResults`); models → account (`apiFetch`, `onAccountChange` — the
   model download store needs a signed-in session the same way telemetry does). Add to this list
   deliberately or not at all. When a

@@ -1,0 +1,37 @@
+# Frame model: the video frame of a panel, learned from the hand frames set in the editor (panels.trim_bbox).
+# A temporary model: it drafts frames to correct while more are hand-set; the frame moves into facebubble later
+# (docs/training/tail-detection.md). Runbook: docs/training/framing.md.
+
+# Split by whole chapter. The test chapters are the yardstick: eval_local.py scores model vs today's rule on them.
+split:
+  raising-villains-the-right-way: {val: [9], test: [10]}
+  the-mafia-nanny-legacy: {val: [41], test: [40, 44]}
+
+max_side: 1280      # panel crops are stored with the long side capped here (the model sees 960x640 anyway)
+jpeg_quality: 92
+
+# Image counts of the dataset version this run expects: src/common.py stops on a mismatch (stale Kaggle mount).
+expect_images: {train: 1449, val: 137, test: 196}
+
+owner: "Dineshwar Nagubothu"
+platform: auto
+classes: [frame]
+budget_hours:
+  full_train: 1.0
+  session_hard_stop: 2
+yolox:
+  repo_commit: "d872c71"
+  weights_url: "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth"
+  input: [960, 640]   # h, w: panels are mostly portrait; top-left letterbox, pad 114 (as the panel model)
+  batch_per_gpu: 8     # facebubble measured YOLOX-S 8 x 960x960 fp16 = 12 GB of a T4's 15; 960x640 is two thirds of that
+  epochs: 80
+  depth: 0.33
+  width: 0.50
+  mosaic_prob: 0.0    # mosaic stitches 4 images: a frame is a choice about ONE whole panel
+  mixup_prob: 0.0
+  hsv_prob: 1.0
+  flip_prob: 0.5      # a mirrored panel's frame is the mirrored frame
+  warmup_epochs: 2
+  no_aug_epochs: 5
+  basic_lr_per_img: 0.00015625
+  data_workers: 2

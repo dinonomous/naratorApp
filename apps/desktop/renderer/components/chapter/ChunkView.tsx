@@ -1,10 +1,13 @@
 import { useState } from 'react'
-import { Crop, Image, ImageOff } from 'lucide-react'
+import { Crop, Image, ImageOff, Sparkles } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { StagePane } from './StagePane'
 import { RawImageBboxCanvas } from './RawImageBboxCanvas'
 import { FramingEditor } from './FramingEditor'
+import { getTrpc } from '@/lib/trpc'
+import { reportError } from '@/lib/report'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Chapter = RouterOutputs['chapters']['getByNumber']
@@ -35,31 +38,62 @@ export function ChunkView({
   onClose: () => void
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('canvas')
+  const [framing, setFraming] = useState(false)
   const current = panels.length === 0 ? 'canvas' : tab
+
+  // The frame model over every panel without a hand frame: chapters chunked before it existed, or a new model.
+  const autoFrame = async () => {
+    if (!chapter) return
+    setFraming(true)
+    try {
+      const { framed } = await getTrpc().panels.autoFrame.mutate({ chapterId: chapter.id })
+      toast.success(framed ? `Framed ${framed} panels` : 'Nothing to frame: every panel has a hand frame')
+      await onPanelsChanged()
+    } catch (err) {
+      reportError('Auto-frame', err)
+    } finally {
+      setFraming(false)
+    }
+  }
 
   return (
     <StagePane
       stage="chunk"
       onClose={onClose}
       toolbar={
-        chapter?.rawImageUrl &&
-        TABS.map((t) => (
-          <Button
-            key={t.id}
-            size="sm"
-            variant={current === t.id ? 'secondary' : 'ghost'}
-            aria-pressed={current === t.id}
-            onClick={() => setTab(t.id)}
-            disabled={t.id === 'frames' && panels.length === 0}
-            title={t.id === 'frames' && panels.length === 0 ? 'Detect panels first' : undefined}
-          >
-            <t.icon />
-            {t.label}
-          </Button>
-        ))
+        chapter?.hasRawImage && (
+          <>
+            {TABS.map((t) => (
+              <Button
+                key={t.id}
+                size="sm"
+                variant={current === t.id ? 'secondary' : 'ghost'}
+                aria-pressed={current === t.id}
+                onClick={() => setTab(t.id)}
+                disabled={t.id === 'frames' && panels.length === 0}
+                title={t.id === 'frames' && panels.length === 0 ? 'Detect panels first' : undefined}
+              >
+                <t.icon />
+                {t.label}
+              </Button>
+            ))}
+            {current === 'frames' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={autoFrame}
+                disabled={framing}
+                title="Run the frame model on every panel without a hand frame"
+              >
+                <Sparkles />
+                {framing ? 'Framing…' : 'Auto-frame'}
+              </Button>
+            )}
+          </>
+        )
       }
     >
-      {!chapter?.rawImageUrl ? (
+      {!chapter?.hasRawImage ? (
         <EmptyState
           icon={ImageOff}
           title="This chapter has no image yet"
