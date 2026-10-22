@@ -2,7 +2,9 @@
 # Builds development copies of the text models from Apache-2.0 upstreams. Generated models are gitignored.
 #   ppocrv5_det.onnx     PP-OCRv5 mobile text detector (multilingual: finds any script)
 #   ppocrv5_en_rec.onnx  PP-OCRv5 English mobile recognizer (its dictionary is main/ml/ppocrv5EnDict.json)
-#   inpainting_lama.onnx LaMa, OpenCV Zoo export
+# Not built here: anime_lama_fp32.onnx, the inpainter the app runs. It is dreMaz's AnimeMangaInpainting weights
+# (github.com/Sanster/models, MIT) refolded into Carve/LaMa-ONNX's fp32 graph (Apache-2.0); the refold script is
+# not in the repo yet.
 # PYTHON picks the interpreter (pyenv with no global version: PYTHON=~/.pyenv/versions/<v>/bin/python).
 set -euo pipefail
 
@@ -27,6 +29,4 @@ convert() { # <upstream model name> <output file>
 convert PP-OCRv5_mobile_det ppocrv5_det.onnx
 convert en_PP-OCRv5_mobile_rec ppocrv5_en_rec.onnx
 
-fetch "$OUT/inpainting_lama.onnx" https://github.com/opencv/opencv_zoo/raw/main/models/inpainting_lama/inpainting_lama_2025jan.onnx
-
-sha256sum "$OUT/ppocrv5_det.onnx" "$OUT/ppocrv5_en_rec.onnx" "$OUT/inpainting_lama.onnx"
+sha256sum "$OUT/ppocrv5_det.onnx" "$OUT/ppocrv5_en_rec.onnx"

@@ -139,7 +139,7 @@ packages/model-format/         new: .enc encrypt/decrypt, shared by BOTH apps
 
 The face detector and CLIP get encrypted from day one, even while still public. That way fine-tuned versions ship through the same path with no client change. Every encrypted model runs in a single-thread pool, so decrypting in memory costs one copy per model, not one per thread.
 
-The cleaning model sources and deterministic conversion commands live in `apps/desktop/tools/models/build-cleaning-models.sh`. Record the three printed SHA-256 values in the release notes before invoking `publish:model`; the temporary Manga Cleaner export is never a release input.
+The OCR models' sources and deterministic conversion commands live in `apps/desktop/tools/models/build-cleaning-models.sh`; `anime_lama_fp32.onnx` is a weight refold whose script is not in the repo yet (see the script's header). Record the printed SHA-256 values, and the LaMa file's, in the release notes before invoking `publish:model`; the temporary Manga Cleaner export is never a release input.
 
 ### 5.2 Encrypted file format (`.enc`)
 

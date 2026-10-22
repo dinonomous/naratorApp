@@ -75,7 +75,7 @@ apps/desktop/resources/models/anime-face-detector.onnx
 apps/desktop/resources/models/facebubble.onnx
 apps/desktop/resources/models/panel_detector*.onnx
 apps/desktop/resources/models/frame_detector.onnx
-# Built by apps/desktop/tools/models/build-cleaning-models.sh from Apache-2.0 upstreams (2 / 8 / 93 MB).
+# The text models (tools/models/build-cleaning-models.sh) and the anime LaMa inpainter: delivered, never committed.
 apps/desktop/resources/models/ppocrv*.onnx
 apps/desktop/resources/models/anime_lama_fp32.onnx
 apps/desktop/resources/models/ppocrv5_ko_rec.onnx
@@ -103,3 +103,7 @@ training/**/*.zip
 # Claude Code local overrides (settings.json and .mcp.json ARE committed)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# Python bytecode (training kits)
+__pycache__/
+*.pyc
