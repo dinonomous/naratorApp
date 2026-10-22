@@ -26,13 +26,18 @@ const NARRATION_PERSONS = [
   { value: 'first', label: 'First person', hint: 'Inside the viewpoint character' },
 ]
 
+// What an unset series actually runs with — main/features/narration/prompts/personality/index.ts
+// (DEFAULT_MODE, MODE_DEFAULT_PERSON). Shown here so the form never claims a voice the backend isn't using.
+const savedMode = (s: Series) => s.narratorMode || 'witness'
+const savedPerson = (s: Series) => s.narrationPerson || (savedMode(s) === 'witness' ? 'interior_peaks' : 'third')
+
 /** Everything that shapes how this series is narrated. Saved to the `series` row. */
 export function SeriesSettingsCard({ slug, series, onSaved }: { slug: string; series: Series; onSaved: () => void | Promise<void> }) {
   const [genre, setGenre] = useState(series.genre || '')
   const [defaultTone, setDefaultTone] = useState(series.defaultTone || '')
   const [userHints, setUserHints] = useState(series.userHints || '')
-  const [narratorMode, setNarratorMode] = useState(series.narratorMode || 'ghost')
-  const [narrationPerson, setNarrationPerson] = useState(series.narrationPerson || 'third')
+  const [narratorMode, setNarratorMode] = useState(savedMode(series))
+  const [narrationPerson, setNarrationPerson] = useState(savedPerson(series))
   const [saving, setSaving] = useState(false)
 
   // Seed once the series actually arrives; the initialisers above run on the
@@ -41,16 +46,16 @@ export function SeriesSettingsCard({ slug, series, onSaved }: { slug: string; se
     setGenre(series.genre || '')
     setDefaultTone(series.defaultTone || '')
     setUserHints(series.userHints || '')
-    setNarratorMode(series.narratorMode || 'ghost')
-    setNarrationPerson(series.narrationPerson || 'third')
+    setNarratorMode(savedMode(series))
+    setNarrationPerson(savedPerson(series))
   }, [series])
 
   const dirty =
     genre !== (series.genre || '') ||
     defaultTone !== (series.defaultTone || '') ||
     userHints !== (series.userHints || '') ||
-    narratorMode !== (series.narratorMode || 'ghost') ||
-    narrationPerson !== (series.narrationPerson || 'third')
+    narratorMode !== savedMode(series) ||
+    narrationPerson !== savedPerson(series)
 
   const save = async () => {
     setSaving(true)

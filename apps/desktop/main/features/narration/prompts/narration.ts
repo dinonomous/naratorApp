@@ -80,6 +80,34 @@ export function joinSegments(segments: string[], from: number, to: number): stri
     .trim()
 }
 
+const sentenceKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/**
+ * Drops a batch's opening sentences when they repeat the last ones already spoken.
+ *
+ * Each batch is shown the previous lines as continuity and told not to re-tell them; it still sometimes
+ * restarts on the line it was given ("…the nation of fighters. The desert colony. | The desert colony. A
+ * cave mouth…"), and since the batches are joined end to end the video says it twice. Only an exact repeat
+ * (case and punctuation aside) of three words or more counts — a short "No." echoed for effect is left alone.
+ */
+export function dropRepeatedOpening(text: string, spokenSoFar: string[]): string {
+  const recent = new Set(
+    spokenSoFar
+      .join(' ')
+      .split(/(?<=[.!?।])\s+/)
+      .slice(-3)
+      .map(sentenceKey),
+  )
+  let rest = text.trim()
+  for (;;) {
+    const m = rest.match(/^.+?[.!?।](?=\s|$)/s)
+    if (!m) return rest
+    const key = sentenceKey(m[0])
+    if (key.split(' ').length < 3 || !recent.has(key)) return rest
+    rest = rest.slice(m[0].length).trim()
+  }
+}
+
 export interface SeriesContextLike {
   title?: string | null
   genre?: string | null
@@ -239,7 +267,7 @@ export function buildNarrationPrompt(
     seriesContext = '',
     resolvedCastContext = '',
     continuityHint = '',
-    personalityMode = 'ghost',
+    personalityMode = '', // validateMode's default
     narrationPerson = null,
     isChapterOpen = false,
     priorPanelsBlock = '',

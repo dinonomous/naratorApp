@@ -109,6 +109,23 @@ export function clampToDisjointRanges<T extends { panel_id: number; from?: numbe
   return out
 }
 
+/**
+ * Gives every segment to some panel. Run on clampToDisjointRanges' output.
+ *
+ * TAG_OUTPUT asks for no stranded segments, and that was the only thing enforcing it. A segment tag
+ * skips is prose narrate wrote and nobody ever hears — mid-sentence, it splices the video's audio:
+ * "everything, rock, blade, | One gem on the bracelet has gone dark" lost the 30 words between them.
+ * A gap joins the panel before it (the line it continues); segments before the first range join the
+ * first panel. Panels tag cut entirely stay cut: only the ranges that exist grow.
+ */
+export function coverAllSegments<T extends { from?: number; to?: number }>(ranges: T[], segmentCount: number): T[] {
+  return ranges.map((r, i) => ({
+    ...r,
+    from: i === 0 ? 1 : Number(r.from),
+    to: i === ranges.length - 1 ? Math.max(Number(r.to), segmentCount) : Number(ranges[i + 1].from) - 1,
+  }))
+}
+
 export interface NarrativeChunk extends ChunkPacing {
   panelId: number
   narration: string
@@ -177,8 +194,9 @@ async function tagNode(
     const expected = new Set(state.expectedIds)
     const segments = splitIntoSegments(state.narratedText)
     const tagByPanel = new Map<number, ResolvedTag>()
-    for (const c of clampToDisjointRanges(result.chunks)) {
-      if (!expected.has(c.panel_id)) continue // hallucinated/misremembered id — drop, don't invent a panel
+    // A hallucinated/misremembered id is dropped BEFORE ranges are fixed up, so its segments go to a real panel.
+    const known = result.chunks.filter((c) => expected.has(c.panel_id))
+    for (const c of coverAllSegments(clampToDisjointRanges(known), segments.length)) {
       // The words are always the source's; tag only chose the range.
       tagByPanel.set(c.panel_id, { ...c, narration: joinSegments(segments, Number(c.from), Number(c.to)) })
     }

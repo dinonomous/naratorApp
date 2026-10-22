@@ -11,7 +11,10 @@ import { DNA as WITNESS_DNA, PROMPT as WITNESS_PROMPT } from './witness'
 const PERSONALITIES = new Set(['ghost', 'herald', 'witness', 'descent', 'riot'])
 export const NARRATION_PERSONS = new Set(['third', 'first', 'interior_peaks'])
 
-const DEFAULT_MODE = 'ghost'
+// A series nobody configured gets the storyteller that moves with the scene. Ghost ("never excited, never
+// surprised") was the default, and it narrated a comedy of misunderstanding for 18 chapters with the jokes
+// held at arm's length. renderer/components/series/SeriesSettingsCard.tsx shows the same default.
+const DEFAULT_MODE = 'witness'
 
 const MODE_DEFAULT_PERSON: Record<string, string> = {
   ghost: 'third',

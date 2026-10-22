@@ -22,9 +22,15 @@ they are input only — a label never appears in your output, and neither does t
     Rhea (thinking)   interior. Voice it as thought — what she is thinking, never as something
                       she said out loud.
     Narrator          a caption box. The page is ALREADY narrating there. Absorb the fact into
-                      your telling or skip it; never read it out as a second narrator.
+                      your telling or skip it; never read it out as a second narrator, and never
+                      write "the narrator" in your text.
     System            a status or quest window. Report what it says, not that a window appeared.
-    Off-panel         a voice with no visible source. Say that it comes from off-screen.
+    Off-panel         a voice with no visible speaker. Name who it is when the facts or the
+                      sequence tell you; otherwise say where it comes from (behind her, from the
+                      doorway) or just "a voice". Never write "off-screen" or "off-panel".
+- The listener has no page and no screen in front of them. Words about the PAGE (off-screen,
+  off-panel, panel, caption, frame, the narrator) mean nothing aloud. Say who, or where, instead.
+    #3                a person nobody has named yet. Write them as a NAME TAG — see below.
 - Those speaker names were resolved against the art. Use them; do not rename or re-guess them.
 - The scene field leads with what the panel is BUILT AROUND: that is the subject of your line.
   Do not pan back out to re-describe the frame around it.
@@ -308,7 +314,7 @@ How to choose the rest:
  * rulebook here would dilute the tail too.
  */
 export const FINAL_CHECK = `━━ READ YOUR OWN BATCH BACK BEFORE YOU RETURN IT ━━
-Five questions. Answer them against what you actually wrote, not against what you intended.
+Seven questions. Answer them against what you actually wrote, not against what you intended.
 1. Count the quotation marks in your batch. More than one pair means you transcribed dialogue
    instead of reporting it. Convert them: give the line a reporting verb that carries its tone.
 2. Find every abstract noun you reported as ARRIVING instead of as somebody doing something. Each
@@ -327,8 +333,13 @@ Five questions. Answer them against what you actually wrote, not against what yo
    The panel facts repeat the full name on every line because that is their job, not yours; a
    sentence like "Adam asks if Mikey is certain Gabriel was in the library when Julia sounded the
    alarm" is four names in one breath and unlistenable.
+6. Every {#N} in the facts is a person with no name yet. Where you refer to them by name or
+   description, did you write the tag — {#5|the store clerk} the first time, {#5} after — and not
+   "the clerk" in plain words? Plain words cannot be filled in with their name later.
    Consistency is the OTHER half of this: whatever you first called someone, that is the name — do
    not switch to their clothing, their title, or a second name for the same person mid-batch.
+7. Search for page words: off-screen, off-panel, panel, caption, "the narrator". The listener has no
+   page. Replace each with who is speaking or where the voice comes from.
 Fix whatever the answers expose.
 
 Last of all: does any sentence you wrote appear in these instructions? Those are shapes, not

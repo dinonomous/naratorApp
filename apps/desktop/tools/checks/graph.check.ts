@@ -9,8 +9,8 @@
  * phases in flight at once must not tread on each other's state.
  */
 import assert from 'node:assert/strict'
-import { clampToDisjointRanges, createNarrationGraph, type TagInput } from '../../main/features/narration/graph'
-import { joinSegments, splitIntoSegments } from '../../main/features/narration/prompts/narration'
+import { clampToDisjointRanges, coverAllSegments, createNarrationGraph, type TagInput } from '../../main/features/narration/graph'
+import { dropRepeatedOpening, joinSegments, splitIntoSegments } from '../../main/features/narration/prompts/narration'
 
 function stubLlm(opts: { narrate: (prompt: string) => string; tag: (prompt: string) => unknown }) {
   const calls: string[] = []
@@ -244,6 +244,41 @@ async function main() {
       { panel_id: 3, from: 3, to: segs.length },
     ]).map((c) => joinSegments(segs, c.from!, c.to!))
     assert.equal(new Set(texts).size, texts.length, 'no two panels may end up with the same text')
+  }
+
+  // A segment tag leaves between two ranges was never spoken: the ch17 "everything, rock, blade, | One gem…"
+  // splice. Gaps join the panel before them, and the edges stretch to the first and last segment.
+  {
+    assert.deepEqual(
+      coverAllSegments(
+        [
+          { panel_id: 1, from: 2, to: 3 },
+          { panel_id: 4, from: 6, to: 7 },
+        ],
+        9,
+      ),
+      [
+        { panel_id: 1, from: 1, to: 5 },
+        { panel_id: 4, from: 6, to: 9 },
+      ],
+    )
+    assert.deepEqual(coverAllSegments([], 5), [], 'nothing assigned stays nothing — no panel is invented')
+    const segs = splitIntoSegments('He raises his hand, and the ground tears loose, rock, blade, monster. One gem goes dark.')
+    const spoken = coverAllSegments(clampToDisjointRanges([
+      { panel_id: 1, from: 1, to: 1 },
+      { panel_id: 2, from: segs.length, to: segs.length },
+    ]), segs.length).map((c) => joinSegments(segs, c.from!, c.to!)).join(' ')
+    assert.equal(spoken, segs.join('').trim().replace(/\s+/g, ' '), 'every word narrate wrote is spoken, once')
+  }
+
+  // A batch restarting on the line the previous batch ended with is said twice in the video.
+  {
+    const prior = ['That place is the nation of fighters. The desert colony.']
+    assert.equal(dropRepeatedOpening('The desert colony. A cave mouth in the canyon.', prior), 'A cave mouth in the canyon.')
+    assert.equal(dropRepeatedOpening('the Desert colony! A cave mouth.', prior), 'A cave mouth.', 'case and punctuation aside')
+    assert.equal(dropRepeatedOpening('A cave mouth. The desert colony.', prior), 'A cave mouth. The desert colony.', 'only the opening')
+    assert.equal(dropRepeatedOpening('No. She walks.', ['He asks. No.']), 'No. She walks.', 'a short echo is left alone')
+    assert.equal(dropRepeatedOpening('Fresh start.', []), 'Fresh start.')
   }
 
   console.log('graph.check.ts: all assertions passed')

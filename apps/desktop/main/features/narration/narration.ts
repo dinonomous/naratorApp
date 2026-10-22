@@ -3,13 +3,17 @@ import log from '~/core/logger'
 import { LLMService } from '~/shared/llm/llmService'
 import { createNarrationGraph, type NarrationGraphResult, type NarrativeChunk } from './graph'
 import { formatPriorPanelsBlock, type VisionPanelFacts } from './prompts/continuity'
-import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from './prompts/narration'
+import { buildNarrationPrompt, dropRepeatedOpening, formatResolvedCastFromStore, formatSeriesContext } from './prompts/narration'
 import { getNarrationSampling, validateMode, validateNarrationPerson } from './prompts/personality'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
+import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
+import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
+import { collectTags, groupLabels, parseTags, renderTags, type TagValue } from './tags'
+import { TEXT_ONLY_MODEL } from '~/shared/db/repository/visionResults'
 import * as storyMemory from './storyMemory'
 import type { StageRunContext } from '~/pipeline/types'
 
@@ -146,14 +150,31 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   // its own instance even when both slots name the same model.
   const tagLlm = new LLMService({ slot: 'general', signal: ctx.signal, label: 'tag' })
 
-  const llm = tagLlm // story-memory summarisation reuses the schema-capable one
-
+  const lostBatches: string[] = []
   const narrationGraph = createNarrationGraph({ narrate: narrateLlm, tag: tagLlm }, ctx.signal, {
     // Plain console.log only reaches whichever terminal spawned the process —
     // the real logger writes to userData/logs/main.log too, so narrate/tag
     // output is inspectable after the fact regardless of who started the app.
-    logger: { log: (m) => log.info(m), warn: (m) => log.warn(m) },
+    logger: {
+      log: (m) => log.info(m),
+      // The graph swallows a failed narrate or tag (its warnings are only these two) so one bad batch
+      // cannot throw out of a concurrent pair. The stage decides what a lost batch costs: see failIfLost.
+      warn: (m) => {
+        lostBatches.push(m)
+        log.warn(m)
+      },
+    },
   })
+  /**
+   * A lost batch is a hole in the video, and it used to be silent: a chapter whose every tag call
+   * hit a spent quota "completed", replaced its narration with nothing, and the run reported
+   * success with no video. So the stage stops at the first one, before the next paid call, and
+   * before anything is written: the previous run's narration stays.
+   */
+  const failIfLost = () => {
+    if (lostBatches.length === 0) return
+    throw new Error(`Narration stopped: a batch was lost and nothing was saved. ${lostBatches[0].replace(/^\[Narration Stage\]\s*/, '')}`)
+  }
 
   const characterRows = castRepo.listCastMembersBySeries(ctx.seriesSlug)
   const resolvedCast = formatResolvedCastFromStore(characterRows)
@@ -245,7 +266,8 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
         language: config.narrationLanguage,
       })
 
-      const narratedText = await narrationGraph.narrate({ prompt })
+      const narratedText = dropRepeatedOpening(await narrationGraph.narrate({ prompt }), spokenSoFar)
+      failIfLost()
       if (narratedText.trim()) spokenSoFar.push(narratedText.trim())
       narrated += batchFacts.length
       reportProgress('narrated')
@@ -253,18 +275,20 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
       // Collect the PREVIOUS batch's tag — by now it has been running for the
       // whole of this batch's narrate call, so this usually returns immediately.
       await collectPending()
+      failIfLost()
 
       pending = {
         promise: narrationGraph.tag({
           narratedText,
-          expectedIds: meaningful.map((pf) => pf.panelId),
-          openHooks: storyMemory.getOpenHooks(ctx.seriesSlug),
-          panelFacts: meaningful,
+          expectedIds: assignable.map((pf) => pf.panelId),
+          openHooks,
+          panelFacts: assignable,
         }),
         panels: batchFacts.length,
       }
     }
     await collectPending()
+    failIfLost()
   } finally {
     // Cancellation throws out of the loop with tag(N) still in flight. Nobody
     // would await that promise, and tagNode rethrows 'cancelled' rather than

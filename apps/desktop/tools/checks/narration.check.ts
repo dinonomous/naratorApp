@@ -109,11 +109,13 @@ for (const dead of ['Panel facts will not be consistent', 'a sound effect in pan
 }
 
 // ── mode / person resolution ───────────────────────────────────────────────
-// An unregistered mode silently falls back to ghost, so a series set to Riot
-// would just narrate like the cold action narrator with nothing thrown.
+// An unregistered mode silently falls back to the default (witness), so a series set to Riot
+// would just narrate like the plain storyteller with nothing thrown.
 assert.equal(validateMode('riot'), 'riot')
 assert.equal(validateMode('RIOT '), 'riot')
-assert.equal(validateMode('slapstick'), 'ghost', 'unknown modes must fall back')
+assert.equal(validateMode('slapstick'), 'witness', 'unknown modes must fall back')
+assert.equal(validateMode(''), 'witness', 'an unconfigured series gets the storyteller, not the cold action voice')
+assert.equal(validateNarrationPerson(null, ''), 'interior_peaks', "the default mode's own person")
 assert.equal(validateNarrationPerson(null, 'riot'), 'third')
 assert.equal(validateNarrationPerson('interior_peaks', 'ghost'), 'interior_peaks')
 
