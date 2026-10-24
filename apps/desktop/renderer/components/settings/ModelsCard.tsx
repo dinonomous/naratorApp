@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Loader2, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -67,7 +68,7 @@ function ModelRow({
       toast.success(`${def.label}: ${draft.model.trim()}`)
       onChange()
     } catch (err) {
-      toast.error(`${def.label}: ${err instanceof Error ? err.message : String(err)}`)
+      reportError(def.label, err)
     } finally {
       setBusy(false)
     }

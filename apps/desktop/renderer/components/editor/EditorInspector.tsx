@@ -204,7 +204,7 @@ export function EditorInspector({
         description: 'Re-run the video stage to hear it in the render.',
       })
     } catch (err) {
-      toast.error('Failed to save narration', { description: String(err) })
+      reportError('Failed to save narration', err)
     } finally {
       setSaving(false)
     }

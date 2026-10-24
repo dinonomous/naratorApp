@@ -13,8 +13,8 @@ An on-demand generator that picks the moment a set of chapters should "sell", wr
 | `apps/desktop/main/features/thumbnail/steps.ts` | Import-free step list, event type, progress key (`range:<id>` / `series:<slug>`). The renderer reads it. |
 | `apps/desktop/main/features/thumbnail/router.ts` | `thumbnail.generate`, `thumbnail.events`. |
 | `apps/desktop/main/pipeline/routers/chapterRanges.ts` | `chapterRanges.generateThumbnail` (per-range entry point). |
-| `apps/desktop/renderer/components/ThumbnailProgress.tsx`, `hooks/useThumbnailProgress.ts` | Live progress feed. |
-| `apps/desktop/renderer/components/series/SeriesMedia.tsx`, `ChapterRangesSection.tsx` | Where the buttons live. |
+| `apps/desktop/renderer/components/series/videos/ThumbnailProgress.tsx`, `hooks/useThumbnailProgress.ts` | Live progress feed. |
+| `apps/desktop/renderer/components/series/settings/CoverAndCreditsCards.tsx`, `videos/ChapterRangesSection.tsx` | Where the buttons live. |
 
 ## Entry points
 

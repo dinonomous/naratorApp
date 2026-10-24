@@ -17,7 +17,7 @@ Voices each narrated panel to a WAV with the series' **voice profile**, records 
 | `apps/desktop/main/shared/remote/` | The transport the online engines use (see [llm-and-settings](../llm-and-settings.md#online-vendors-over-http-sharedremote)). |
 | `apps/desktop/main/shared/db/repository/audioResults.ts` | `audio_results`. |
 | `apps/desktop/renderer/components/voice/` | `VoiceCard` (Settings → Narrator voice) and `VoiceProfileEditor`. |
-| `apps/desktop/renderer/components/chapter/TtsView.tsx` | The chapter page's TTS view: every line with its audio, stale lines flagged, the series' voice editor. |
+| `apps/desktop/renderer/components/chapter/views/TtsView.tsx` | The chapter page's TTS view: every line with its audio, stale lines flagged, the series' voice editor. |
 
 ## What it does
 

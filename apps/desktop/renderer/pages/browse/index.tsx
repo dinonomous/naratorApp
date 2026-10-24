@@ -3,6 +3,7 @@ import Head from 'next/head'
 import { useRouter } from 'next/router'
 import { Loader2, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 import { Input } from '@/components/ui/input'
@@ -34,7 +35,7 @@ export default function BrowsePage() {
         setSources(list)
         if (list.length > 0) setSourceId(list[0].id)
       } catch (err) {
-        toast.error('Failed to load sources', { description: String(err) })
+        reportError('Failed to load sources', err)
       } finally {
         setSourcesLoading(false)
       }
@@ -48,7 +49,7 @@ export default function BrowsePage() {
       setResults(await getTrpc().scrapers.browse.query({ sourceId: id }))
       setShowingPopular(true)
     } catch (err) {
-      toast.error('Failed to load browse results', { description: String(err) })
+      reportError('Failed to load browse results', err)
     } finally {
       setLoading(false)
     }
@@ -73,7 +74,7 @@ export default function BrowsePage() {
       setShowingPopular(false)
       if (found.length === 0) toast.info('No results found')
     } catch (err) {
-      toast.error('Search failed', { description: String(err) })
+      reportError('Search failed', err)
     } finally {
       setLoading(false)
     }

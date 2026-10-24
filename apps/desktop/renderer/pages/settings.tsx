@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Head from 'next/head'
 import { FolderOpen, Monitor, Moon, Sun, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Stat } from '@/components/ui/stat'
@@ -13,7 +14,7 @@ import { AccountCard } from '@/components/settings/AccountCard'
 import { VoiceCard } from '@/components/voice/VoiceCard'
 import { WatermarkCard } from '@/components/settings/WatermarkCard'
 import { AgentsCard } from '@/components/settings/AgentsCard'
-import { Segmented } from '@/components/Segmented'
+import { Segmented } from '@/components/ui/segmented'
 import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
 import { formatBytes } from '@/lib/utils'
@@ -68,7 +69,7 @@ export default function SettingsPage() {
     getTrpc()
       .system.info.query()
       .then(setInfo)
-      .catch((err) => toast.error('Failed to load system info', { description: String(err) }))
+      .catch((err) => reportError('Failed to load system info', err))
       .finally(() => setLoading(false))
   }, [])
 
@@ -76,7 +77,7 @@ export default function SettingsPage() {
     try {
       await getTrpc().system.openPath.mutate({ target })
     } catch (err) {
-      toast.error('Could not open that location', { description: String(err) })
+      reportError('Could not open that location', err)
     }
   }
 
@@ -87,7 +88,7 @@ export default function SettingsPage() {
       setInfo(await getTrpc().system.info.query())
       toast.success('Derived cache cleared', { description: `${formatBytes(result.bytes)} can be regenerated when needed.` })
     } catch (err) {
-      toast.error('Could not clear derived cache', { description: String(err) })
+      reportError('Could not clear derived cache', err)
     } finally {
       setClearingCache(false)
     }

@@ -29,7 +29,7 @@ export function logToMain(level: 'error' | 'warn' | 'info', message: string): vo
   }
 }
 
-export function errorMessage(err: unknown): string {
+function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 

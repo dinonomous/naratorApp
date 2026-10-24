@@ -3,6 +3,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { ArrowLeft, FolderOpen, Images, LayoutGrid, Loader2, SlidersHorizontal, SquareStack } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AudioLayerInspector, EditorInspector } from '@/components/editor/EditorInspector'
@@ -10,7 +11,7 @@ import { AssetBin } from '@/components/editor/AssetBin'
 import { EditorTimeline, formatTime, timelineHeight } from '@/components/editor/EditorTimeline'
 import { ProgramMonitor, type MonitorClip } from '@/components/editor/ProgramMonitor'
 import { usePlayback, type PlaybackLayer } from '@/components/editor/usePlayback'
-import { RawImageBboxCanvas, type RawFace } from '@/components/chapter/RawImageBboxCanvas'
+import { RawImageBboxCanvas, type RawFace } from '@/components/chapter/canvas/RawImageBboxCanvas'
 import { useChapter } from '@/hooks/useChapter'
 import { useSeries } from '@/hooks/useSeries'
 import { useCharacters } from '@/hooks/useCharacters'
@@ -21,7 +22,7 @@ import { usePanels } from '@/hooks/usePanels'
 import { useQueryParam } from '@/hooks/useQueryParam'
 import { cn } from '@/lib/utils'
 import { getTrpc } from '@/lib/trpc'
-import { planClips } from '~/features/video/clipPlan'
+import { planPanelClips } from '@/lib/clipPlan'
 import { mixDuration } from '~/features/video/audioMix'
 
 /** The bin shows the user's own material only, and enough of it to scroll. */
@@ -78,18 +79,7 @@ export default function EditorPage() {
   // One plan, produced by the render's own module: durations are pause + audio,
   // ordering and pan direction are the render's, and cut panels are cut.
   const { clips, excluded, total } = useMemo(() => {
-    const plan = planClips(
-      panels.map((p) => ({
-        panelId: p.id,
-        panelIndex: p.panelIndex,
-        narration: p.narration,
-        emotion: p.emotion,
-        audioDurationSeconds: p.durationSeconds,
-        appliedPause: p.appliedPause,
-        hasBbox: p.bboxX1 !== null && p.bboxY1 !== null && p.bboxX2 !== null && p.bboxY2 !== null,
-        effect: p.videoEffect,
-      })),
-    )
+    const plan = planPanelClips(panels)
     const byId = new Map(panels.map((p) => [p.id, p]))
     const monitorClips: MonitorClip[] = plan.clips.map((c) => {
       const panel = byId.get(c.panelId)!
@@ -146,7 +136,7 @@ export default function EditorPage() {
       setSelectedLayerId(layer.id)
       setTab('panel')
     } catch (err) {
-      toast.error('Could not add that sound', { description: String(err) })
+      reportError('Could not add that sound', err)
     }
   }
   /** Replaces the previous score, leaves hand-placed sounds alone. */
@@ -168,7 +158,7 @@ export default function EditorPage() {
         })
       }
     } catch (err) {
-      toast.error('Could not score the chapter', { description: String(err) })
+      reportError('Could not score the chapter', err)
     } finally {
       setScoring(false)
     }
@@ -182,7 +172,7 @@ export default function EditorPage() {
       await refetchLayers()
       toast.success(`Removed ${removed} music cue${removed === 1 ? '' : 's'}`)
     } catch (err) {
-      toast.error('Could not clear the music', { description: String(err) })
+      reportError('Could not clear the music', err)
     }
   }
 
@@ -332,7 +322,7 @@ export default function EditorPage() {
                     try {
                       await tag(assetId, emotion)
                     } catch (err) {
-                      toast.error('Could not tag that track', { description: String(err) })
+                      reportError('Could not tag that track', err)
                     }
                   }}
                   onUntag={async (assetId, emotion) => {

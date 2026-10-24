@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Button } from '@/components/ui/button'
 import { StageTile } from '@/components/StageTile'
 import { getTrpc } from '@/lib/trpc'
@@ -12,7 +13,7 @@ async function cancelRun(runId: string, label: string) {
     await getTrpc().pipeline.cancel.mutate({ runId })
     toast.info(`Cancelling ${label}…`)
   } catch (err) {
-    toast.error('Failed to cancel the run', { description: String(err) })
+    reportError('Failed to cancel the run', err)
   }
 }
 

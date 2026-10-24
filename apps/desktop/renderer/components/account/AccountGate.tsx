@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Monitor, ShieldAlert, Ticket, WifiOff } from 'lucide-react'
-import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Button } from '@/components/ui/button'
 import { BrandMark } from '@/components/layout/BrandMark'
 import { getTrpc } from '@/lib/trpc'
@@ -14,7 +14,7 @@ type DeviceInfo = AccountStatus['devices'][number]
  * Account uses.
  */
 export function AccountGate({ children }: { children: React.ReactNode }) {
-  const [status] = useAccountStatus((err) => toast.error('Could not reach the account backend', { description: String(err) }))
+  const [status] = useAccountStatus((err) => reportError('Could not reach the account backend', err))
 
   // First round trip still in flight: the same table colour the loading screen paints, so nothing flashes.
   if (!status) return <div className="h-dvh bg-table" />
@@ -70,7 +70,7 @@ function SignInScreen({ status }: { status: AccountStatus }) {
     try {
       await action()
     } catch (err) {
-      toast.error(errorLabel, { description: err instanceof Error ? err.message : String(err) })
+      reportError(errorLabel, err)
     } finally {
       setBusy(false)
     }
@@ -202,7 +202,7 @@ function DeviceRow({ device, busy, setBusy }: { device: DeviceInfo; busy: boolea
     try {
       await getTrpc().account.removeDevice.mutate({ id: device.id })
     } catch (err) {
-      toast.error(`Couldn't remove ${device.name}`, { description: err instanceof Error ? err.message : String(err) })
+      reportError(`Couldn't remove ${device.name}`, err)
     } finally {
       setBusy(false)
     }

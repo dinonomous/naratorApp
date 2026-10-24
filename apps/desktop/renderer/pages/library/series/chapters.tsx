@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Button } from '@/components/ui/button'
 import { PageBody, Section } from '@/components/layout/Page'
 import { SeriesLayout, type SeriesContext } from '@/components/series/SeriesLayout'
-import { ChaptersSection } from '@/components/series/ChaptersSection'
-import { AddChapterCard } from '@/components/series/AddChapterCard'
+import { ChaptersSection } from '@/components/series/chapters/ChaptersSection'
+import { AddChapterCard } from '@/components/series/chapters/AddChapterCard'
 import { useChapters } from '@/hooks/useChapters'
 import { useSeriesStages } from '@/hooks/useSeriesStages'
 import { useRunRefresh } from '@/hooks/useRunRefresh'
@@ -37,7 +38,7 @@ function Chapters({ slug, series }: SeriesContext) {
       await refreshAll()
       toast.success(result.registered.length === 0 ? 'Already up to date' : `${result.registered.length} new chapter(s) registered`)
     } catch (err) {
-      toast.error('Failed to sync chapters', { description: String(err) })
+      reportError('Failed to sync chapters', err)
     } finally {
       setSyncing(false)
     }

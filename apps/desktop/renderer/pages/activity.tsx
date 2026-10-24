@@ -5,7 +5,7 @@ import { Activity as ActivityIcon, Loader2, RefreshCw } from 'lucide-react'
 import { StageTile } from '@/components/StageTile'
 import { useSeriesList } from '@/hooks/useSeries'
 import { isChapterStage, stageLabel } from '@/lib/stages'
-import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState, LoadingState } from '@/components/ui/empty-state'
@@ -85,7 +85,7 @@ export default function ActivityPage() {
       // is paged here — the feed is read newest-first and rarely walked far.
       setJobs(await getTrpc().jobs.listRecent.query({ limit: 500 }))
     } catch (err) {
-      toast.error('Failed to load activity', { description: String(err) })
+      reportError('Failed to load activity', err)
     } finally {
       setLoading(false)
     }

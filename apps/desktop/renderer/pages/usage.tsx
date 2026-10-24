@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Head from 'next/head'
 import Link from 'next/link'
 import { BarChart3, Loader2, RefreshCw, X } from 'lucide-react'
-import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { useSeriesList } from '@/hooks/useSeries'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -128,7 +128,7 @@ export default function UsagePage() {
       setSummary(s)
       setCalls(c)
     } catch (err) {
-      toast.error('Failed to load usage', { description: String(err) })
+      reportError('Failed to load usage', err)
     } finally {
       setLoading(false)
     }

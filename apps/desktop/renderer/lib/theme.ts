@@ -12,7 +12,7 @@ const listeners = new Set<() => void>()
  */
 export const THEME_BOOT_SCRIPT = `(function(){try{var t=localStorage.getItem('${KEY}');var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){}})()`
 
-export function readThemePref(): ThemePref {
+function readThemePref(): ThemePref {
   try {
     const t = window.localStorage.getItem(KEY)
     return t === 'dark' || t === 'light' ? t : 'system'
@@ -25,7 +25,7 @@ function isDark(pref: ThemePref): boolean {
   return pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
 }
 
-export function setThemePref(pref: ThemePref): void {
+function setThemePref(pref: ThemePref): void {
   try {
     window.localStorage.setItem(KEY, pref)
   } catch {

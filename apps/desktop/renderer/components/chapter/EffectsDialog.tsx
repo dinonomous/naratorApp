@@ -12,7 +12,7 @@ import { formatTime } from '@/components/editor/EditorTimeline'
 import { cn } from '@/lib/utils'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
-import { planClips } from '~/features/video/clipPlan'
+import { planPanelClips } from '@/lib/clipPlan'
 import { buildScene, sampleScene } from '~/features/video/scene'
 import { OUT_H, OUT_W } from '~/features/video/kenBurnsGeometry'
 import { VIDEO_EFFECTS, VIDEO_EFFECT_INFO, type VideoEffect } from '~/features/video/effects'
@@ -133,22 +133,7 @@ export function EffectsDialog({
   const [scope, setScope] = useState<'series' | 'chapter'>('series')
   const [applying, setApplying] = useState(false)
 
-  const plan = useMemo(
-    () =>
-      planClips(
-        panels.map((p) => ({
-          panelId: p.id,
-          panelIndex: p.panelIndex,
-          narration: p.narration,
-          emotion: p.emotion,
-          audioDurationSeconds: p.durationSeconds,
-          appliedPause: p.appliedPause,
-          hasBbox: p.bboxX1 !== null && p.bboxY1 !== null && p.bboxX2 !== null && p.bboxY2 !== null,
-          effect: p.videoEffect,
-        })),
-      ),
-    [panels],
-  )
+  const plan = useMemo(() => planPanelClips(panels), [panels])
 
   const byId = useMemo(() => new Map(panels.map((p) => [p.id, p])), [panels])
   // Always the chapter's first scene — there's no scene picker.
@@ -231,7 +216,7 @@ export function EffectsDialog({
       await onApplied()
       onOpenChange(false)
     } catch (err) {
-      toast.error('Could not apply effects', { description: String(err) })
+      reportError('Could not apply effects', err)
     } finally {
       setApplying(false)
     }

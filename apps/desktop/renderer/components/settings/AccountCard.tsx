@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { reportError } from '@/lib/report'
 import { Loader2, Monitor } from 'lucide-react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -38,7 +37,7 @@ export function AccountCard() {
     try {
       await action()
     } catch (err) {
-      toast.error(errorLabel, { description: err instanceof Error ? err.message : String(err) })
+      reportError(errorLabel, err)
     } finally {
       setBusy(false)
     }

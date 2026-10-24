@@ -13,7 +13,7 @@ export const NARRATION_PERSONS = new Set(['third', 'first', 'interior_peaks'])
 
 // A series nobody configured gets the storyteller that moves with the scene. Ghost ("never excited, never
 // surprised") was the default, and it narrated a comedy of misunderstanding for 18 chapters with the jokes
-// held at arm's length. renderer/components/series/SeriesSettingsCard.tsx shows the same default.
+// held at arm's length. renderer/components/series/narration/NarrationSettingsCard.tsx shows the same default.
 const DEFAULT_MODE = 'witness'
 
 const MODE_DEFAULT_PERSON: Record<string, string> = {

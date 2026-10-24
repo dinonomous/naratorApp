@@ -20,7 +20,7 @@ Turns each chapter's vision facts into a spoken recap script: two model passes p
 | `apps/desktop/main/features/narration/router.ts` | `narration.refreshPanel`. |
 | `apps/desktop/main/features/narration/enrollment/` | Cast-resolve prompt and state (used by `castResolve`; see [cast](./cast.md)). |
 | `apps/desktop/main/pipeline/routers/chapterTags.ts` | `chapterTags.list` / `answer`: the name questions ([pipeline](../pipeline.md#name-tags-chaptertags)). |
-| `apps/desktop/renderer/components/chapter/NameQuestions.tsx` | The questions card in the Narration view. |
+| `apps/desktop/renderer/components/chapter/views/NameQuestions.tsx` | The questions card in the Narration view. |
 | `apps/desktop/main/shared/db/repository/{narrationResults,storyState,chapterSummaries,chapterTags}.ts` | Persistence. |
 
 ## Inputs -> outputs

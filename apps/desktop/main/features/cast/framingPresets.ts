@@ -1,6 +1,6 @@
 /**
  * The video-frame shapes a panel may be cropped to. ONE list for both consumers: the auto-framing rule
- * (`framing.ts`) and the Frames editor (renderer/components/chapter/framingGeometry.ts value-imports this),
+ * (`framing.ts`) and the Frames editor (renderer/components/chapter/framing/framingGeometry.ts value-imports this),
  * so the editor's presets and the rule's candidates cannot drift. Import-free on purpose.
  */
 

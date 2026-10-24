@@ -9,7 +9,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { AccountGate } from '@/components/account/AccountGate'
 import { ModelDownloadDialog } from '@/components/models/ModelDownloadDialog'
 import { Toaster } from '@/components/ui/sonner'
-import { UpdateBanner } from '@/components/UpdateBanner'
+import { UpdateBanner } from '@/components/layout/UpdateBanner'
 import { installGlobalReporting, logToMain } from '@/lib/report'
 import '../styles/globals.css'
 

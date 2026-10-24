@@ -1,15 +1,12 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
 import { useModelStatus } from '@/hooks/useModelStatus'
 import { getTrpc } from '@/lib/trpc'
+import { formatBytes } from '@/lib/utils'
 import { closeModelDialog, getModelDialogOpen, openModelDialog, subscribeModelDialog } from './dialogState'
-
-function formatMB(bytes: number): string {
-  return `${Math.max(0, bytes / (1024 * 1024)).toFixed(0)} MB`
-}
 
 /**
  * First-run/update download dialog, mounted once app-wide from `_app.tsx`
@@ -46,7 +43,7 @@ export function ModelDownloadDialog() {
   const retry = () =>
     getTrpc()
       .models.retry.mutate()
-      .catch((err) => toast.error('Retry failed', { description: err instanceof Error ? err.message : String(err) }))
+      .catch((err) => reportError('Retry failed', err))
 
   return (
     <Dialog open={open} onOpenChange={(next) => !blocking && (next ? openModelDialog() : closeModelDialog())}>
@@ -84,7 +81,7 @@ export function ModelDownloadDialog() {
                     )}
                   </span>
                   <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {percent}% · {formatMB(totalReceived)} / {formatMB(totalSize)}
+                    {percent}% · {formatBytes(totalReceived)} / {formatBytes(totalSize)}
                   </span>
                 </div>
                 <Progress value={percent} />

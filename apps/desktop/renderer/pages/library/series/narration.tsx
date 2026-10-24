@@ -1,7 +1,7 @@
 import { PageBody } from '@/components/layout/Page'
 import { SeriesLayout } from '@/components/series/SeriesLayout'
-import { SeriesSettingsCard } from '@/components/series/SeriesSettingsCard'
-import { StoryMemoryCard } from '@/components/series/StoryMemoryCard'
+import { NarrationSettingsCard } from '@/components/series/narration/NarrationSettingsCard'
+import { StoryMemoryCard } from '@/components/series/narration/StoryMemoryCard'
 
 /**
  * Everything that shapes how this series is told: the narrator's voice, and
@@ -14,7 +14,7 @@ export default function SeriesNarrationPage() {
       {({ slug, series, refetchSeries }) => (
         <PageBody>
           <div className="space-y-4">
-            <SeriesSettingsCard slug={slug} series={series} onSaved={refetchSeries} />
+            <NarrationSettingsCard slug={slug} series={series} onSaved={refetchSeries} />
             <StoryMemoryCard slug={slug} />
           </div>
         </PageBody>

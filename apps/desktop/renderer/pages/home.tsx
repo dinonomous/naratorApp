@@ -58,7 +58,7 @@ export default function LibraryPage() {
       toast.success(`Created ${normalizedSlug}`)
       router.push(`/library/series?slug=${encodeURIComponent(normalizedSlug)}`)
     } catch (err) {
-      toast.error('Failed to create series', { description: String(err) })
+      reportError('Failed to create series', err)
     } finally {
       setCreating(false)
     }

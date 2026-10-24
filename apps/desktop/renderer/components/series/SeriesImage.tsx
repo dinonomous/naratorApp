@@ -11,13 +11,19 @@ export function SeriesImage({
   fallback: React.ReactNode
 }) {
   if (series.thumbnailUrl) {
-    return <img src={series.thumbnailUrl} alt="" className="aspect-video w-full border-b object-cover" />
+    return <img loading="lazy" src={series.thumbnailUrl} alt="" className="aspect-video w-full border-b object-cover" />
   }
   if (!series.coverUrl) return <>{fallback}</>
   return (
     <div className="relative aspect-video w-full overflow-hidden border-b bg-muted">
-      <img src={series.coverUrl} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover blur-xl brightness-75" />
-      <img src={series.coverUrl} alt="" className="relative size-full object-contain" />
+      <img
+        loading="lazy"
+        src={series.coverUrl}
+        alt=""
+        aria-hidden
+        className="absolute inset-0 size-full scale-125 object-cover blur-xl brightness-75"
+      />
+      <img loading="lazy" src={series.coverUrl} alt="" className="relative size-full object-contain" />
     </div>
   )
 }

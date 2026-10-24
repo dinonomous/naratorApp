@@ -14,7 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
-import { StageTimeline } from '@/components/StageTimeline'
+import { StageTimeline } from './StageTimeline'
 import { OPTIONAL_STAGES, STAGE_INFO, STAGE_ORDER, type ChapterStage } from '@/lib/stages'
 import type { usePipelineRun } from '@/hooks/usePipelineRun'
 import type { RouterOutputs } from '@/lib/trpcTypes'

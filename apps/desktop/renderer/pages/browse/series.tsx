@@ -63,7 +63,7 @@ export default function BrowseSeriesPage() {
     getTrpc()
       .series.list.query()
       .then((list) => setExistingSeries(list.map((s) => ({ slug: s.slug, title: s.title }))))
-      .catch((err) => toast.error('Failed to load series', { description: String(err) }))
+      .catch((err) => reportError('Failed to load series', err))
   }, [])
 
   useEffect(() => {
@@ -131,7 +131,7 @@ export default function BrowseSeriesPage() {
       setMode('existing')
       toast.success('Series created — it is now the import target')
     } catch (err) {
-      toast.error('Failed to create series', { description: String(err) })
+      reportError('Failed to create series', err)
     } finally {
       setCreating(false)
     }
@@ -165,9 +165,7 @@ export default function BrowseSeriesPage() {
           })
           succeeded++
         } catch (err) {
-          toast.error(`Failed to register chapter ${numbers[i]}`, {
-            description: err instanceof Error ? err.message : String(err),
-          })
+          reportError(`Failed to register chapter ${numbers[i]}`, err)
           failed++
         }
       }

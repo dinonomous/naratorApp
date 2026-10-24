@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageBody, Section } from '@/components/layout/Page'
 import { SeriesLayout, type SeriesContext } from '@/components/series/SeriesLayout'
-import { EndCreditsCard, ThumbnailCard } from '@/components/series/SeriesMedia'
+import { EndCreditsCard, ThumbnailCard } from '@/components/series/settings/CoverAndCreditsCards'
 import { getTrpc } from '@/lib/trpc'
 import { reportError } from '@/lib/report'
 
@@ -34,7 +34,7 @@ function Settings({ slug, series, refetchSeries }: SeriesContext) {
       toast.success(`Deleted ${series.title || slug}`)
       await router.replace('/home')
     } catch (err) {
-      toast.error('Failed to delete series', { description: String(err) })
+      reportError('Failed to delete series', err)
       setDeleting(false)
     }
   }

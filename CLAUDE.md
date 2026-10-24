@@ -297,7 +297,7 @@ main/
                       # thumbnail.ts — the wiring (models, DB loaders, crops) + the progress bus.
                       # prompts.ts — pure. steps.ts — import-free step list, progress event and
                       #   key (`range:<id>` / `series:<slug>`); the renderer's live feed
-                      #   (components/ThumbnailProgress.tsx) reads it. Each node reports via
+                      #   (components/series/videos/ThumbnailProgress.tsx) reads it. Each node reports via
                       #   graph.ts `note()`, which writes main.log AND the `thumbnail.events` stream.
                       # `thumbnail_prompt` on chapter_ranges/series: the creator's saved direction,
                       #   read by shortlist, hook pick and prompt writer; safety limits still win.

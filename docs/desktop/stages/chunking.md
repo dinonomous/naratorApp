@@ -17,7 +17,7 @@ Cuts a chapter's image into panels with our YOLOX panel model and stores only th
 | `apps/desktop/main/core/config.ts` | `chunkerConfig`. |
 | `apps/desktop/main/pipeline/jobRunner.ts` | `startChunkRun` (background, cancellable, progress). |
 | `apps/desktop/main/features/library/routers/panels.ts` | Panel editing (add, move, remove, framing) after detection. |
-| `apps/desktop/renderer/components/chapter/ChunkView.tsx`, `RawImageBboxCanvas.tsx` | The review UI. |
+| `apps/desktop/renderer/components/chapter/views/ChunkView.tsx`, `canvas/RawImageBboxCanvas.tsx` | The review UI. |
 
 ## What it does and why it exists
 

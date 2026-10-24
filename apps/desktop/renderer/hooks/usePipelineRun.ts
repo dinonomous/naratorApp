@@ -245,7 +245,7 @@ export function usePipelineRun(seriesSlug: string, chapterNumber: number, option
     try {
       await getTrpc().pipeline.cancel.mutate({ runId })
     } catch (err) {
-      toast.error('Failed to cancel the pipeline run', { description: String(err) })
+      reportError('Failed to cancel the pipeline run', err)
     }
   }, [runId])
 

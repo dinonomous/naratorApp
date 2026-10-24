@@ -39,7 +39,7 @@ const TIMELINE_MAX_PX = 400
  * Every used track plus one spare to drop onto. Shared with `timelineHeight`:
  * when these disagreed the spare row rendered below the viewport, undroppable.
  */
-export function soundRowCount(layers: AudioLayerClip[]): number {
+function soundRowCount(layers: AudioLayerClip[]): number {
   return trackCount(layers) + 1
 }
 

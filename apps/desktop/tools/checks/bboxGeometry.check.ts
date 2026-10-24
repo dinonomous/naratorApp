@@ -1,8 +1,8 @@
 // The editor's box drag math, split out of RawImageBboxCanvas so it can be pinned: a move keeps the box's size,
 // a corner resize moves only its own edges, and nothing ever leaves the image.
 import assert from 'node:assert/strict'
-import { dragBox, nudgeBox, type Box } from '../../renderer/components/chapter/bboxGeometry'
-import { applyRatio, centeredBox, nearestPreset } from '../../renderer/components/chapter/framingGeometry'
+import { dragBox, nudgeBox, type Box } from '../../renderer/components/chapter/canvas/bboxGeometry'
+import { applyRatio, centeredBox, nearestPreset } from '../../renderer/components/chapter/framing/framingGeometry'
 
 const nat = { w: 1000, h: 4000 }
 const orig: Box = { x1: 100, y1: 200, x2: 300, y2: 500 }

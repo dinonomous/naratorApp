@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, KeyRound, Loader2, ShieldAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -47,7 +48,7 @@ function ProviderRow({ provider, status, onChange }: { provider: Provider; statu
       if (success) toast.success(success)
       onChange()
     } catch (err) {
-      toast.error(`${label}: ${err instanceof Error ? err.message : String(err)}`)
+      reportError(label, err)
     } finally {
       setBusy(false)
     }

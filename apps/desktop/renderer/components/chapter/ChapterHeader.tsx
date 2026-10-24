@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { ArrowLeft, Captions, ChevronLeft, ChevronRight, Clapperboard, Loader2 } from 'lucide-react'
 import { ChapterStateBadge } from '@/components/ChapterStateBadge'
 import { Button } from '@/components/ui/button'
@@ -43,7 +44,7 @@ export function ChapterHeader({
       const result = await getTrpc().video.saveChapterSrt.mutate({ chapterId: chapter.id })
       if (result.saved) toast.success('Subtitles saved', { description: `${result.cues} captions · ${result.path}` })
     } catch (err) {
-      toast.error('Failed to save subtitles', { description: String(err) })
+      reportError('Failed to save subtitles', err)
     } finally {
       setSavingSrt(false)
     }

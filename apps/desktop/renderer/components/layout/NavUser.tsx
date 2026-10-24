@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { ChevronsUpDown, LogIn, LogOut, Settings, User } from 'lucide-react'
-import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   DropdownMenu,
@@ -40,8 +40,7 @@ export function NavUser({ onOpenChange }: { onOpenChange: (open: boolean) => voi
   const signedIn = status?.state === 'signed_in'
   const title = signedIn ? (status.name ?? status.email ?? 'Account') : 'Not signed in'
 
-  const run = (action: () => Promise<unknown>, failure: string) =>
-    action().catch((err) => toast.error(failure, { description: err instanceof Error ? err.message : String(err) }))
+  const run = (action: () => Promise<unknown>, failure: string) => action().catch((err) => reportError(failure, err))
 
   return (
     <DropdownMenu onOpenChange={onOpenChange}>

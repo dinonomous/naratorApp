@@ -4,16 +4,17 @@ import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { Clapperboard, Wand2, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Button } from '@/components/ui/button'
 import { EmptyState, Skeleton } from '@/components/ui/empty-state'
-import { PanelCard } from '@/components/PanelCard'
+import { PanelCard } from '@/components/chapter/faces/PanelCard'
 import { ChapterHeader } from '@/components/chapter/ChapterHeader'
 import { PipelineSidebar } from '@/components/chapter/PipelineSidebar'
 import { StagePane } from '@/components/chapter/StagePane'
-import { TtsView } from '@/components/chapter/TtsView'
-import { ChunkView } from '@/components/chapter/ChunkView'
-import { FaceGroupsSection } from '@/components/chapter/FaceGroupsSection'
-import { NarrationView } from '@/components/chapter/NarrationView'
+import { TtsView } from '@/components/chapter/views/TtsView'
+import { ChunkView } from '@/components/chapter/views/ChunkView'
+import { FaceGroupsSection } from '@/components/chapter/faces/FaceGroupsSection'
+import { NarrationView } from '@/components/chapter/views/NarrationView'
 import { EffectsDialog } from '@/components/chapter/EffectsDialog'
 import { useChapter } from '@/hooks/useChapter'
 import { useChapters } from '@/hooks/useChapters'
@@ -114,9 +115,7 @@ export default function ChapterWorkspacePage() {
       await refetchChapter()
       toast.success(`Pulled chapter ${chapterNumber}`, { description: 'Detect panels next.' })
     } catch (err) {
-      toast.error(`Couldn't pull chapter ${chapterNumber}`, {
-        description: err instanceof Error ? err.message : String(err),
-      })
+      reportError(`Couldn't pull chapter ${chapterNumber}`, err)
     } finally {
       setPulling(false)
     }
@@ -133,7 +132,7 @@ export default function ChapterWorkspacePage() {
       await Promise.all([refetchChapter(), pipeline.refreshStatus(), refetchPanels()])
       toast.success('Reset — narration, audio and video will run again')
     } catch (err) {
-      toast.error('Failed to reset pipeline', { description: String(err) })
+      reportError('Failed to reset pipeline', err)
     }
   }
 

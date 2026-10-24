@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { reportError } from '@/lib/report'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -104,7 +105,7 @@ export default function AssetsPage() {
       await refetch()
       toast.success(`Imported ${added.length} file${added.length === 1 ? '' : 's'}`)
     } catch (err) {
-      toast.error('Import failed', { description: String(err) })
+      reportError('Import failed', err)
     } finally {
       setImporting(false)
     }
@@ -116,7 +117,7 @@ export default function AssetsPage() {
       await refetch()
       toast.success(`Deleted ${asset.originalName ?? 'file'}`)
     } catch (err) {
-      toast.error('Could not delete', { description: String(err) })
+      reportError('Could not delete', err)
     }
   }
 
@@ -244,7 +245,7 @@ export default function AssetsPage() {
                   await refetch()
                   toast.success('Deleted')
                 } catch (err) {
-                  toast.error('Could not delete', { description: String(err) })
+                  reportError('Could not delete', err)
                 }
               }}
             >

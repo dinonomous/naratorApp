@@ -52,7 +52,7 @@ export type StageStatuses = Partial<Record<ChapterStage, string>>
  * The stages that count for one chapter. An optional stage (Clean) is in play only when main sent
  * a status for it, which it does exactly while the series has it switched on (pipeline/types.ts).
  */
-export function stagesInPlay(stages: StageStatuses): ChapterStage[] {
+function stagesInPlay(stages: StageStatuses): ChapterStage[] {
   return CHAPTER_STAGES.filter((s) => !OPTIONAL_STAGES.has(s) || stages[s] !== undefined)
 }
 
