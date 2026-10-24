@@ -12,6 +12,16 @@ const FEATURES = [
     title: "Subtitles and thumbnails",
     body: "A subtitle file timed to the voice, and a click-ready thumbnail built from the chapter’s hook.",
   },
+  {
+    title: "A voice that’s yours",
+    body: "Blend two voices, then set the speed and the pauses for every mood. One for the app, or one per series.",
+  },
+  { title: "Your watermark", body: "Your logo or channel name on every clip, placed where you want it." },
+  { title: "Long recaps", body: "Stitch any run of chapters into one video, finished with your end credits." },
+  {
+    title: "Cold opens",
+    body: "A long recap can open on a scene from deep inside it, then rewind to where it all began.",
+  },
 ];
 
 export function EditingRoom() {

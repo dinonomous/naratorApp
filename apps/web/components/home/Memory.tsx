@@ -31,10 +31,10 @@ export function Memory() {
                 </div>
               ))}
             </div>
-            <p className={styles.memNote}>Found, matched and named automatically, across every chapter.</p>
+            <p className={styles.memNote}>Named once, then found and matched automatically in every chapter.</p>
           </div>
           <div>
-            <div className={styles.eyebrow}>Threads it’s waiting to pay off</div>
+            <div className={styles.eyebrow}>Threads it set up, then paid off</div>
             <ul className={styles.hooks}>
               {HOOKS.map((h) => (
                 <li key={h}>{h}</li>

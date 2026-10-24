@@ -53,7 +53,7 @@ export function HowItWorks() {
             <StepText
               n={5}
               title="Voiced, scored and rendered"
-              pitch="Natural voices, camera moves on every panel, music that fits the mood and subtitles timed to the word. What comes out is a 1080p video, ready to upload."
+              pitch="Natural voices, clean art with the lettering painted out, camera moves on every panel, music that fits the mood and subtitles timed to the word. What comes out is a 1080p video, with your logo on it if you like, ready to upload."
             />
             <div className={styles.mount} style={{ background: "var(--video-bg)" }}>
               <RenderDemo />
@@ -64,7 +64,7 @@ export function HowItWorks() {
             <StepText
               n={6}
               title="Thumbnails built for the click"
-              pitch="Intelligent hook extraction finds the moment that sells the chapter, and the thumbnail is generated around it, optimised for click-through."
+              pitch="Intelligent hook extraction finds the moment that sells the chapter, and the thumbnail is generated around it, optimised for click-through. Every image is then checked, and anything blocking the shot is repainted."
             />
             <div className={styles.mount} style={{ background: "var(--narr-bg)" }}>
               <div className={styles.frame}>

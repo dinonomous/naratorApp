@@ -400,3 +400,40 @@ Stage 4 changed from the table below. The gate is **server-side**: `POST /v1/dev
 ```
 
 The applicant's email is never taken from the body. It is the signed-in user's verified email.
+
+## 8. Feature round, 2026-10-24
+
+Two sections and copy for the features built since the rewrite:
+
+- **Text removal** (`CleanFrames.tsx`, `#clean`, after the agents section): a before/after slider (a native range input over two
+  stacked images). The six `public/home/clean-*.webp` frames are True Beauty panels (Webtoons) run offline through the
+  app's own clean path (PP-OCRv5 detector, `textMask`, LaMa), 16:9 crops of the video frame. The dev library's existing
+  clean cache is all from a scanlation source, so none of it may be used here.
+- **Claude Code / Codex** (`Agents.tsx`, `#agents`, third, right after How it works): plan 23 sold as "use the plan you already pay for".
+  A diagram: the Claude and OpenAI marks (simple-icons path data, inlined) wired into the Narrator seal. Codex is named
+  because Connect supports it, though no Codex tool call has been made yet (plan 23).
+- Folded into existing sections: the frame model (step 2), name tags asking when unsure (step 3 note), clean art and the
+  watermark (step 5), thumbnail review and repaint (step 6), voice profiles, watermark, long recaps and cold opens (editor
+  grid), plus pricing bullets, one compare row and three FAQ entries.
+
+## 9. Licensed sample art: Pepper&Carrot (2026-10-24)
+
+The commercial-webtoon art (Mafia Nanny, Return of the Mad Demon, True Beauty) is being replaced with
+[Pepper&Carrot](https://www.peppercarrot.com) by David Revoy, CC BY 4.0. The footer carries the credit; keep it.
+
+- **Source:** episodes 31–34 (English hi-res pages, title banner and credits page dropped), relaid as vertical
+  strips: each page is cut into panels on its white gutters (slanted ones included) and the panels stacked one per row,
+  because the panel model is trained on webtoons and finds about 40% of a page layout's panels. Imported with the
+  chapters page's new "Choose images…" (`chapters.importFiles`) as series `pepper-and-carrot`, chapters 1–4.
+- **Panel boxes:** the model's own detections, with missed or merged ones fixed in the review step (`panels.add` /
+  `updateBbox` / `remove`). Cayenne and Thyme were named once by hand; Pepper by castResolve.
+- **Replaced:** hero clip + strip (ch. 1, panels 5–11: the strip moves within 2 s and no panel holds over 6 s; panel 1's 11 s hook line made visitors wait; cues from the app's SRT export), step 2 (live detection on ch. 4),
+  step 3 (ch. 1 replay), step 4 and the editor (ch. 1), step 5 render (ch. 2), cast faces, text removal frames.
+  Rendered with the app watermark switched off (the configured one is third-party fan art), then restored.
+- **Ch. 3** was narrated through the app's MCP harness (plan 23) with Claude answering the requests, at no API cost; its
+  vision pass is from OpenRouter and panels 14-18 failed there, so they have no narration. HOOKS are the two threads the
+  story memory opened and paid off (ch. 2, 3); the heading says "set up, then paid off" because none is still open.
+- **Kept by choice:** `step-1-library` (MangaDex browse, the user's call). **Still the old art:** `step-6-thumbnail` and
+  `recap-*.webp`: the thumbnail image slot is OpenRouter-only, so they wait on credit.
+- The recording scripts in `apps/desktop/tools/record/` now find the chunk canvas by its aria-label (the canvas renders
+  the strip in virtualized bands); run them with a `python3` that has OpenCV.

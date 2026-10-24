@@ -5,42 +5,41 @@
 export type Cue = { start: number; end: number; text: string };
 
 /**
- * First 27 s of the rendered video of The Mafia Nanny ch. 38: six panels, ending on a panel boundary.
- * Picked for a short first panel (3 s), so the strip starts moving before a visitor scrolls past.
- * Times are the clip plan (`audio_results` duration + pause), which the render matches within 0.05 s.
+ * 24 s of the rendered video of Pepper&Carrot ch. 1 ("The Fight", relaid as a vertical strip): panels 5-11, from a panel
+ * boundary to a panel boundary. Picked so the strip moves within 2 s and no panel holds longer than 6 s.
+ * Times are the app's own subtitle export (video/srt.ts), which is the clip plan the render follows.
  */
 export const HERO = {
   src: "/home/hero.mp4",
   poster: "/home/hero.jpg",
   cues: [
-    { start: 0, end: 3.08, text: "Someone slips into Mikey's room in the dead of night," },
-    { start: 3.08, end: 7.46, text: "and the boy wakes to a hand clamped over his mouth before he can scream." },
-    { start: 7.46, end: 9.37, text: "It's Davina, finger to her lips," },
-    {
-      start: 9.37,
-      end: 17.92,
-      text: "and the panic in his eyes gives way to confusion as he demands to know what's happening. Another fire? No. She tells him they're leaving,",
-    },
-    { start: 17.92, end: 21.67, text: "and points to a pile of clothes she's already laid out on the bed." },
-    { start: 21.67, end: 27.38, text: "He digs in, fists twisting the sheets. He already told Papa he's not going, and he won't." },
+    { start: 0.18, end: 1.66, text: "Before Pepper can turn," },
+    { start: 1.66, end: 7.16, text: "the older witch drives a pillar of golden flame straight down and knocks her clean off her broom." },
+    { start: 7.34, end: 9.14, text: "Falling, Pepper sets her jaw" },
+    { start: 9.14, end: 10.56, text: "and shouts a shielding spell," },
+    { start: 10.56, end: 15.22, text: "and a dome of force catches the fire around her, Carrot cowering at her side." },
+    { start: 15.22, end: 18.19, text: "Then she bursts out of it, yelling for Plan 7-B," },
+    { start: 18.19, end: 23.78, text: "and Carrot dives in with a wand in his teeth while she casts the follow-up. Jpegus Qualitis." },
   ] satisfies Cue[],
 };
 
 /**
- * The same chapter's raw strip (y 4870–15360 of 800×105,251 px, saved at half size), with the boxes the
- * chunk stage detected, as % of the crop. Box i is the panel narrated by HERO.cues[i].
+ * The same chapter's raw strip from panel 5 on, with more strip below panel 11 so the column never runs into blank
+ * (800 px wide, saved at half size), with the boxes the chunk stage
+ * detected, as % of the crop. Box i is the panel narrated by HERO.cues[i].
  */
 export const STRIP = {
   src: "/home/strip.webp",
   width: 400,
-  height: 5245,
+  height: 2879,
   boxes: [
-    { top: 0.95, height: 14.43 },
-    { top: 15.39, height: 9.5 },
-    { top: 26.28, height: 14.93 },
-    { top: 43.59, height: 13.33 },
-    { top: 57.91, height: 14.71 },
-    { top: 85.41, height: 13.62 },
+    { top: 0.69, height: 3.54 },
+    { top: 6.01, height: 13.72 },
+    { top: 21.71, height: 16.45 },
+    { top: 40.05, height: 15.07 },
+    { top: 56.89, height: 5.49 },
+    { top: 63.79, height: 3.68 },
+    { top: 69.38, height: 4.57 },
   ],
 };
 
@@ -68,7 +67,7 @@ export const STEPS: Step[] = [
     n: 2,
     title: "Automatic panel extraction",
     pitch:
-      "A detection model built for webtoon and manga layouts cuts the whole chapter into clean panels in reading order, borderless and slanted ones included.",
+      "A detection model built for webtoon and manga layouts cuts the whole chapter into clean panels in reading order, borderless and slanted ones included. Each one is then framed for widescreen, with no edge cutting through a speech bubble.",
     note: "Want a different cut? You can check and adjust any panel.",
     media: { kind: "video", src: "/home/step-2-panels.mp4", poster: "/home/step-2-panels.jpg" },
     tint: "var(--chunk-bg)",
@@ -78,7 +77,7 @@ export const STEPS: Step[] = [
     title: "Automatic cast registry",
     pitch:
       "Every face is matched against the series’ own cast registry, so no one is forgotten and nobody is “the man” for forty chapters. Names come from the registry, never from a guess.",
-    note: "A new face? Name it once and it’s known for good.",
+    note: "Not sure who someone is? It asks you once, instead of guessing.",
     media: { kind: "video", src: "/home/step-3-cast.mp4", poster: "/home/step-3-cast.jpg" },
     tint: "var(--cast-bg)",
   },
@@ -93,26 +92,22 @@ export const STEPS: Step[] = [
   },
 ];
 
-/** Step 5's render demo: the clip's real loudness peaks (96 buckets, sqrt-scaled) and a 6-frame filmstrip. */
+/** Step 5's render demo (Pepper&Carrot ch. 2): the clip's real loudness (96 buckets, sqrt-scaled) and a 6-frame filmstrip. */
 export const RENDER = {
   src: "/home/render.mp4",
   poster: "/home/render.jpg",
   filmstrip: "/home/render-strip.webp",
   cues: [
-    {
-      start: 0,
-      end: 6.93,
-      text: "Then he supplies the motive himself. Not cold feet like Raguel, the opposite. The man is third in line,",
-    },
-    { start: 7.15, end: 11.51, text: "and if he's making a play for Don, his targets are Gabe and Mikey." },
-    { start: 11.75, end: 17.71, text: "And it lands all at once. He saw the tracking app. He knows exactly where the safehouse is." },
+    { start: 0.22, end: 5.65, text: "She crouches down to scold him, hand on his ash-covered head, telling him he looks hideous." },
+    { start: 5.65, end: 9.35, text: "And then she stops. You look hideous. Something about that just clicked." },
+    { start: 9.35, end: 13.62, text: "The appearance, of course. She's got it, and Carrot gets drafted on the spot." },
   ] satisfies Cue[],
   peaks: [
-    0.84, 0.77, 0.82, 0.84, 0.63, 0.74, 0.69, 0.63, 0.44, 0.85, 0.16, 0.04, 0.06, 1.0, 0.92, 0.86, 0.69, 0.55, 0.43, 0.62, 0.73, 0.77, 0.45,
-    0.67, 0.8, 0.49, 0.43, 0.03, 0.05, 0.89, 0.77, 0.58, 0.79, 0.83, 0.7, 0.72, 0.62, 0.14, 0.0, 0.81, 0.79, 0.67, 0.71, 0.62, 0.72, 0.59,
-    0.86, 0.85, 0.32, 0.05, 0.13, 0.78, 0.93, 0.93, 0.66, 0.62, 0.71, 0.61, 0.52, 0.66, 0.6, 0.37, 0.12, 0.0, 0.76, 0.81, 0.69, 0.64, 0.68,
-    0.7, 0.54, 0.77, 0.33, 0.15, 0.02, 0.5, 0.87, 0.74, 0.77, 0.55, 0.82, 0.17, 0.08, 0.67, 0.78, 0.71, 0.69, 0.84, 0.48, 0.51, 0.43, 0.68,
-    0.61, 0.36, 0.51, 0.23,
+    0.08, 0, 0.41, 0.66, 0.94, 0.57, 0.61, 0.93, 0.7, 0.49, 0.72, 0.95, 0.54, 0.41, 0.15, 0.02, 0.04, 0.82, 0.84, 0.84, 0.76, 0.62, 0.76,
+    0.4, 0.76, 0.64, 0.82, 0.73, 0.29, 0.07, 0.74, 0.9, 0.77, 0.75, 0.74, 0.26, 0.8, 0.55, 0.26, 0.19, 0.49, 0.79, 0.55, 0.41, 0.98, 0.61,
+    0.28, 0.08, 0.51, 0.82, 0.3, 0.91, 0.51, 0.26, 0.09, 0.16, 0.95, 0.64, 0.73, 0.62, 0.64, 0.55, 0.21, 0.64, 0.69, 0.11, 0.49, 0.84, 0.73,
+    0.91, 0.65, 0.5, 0.65, 0.6, 0.34, 0.07, 0.04, 0.16, 0.7, 0.75, 1, 0.75, 0.57, 0.48, 0.9, 0.57, 0.73, 0.28, 0.81, 0.57, 0.59, 0.64, 0.46,
+    0.63, 0.67, 0.19,
   ],
 };
 
@@ -156,20 +151,17 @@ export const NARRATORS: Narrator[] = [
   },
 ];
 
-/** Faces the cast registry found and named on its own. */
+/** Faces the cast registry matched across chapters (Pepper named by the model, Cayenne and Thyme named once by hand). */
 export const CAST = [
-  { id: "davina", name: "Davina", faces: 4 },
-  { id: "angelini", name: "Mr. Angelini", faces: 4 },
-  { id: "mikey", name: "Mikey", faces: 4 },
-  { id: "nico", name: "Nico", faces: 4 },
-  { id: "val", name: "Val", faces: 3 },
+  { id: "pepper", name: "Pepper", faces: 4 },
+  { id: "cayenne", name: "Cayenne", faces: 4 },
+  { id: "thyme", name: "Thyme", faces: 4 },
 ];
 
-/** Open threads from the app's story memory, the kind a callback pays off later. */
+/** Threads the story memory opened and later paid off (Pepper&Carrot ch. 2 and 3, the app's own hook tags). */
 export const HOOKS = [
-  "Who is the masked man who left the blood-stained teddy bear?",
-  "How does a four-year-old have access to secure transit coordinates?",
-  "What does Mr. Angelini owe Babushka Yakovlevna?",
+  "What idea did Pepper just get from seeing Carrot look hideous?",
+  "What does Pepper's spell really do, if it doesn't make the swords stronger?",
 ];
 
 export const COMPARE = {
@@ -190,7 +182,7 @@ export const COMPARE = {
       us: "About $0.20 a chapter, only for what you run",
     },
     { k: "Chapter limit", v: ["Your stamina", "Their schedule", "20 to 290 a month, by plan"], us: "None" },
-    { k: "Pick your own AI model", v: ["Yes", "No", "No"], us: "Any model, per step" },
+    { k: "Pick your own AI model", v: ["Yes", "No", "No"], us: "Any model per step, or your Claude or ChatGPT plan" },
     { k: "Uses the real panels", v: ["Yes", "Yes", "FluxNote makes new art"], us: "Yes" },
     {
       k: "Knows the cast across chapters",
@@ -219,6 +211,18 @@ export const FAQ: { q: string; a: string }[] = [
     a: "MangaDex and Webtoons are built into the app. Search a series, follow it, and new chapters show up in your library as they're released.",
   },
   {
+    q: "Can I use my Claude or ChatGPT subscription?",
+    a: "Yes, through Claude Code or Codex. Connect it from Settings in one click, then ask it to run a chapter. Reading the panels and writing the script go through your agent's plan instead of an API key. The voice and the video render on your computer as always.",
+  },
+  {
+    q: "Will the speech bubbles show in the video?",
+    a: "Only if you want them. Turn on text removal for a series and the lettering is painted out of every frame, so viewers hear the story instead of reading it twice. You can keep the text on any single panel.",
+  },
+  {
+    q: "Can I change the narrator's voice?",
+    a: "Yes. Pick a voice or blend two, then set the speed and how long it pauses for each mood. Set one for the whole app, or give each series its own.",
+  },
+  {
     q: "Can I change what the narrator says?",
     a: "Yes. Every line is editable. When you change one, only that line is voiced again and the video updates.",
   },
@@ -228,4 +232,14 @@ export const FAQ: { q: string; a: string }[] = [
     a: "No. Your chapters, narration and videos stay on your computer. We count usage, like how many chapters you ran and which models you picked, and never the content.",
   },
   { q: "Who owns the videos I make?", a: "You do. Make sure you have the right to use the chapters you narrate." },
+];
+
+/**
+ * Text removal: the same frame before and after the app's clean stage (PP-OCRv5 detector + LaMa), from the
+ * Pepper&Carrot chapters' clean cache. 16:9 crops of the video frame.
+ */
+export const CLEAN = [
+  { id: "silence", label: "Shouts" },
+  { id: "kaboom", label: "Sound effects" },
+  { id: "scold", label: "Speech bubbles" },
 ];

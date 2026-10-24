@@ -22,7 +22,7 @@ export function Hero() {
           <div>
             <p className={styles.lede}>
               Narrator turns any manhwa chapter into a narrated recap video, ready for YouTube. Panels, cast, script, voice, music and
-              thumbnail, all automatic, all on your own computer.
+              thumbnail, all automatic, all on your own computer. Run it on your own AI key, or straight from Claude Code or Codex.
             </p>
             <div className={styles.ctas}>
               <Link className={`${styles.btn} ${styles.btnSeal}`} href="/beta">

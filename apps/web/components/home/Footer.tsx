@@ -21,6 +21,17 @@ export function Footer() {
         </nav>
         <small>© 2026 Narrator</small>
       </div>
+      <p className={`${styles.wrap} ${styles.credit}`}>
+        Sample comic:{" "}
+        <a href="https://www.peppercarrot.com" rel="noopener">
+          Pepper&amp;Carrot
+        </a>{" "}
+        by David Revoy,{" "}
+        <a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener">
+          CC BY 4.0
+        </a>
+        , relaid as a vertical strip and narrated by Narrator.
+      </p>
     </footer>
   );
 }

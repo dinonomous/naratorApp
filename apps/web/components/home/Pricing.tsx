@@ -25,7 +25,8 @@ export function Pricing() {
 
         <ul className={styles.bullets}>
           <li>No chapter limit. We never count them</li>
-          <li>Panels, faces, English voice and video run free on your computer</li>
+          <li>Panels, faces, English voice, text removal and video run free on your computer</li>
+          <li>Already on Claude or ChatGPT? Run chapters from Claude Code or Codex on that plan</li>
           <li>
             <span>
               <Link href="/beta">Join the beta</Link> and bring any key you already have
