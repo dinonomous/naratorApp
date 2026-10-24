@@ -1,7 +1,7 @@
 /**
  * Self-check for kokoro.worker.ts's PUNCT_RUN split.
  *
- * Run:  node main/ml/ttsPunct.check.mjs
+ * Run:  node tools/checks/ttsPunct.check.mjs (part of pnpm check)
  *
  * Plain ESM JS rather than TS-with-a-build-step, for two reasons: it imports no
  * project module (it reads the regex out of the worker source as text), and
@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { phonemize } from 'phonemizer'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const workerSrc = fs.readFileSync(path.join(here, 'workers/kokoro.worker.ts'), 'utf-8')
+const workerSrc = fs.readFileSync(path.join(here, '../../main/ml/workers/kokoro.worker.ts'), 'utf-8')
 const literal = /^const PUNCT_RUN = (\/.+\/[a-z]*)$/m.exec(workerSrc)
 assert.ok(literal, 'could not find the PUNCT_RUN literal in kokoro.worker.ts')
 

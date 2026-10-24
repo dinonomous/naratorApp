@@ -1,1 +1,0 @@
-ALTER TABLE `speaker_labels` ADD `thought` integer DEFAULT false NOT NULL;

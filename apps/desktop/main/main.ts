@@ -10,6 +10,7 @@ import { serveAppDirectory } from '~/core/serve'
 import { runSmoke } from '~/core/smoke'
 import { initDatabase } from '~/shared/db'
 import { reclaimOrphanedRunningJobs } from '~/shared/db/repository/jobs'
+import { reclaimInterruptedRenders } from '~/shared/db/repository/chapterRanges'
 import { initStorage } from '~/shared/storage/lifecycle'
 import { startMediaServer } from '~/shared/storage/server'
 import { bindElectronStorageRoot } from '~/shared/storage/electronRoot'
@@ -60,6 +61,20 @@ function patchWebtoonsCdnReferer(): void {
   })
 }
 
+/**
+ * The renderer asks for no device or browser permission (no camera, clipboard, notifications,
+ * geolocation), so every request is refused. Fullscreen is the exception: a <video controls>
+ * fullscreen button asks for it.
+ */
+function denyPermissions(): void {
+  const allowed = (permission: string) => permission === 'fullscreen'
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    if (!allowed(permission)) log.warn(`[security] denied permission request: ${permission}`)
+    callback(allowed(permission))
+  })
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed(permission))
+}
+
 bindElectronStorageRoot()
 
 let startupError: unknown = null
@@ -71,6 +86,7 @@ let startupError: unknown = null
       `packaged=${app.isPackaged} smoke=${SMOKE} userData=${app.getPath('userData')} log=${log.transports.file.getFile().path}`,
   )
   patchWebtoonsCdnReferer()
+  denyPermissions()
 
   try {
     initDatabase()
@@ -79,6 +95,8 @@ let startupError: unknown = null
     // forever. Ordered after migrate() so the column set is current.
     const reclaimed = reclaimOrphanedRunningJobs()
     if (reclaimed > 0) log.info(`[startup] reclaimed ${reclaimed} interrupted job(s)`)
+    const renders = reclaimInterruptedRenders()
+    if (renders > 0) log.info(`[startup] marked ${renders} interrupted range render(s) failed`)
     await initStorage()
     await startMediaServer({
       panelAudio: (panelId) => ensurePanelAudio(panelId),

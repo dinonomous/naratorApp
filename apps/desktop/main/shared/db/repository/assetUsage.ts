@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDb } from '../connection'
-import { artifacts, audioLayers, castMemberRefs, castMembers, chapterRanges, chapters, musicTracks, series } from '../schema'
+import { audioLayers, castMemberRefs, castMembers, chapterRanges, chapters, musicTracks, series } from '../schema'
 import { chapterImageStrips } from '../schema'
 import { watermarkImageAssetId } from './appSettings'
 
@@ -30,7 +30,7 @@ export type AssetRole =
   | 'audio-layer'
   | 'music-track'
   | 'watermark'
-  | 'artifact'
+  | 'series-full-recap'
 
 export interface AssetUse {
   role: AssetRole
@@ -89,12 +89,19 @@ export function listAssetUsage(): Map<string, AssetUse[]> {
   }
 
   for (const row of db
-    .select({ slug: series.slug, thumb: series.thumbnailAssetId, cover: series.coverAssetId, outro: series.endCreditsAssetId })
+    .select({
+      slug: series.slug,
+      thumb: series.thumbnailAssetId,
+      cover: series.coverAssetId,
+      outro: series.endCreditsAssetId,
+      recap: series.fullRecapAssetId,
+    })
     .from(series)
     .all()) {
     push(uses, row.thumb, { role: 'series-thumbnail', label: 'Series thumbnail', seriesSlug: row.slug })
     push(uses, row.cover, { role: 'series-cover', label: 'Source cover', seriesSlug: row.slug })
     push(uses, row.outro, { role: 'series-end-credits', label: 'End credits', seriesSlug: row.slug })
+    push(uses, row.recap, { role: 'series-full-recap', label: 'Full recap', seriesSlug: row.slug })
   }
 
   for (const row of db
@@ -145,21 +152,6 @@ export function listAssetUsage(): Map<string, AssetUse[]> {
   // yet: that is the whole point of the music library.
   for (const row of db.select({ asset: musicTracks.assetId, emotion: musicTracks.emotion }).from(musicTracks).all()) {
     push(uses, row.asset, { role: 'music-track', label: `Music — ${row.emotion}` })
-  }
-
-  // Artifacts mostly MIRROR references already counted above — a chapter video
-  // is both `chapters.videoAssetId` and an artifact row — so recording them
-  // unconditionally would show every render twice. But they cannot be skipped
-  // either: `sweepOrphanedAssets()` counts every artifact, so an asset held
-  // only by an artifact row would read as "unused" here while the sweep
-  // protects it, and deleting it from the manager would dangle that row. So:
-  // recorded only when nothing else already claims the asset. That keeps this
-  // model's reference set identical to the sweep's, which is the invariant
-  // that matters.
-  for (const row of db.select({ asset: artifacts.assetId, role: artifacts.role, entityId: artifacts.entityId }).from(artifacts).all()) {
-    if (uses.has(row.asset)) continue
-    const label = row.role === 'full_recap' ? 'Full recap' : `${row.role.replace(/_/g, ' ')} record`
-    push(uses, row.asset, { role: 'artifact', label, seriesSlug: row.entityId })
   }
 
   return uses

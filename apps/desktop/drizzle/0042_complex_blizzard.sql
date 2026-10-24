@@ -1,1 +1,0 @@
-ALTER TABLE `series` ADD `voice_profile` text;

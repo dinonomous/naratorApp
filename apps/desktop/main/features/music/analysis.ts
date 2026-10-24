@@ -14,7 +14,7 @@ import type { MusicAnalysis } from '~/shared/db/schema'
  * Cached in `music_analysis` forever — an asset's bytes never change (a replaced
  * file is a new asset), so only a MUSIC_ANALYZER_VERSION bump re-measures.
  */
-export async function analyzeAudioFile(filePath: string): Promise<MusicMeasurements> {
+async function analyzeAudioFile(filePath: string): Promise<MusicMeasurements> {
   const filters = [
     `silencedetect=noise=${MUSIC.silence.noiseDb}dB:d=${MUSIC.silence.minSeconds}`,
     'astats=measure_perchannel=none',

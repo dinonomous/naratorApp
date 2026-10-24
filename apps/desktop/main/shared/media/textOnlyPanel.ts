@@ -15,7 +15,7 @@
  *    0.26-0.44. The bands are what differ (text-only <= 0.24 of the width, drawn >= 0.38);
  *  - flat in luma: a black silhouette on a dark red wash is flat in luma, not in colour.
  */
-export const TEXT_ONLY = {
+const TEXT_ONLY = {
   /** Tallest text-free band (above, below or between the boxes), over the panel WIDTH, that still cannot hold a drawing. */
   maxBand: 0.3,
   /** The same for the strip left or right of all the text. */

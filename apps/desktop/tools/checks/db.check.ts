@@ -17,8 +17,10 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
+import { readMigrationFiles } from 'drizzle-orm/migrator'
 import * as schema from '../../main/shared/db/schema'
 import { setDb } from '../../main/shared/db/connection'
+import { adoptSquashedBaseline, carryFullRecaps, PRE_SQUASH_HEAD } from '../../main/shared/db/baseline'
 import * as castRepo from '../../main/shared/db/repository/castMembers'
 import * as summaryRepo from '../../main/shared/db/repository/chapterSummaries'
 import * as tagsRepo from '../../main/shared/db/repository/chapterTags'
@@ -32,7 +34,6 @@ import * as panelsRepo from '../../main/shared/db/repository/panels'
 import * as scenesRepo from '../../main/shared/db/repository/scenes'
 import * as facesRepo from '../../main/shared/db/repository/panelFaces'
 import * as rangesRepo from '../../main/shared/db/repository/chapterRanges'
-import * as artifactsRepo from '../../main/shared/db/repository/artifacts'
 import * as jobsRepo from '../../main/shared/db/repository/jobs'
 import * as audioLayersRepo from '../../main/shared/db/repository/audioLayers'
 import * as musicRepo from '../../main/shared/db/repository/musicTracks'
@@ -189,8 +190,6 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
       (900,'vision','chapter','900','done'),
       (901,'panel_narration_refresh','panel','900','done'),
       (902,'thumbnail','series','${seriesSlug}','done');
-    INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
-      VALUES (900,'series','${seriesSlug}','thumbnail','a-thumb');
   `)
 
   // The same order series.remove uses, minus the fs-only asset deletion.
@@ -205,14 +204,12 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
   scenesRepo.deleteByChapter(900)
   summaryRepo.deleteByChapter(900)
   tagsRepo.deleteByChapter(900)
-  artifactsRepo.deleteByEntity('chapter', '900')
   jobsRepo.deleteByEntity('chapter', '900')
   chaptersRepo.deleteChapter(900)
   rangesRepo.deleteChapterRange(900)
   castRepo.deleteRefsByCastMember(900)
   castRepo.deleteCastMember(900)
   stateRepo.deleteStoryState(seriesSlug)
-  artifactsRepo.deleteByEntity('series', seriesSlug)
   jobsRepo.deleteByEntity('series', seriesSlug)
 
   // The row this whole block exists for. Throws on a missed table.
@@ -233,7 +230,6 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
     'cast_member_refs',
     'chapter_ranges',
     'jobs',
-    'artifacts',
   ])
     assert.equal(left(t), 0, `${t} still has rows after the series was deleted`)
 
@@ -383,8 +379,8 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
       ('u-recap','video','video/mp4',1,'up','generated'),
       ('u-intro','video','video/mp4',1,'ui','generated'),
       ('u-loose','video','video/mp4',1,'ul','generated');
-    INSERT INTO series (slug,title,thumbnail_asset_id,end_credits_asset_id)
-      VALUES ('usage','U','u-thumb','u-outro');
+    INSERT INTO series (slug,title,thumbnail_asset_id,end_credits_asset_id,full_recap_asset_id)
+      VALUES ('usage','U','u-thumb','u-outro','u-recap');
     INSERT INTO chapters (id,series_slug,chapter_number,raw_image_asset_id,video_asset_id)
       VALUES (950,'usage',7,'u-raw','u-vid');
     INSERT INTO cast_members (id,series_slug,name) VALUES (950,'usage','Rin');
@@ -392,8 +388,6 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
       VALUES (950,950,'u-face','face',7);
     INSERT INTO audio_layers (id,chapter_id,asset_id,start_seconds,gain,track)
       VALUES (950,950,'u-music',3.5,1,0);
-    INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
-      VALUES (950,'series','usage','full_recap','u-recap');
     INSERT INTO chapter_ranges (id,series_slug,label,chapter_ids_json,intro_asset_id)
       VALUES (950,'usage','Part 1','[950]','u-intro');
   `)
@@ -407,7 +401,7 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   assert.deepEqual(labels('u-outro'), ['End credits'])
   assert.deepEqual(labels('u-face'), ['Rin reference'])
   assert.deepEqual(labels('u-music'), ['Sound on chapter 7'])
-  assert.deepEqual(labels('u-recap'), ['Full recap'], 'a recap lives only in artifacts')
+  assert.deepEqual(labels('u-recap'), ['Full recap'], "the series' full recap column")
   assert.deepEqual(labels('u-intro'), ['Part 1 intro'], "a range's rendered intro is held by the range")
   assert.deepEqual(labels('u-loose'), [], 'nothing points at this one')
 
@@ -416,27 +410,6 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   const [musicUse] = usage.get('u-music')!
   assert.equal(musicUse.chapterNumber, 7)
   assert.equal(musicUse.seriesSlug, 'usage')
-
-  // An artifact row that MIRRORS a column already counted must not double up.
-  sqlite.exec(`INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
-               VALUES (951,'chapter','950','chapter_video','u-vid')`)
-  assert.deepEqual(
-    listAssetUsage()
-      .get('u-vid')!
-      .map((u) => u.label),
-    ['Chapter 7 video'],
-    'a chapter video is both a column and an artifact — it must be listed once',
-  )
-
-  // ...but an asset held ONLY by an artifact still counts as used, because the
-  // sweep counts it. This is the case that would otherwise read as "unused".
-  sqlite.exec(`INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id)
-               VALUES (952,'series','usage','thumbnail','u-loose')`)
-  assert.equal(
-    listAssetUsage().get('u-loose')?.length,
-    1,
-    'an artifact-only reference must still register, or the manager offers to delete it',
-  )
 }
 
 // ── The music library and re-scoring ──────────────────────────────────────
@@ -888,6 +861,75 @@ assert.deepEqual(
   panelsRepo.deletePanel(7031)
   assert.equal((sqlite.prepare('SELECT count(*) n FROM panel_bubbles WHERE panel_id = 7031').get() as { n: number }).n, 0)
   panelsRepo.deletePanel(7030)
+}
+
+// --- a range render cut off by a quit is reclaimed at startup --------------------------------
+{
+  sqlite.exec(`
+    INSERT INTO chapter_ranges (id,series_slug,label,chapter_ids_json,status) VALUES
+      (7100,'s','cut off','[]','rendering'), (7101,'s','done','[]','complete');
+  `)
+  assert.equal(rangesRepo.reclaimInterruptedRenders(), 1)
+  assert.equal(rangesRepo.getChapterRange(7100)!.status, 'failed', 'a stuck render must stop reading as live')
+  assert.equal(rangesRepo.getChapterRange(7101)!.status, 'complete', 'finished renders are untouched')
+  rangesRepo.deleteChapterRange(7100)
+  rangesRepo.deleteChapterRange(7101)
+}
+
+// --- the 2026-10-24 squash: a pre-squash database is adopted or refused, never re-created ----
+{
+  const folder = findMigrationsFolder()
+  const stamped = (at: number | null) => {
+    const s = new Database(':memory:')
+    if (at !== null) {
+      s.exec('CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY, hash text NOT NULL, created_at numeric)')
+      s.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)').run('old', at)
+    }
+    return s
+  }
+  assert.equal(adoptSquashedBaseline(stamped(null), folder), 'fresh', 'a new install just migrates')
+
+  const atHead = stamped(PRE_SQUASH_HEAD)
+  assert.equal(adoptSquashedBaseline(atHead, folder), 'adopted')
+  assert.equal(adoptSquashedBaseline(atHead, folder), 'current', 'adopting twice is a no-op')
+  // The point of adopting: drizzle skips every migration not newer than the last created_at, so the
+  // baseline (whose CREATE TABLEs would fail on a real pre-squash DB) must be what is recorded last.
+  const [baseline] = readMigrationFiles({ migrationsFolder: folder })
+  const last = atHead.prepare('SELECT hash, created_at AS at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1').get() as {
+    hash: string
+    at: number
+  }
+  assert.deepEqual([last.hash, Number(last.at)], [baseline.hash, baseline.folderMillis])
+
+  assert.throws(() => adoptSquashedBaseline(stamped(PRE_SQUASH_HEAD - 1), folder), /older beta build/, 'an older schema is refused')
+}
+
+// --- migration 0001 drops artifacts; each series' latest full recap is carried over ----------
+{
+  const s = new Database(':memory:')
+  migrate(drizzle(s), { migrationsFolder: findMigrationsFolder() })
+  assert.equal(carryFullRecaps(s)(), 0, 'no artifacts table (a fresh install): nothing to carry')
+
+  s.exec(`
+    INSERT INTO assets (id,kind,mime,size,rel_path,origin) VALUES
+      ('old','video','video/mp4',1,'o','generated'), ('new','video','video/mp4',1,'n','generated'),
+      ('mine','video','video/mp4',1,'m','generated');
+    INSERT INTO series (slug,title) VALUES ('a','A'), ('b','B'), ('c','C');
+    UPDATE series SET full_recap_asset_id = 'mine' WHERE slug = 'c';
+    -- The pre-0001 table, as the old schema had it (minus timestamps).
+    CREATE TABLE artifacts (id INTEGER PRIMARY KEY, entity_type TEXT, entity_id TEXT, role TEXT, asset_id TEXT);
+    INSERT INTO artifacts (entity_type,entity_id,role,asset_id) VALUES
+      ('series','a','full_recap','old'), ('series','a','full_recap','new'),
+      ('series','b','full_recap','gone'), ('series','c','full_recap','old'),
+      ('series','a','thumbnail','old');
+  `)
+  const fit = carryFullRecaps(s)
+  s.exec('DROP TABLE artifacts') // what migration 0001 does between capture and fit
+  assert.equal(fit(), 1)
+  const recap = (slug: string) => (s.prepare('SELECT full_recap_asset_id r FROM series WHERE slug = ?').get(slug) as { r: string | null }).r
+  assert.equal(recap('a'), 'new', 'the latest full_recap row wins, and a thumbnail row is not a recap')
+  assert.equal(recap('b'), null, 'a link to a deleted asset is not carried (it would break the FK)')
+  assert.equal(recap('c'), 'mine', 'a recap already set is never overwritten')
 }
 
 console.log('db.check.ts: all assertions passed')

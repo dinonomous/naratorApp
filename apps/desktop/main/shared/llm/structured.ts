@@ -72,12 +72,12 @@ export function isSchemaIgnored(err: unknown): boolean {
  * Kept distinct from the schema-violation messages because the fix is different:
  * nothing is structurally wrong, the model simply has to produce the entries.
  */
-export const EMPTY_RESULT_VIOLATION =
+const EMPTY_RESULT_VIOLATION =
   'the JSON was structurally valid but contained no entries — it was empty. ' +
   'The structure was never the problem: produce the actual items that were asked for.'
 
 /** Schema-valid AND caller-acceptable. See StructuredOptions.accept. */
-export function usable<T>(value: T | null, accept?: (value: T) => boolean): value is T {
+function usable<T>(value: T | null, accept?: (value: T) => boolean): value is T {
   return value !== null && (!accept || accept(value))
 }
 
@@ -223,7 +223,7 @@ export async function generateSchemaInPrompt<T extends Record<string, unknown>>(
  * Deliberately not retried: a failed repair falls back to the caller's own
  * next attempt, and two blind repairs cost more than they recover.
  */
-export async function repairStructuredOutput<T extends Record<string, unknown>>(
+async function repairStructuredOutput<T extends Record<string, unknown>>(
   ctx: StructuredContext,
   schema: InteropZodType<T>,
   invalidRaw: string,

@@ -1,7 +1,7 @@
 import fsp from 'fs/promises'
 import { isCancelled } from '~/shared/cancel'
 import { config, videoConfig } from '~/core/config'
-import * as artifactsRepo from '~/shared/db/repository/artifacts'
+import * as seriesRepo from '~/shared/db/repository/series'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
@@ -274,8 +274,7 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
 
         const oldVideoAssetId = chaptersRepo.getChapter(ctx.chapterId)?.videoAssetId
         await replaceAsset(oldVideoAssetId, tmpChapterVideo, (newAssetId) => {
-          artifactsRepo.deleteByEntityAndRole('chapter', String(ctx.chapterId), 'chapter_video')
-          artifactsRepo.recordChapterVideo(ctx.chapterId, newAssetId, markKey)
+          chaptersRepo.updateChapter(ctx.chapterId, { videoAssetId: newAssetId, videoWatermark: markKey, status: 'complete' })
         })
         succeeded = true
         // Best effort only: a completed video is durable even if cache maintenance fails.
@@ -325,10 +324,8 @@ export async function rebuildFullRecap(seriesSlug: string, signal?: AbortSignal)
   try {
     await rebuildFullRecapVideo(paths, tmpPath, signal)
 
-    const oldFullRecap = artifactsRepo.getLatestArtifact('series', seriesSlug, 'full_recap')
-    await replaceAsset(oldFullRecap?.assetId, tmpPath, (newAssetId) => {
-      artifactsRepo.deleteByEntityAndRole('series', seriesSlug, 'full_recap')
-      artifactsRepo.recordFullRecap(seriesSlug, newAssetId)
+    await replaceAsset(seriesRepo.getSeries(seriesSlug)?.fullRecapAssetId, tmpPath, (newAssetId) => {
+      seriesRepo.updateSeries(seriesSlug, { fullRecapAssetId: newAssetId })
     })
   } finally {
     await fsp.rm(tmpPath, { force: true }).catch(() => {})

@@ -1,4 +1,4 @@
-import axios from 'axios'
+import { httpGet } from '../shared/http'
 import * as cheerio from 'cheerio'
 import log from '~/core/logger'
 
@@ -42,12 +42,12 @@ interface RawSeries {
   genres?: Array<{ name?: string }>
 }
 
-const axiosInstance = axios.create({
-  timeout: 30000,
-  headers: {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  },
-})
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+}
+
+// `any`: vendor JSON, read defensively by each caller (validating it is audit F-11).
+const getJson = async (url: string): Promise<any> => (await httpGet(url, { headers: HEADERS })).json()
 
 /** Descriptions come back as HTML — cheerio both strips tags and decodes entities. */
 const plainText = (html: string): string => cheerio.load(html).text().trim()
@@ -67,8 +67,8 @@ function mapSeries(raw: RawSeries): AsuraSeries {
 }
 
 async function listSeries(params: string): Promise<AsuraSeries[]> {
-  const response = await axiosInstance.get(`${API}/series?${params}`)
-  const data = (response.data?.data || []) as RawSeries[]
+  const body = await getJson(`${API}/series?${params}`)
+  const data = (body?.data || []) as RawSeries[]
   return data.map(mapSeries)
 }
 
@@ -86,16 +86,16 @@ export async function getAsuraPopular(): Promise<AsuraSeries[]> {
 
 export async function getAsuraSeries(slug: string): Promise<AsuraSeries> {
   log.info(`[asura] Fetching series: ${slug}`)
-  const response = await axiosInstance.get(`${API}/series/${encodeURIComponent(slug)}`)
-  const raw = response.data?.series as RawSeries | undefined
+  const body = await getJson(`${API}/series/${encodeURIComponent(slug)}`)
+  const raw = body?.series as RawSeries | undefined
   if (!raw) throw new Error(`Series not found on Asura Scans: ${slug}`)
   return mapSeries(raw)
 }
 
 export async function getAsuraChapters(slug: string): Promise<AsuraChapter[]> {
   log.info(`[asura] Fetching chapters: ${slug}`)
-  const response = await axiosInstance.get(`${API}/series/${encodeURIComponent(slug)}/chapters`)
-  const data = (response.data?.data || []) as Array<{ number: number; published_at?: string }>
+  const body = await getJson(`${API}/series/${encodeURIComponent(slug)}/chapters`)
+  const data = (body?.data || []) as Array<{ number: number; published_at?: string }>
   const chapters = data.map((c) => ({
     number: c.number,
     viewerUrl: `${SITE}/comics/${slug}/chapter/${c.number}`,
@@ -116,8 +116,8 @@ function parseChapterUrl(viewerUrl: string): { slug: string; number: string } {
 export async function getAsuraChapterImageUrls(viewerUrl: string): Promise<string[]> {
   const { slug, number } = parseChapterUrl(viewerUrl)
   log.info(`[asura] Fetching chapter images: ${slug} #${number}`)
-  const response = await axiosInstance.get(`${API}/series/${slug}/chapters/${number}`)
-  const data = response.data?.data
+  const body = await getJson(`${API}/series/${slug}/chapters/${number}`)
+  const data = body?.data
   if (data?.is_locked) {
     throw new Error(`Chapter ${number} of ${slug} is locked (early access / premium)`)
   }

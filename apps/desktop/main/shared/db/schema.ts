@@ -101,6 +101,9 @@ export const series = sqliteTable('series', {
   // and main/features/video/videoRender.ts::renderEndCredits. One per series, not per
   // range: it's a reusable channel asset, the outro line is what's per-range.
   endCreditsAssetId: text('end_credits_asset_id').references(() => assets.id),
+  // Every chapter with a video, concatenated in order (features/video/video.ts rebuildFullRecap).
+  // Rebuilt after each chapter render. Lived in the dropped `artifacts` table until plan 24.
+  fullRecapAssetId: text('full_recap_asset_id').references(() => assets.id),
   genre: text('genre').notNull().default(''),
   defaultTone: text('default_tone').notNull().default(''),
   userHints: text('user_hints').notNull().default(''),
@@ -153,8 +156,8 @@ export const chapters = sqliteTable(
       .default(sql`(current_timestamp)`),
   },
   (t) => [
+    // Also serves series-only lookups (leftmost prefix), so no separate series_slug index.
     uniqueIndex('chapters_series_slug_chapter_number_unique').on(t.seriesSlug, t.chapterNumber),
-    index('chapters_series_slug_idx').on(t.seriesSlug),
   ],
 )
 
@@ -252,8 +255,8 @@ export const panels = sqliteTable(
     ...timestamps,
   },
   (t) => [
+    // Also serves chapter-only lookups (leftmost prefix).
     uniqueIndex('panels_chapter_id_panel_index_unique').on(t.chapterId, t.panelIndex),
-    index('panels_chapter_id_idx').on(t.chapterId),
     index('panels_scene_id_idx').on(t.sceneId),
   ],
 )
@@ -429,15 +432,13 @@ export type NewAudioResult = typeof audioResults.$inferInsert
 /**
  * A user-picked group of a series' already-rendered chapters, concatenated
  * into its own upload-length video — "Chapters 7-12" as a unit, distinct from
- * both a single `chapters.videoAssetId` and the series' single `full_recap`
- * artifact (which is always *every* complete chapter).
+ * both a single `chapters.videoAssetId` and the series' single `fullRecapAssetId`
+ * (which is always *every* complete chapter).
  *
  * `chapterIdsJson` is an ordered JSON array of `chapters.id`, same convention
  * as `panels.trimBbox` — a join table would only earn its keep if membership
  * needed its own metadata, and it doesn't: order + presence is everything a
- * concat render needs. Deliberately not folded into the `artifacts` table:
- * unlike an artifact, a range also owns real state of its own (its label, its
- * chapter selection) that isn't a byproduct of some other row.
+ * concat render needs.
  */
 export const chapterRanges = sqliteTable(
   'chapter_ranges',
@@ -580,8 +581,8 @@ export const castMembers = sqliteTable(
     ...timestamps,
   },
   (t) => [
+    // Also serves series-only lookups (leftmost prefix).
     uniqueIndex('cast_members_series_slug_name_unique').on(t.seriesSlug, t.name),
-    index('cast_members_series_slug_idx').on(t.seriesSlug),
   ],
 )
 
@@ -674,7 +675,7 @@ export const faceGroups = sqliteTable(
     embeddingModel: text('embedding_model').notNull(),
     ...timestamps,
   },
-  (t) => [index('face_groups_chapter_id_idx').on(t.chapterId)],
+  (t) => [index('face_groups_chapter_id_idx').on(t.chapterId), index('face_groups_cast_member_id_idx').on(t.castMemberId)],
 )
 
 export type FaceGroup = typeof faceGroups.$inferSelect
@@ -741,7 +742,7 @@ export const panelFaces = sqliteTable(
     rejectedName: text('rejected_name'),
     ...timestamps,
   },
-  (t) => [index('panel_faces_panel_id_idx').on(t.panelId)],
+  (t) => [index('panel_faces_panel_id_idx').on(t.panelId), index('panel_faces_group_id_idx').on(t.groupId)],
 )
 
 export type PanelFace = typeof panelFaces.$inferSelect
@@ -825,43 +826,7 @@ export const chapterTags = sqliteTable(
 export type ChapterTag = typeof chapterTags.$inferSelect
 export type NewChapterTag = typeof chapterTags.$inferInsert
 
-// --- Artifacts & jobs -----------------------------------------------------------
-
-/**
- * Polymorphic, chapter/series-scoped named outputs that don't already have a
- * dedicated table (chapter video, full recap, thumbnail) — deliberately NOT
- * per-panel audio, which isn't an artifact at all: it's scratch, regenerated
- * on demand (see `audio_results`).
- *
- * `role` (not `kind`) on purpose: `assets.kind` is a physical MIME family
- * (image/audio/video/file); `role` is a semantic label (chapter_video/
- * full_recap/thumbnail). Conflating the two was flagged as a real bug risk
- * during design review.
- *
- * `entityId` is a plain string (chapter id or series slug depending on
- * `entityType`) rather than two nullable FK columns — the usual trade-off of a
- * polymorphic association: no FK constraint on this column, enforced instead
- * by the explicit recordChapterVideo()/recordFullRecap()/recordThumbnail()
- * functions in main/shared/db/repository/artifacts.ts, never a generic dispatcher.
- */
-export const artifacts = sqliteTable(
-  'artifacts',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    entityType: text('entity_type', { enum: ['chapter', 'series'] }).notNull(),
-    entityId: text('entity_id').notNull(),
-    role: text('role', { enum: ['chapter_video', 'full_recap', 'thumbnail'] }).notNull(),
-    assetId: text('asset_id')
-      .notNull()
-      .references(() => assets.id),
-    version: integer('version').notNull().default(1),
-    ...timestamps,
-  },
-  (t) => [index('artifacts_entity_type_entity_id_role_idx').on(t.entityType, t.entityId, t.role)],
-)
-
-export type Artifact = typeof artifacts.$inferSelect
-export type NewArtifact = typeof artifacts.$inferInsert
+// --- Jobs ---------------------------------------------------------------------
 
 /**
  * Append-only execution log — replaces `ChapterStage`. `type` enumerates the

@@ -70,7 +70,7 @@ import {
  * against a gallery in which 22% of references lean toward a rival member. Re-sweep
  * after the gallery is cleaned (docs/plans/desktop/08-face-recognition.md).
  */
-export const MIN_GAP = 0.4
+const MIN_GAP = 0.4
 
 /**
  * The naming gap and the grouping cut for the encoder that is loaded. Each embedding space has its own scale,

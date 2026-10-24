@@ -1,8 +1,9 @@
+import fsp from 'fs/promises'
 import { eq } from 'drizzle-orm'
 import { getDb } from '../db/connection'
-import { artifacts, assets, audioLayers, castMemberRefs, chapterRanges, chapters, musicTracks, series } from '../db/schema'
+import { assets, audioLayers, castMemberRefs, chapterRanges, chapters, musicTracks, series } from '../db/schema'
 import { chapterImageStrips } from '../db/schema'
-import { cleanupTmp, deleteAsset, importFile } from './index'
+import { cleanupTmp, deleteAsset, importFile, tmpFile } from './index'
 import { reconcileDerivedCache } from './cache'
 import { watermarkImageAssetId } from '../db/repository/appSettings'
 import { ensureDirs } from './paths'
@@ -61,6 +62,22 @@ export async function replaceAsset(
   return newAsset
 }
 
+/** `replaceAsset` for bytes held in memory (a model's image): staged through a tmp file, removed either way. */
+export async function replaceAssetWithBytes(
+  oldAssetId: string | null | undefined,
+  bytes: Uint8Array,
+  ext: string,
+  onImported: (newAssetId: string) => void,
+): Promise<Asset> {
+  const tmpPath = tmpFile(ext)
+  await fsp.writeFile(tmpPath, bytes)
+  try {
+    return await replaceAsset(oldAssetId, tmpPath, onImported)
+  } finally {
+    await fsp.rm(tmpPath, { force: true }).catch(() => {})
+  }
+}
+
 /**
  * Unhooks an asset from the row that pointed at it, and deletes the FILE only
  * if the app made it.
@@ -94,11 +111,11 @@ export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: str
   // Panel crops and panel audio are deliberately absent: they aren't assets
   // anymore (live crop / scratch wav), so any left over from before that
   // change is genuinely orphaned and this sweep is what reclaims that space.
-  collect(db.select({ assetId: artifacts.assetId }).from(artifacts).all())
   collect(db.select({ assetId: castMemberRefs.assetId }).from(castMemberRefs).all())
   collect(db.select({ assetId: series.thumbnailAssetId }).from(series).all())
   collect(db.select({ assetId: series.coverAssetId }).from(series).all())
   collect(db.select({ assetId: series.endCreditsAssetId }).from(series).all())
+  collect(db.select({ assetId: series.fullRecapAssetId }).from(series).all())
   collect(db.select({ assetId: chapters.videoAssetId }).from(chapters).all())
   collect(db.select({ assetId: chapters.rawImageAssetId }).from(chapters).all())
   collect(db.select({ assetId: chapterImageStrips.assetId }).from(chapterImageStrips).all())

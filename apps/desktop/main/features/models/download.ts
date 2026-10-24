@@ -11,7 +11,7 @@ import { Readable } from 'node:stream'
  * at launch, or re-downloads hundreds of MB the user already has.
  */
 
-export async function statSafe(path: string) {
+async function statSafe(path: string) {
   try {
     return await stat(path)
   } catch {
@@ -19,13 +19,13 @@ export async function statSafe(path: string) {
   }
 }
 
-export async function sha256File(path: string): Promise<string> {
+async function sha256File(path: string): Promise<string> {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
   return hash.digest('hex')
 }
 
-export async function fileMatches(path: string, size: number, sha256: string): Promise<boolean> {
+async function fileMatches(path: string, size: number, sha256: string): Promise<boolean> {
   const st = await statSafe(path)
   if (!st || st.size !== size) return false
   return (await sha256File(path)) === sha256

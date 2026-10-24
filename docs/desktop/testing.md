@@ -10,7 +10,7 @@ How the desktop app is verified: the `apps/desktop/tools/checks/*.check.ts` asse
 | `apps/desktop/tools/checks/tsconfig.json` | Compiles checks to CommonJS in `node_modules/.cache/checks/` |
 | `apps/desktop/package.json` | `typecheck`, `check`, `lint` scripts |
 | `apps/desktop/eslint.config.mjs` | ESLint config for `renderer/` (react-hooks rules only) |
-| `apps/desktop/main/ml/ttsPunct.check.mjs` | A plain-ESM check outside `apps/desktop/tools/checks`; run by hand |
+| `apps/desktop/tools/checks/ttsPunct.check.mjs` | A plain-ESM check (phonemizer cannot be `require`d); `pnpm check` runs it last |
 | `apps/desktop/tools/evals/`, `apps/desktop/tools/scripts/`, `apps/desktop/tools/baselines/` | Model/prompt evals and A/B baselines (not part of `pnpm check`) |
 | `.github/workflows/ci.yml` | Runs `typecheck`, `check`, `lint` for the desktop on every PR and push to main |
 | `.claude/skills/add-check-script/SKILL.md` | The convention as a skill |
@@ -110,7 +110,7 @@ Scripts live in `apps/desktop/tools/checks/`, not beside the code they test. The
 | `voiceProfile` | The default voice profile reproduces the old hardcoded pacing; normalization and keys |
 | `watermark` | Watermark settings: defaults, clamping, placement |
 
-`ttsPunct.check.mjs` (in `main/ml/`) checks the Kokoro punctuation split with the real phonemizer; run `node main/ml/ttsPunct.check.mjs`. It is not in `pnpm check`.
+`ttsPunct.check.mjs` checks the Kokoro punctuation split with the real phonemizer. It is plain ESM, so `pnpm check` runs it after the compiled checks.
 
 To add one, follow `.claude/skills/add-check-script`.
 

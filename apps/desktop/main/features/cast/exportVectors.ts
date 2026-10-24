@@ -36,7 +36,7 @@ import { l2Normalize, toBlob } from './faceVector'
  * Negative for a tighter crop, which `expandBox` handles.
  */
 // Rows stored before the facebubble swap used 0.28 on the old detector's tight boxes: pass `current` explicitly for them.
-export function relativeMargin(target: number, current = castConfig.faceMargin): number {
+function relativeMargin(target: number, current = castConfig.faceMargin): number {
   return ((1 + 2 * target) / (1 + 2 * current) - 1) / 2
 }
 

@@ -108,7 +108,7 @@ main/
                       # /audio needs tts's ensurePanelAudio — INJECTED by main.ts via
                       # startMediaServer({ panelAudio }), never imported (shared/ ↛ features/)
       httpRange.ts    # Range header parsing, import-free (tools/checks/httpRange.check.ts)
-      lifecycle.ts    # initStorage (startup: dirs, tmp wipe, orphan sweep) + replaceAsset/detachAsset
+      lifecycle.ts    # initStorage (startup: dirs, tmp wipe, orphan sweep) + replaceAsset (+ replaceAssetWithBytes for in-memory bytes)/detachAsset
     llm/
       llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
                       # `new LLMService({ slot })` — provider, model, thinking and key all
@@ -353,7 +353,8 @@ main/
                       # one cached fetch per session; catalogParse.ts is the pure half
     library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
     sources/          # scraper adapters (webtoons, mangadex, asura — asura needs no puppeteer) +
-                      # puppeteer/shared helpers + registry.ts + router.ts
+                      # puppeteer/shared helpers + registry.ts + router.ts. shared/http.ts is their one GET (native
+                      #   fetch; throws HttpStatusError on non-2xx, as axios did — tools/checks/sourcesHttp.check.ts)
   pipeline/           # orchestration ONLY — knows every feature, no feature knows it
     run.ts            # runChapterPipeline: binds the real stages/telemetry to runStages.ts
     runStages.ts      # the loop: STAGE_ORDER, resume, review stop, failure/cancel -> jobs rows. Dependencies
@@ -368,6 +369,8 @@ main/
                       # `pausedAfter`, run-complete carries it as `stage`, and the next
                       # run resumes at the following stage. The UI draws each stop as a
                       # horizontal squiggle (`.squiggle`): where a person steps in.
+    rangeRender.ts    # a range's video: [intro] + chapter videos + [end credits]. Orchestration, so it lives
+                      #   here; startup reclaims a range left `rendering` by a quit (repository/chapterRanges.ts)
     routers/          # pipeline.ts (run, runChunk, reset, cancel, events), jobs.ts,
                       # chapterRanges.ts — recap videos stitch video+tts+thumbnail+outro,
                       # which makes it orchestration, so it lives here, not in library/
@@ -484,6 +487,12 @@ Binary bytes never go over tRPC — media is served by the http server (see File
   transaction and drizzle runs migrations in `BEGIN/COMMIT`, so the rebuild's `DROP TABLE`
   fails on child rows. `initDatabase()` therefore turns FKs off around `migrate()` and back
   on after — keep that ordering.
+- **The desktop migrations were squashed on 2026-10-24** into `drizzle/0000_baseline.sql` (47 → 1; prod
+  telemetry showed only the developer's own devices). `shared/db/baseline.ts` runs before `migrate()`: a
+  database at the old head is marked as having the baseline, an older one is refused with what to do.
+  Its `carryFullRecaps` moves each series' full recap out of the `artifacts` table that migration 0001
+  drops (into `series.full_recap_asset_id`) before the startup sweep runs. Delete both once no
+  pre-squash build can be installed. **Never squash `apps/api/drizzle`**: prod D1 runs it.
 - Drizzle runs synchronously (better-sqlite3), so handlers return query results directly.
 - **Repositories import `getDb` from `./connection`, never from `./index`.** `index.ts` imports
   `electron` and calls `app.getPath()` at module load, so importing it drags Electron into

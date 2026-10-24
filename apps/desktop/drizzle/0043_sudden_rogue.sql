@@ -1,1 +1,0 @@
-ALTER TABLE `chapters` ADD `video_watermark` text;

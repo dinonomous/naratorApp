@@ -44,10 +44,6 @@ export function updatePanelKeepText(id: number, keepText: boolean): Panel | unde
   return getDb().update(panels).set({ keepText }).where(eq(panels.id, id)).returning().get()
 }
 
-export function updatePanelVideoEffect(id: number, videoEffect: string): Panel | undefined {
-  return getDb().update(panels).set({ videoEffect }).where(eq(panels.id, id)).returning().get()
-}
-
 /** Bulk-assigns and returns what each panel had before, for the caller's Undo. */
 export function setPanelVideoEffects(
   assignments: Array<{ panelId: number; effect: string }>,

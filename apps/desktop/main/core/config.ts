@@ -1,3 +1,4 @@
+import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { app } from 'electron'
@@ -8,11 +9,15 @@ import dotenv from 'dotenv'
  * Runtime config: API keys, model names, tuning constants. Storage paths do
  * NOT belong here — main/shared/storage owns those.
  */
-// Packaged: app.getAppPath() is inside the read-only app.asar, so keys come
-// from userData/.env (next to app.db). First file loaded wins — dotenv never
-// overwrites — and real env vars beat both. Dev skips userData on purpose: this
-// runs before main.ts moves userData to its "(development)" folder.
-if (app.isPackaged) dotenv.config({ path: path.join(app.getPath('userData'), '.env'), quiet: true })
+// A packaged build reads overrides from userData/.env (next to app.db) only on the TEST channel:
+// it's a beta debugging hatch, and a stable install must run on its shipped knobs. CI stamps
+// `releaseChannel: test` into a test build's package.json (.github/workflows/build.yml). First file
+// loaded wins (dotenv never overwrites) and real env vars beat both. Dev skips userData on purpose:
+// this runs before main.ts moves userData to its "(development)" folder.
+const releaseChannel: string = app.isPackaged
+  ? (JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')).releaseChannel ?? 'stable')
+  : 'dev'
+if (releaseChannel === 'test') dotenv.config({ path: path.join(app.getPath('userData'), '.env'), quiet: true })
 dotenv.config({ path: path.join(app.getAppPath(), '.env'), quiet: true })
 
 function str(name: string, fallback = ''): string {

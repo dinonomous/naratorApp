@@ -89,7 +89,7 @@ async function slidingWindowDetect(
  * where the model saw no panel: the old row-stddev gap fallback turned gradients,
  * transition art and credits into panels (7 of 8 deleted by hand on a reviewed chapter).
  */
-export async function detectPanels(
+async function detectPanels(
   imagePath: string | ChapterImageSource,
   options: { signal?: AbortSignal; onProgress?: (current: number, total: number, message?: string) => void } = {},
 ): Promise<{ panels: Box[]; width: number; height: number }> {

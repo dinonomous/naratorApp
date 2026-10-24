@@ -13,7 +13,7 @@
 import { resolveEffect, type VideoEffect } from './effects'
 
 /** Fade-in duration for a transition into `emotion` — how abrupt the cut feels. */
-export function getTransition(emotion: string): number {
+function getTransition(emotion: string): number {
   switch (emotion) {
     case 'hype':
       return 0.05

@@ -1,1 +1,0 @@
-ALTER TABLE `cast_members` ADD `aliases` text DEFAULT '[]' NOT NULL;

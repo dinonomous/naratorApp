@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm'
+import { and, asc, count, eq, isNotNull, isNull } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { audioLayers, type AudioLayer, type NewAudioLayer } from '../schema'
 
@@ -29,7 +29,7 @@ export function deleteByChapter(chapterId: number): AudioLayer[] {
 
 /** How many layers — in ANY chapter — still point at this asset. */
 export function countByAsset(assetId: string): number {
-  return getDb().select().from(audioLayers).where(eq(audioLayers.assetId, assetId)).all().length
+  return getDb().select({ n: count() }).from(audioLayers).where(eq(audioLayers.assetId, assetId)).get()!.n
 }
 
 /** Sounds a person placed — everything the scorer must leave alone. */

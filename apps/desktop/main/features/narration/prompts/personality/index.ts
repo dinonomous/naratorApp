@@ -9,7 +9,7 @@ import { DNA as WITNESS_DNA, PROMPT as WITNESS_PROMPT } from './witness'
 /** Narrator personality modes: voice prompt + mode DNA + sampling, per mode. */
 
 const PERSONALITIES = new Set(['ghost', 'herald', 'witness', 'descent', 'riot'])
-export const NARRATION_PERSONS = new Set(['third', 'first', 'interior_peaks'])
+const NARRATION_PERSONS = new Set(['third', 'first', 'interior_peaks'])
 
 // A series nobody configured gets the storyteller that moves with the scene. Ghost ("never excited, never
 // surprised") was the default, and it narrated a comedy of misunderstanding for 18 chapters with the jokes

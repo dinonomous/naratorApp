@@ -29,7 +29,6 @@ export interface AudioLayerClip {
   label: string | null
 }
 
-export const DEFAULT_GAIN = 1
 export const MAX_GAIN = 4
 /** Drawn width for a layer whose duration hasn't been probed yet. */
 export const UNKNOWN_LAYER_SECONDS = 2

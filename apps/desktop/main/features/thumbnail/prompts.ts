@@ -43,7 +43,7 @@ export function truncate(s: string, maxLen: number): string {
   return t.slice(0, maxLen - 3).trimEnd() + '...'
 }
 
-export function titleCase(s: string): string {
+function titleCase(s: string): string {
   return s
     .split(' ')
     .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))

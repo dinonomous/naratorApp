@@ -1,1 +1,0 @@
-ALTER TABLE `panel_faces` ADD `rejected_name` text;

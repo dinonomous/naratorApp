@@ -281,7 +281,7 @@ export async function castResolveStage(ctx: StageRunContext): Promise<void> {
  * gained, a description filled in, and one line for the groups put on people
  * already known (one toast each would be a dozen a chapter).
  */
-export function castNotices(chapterNumber: number, summary: ResolveSummary): StageNotice[] {
+function castNotices(chapterNumber: number, summary: ResolveSummary): StageNotice[] {
   const notices: StageNotice[] = []
   const clip = (s: string) => (s.length > 140 ? `${s.slice(0, 137)}…` : s)
   for (const m of summary.named.filter((m) => m.isNew)) {

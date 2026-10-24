@@ -38,7 +38,7 @@ export const track = (from: number, to: number, ease: Easing = 'ease-in-out'): T
 })
 
 /** Constant value — a Track that doesn't move, so callers never special-case it. */
-export const still = (value: number): Track => ({ from: value, to: value, ease: 'linear' })
+const still = (value: number): Track => ({ from: value, to: value, ease: 'linear' })
 
 /** Normalized 0..1 clip progress at `t`. */
 function progressAt(duration: number, t: number): number {

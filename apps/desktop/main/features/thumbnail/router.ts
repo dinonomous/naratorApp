@@ -1,12 +1,9 @@
-import fsp from 'fs/promises'
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { observable } from '@trpc/server/observable'
 import { router, publicProcedure } from '~/trpc/trpc'
-import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as seriesRepo from '~/shared/db/repository/series'
-import { tmpFile } from '~/shared/storage'
-import { replaceAsset } from '~/shared/storage/lifecycle'
+import { replaceAssetWithBytes } from '~/shared/storage/lifecycle'
 import { editThumbnailImage, generateThumbnailImage, latestChapterIdWithPanels, onThumbnailEvent } from './thumbnail'
 import { MAX_EDIT_INSTRUCTION, thumbnailProgressKey, type ThumbnailEvent } from './steps'
 
@@ -45,16 +42,9 @@ export const thumbnailRouter = router({
         progressKey: thumbnailProgressKey.series(input.seriesSlug),
       })
 
-      const tmpPath = tmpFile('.png')
-      await fsp.writeFile(tmpPath, result.bytes)
-      try {
-        await replaceAsset(series?.thumbnailAssetId, tmpPath, (newAssetId) => {
-          artifactsRepo.deleteByEntityAndRole('series', input.seriesSlug, 'thumbnail')
-          artifactsRepo.recordThumbnail(input.seriesSlug, newAssetId)
-        })
-      } finally {
-        await fsp.rm(tmpPath, { force: true }).catch(() => {})
-      }
+      await replaceAssetWithBytes(series?.thumbnailAssetId, result.bytes, '.png', (newAssetId) => {
+        seriesRepo.updateSeries(input.seriesSlug, { thumbnailAssetId: newAssetId })
+      })
 
       return {
         assetId: seriesRepo.getSeries(input.seriesSlug)?.thumbnailAssetId ?? undefined,
@@ -90,16 +80,9 @@ export const thumbnailRouter = router({
         progressKey: thumbnailProgressKey.series(input.seriesSlug),
       })
 
-      const tmpPath = tmpFile('.png')
-      await fsp.writeFile(tmpPath, bytes)
-      try {
-        await replaceAsset(series.thumbnailAssetId, tmpPath, (newAssetId) => {
-          artifactsRepo.deleteByEntityAndRole('series', input.seriesSlug, 'thumbnail')
-          artifactsRepo.recordThumbnail(input.seriesSlug, newAssetId)
-        })
-      } finally {
-        await fsp.rm(tmpPath, { force: true }).catch(() => {})
-      }
+      await replaceAssetWithBytes(series.thumbnailAssetId, bytes, '.png', (newAssetId) => {
+        seriesRepo.updateSeries(input.seriesSlug, { thumbnailAssetId: newAssetId })
+      })
       return { assetId: seriesRepo.getSeries(input.seriesSlug)?.thumbnailAssetId ?? undefined }
     }),
 

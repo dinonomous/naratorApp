@@ -20,7 +20,7 @@ let maintenanceTimer: NodeJS.Timeout | undefined
 
 /** Kept electron-free so storage lifecycle checks can exercise it under node. */
 export const DERIVED_CACHE_MAX_BYTES = Number(process.env.DERIVED_CACHE_MAX_BYTES) || 1024 * 1024 * 1024
-export const DERIVED_CACHE_MAX_IDLE_DAYS = Number(process.env.DERIVED_CACHE_MAX_IDLE_DAYS) || 30
+const DERIVED_CACHE_MAX_IDLE_DAYS = Number(process.env.DERIVED_CACHE_MAX_IDLE_DAYS) || 30
 
 function relPath(file: string): string | null {
   const relative = path.relative(storageDirs().cache, file)

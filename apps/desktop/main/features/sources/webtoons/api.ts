@@ -1,4 +1,4 @@
-import axios from 'axios'
+import { httpGet } from '../shared/http'
 import * as cheerio from 'cheerio'
 import log from '~/core/logger'
 
@@ -27,12 +27,7 @@ export interface WebtoonsChapter {
 // a mobile UA and work correctly with a desktop one.
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
-const axiosInstance = axios.create({
-  timeout: 30000,
-  headers: {
-    'User-Agent': USER_AGENT,
-  },
-})
+const getText = async (url: string): Promise<string> => (await httpGet(url, { headers: { 'User-Agent': USER_AGENT } })).text()
 
 function normalizeLanguageCode(lang: string): string {
   if (lang === 'in') return 'id'
@@ -92,8 +87,7 @@ export async function searchWebtoons(
   const url = `https://webtoons.com/${normalizedLang}/search?keyword=${encodeURIComponent(query)}`
 
   log.info(`[webtoons] Searching: ${query} (lang=${normalizedLang})`)
-  const response = await axiosInstance.get(url)
-  const $ = cheerio.load(response.data)
+  const $ = cheerio.load(await getText(url))
 
   const results: { titleNo: number; title: string; coverUrl: string; publicUrl: string }[] = []
 
@@ -116,8 +110,7 @@ export async function getWebtoonsRanking(
   const url = `https://webtoons.com/${normalizedLang}/ranking/${type}`
 
   log.info(`[webtoons] Fetching ${type} ranking (lang=${normalizedLang})`)
-  const response = await axiosInstance.get(url)
-  const $ = cheerio.load(response.data)
+  const $ = cheerio.load(await getText(url))
 
   const results: { titleNo: number; title: string; coverUrl: string; publicUrl: string }[] = []
 
@@ -137,8 +130,7 @@ export async function getWebtoonsSeries(titleNo: number, lang = 'en'): Promise<W
   const url = `https://webtoons.com/${normalizedLang}/drama/placeholder/list?title_no=${titleNo}`
 
   log.info(`[webtoons] Fetching series: titleNo=${titleNo}`)
-  const response = await axiosInstance.get(url)
-  const $ = cheerio.load(response.data)
+  const $ = cheerio.load(await getText(url))
 
   let title = $('meta[property="og:title"]').attr('content') || ''
   if (!title) {
@@ -198,13 +190,13 @@ export async function getWebtoonsChapters(titleNo: number): Promise<WebtoonsChap
   const url = `https://m.webtoons.com/api/v1/webtoon/${titleNo}/episodes?pageSize=99999`
 
   log.info(`[webtoons] Fetching chapters: titleNo=${titleNo}`)
-  const response = await axiosInstance.get(url)
+  const body = JSON.parse(await getText(url))
 
-  if (!response.data.result || !response.data.result.episodeList) {
+  if (!body.result || !body.result.episodeList) {
     throw new Error(`No episodes found for titleNo=${titleNo}`)
   }
 
-  const episodes = response.data.result.episodeList as Array<{
+  const episodes = body.result.episodeList as Array<{
     episodeNo: number
     episodeTitle?: string
     viewerLink: string
@@ -226,8 +218,7 @@ export async function getWebtoonsChapters(titleNo: number): Promise<WebtoonsChap
 
 export async function getWebtoonsChapterImageUrls(viewerLink: string): Promise<string[]> {
   log.info(`[webtoons] Fetching chapter images: ${viewerLink}`)
-  const response = await axiosInstance.get(viewerLink)
-  const $ = cheerio.load(response.data)
+  const $ = cheerio.load(await getText(viewerLink))
 
   let imageUrls: string[] = []
 

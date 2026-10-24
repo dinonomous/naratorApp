@@ -5,7 +5,6 @@ import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
-import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
@@ -63,7 +62,6 @@ export async function clearDownstreamOutputs(
   for (const panel of panelsRepo.listPanelsByChapter(chapterId)) {
     await clearPanelResults(panel.id)
   }
-  artifactsRepo.deleteByEntity('chapter', String(chapterId))
   const oldVideoAssetId = chapter.videoAssetId
   // Re-chunking overwrites this to 'chunked' right after — harmless either way.
   chaptersRepo.updateChapter(chapterId, { videoAssetId: null, status: 'pending' })
@@ -117,7 +115,6 @@ export async function deleteChapterCascade(chapterId: number): Promise<void> {
   for (const layer of audioLayersRepo.deleteByChapter(chapterId)) {
     await deleteAsset(layer.assetId)
   }
-  artifactsRepo.deleteByEntity('chapter', String(chapterId))
   jobsRepo.deleteByEntity('chapter', String(chapterId))
   const stripAssetIds = chapterImagesRepo.deleteChapterImageStrips(chapterId)
   chaptersRepo.deleteChapter(chapterId)

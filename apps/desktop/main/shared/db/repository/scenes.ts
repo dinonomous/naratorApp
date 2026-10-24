@@ -2,12 +2,8 @@ import { and, eq } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { scenes, type NewScene, type Scene } from '../schema'
 
-export function insertScene(values: NewScene): Scene {
+function insertScene(values: NewScene): Scene {
   return getDb().insert(scenes).values(values).returning().get()
-}
-
-export function listScenesByChapter(chapterId: number): Scene[] {
-  return getDb().select().from(scenes).where(eq(scenes.chapterId, chapterId)).orderBy(scenes.sceneIndex).all()
 }
 
 /**

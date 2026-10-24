@@ -1,4 +1,4 @@
-import axios, { type AxiosResponse } from 'axios'
+import { failureReason, httpGet, HttpStatusError, type QueryParams } from '../shared/http'
 import log from '~/core/logger'
 
 export interface MangaDexSeries {
@@ -19,10 +19,6 @@ export interface MangaDexChapter {
   publishAtMillis: number
 }
 
-const axiosInstance = axios.create({
-  timeout: 30000,
-})
-
 const NETWORK_RETRIES = 3
 
 /**
@@ -30,13 +26,14 @@ const NETWORK_RETRIES = 3
  * up" on a reused keep-alive socket, timeouts) — there is no response to act
  * on, and a fresh socket usually works. HTTP errors (4xx/5xx) are not retried.
  */
-async function get(url: string, params?: Record<string, unknown>): Promise<AxiosResponse> {
+// `any`: vendor JSON, read defensively by each caller (validating it is audit F-11).
+async function get(url: string, params?: QueryParams): Promise<any> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await axiosInstance.get(url, { params })
+      return await (await httpGet(url, { params })).json()
     } catch (err) {
-      if (!axios.isAxiosError(err) || err.response || attempt >= NETWORK_RETRIES) throw err
-      log.warn(`[mangadex] ${err.code ?? err.message} on ${url}, retry ${attempt}/${NETWORK_RETRIES - 1}`)
+      if (err instanceof HttpStatusError || attempt >= NETWORK_RETRIES) throw err
+      log.warn(`[mangadex] ${failureReason(err)} on ${url}, retry ${attempt}/${NETWORK_RETRIES - 1}`)
       await new Promise((r) => setTimeout(r, attempt * 500))
     }
   }
@@ -129,14 +126,14 @@ export async function searchMangaDex(query: string): Promise<{ id: string; title
   }
 
   log.info(`[mangadex] Searching: ${query}`)
-  const response = await get(url, params)
+  const body = await get(url, params)
 
-  if (!response.data || !Array.isArray(response.data.data)) {
+  if (!body || !Array.isArray(body.data)) {
     log.warn('[mangadex] Search returned no data')
     return []
   }
 
-  const results = response.data.data
+  const results = body.data
     .filter((item: any) => item && item.id && item.attributes)
     .map((item: any) => ({
       id: item.id,
@@ -160,14 +157,14 @@ export async function getMangaDexRanking(): Promise<{ id: string; title: string;
   }
 
   log.info('[mangadex] Fetching popular manga')
-  const response = await get(url, params)
+  const body = await get(url, params)
 
-  if (!response.data || !Array.isArray(response.data.data)) {
+  if (!body || !Array.isArray(body.data)) {
     log.warn('[mangadex] Ranking returned no data')
     return []
   }
 
-  const results = response.data.data
+  const results = body.data
     .filter((item: any) => item && item.id && item.attributes)
     .map((item: any) => ({
       id: item.id,
@@ -188,13 +185,13 @@ export async function getMangaDexSeries(id: string): Promise<MangaDexSeries> {
   }
 
   log.info(`[mangadex] Fetching series: ${id}`)
-  const response = await get(url, params)
+  const body = await get(url, params)
 
-  if (!response.data || !response.data.data || !response.data.data.attributes) {
+  if (!body || !body.data || !body.data.attributes) {
     throw new Error(`Series not found: ${id}`)
   }
 
-  const data = response.data.data
+  const data = body.data
   const attributes = data.attributes
 
   const title = getTitle(attributes.title)
@@ -231,11 +228,11 @@ export async function getMangaDexChapters(id: string): Promise<MangaDexChapter[]
   // The feed is paged (500 max per request); long series have more entries than that.
   const feed: any[] = []
   for (let offset = 0; ; offset += params.limit) {
-    const response = await get(url, { ...params, offset })
-    const page = response.data?.data
+    const body = await get(url, { ...params, offset })
+    const page = body?.data
     if (!Array.isArray(page)) break
     feed.push(...page)
-    if (page.length < params.limit || feed.length >= (response.data.total ?? 0)) break
+    if (page.length < params.limit || feed.length >= (body.total ?? 0)) break
   }
 
   // External chapters are links to another site (e.g. a publisher's reader);
@@ -278,15 +275,15 @@ export async function getMangaDexChapterImageUrls(chapterId: string): Promise<st
   const url = `https://api.mangadex.org/at-home/server/${chapterId}`
 
   log.info(`[mangadex] Fetching chapter images: ${chapterId}`)
-  const response = await get(url)
+  const body = await get(url)
 
-  if (!response.data || !response.data.chapter || !Array.isArray(response.data.chapter.data)) {
+  if (!body || !body.chapter || !Array.isArray(body.chapter.data)) {
     throw new Error(`No images found for chapter: ${chapterId}`)
   }
 
-  const baseUrl = response.data.baseUrl
-  const hash = response.data.chapter.hash
-  const filenames = response.data.chapter.data
+  const baseUrl = body.baseUrl
+  const hash = body.chapter.hash
+  const filenames = body.chapter.data
 
   if (filenames.length === 0) {
     throw new Error(`No images found for chapter: ${chapterId}`)

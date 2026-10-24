@@ -13,9 +13,9 @@ import {
   chapterSummaries,
   chapterTags,
   audioLayers,
-  artifacts,
   chapterRanges,
   jobs,
+  series,
   type ChapterImageStrip,
   type Chapter,
   type NewChapter,
@@ -36,17 +36,6 @@ export function listChapterImageStrips(chapterId: number): ChapterImageStrip[] {
     .where(eq(chapterImageStrips.chapterId, chapterId))
     .orderBy(chapterImageStrips.stripIndex)
     .all()
-}
-
-export function listChapterImageStripsByChapterIds(chapterIds: number[]): ChapterImageStrip[] {
-  return chapterIds.length
-    ? getDb()
-        .select()
-        .from(chapterImageStrips)
-        .where(inArray(chapterImageStrips.chapterId, chapterIds))
-        .orderBy(chapterImageStrips.chapterId, chapterImageStrips.stripIndex)
-        .all()
-    : []
 }
 
 export function deleteChapterImageStrips(chapterId: number): string[] {
@@ -196,19 +185,12 @@ export function commitChapterImageImport(
             .values({ type, entityType: 'chapter', entityId: String(chapter.id) })
             .run()
       }
-      detachedAssetIds.push(
-        ...db
-          .delete(artifacts)
-          .where(
-            or(
-              and(eq(artifacts.entityType, 'chapter'), eq(artifacts.entityId, String(chapter.id))),
-              and(eq(artifacts.entityType, 'series'), eq(artifacts.entityId, chapter.seriesSlug), eq(artifacts.role, 'full_recap')),
-            ),
-          )
-          .returning({ id: artifacts.assetId })
-          .all()
-          .map((r) => r.id),
-      )
+      // The series' full recap contains this chapter's old video, so it goes too (rebuilt on the next render).
+      const recap = db.select({ id: series.fullRecapAssetId }).from(series).where(eq(series.slug, chapter.seriesSlug)).get()?.id
+      if (recap) {
+        detachedAssetIds.push(recap)
+        db.update(series).set({ fullRecapAssetId: null }).where(eq(series.slug, chapter.seriesSlug)).run()
+      }
       for (const range of memberRanges) {
         if (range.videoAssetId) detachedAssetIds.push(range.videoAssetId)
         db.update(chapterRanges)

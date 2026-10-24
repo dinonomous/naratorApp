@@ -71,14 +71,3 @@ export async function encodePanelImage(imagePath: string, maxPx = 768, faceTags:
     return null
   }
 }
-
-/** Character reference image -> data URL, re-encoded at JPEG 85 on each call. */
-export async function encodeCharacterFaceAsset(assetPath: string): Promise<string | null> {
-  try {
-    const buf = await sharp(assetPath).jpeg({ quality: 85 }).toBuffer()
-    return `data:image/jpeg;base64,${buf.toString('base64')}`
-  } catch (err) {
-    console.warn(`[llm] Failed to encode character face ${assetPath}:`, err)
-    return null
-  }
-}

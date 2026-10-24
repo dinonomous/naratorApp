@@ -1,1 +1,0 @@
-ALTER TABLE `series` ADD `thumbnail_fingerprint` text;

@@ -53,7 +53,7 @@ async function main() {
     INSERT INTO cast_member_refs (id,cast_member_id,asset_id,label,chapter_number) VALUES (1,1,'${held.face}','face',1);
     INSERT INTO audio_layers (id,chapter_id,asset_id,start_seconds,gain,track) VALUES (1,1,'${held.layer}',0,1,0);
     INSERT INTO music_tracks (asset_id,emotion) VALUES ('${held.track}','tension');
-    INSERT INTO artifacts (id,entity_type,entity_id,role,asset_id) VALUES (1,'series','s','full_recap','${held.recap}');
+    UPDATE series SET full_recap_asset_id = '${held.recap}' WHERE slug = 's';
   `)
   const rangeCols = sqlite.prepare("PRAGMA table_info('chapter_ranges')").all() as { name: string; notnull: number }[]
   assert.ok(rangeCols.some((c) => c.name === 'video_asset_id') && rangeCols.some((c) => c.name === 'thumbnail_asset_id'))

@@ -4,7 +4,6 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as storyStateRepo from '~/shared/db/repository/storyState'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
-import { getLatestArtifact } from '~/shared/db/repository/artifacts'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import { getSource } from '~/features/sources/registry'
 import { ensureSeriesCover } from '~/features/sources/cover'
@@ -12,7 +11,6 @@ import { deleteAsset } from '~/shared/storage'
 import { deleteChapterCascade } from '~/features/library/chapterMaintenance'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
-import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { detachAsset, replaceAsset } from '~/shared/storage/lifecycle'
 import type { Series } from '~/shared/db/schema'
@@ -35,7 +33,7 @@ const withUrl = (s: Series) => ({
   ...s,
   thumbnailUrl: mediaUrlOrNull(s.thumbnailAssetId),
   coverUrl: mediaUrlOrNull(s.coverAssetId),
-  fullRecapUrl: mediaUrlOrNull(getLatestArtifact('series', s.slug, 'full_recap')?.assetId ?? null),
+  fullRecapUrl: mediaUrlOrNull(s.fullRecapAssetId),
   endCreditsUrl: mediaUrlOrNull(s.endCreditsAssetId),
 })
 
@@ -154,8 +152,8 @@ export const seriesRouter = router({
   /**
    * Deletes a series and everything under it: every chapter (via the same
    * cascade `chapters.remove` uses), the cast registry and its reference
-   * images, chapter ranges and their videos, story state, artifacts, jobs, and
-   * the series' own thumbnail and end-credits assets.
+   * images, chapter ranges and their videos, story state, jobs, and the series'
+   * own thumbnail, cover, end-credits and full-recap assets.
    *
    * Irreversible and large, so the caller must echo the slug back in
    * `confirmSlug` — the UI asks the user to type it, the same shape as
@@ -194,13 +192,13 @@ export const seriesRouter = router({
     // deleteStoryState, NOT clearStoryState: the latter is an upsert that
     // leaves a live row whose series_slug still FKs into the series below.
     storyStateRepo.deleteStoryState(input.slug)
-    artifactsRepo.deleteByEntity('series', input.slug)
     jobsRepo.deleteByEntity('series', input.slug)
 
     seriesRepo.deleteSeries(input.slug)
     if (series.thumbnailAssetId) await deleteAsset(series.thumbnailAssetId)
     if (series.coverAssetId) await deleteAsset(series.coverAssetId)
     if (series.endCreditsAssetId) await deleteAsset(series.endCreditsAssetId)
+    if (series.fullRecapAssetId) await deleteAsset(series.fullRecapAssetId)
     return true
   }),
 

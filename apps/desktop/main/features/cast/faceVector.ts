@@ -305,9 +305,9 @@ export interface PoolFace {
   hub?: number
 }
 
-export const HUB_K = 10
+const HUB_K = 10
 /** Faces each hub score is measured against, so the cost grows with the series, not its square. */
-export const HUB_SAMPLE = 1000
+const HUB_SAMPLE = 1000
 
 /**
  * Scores each pool face by how close it sits to EVERYTHING: the mean of its `HUB_K` nearest faces from
@@ -342,7 +342,7 @@ export function withHubScores(pool: PoolFace[]): PoolFace[] {
  * How far below its closest chapter-mate a face may sit from its named person and still be named.
  * Swept on two series (0.10 / 0.15 / 0.20): 0.15 kept most of the protection for least coverage.
  */
-export const CHAPTER_SLACK = 0.15
+const CHAPTER_SLACK = 0.15
 
 /**
  * The open-set check the vote cannot make: does this face look at least as much like `name` as like
@@ -394,8 +394,8 @@ export function passesChapterCheck(
  * be named by it.
  */
 /** Share of a cluster's named faces that must agree, and share of the whole cluster they must make up. */
-export const CONSENSUS_AGREE = 0.7
-export const CONSENSUS_VOUCH = 0.5
+const CONSENSUS_AGREE = 0.7
+const CONSENSUS_VOUCH = 0.5
 
 /**
  * The name a cluster's unnamed faces may take from its named ones (castIdentify `nameByConsensus`): the

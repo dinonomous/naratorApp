@@ -32,7 +32,7 @@ export function learnOffStep(model: string, step: OffStep): void {
   learned.set(model, step)
 }
 
-export function isReasoningMandatory(err: unknown): boolean {
+function isReasoningMandatory(err: unknown): boolean {
   return /reasoning is mandatory/i.test(err instanceof Error ? err.message : String(err))
 }
 

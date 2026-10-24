@@ -41,7 +41,7 @@ export function setAppWatermark(settings: WatermarkSettings): WatermarkSettings 
 }
 
 /** Figtree Bold, static instance of the UI's own variable font (OFL, resources/fonts/OFL.txt). */
-export function watermarkFontPath(): string {
+function watermarkFontPath(): string {
   const root = app.isPackaged ? path.join(process.resourcesPath, 'fonts') : path.join(__dirname, '..', 'resources', 'fonts')
   return path.join(root, 'Figtree-Bold.ttf')
 }

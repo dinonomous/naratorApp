@@ -6,7 +6,6 @@ import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
-import * as artifactsRepo from '~/shared/db/repository/artifacts'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { clearPanelResults, deleteChapterCascade } from '../chapterMaintenance'
 import { rebuildFullRecap } from '~/features/video/video'
@@ -121,7 +120,7 @@ export const chaptersRouter = router({
   }),
 
   /**
-   * Full delete, cascading through panels/scenes/results/artifacts/jobs and
+   * Full delete, cascading through panels/scenes/results/jobs and
    * their assets, then rebuilding the series' full recap — easy to miss, since
    * the rebuild is not part of the "video stage" per se.
    */

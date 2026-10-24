@@ -94,7 +94,7 @@ export type IntroOutput = z.input<typeof IntroSchema>
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 3).trimEnd()}...` : s)
 
 /** One panel on one line, every field that has content. `cap` limits each field (the pick reads many panels). */
-export function formatPanel(p: PanelDetail, cap = Infinity): string {
+function formatPanel(p: PanelDetail, cap = Infinity): string {
   const c = (t: string) => clip(t, cap)
   const parts = [`${p.chapterNumber}:${p.panelIndex}`]
   if (p.narration) parts.push(`narrator: ${c(p.narration)}`)
@@ -130,7 +130,7 @@ function languageBlock(language: string | undefined): string {
   return block ? `\n${block}\nThe banned phrases above are English examples; the rule is the register, not the words.\n` : ''
 }
 
-export function buildOverview(o: IntroOverviewInput): string {
+function buildOverview(o: IntroOverviewInput): string {
   const lines: string[] = []
   if (o.series?.title) lines.push(`Series: ${o.series.title}`)
   if (o.series?.genre) lines.push(`Genre: ${o.series.genre}`)

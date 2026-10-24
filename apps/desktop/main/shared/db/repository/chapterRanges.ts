@@ -23,6 +23,19 @@ export function updateChapterRange(id: number, values: Partial<NewChapterRange>)
     .get()
 }
 
+/**
+ * Startup, like jobs' reclaimOrphanedRunningJobs: a render runs in this process, so a range still
+ * `rendering` at launch was cut off by a quit or crash. Left as is, it would read as live forever
+ * and lock its chapters' image re-import (chapterImages.ts).
+ */
+export function reclaimInterruptedRenders(): number {
+  return getDb()
+    .update(chapterRanges)
+    .set({ status: 'failed', updatedAt: sql`(current_timestamp)` })
+    .where(eq(chapterRanges.status, 'rendering'))
+    .run().changes
+}
+
 /** Row delete only — the tRPC mutation owns deleting the referenced video asset. */
 export function deleteChapterRange(id: number): void {
   getDb().delete(chapterRanges).where(eq(chapterRanges.id, id)).run()

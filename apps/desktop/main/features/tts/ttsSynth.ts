@@ -47,7 +47,7 @@ export interface TtsChunkInput {
  * passes (stage, preview, outro, a video re-render): a profile that can't speak is refused here, before panel 1,
  * and the engine only ever sees cleaned, non-empty text at a speed inside SPEED_RANGE.
  */
-export async function synthesizeWaveform(
+async function synthesizeWaveform(
   text: string,
   speed: number,
   tension: number,
@@ -69,7 +69,7 @@ export async function synthesizeWaveform(
  * What `audio_results.voice` records — which backend and settings made this wav. Kokoro's carries the
  * profile's key, so audio voiced with older settings is recognised as stale.
  */
-export function voiceLabel(profile: VoiceProfile): string {
+function voiceLabel(profile: VoiceProfile): string {
   const engine = engineFor(profile).id
   // Sarvam's speaker and model are env settings, not profile fields, so they go in the label themselves.
   const detail =

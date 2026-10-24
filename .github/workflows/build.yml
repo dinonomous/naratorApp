@@ -81,9 +81,14 @@ jobs:
 
       # The feed URL is baked into the app (resources/app-update.yml), so a test build
       # must point at /test/: it may never update from stable, nor stable from it.
+      # `releaseChannel` lands in the packaged package.json; only a test build reads
+      # userData/.env overrides (main/core/config.ts).
       - name: Point the update feed at the test channel
         if: env.CHANNEL == 'test'
-        run: sed -i.bak 's#narrator-dl.dineshwar.me/stable/#narrator-dl.dineshwar.me/test/#' apps/desktop/electron-builder.yml && grep -n "narrator-dl" apps/desktop/electron-builder.yml
+        run: |
+          sed -i.bak 's#narrator-dl.dineshwar.me/stable/#narrator-dl.dineshwar.me/test/#' apps/desktop/electron-builder.yml
+          printf '\nextraMetadata:\n  releaseChannel: test\n' >> apps/desktop/electron-builder.yml
+          grep -nE "narrator-dl|releaseChannel" apps/desktop/electron-builder.yml
 
       - name: Build
         # --publish never: electron-builder writes latest*.yml but uploads nothing; the

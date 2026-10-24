@@ -144,7 +144,7 @@ signed_in ──► syncManifest()  GET /v1/models   (header x-app-version)
 
 ## Gotchas
 
-- `apps/desktop/main/ml/ttsPunct.check.mjs` is plain ESM (not under `apps/desktop/tools/checks`) because `phonemizer` is an emscripten bundle that throws when `require`d. It reads the regex out of `kokoro.worker.ts` as text because the worker destructures `workerData` at load and throws outside a pool. Run it with `node main/ml/ttsPunct.check.mjs`; `pnpm check` does not include it.
+- `apps/desktop/tools/checks/ttsPunct.check.mjs` is plain ESM (not compiled with the other checks) because `phonemizer` is an emscripten bundle that throws when `require`d. It reads the regex out of `kokoro.worker.ts` as text because the worker destructures `workerData` at load and throws outside a pool. `pnpm check` runs it after the compiled checks.
 - `onnxruntime-node` and the pool's native deps must stay resolvable at runtime; see [Build and packaging](build-and-packaging.md).
 - Editing `main/ml/workers/*` needs a dev restart; workers are separate bundles.
 - A CI build without LFS ships 133-byte pointer files as models (see [BUILD](../BUILD.md)); that note predates model delivery, because the shipped installer no longer contains models at all.

@@ -1,6 +1,6 @@
 import fs from 'fs/promises'
 import path from 'path'
-import axios from 'axios'
+import { httpGet } from './http'
 import { scraperConfig as cfg } from '~/core/config'
 import log from '~/core/logger'
 
@@ -23,12 +23,8 @@ async function downloadOne(url: string, destPath: string, attempt = 1): Promise<
     if (url.includes('webtoon-phinf.pstatic.net')) {
       headers['Referer'] = 'https://www.webtoons.com/'
     }
-    const response = await axios.get(url, {
-      responseType: 'arraybuffer',
-      timeout: cfg.downloadTimeout,
-      headers,
-    })
-    await fs.writeFile(destPath, Buffer.from(response.data))
+    const response = await httpGet(url, { timeoutMs: cfg.downloadTimeout, headers })
+    await fs.writeFile(destPath, Buffer.from(await response.arrayBuffer()))
     return destPath
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -79,4 +75,4 @@ async function downloadPanels(urls: string[], outputDir: string): Promise<string
   return localPaths
 }
 
-export { downloadOne, runConcurrent, downloadPanels }
+export { downloadOne, downloadPanels }

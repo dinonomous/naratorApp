@@ -17,7 +17,7 @@ interface SessionLike {
 }
 
 /** Square squash (no letterbox), x/255 then ImageNet mean/std, planar CHW — what the model was trained on. */
-export async function facebubbleTensor(img: RawImage, size: number): Promise<Float32Array> {
+async function facebubbleTensor(img: RawImage, size: number): Promise<Float32Array> {
   return packCHW(resizeBilinear(img, size, size), MEAN, STD)
 }
 

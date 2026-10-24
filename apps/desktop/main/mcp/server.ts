@@ -22,7 +22,7 @@ import { stateTools } from './tools/state'
  * McpServer (stateless), so no state lives here but the harness's last-seen time.
  */
 
-export const MCP_PORT = 47123
+const MCP_PORT = 47123
 const MCP_PATH = '/mcp'
 const TOKEN_KEY = 'mcp.token'
 const ENABLED_KEY = 'mcp.enabled'
@@ -65,7 +65,7 @@ export const CLIENT_HEADER = 'X-Narrator-Client'
  * Who is calling: Connect's own header first, else the User-Agent ("claude-code/2.1.0 (…)" → "claude-code").
  * Only a label (logs, the usage ledger, Settings' "last call"), never used to authorize anything.
  */
-export function harnessName(client: string | null | undefined, userAgent: string | null | undefined): string {
+function harnessName(client: string | null | undefined, userAgent: string | null | undefined): string {
   const named = /^[a-z0-9._-]{1,40}$/i.exec(client ?? '')?.[0]
   if (named) return named.toLowerCase()
   const ua = (userAgent ?? '').toLowerCase()

@@ -1,20 +1,15 @@
-import fsp from 'fs/promises'
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
-import * as seriesRepo from '~/shared/db/repository/series'
-import { deleteAsset, resolvePath, tmpFile } from '~/shared/storage'
-import { replaceAsset } from '~/shared/storage/lifecycle'
+import { deleteAsset, resolvePath } from '~/shared/storage'
+import { replaceAsset, replaceAssetWithBytes } from '~/shared/storage/lifecycle'
 import { mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
 import * as panelsRepo from '~/shared/db/repository/panels'
-import { renderEndCredits } from '~/features/video/videoRender'
-import { rebuildFullRecapVideo } from '~/features/video/videoConcat'
 import { editThumbnailImage, generateThumbnailImage } from '~/features/thumbnail/thumbnail'
 import { MAX_EDIT_INSTRUCTION, thumbnailProgressKey } from '~/features/thumbnail/steps'
-import { synthesizeAdHocAudio } from '~/features/tts/ttsSynth'
 import { generateOutroText } from '~/features/video/outro'
 import { MAX_OUTRO_DIRECTION } from '~/features/video/prompts/outro'
 import { generateIntroScript, introPanels } from '~/features/video/intro'
@@ -26,6 +21,7 @@ import { offsetCues, type SubtitleCue } from '~/features/video/srt'
 import { chapterSubtitleCues, saveSrtFile } from '~/features/video/subtitles'
 import { probeDuration } from '~/shared/media/ffmpeg'
 import { withUsageScope } from '~/shared/llm/usageTracker'
+import { renderRange } from '../rangeRender'
 import type { Chapter, ChapterRange } from '~/shared/db/schema'
 
 function requireChapterRange(id: number): ChapterRange {
@@ -230,72 +226,7 @@ export const chapterRangesRouter = router({
   render: publicProcedure.input(z.number()).mutation(async ({ input: rangeId }) => {
     const range = requireChapterRange(rangeId)
     const chapters = memberChapters(range)
-    const paths = chapters.map((c) => {
-      const p = resolvePath(c.videoAssetId!)
-      if (!p) throw new TRPCError({ code: 'NOT_FOUND', message: `Video file missing for chapter ${c.chapterNumber}` })
-      return p
-    })
-    console.log(
-      `[chapterRanges] render #${rangeId} (${range.label || 'untitled'}): ${chapters.length} chapters ` +
-        `[${chapters.map((c) => c.chapterNumber).join(',')}]`,
-    )
-
-    const series = seriesRepo.getSeries(range.seriesSlug)
-    const cleanup: string[] = []
-
-    chapterRangesRepo.updateChapterRange(rangeId, { status: 'rendering' })
-    const tmpPath = tmpFile('.mp4')
-    let introKey = ''
-    try {
-      // The intro is additive like the outro: no usable hook left (the range lost its chapters) = no intro.
-      if (range.introEnabled) {
-        const intro = await ensureIntroVideo(range, introPanels(range.seriesSlug, chapters))
-        if (intro) {
-          paths.unshift(intro.path)
-          introKey = intro.key
-        } else {
-          console.warn(`[chapterRanges] render #${rangeId}: intro enabled but no usable hook lines; rendering without it`)
-        }
-      }
-      if (range.outroText?.trim() && series?.endCreditsAssetId) {
-        const backgroundPath = resolvePath(series.endCreditsAssetId)
-        if (backgroundPath) {
-          console.log(`[chapterRanges] render #${rangeId}: synthesizing outro audio (${range.outroText.length} chars)`)
-          // 'hype' at high intensity, not 'warmth': the outro is meant to snap the
-          // viewer out of the recap's pace, not extend it — see prompts/outro.ts.
-          const narration = await synthesizeAdHocAudio(range.outroText.trim(), 'hype', 0.7, { seriesSlug: range.seriesSlug })
-          cleanup.push(narration.path)
-          console.log(
-            `[chapterRanges] render #${rangeId}: outro audio ready (${narration.durationSeconds.toFixed(1)}s), building end-credits clip`,
-          )
-          const creditsPath = tmpFile('.mp4')
-          cleanup.push(creditsPath)
-          await renderEndCredits(backgroundPath, narration.path, creditsPath)
-          paths.push(creditsPath)
-          console.log(`[chapterRanges] render #${rangeId}: end-credits clip ready`)
-        }
-      } else {
-        console.log(`[chapterRanges] render #${rangeId}: no outro/end-credits configured, plain range video`)
-      }
-
-      console.log(
-        `[chapterRanges] render #${rangeId}: concatenating ${paths.length} clip(s) — video is stream-copied ` +
-          `and only audio re-encoded when every input shares one video format (measured: 29 min in 27 s)`,
-      )
-      await rebuildFullRecapVideo(paths, tmpPath)
-      console.log(`[chapterRanges] render #${rangeId}: concat done, saving asset`)
-      await replaceAsset(range.videoAssetId, tmpPath, (newAssetId) => {
-        chapterRangesRepo.updateChapterRange(rangeId, { videoAssetId: newAssetId, status: 'complete', videoIntroKey: introKey })
-      })
-      console.log(`[chapterRanges] render #${rangeId}: complete`)
-    } catch (err) {
-      console.warn(`[chapterRanges] render #${rangeId}: failed:`, err)
-      chapterRangesRepo.updateChapterRange(rangeId, { status: 'failed' })
-      throw err
-    } finally {
-      await fsp.rm(tmpPath, { force: true }).catch(() => {})
-      for (const p of cleanup) await fsp.rm(p, { force: true }).catch(() => {})
-    }
+    await renderRange(range, chapters)
     return withUrl(requireChapterRange(rangeId))
   }),
 
@@ -338,15 +269,9 @@ export const chapterRangesRouter = router({
         progressKey: thumbnailProgressKey.range(range.id),
       })
 
-      const tmpPath = tmpFile('.png')
-      await fsp.writeFile(tmpPath, result.bytes)
-      try {
-        await replaceAsset(range.thumbnailAssetId, tmpPath, (newAssetId) => {
-          chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId, partLabel: label })
-        })
-      } finally {
-        await fsp.rm(tmpPath, { force: true }).catch(() => {})
-      }
+      await replaceAssetWithBytes(range.thumbnailAssetId, result.bytes, '.png', (newAssetId) => {
+        chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId, partLabel: label })
+      })
       return withUrl(requireChapterRange(input.id))
     }),
 
@@ -389,15 +314,9 @@ export const chapterRangesRouter = router({
         instruction: input.instruction,
         progressKey: thumbnailProgressKey.range(range.id),
       })
-      const tmpPath = tmpFile('.png')
-      await fsp.writeFile(tmpPath, bytes)
-      try {
-        await replaceAsset(range.thumbnailAssetId, tmpPath, (newAssetId) =>
-          chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId }),
-        )
-      } finally {
-        await fsp.rm(tmpPath, { force: true }).catch(() => {})
-      }
+      await replaceAssetWithBytes(range.thumbnailAssetId, bytes, '.png', (newAssetId) =>
+        chapterRangesRepo.updateChapterRange(input.id, { thumbnailAssetId: newAssetId }),
+      )
       return withUrl(requireChapterRange(input.id))
     }),
 
