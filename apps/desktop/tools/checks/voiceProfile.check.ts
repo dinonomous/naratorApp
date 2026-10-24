@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import { EMOTIONS } from '../../main/features/narration/pacing.config'
 import { applyChunkPacing } from '../../main/features/narration/pacing'
-import { DEFAULT_VOICE_PROFILE, KOKORO_VOICES, describeVoice, normalizeProfile, profileKey, profileProblem } from '../../main/features/tts/voiceProfile'
+import {
+  DEFAULT_VOICE_PROFILE,
+  KOKORO_VOICES,
+  describeVoice,
+  normalizeProfile,
+  profileKey,
+  profileProblem,
+} from '../../main/features/tts/voiceProfile'
 
 // The default profile IS the hardcoded pacing it replaced: every emotion x intensity x line length
 // gives the same speed, tension and pause as before (plan 19 — an untouched install sounds the same).
@@ -9,7 +16,11 @@ const lines = ['', 'Go.', 'He turns and walks away without a word.', Array(30).f
 for (const emotion of [...EMOTIONS, 'unknown']) {
   for (let i = 0; i <= 10; i++) {
     for (const line of lines) {
-      assert.deepEqual(applyChunkPacing(emotion, i / 10, line, DEFAULT_VOICE_PROFILE), applyChunkPacing(emotion, i / 10, line), `${emotion} ${i / 10} "${line.slice(0, 12)}"`)
+      assert.deepEqual(
+        applyChunkPacing(emotion, i / 10, line, DEFAULT_VOICE_PROFILE),
+        applyChunkPacing(emotion, i / 10, line),
+        `${emotion} ${i / 10} "${line.slice(0, 12)}"`,
+      )
     }
   }
 }
@@ -39,7 +50,12 @@ assert.deepEqual(normalizeProfile(JSON.parse(JSON.stringify(DEFAULT_VOICE_PROFIL
 
 // Anything unsafe is clamped or replaced, never passed to the synthesizer.
 {
-  const p = normalizeProfile({ speed: 9, pause: -1, kokoro: { baseVoice: 'zz_nobody', blendPower: 'x' }, emotions: { hype: { tension: 5 } } })
+  const p = normalizeProfile({
+    speed: 9,
+    pause: -1,
+    kokoro: { baseVoice: 'zz_nobody', blendPower: 'x' },
+    emotions: { hype: { tension: 5 } },
+  })
   assert.equal(p.speed, 2)
   assert.equal(p.pause, 0)
   assert.equal(p.kokoro.baseVoice, DEFAULT_VOICE_PROFILE.kokoro.baseVoice)
@@ -51,13 +67,24 @@ assert.deepEqual(normalizeProfile(JSON.parse(JSON.stringify(DEFAULT_VOICE_PROFIL
 // The key changes with anything audible and is stable otherwise.
 assert.equal(profileKey(DEFAULT_VOICE_PROFILE), profileKey(normalizeProfile({})))
 assert.notEqual(profileKey(DEFAULT_VOICE_PROFILE), profileKey(normalizeProfile({ kokoro: { baseVoice: 'bf_emma' } })))
-assert.notEqual(profileKey(DEFAULT_VOICE_PROFILE), profileKey(normalizeProfile({ engine: 'openrouter' })), 'switching engine is an audible change')
-assert.equal(profileKey(DEFAULT_VOICE_PROFILE), profileKey(normalizeProfile({ openrouter: { model: 'elevenlabs/eleven-v3', voice: 'george' } })), 'the unused engine\'s block is not audible')
+assert.notEqual(
+  profileKey(DEFAULT_VOICE_PROFILE),
+  profileKey(normalizeProfile({ engine: 'openrouter' })),
+  'switching engine is an audible change',
+)
+assert.equal(
+  profileKey(DEFAULT_VOICE_PROFILE),
+  profileKey(normalizeProfile({ openrouter: { model: 'elevenlabs/eleven-v3', voice: 'george' } })),
+  "the unused engine's block is not audible",
+)
 
 // The engine is one of the offered ones; OpenRouter's block is trimmed text, defaults filling the gaps.
 {
   assert.equal(normalizeProfile({ engine: 'sarvam' }).engine, 'kokoro', 'sarvam is a developer setting, not a profile choice')
-  const or = normalizeProfile({ engine: 'openrouter', openrouter: { model: '  openai/gpt-4o-mini-tts ', voice: 'alloy', instructions: { hype: 'Shout it!' } } })
+  const or = normalizeProfile({
+    engine: 'openrouter',
+    openrouter: { model: '  openai/gpt-4o-mini-tts ', voice: 'alloy', instructions: { hype: 'Shout it!' } },
+  })
   assert.deepEqual(or.openrouter, { model: 'openai/gpt-4o-mini-tts', voice: 'alloy' }, 'trimmed; a saved instructions block is dropped')
 }
 assert.match(profileKey(DEFAULT_VOICE_PROFILE), /^[0-9a-f]{8}$/)
@@ -69,7 +96,14 @@ assert.deepEqual(describeVoice('af_heart'), { name: 'Heart', kind: 'American fem
 // A voice that can't speak is caught by one rule (editor, API and TTS stage all read it).
 assert.equal(profileProblem(DEFAULT_VOICE_PROFILE), null)
 assert.match(profileProblem(normalizeProfile({ engine: 'openrouter' }))!, /OpenRouter speech model/, 'OpenRouter with no model chosen')
-assert.match(profileProblem(normalizeProfile({ engine: 'openrouter', openrouter: { model: 'fish-audio/s2.1-pro-free:free' } }))!, /Choose a voice/, 'no voice = a random speaker per line')
-assert.equal(profileProblem(normalizeProfile({ engine: 'openrouter', openrouter: { model: 'elevenlabs/eleven-v3', voice: 'george' } })), null)
+assert.match(
+  profileProblem(normalizeProfile({ engine: 'openrouter', openrouter: { model: 'fish-audio/s2.1-pro-free:free' } }))!,
+  /Choose a voice/,
+  'no voice = a random speaker per line',
+)
+assert.equal(
+  profileProblem(normalizeProfile({ engine: 'openrouter', openrouter: { model: 'elevenlabs/eleven-v3', voice: 'george' } })),
+  null,
+)
 
 console.log('voiceProfile.check: ok')

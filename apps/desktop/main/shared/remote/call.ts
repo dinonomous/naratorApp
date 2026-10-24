@@ -125,7 +125,14 @@ export function createRemoteCaller(deps: RemoteDeps, policy: RetryPolicy = { att
       } catch (err) {
         if (req.signal?.aborted) throw req.signal.reason ?? err
         const timedOut = (err as Error)?.name === 'TimeoutError'
-        const error = new RemoteError(req.provider, timedOut ? 'timeout' : 'network', null, timedOut ? `${label} did not answer within ${Math.round(timeoutMs / 1000)}s` : `${label} unreachable: ${(err as Error)?.message ?? err}`)
+        const error = new RemoteError(
+          req.provider,
+          timedOut ? 'timeout' : 'network',
+          null,
+          timedOut
+            ? `${label} did not answer within ${Math.round(timeoutMs / 1000)}s`
+            : `${label} unreachable: ${(err as Error)?.message ?? err}`,
+        )
         if (attempt < policy.attempts) {
           const delay = backoff(attempt)
           deps.warn?.(`[remote] ${callLabel}: ${error.message}; retry in ${Math.round(delay / 1000)}s (${attempt}/${policy.attempts - 1})`)
@@ -136,7 +143,12 @@ export function createRemoteCaller(deps: RemoteDeps, policy: RetryPolicy = { att
       }
 
       if (!response.ok) {
-        const error = new RemoteError(req.provider, kindForStatus(response.status), response.status, `${label} ${response.status}: ${vendorMessage(await response.text().catch(() => ''))}`)
+        const error = new RemoteError(
+          req.provider,
+          kindForStatus(response.status),
+          response.status,
+          `${label} ${response.status}: ${vendorMessage(await response.text().catch(() => ''))}`,
+        )
         if (RETRYABLE.has(response.status) && attempt < policy.attempts) {
           const delay = retryAfterMs(response.headers.get('retry-after'), deps.now()) ?? backoff(attempt)
           deps.warn?.(`[remote] ${callLabel}: ${error.message}; retry in ${Math.round(delay / 1000)}s (${attempt}/${policy.attempts - 1})`)
@@ -152,10 +164,22 @@ export function createRemoteCaller(deps: RemoteDeps, policy: RetryPolicy = { att
       try {
         value = await req.parse(response)
       } catch (err) {
-        return fail(err instanceof RemoteError ? err : new RemoteError(req.provider, 'server', response.status, `${label} sent an unreadable answer: ${(err as Error)?.message ?? err}`))
+        return fail(
+          err instanceof RemoteError
+            ? err
+            : new RemoteError(
+                req.provider,
+                'server',
+                response.status,
+                `${label} sent an unreadable answer: ${(err as Error)?.message ?? err}`,
+              ),
+        )
       }
       const cost = req.usage?.cost?.(response, value)
-      book(true, { ...(typeof cost === 'number' && Number.isFinite(cost) ? { costUsd: cost } : {}), response: req.usage?.describe?.(value) ?? '' })
+      book(true, {
+        ...(typeof cost === 'number' && Number.isFinite(cost) ? { costUsd: cost } : {}),
+        response: req.usage?.describe?.(value) ?? '',
+      })
       return value
     }
   }

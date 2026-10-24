@@ -34,16 +34,25 @@ assert.equal(isTextOnlyPanel(panel(200, 200, 255, [{ x1: 0, y1: 110, x2: 200, y2
 assert.equal(isTextOnlyPanel(panel(200, 200, 0, [{ x1: 0, y1: 0, x2: 200, y2: 120, v: [90, 0, 0] }]), 0, [bubble]), false)
 // and a bubble at the top plus one at the bottom of a drawn panel leave a band of art between them.
 assert.equal(
-  isTextOnlyPanel(panel(200, 200, 255, [{ x1: 0, y1: 50, x2: 200, y2: 150, v: 90 }]), 0, [{ x1: 0, y1: 0, x2: 200, y2: 40 }, { x1: 0, y1: 160, x2: 200, y2: 200 }]),
+  isTextOnlyPanel(panel(200, 200, 255, [{ x1: 0, y1: 50, x2: 200, y2: 150, v: 90 }]), 0, [
+    { x1: 0, y1: 0, x2: 200, y2: 40 },
+    { x1: 0, y1: 160, x2: 200, y2: 200 },
+  ]),
   false,
 )
 
 // Caption text laid over painted art (the real miss: 0.32 coverage, nothing flat). No band left for a drawing.
 {
-  const art = panel(800, 260, 40, [{ x1: 0, y1: 0, x2: 800, y2: 130, v: [30, 60, 160] }, { x1: 400, y1: 0, x2: 800, y2: 260, v: 200 }])
+  const art = panel(800, 260, 40, [
+    { x1: 0, y1: 0, x2: 800, y2: 130, v: [30, 60, 160] },
+    { x1: 400, y1: 0, x2: 800, y2: 260, v: 200 },
+  ])
   assert.equal(isTextOnlyPanel(art, 0, [{ x1: 92, y1: 72, x2: 715, y2: 179 }]), true)
   // The same strip of text at the top of a TALL painted panel leaves room for a drawing below it.
-  const tall = panel(800, 1100, 40, [{ x1: 0, y1: 0, x2: 800, y2: 500, v: [30, 60, 160] }, { x1: 400, y1: 0, x2: 800, y2: 1100, v: 200 }])
+  const tall = panel(800, 1100, 40, [
+    { x1: 0, y1: 0, x2: 800, y2: 500, v: [30, 60, 160] },
+    { x1: 400, y1: 0, x2: 800, y2: 1100, v: 200 },
+  ])
   assert.equal(isTextOnlyPanel(tall, 0, [{ x1: 92, y1: 72, x2: 715, y2: 179 }]), false)
   // And text down one side of a painted panel leaves room beside it.
   assert.equal(isTextOnlyPanel(art, 0, [{ x1: 20, y1: 20, x2: 300, y2: 240 }]), false)
@@ -60,7 +69,14 @@ assert.equal(
   const out = ctcDecode(data, seq.length, C)
   assert.equal(out.text, "IT'S OO")
   assert.ok(Math.abs(out.confidence - 0.9) < 1e-6)
-  assert.deepEqual(ctcDecode(new Float32Array(3 * C).fill(0).map((_, i) => (i % C === 0 ? 1 : 0)), 3, C), { text: '', confidence: 0 })
+  assert.deepEqual(
+    ctcDecode(
+      new Float32Array(3 * C).fill(0).map((_, i) => (i % C === 0 ? 1 : 0)),
+      3,
+      C,
+    ),
+    { text: '', confidence: 0 },
+  )
 }
 
 // unclip grows by area*1.2/perimeter and stays inside the image.
@@ -85,8 +101,16 @@ assert.deepEqual(
 // Reading order: a bubble is read whole before the next; inside it top to bottom, a split row left to right.
 {
   const line = (text: string, x1: number, y1: number, x2: number, y2: number) => ({ text, confidence: 1, box: { x1, y1, x2, y2 } })
-  const lines = [line('DOING.', 20, 60, 90, 80), line('RIGHT', 220, 12, 290, 32), line('JUST', 60, 10, 90, 30), line("IT'S", 20, 12, 55, 32)]
-  const anchors = [{ x1: 200, y1: 0, x2: 300, y2: 100 }, { x1: 0, y1: 5, x2: 100, y2: 100 }]
+  const lines = [
+    line('DOING.', 20, 60, 90, 80),
+    line('RIGHT', 220, 12, 290, 32),
+    line('JUST', 60, 10, 90, 30),
+    line("IT'S", 20, 12, 55, 32),
+  ]
+  const anchors = [
+    { x1: 200, y1: 0, x2: 300, y2: 100 },
+    { x1: 0, y1: 5, x2: 100, y2: 100 },
+  ]
   assert.equal(joinLines(lines, anchors), "RIGHT IT'S JUST DOING.")
   assert.equal(joinLines(lines), "IT'S JUST RIGHT DOING.")
 }

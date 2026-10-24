@@ -7,7 +7,18 @@ export type Box = { x1: number; y1: number; x2: number; y2: number }
 export type SpeakerKind = 'face' | 'offscreen' | 'narration'
 /** One bubble's answer. `faceId` is set only for kind 'face'. `thought` = inner monologue, not said aloud (never with 'narration'). */
 export type Speaker = { kind: SpeakerKind; faceId: number | null; thought: boolean }
-export type StoredLabel = { bx1: number; by1: number; bx2: number; by2: number; speaker: SpeakerKind; thought: boolean; fx1: number | null; fy1: number | null; fx2: number | null; fy2: number | null }
+export type StoredLabel = {
+  bx1: number
+  by1: number
+  bx2: number
+  by2: number
+  speaker: SpeakerKind
+  thought: boolean
+  fx1: number | null
+  fy1: number | null
+  fx2: number | null
+  fy2: number | null
+}
 type Tagged = Box & { id: number }
 
 const area = (b: Box) => Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1)
@@ -45,7 +56,11 @@ export function nearestFace<F extends Tagged>(bubble: Box, faces: F[]): number |
  * turned away and was never a "face"). It comes back as a drawn box with a NEGATIVE id, so it can never be taken for
  * a `panel_bubbles` / `panel_faces` row. Two bubbles linked to the same drawn face share one box.
  */
-export function resolveLabels<B extends Tagged, F extends Tagged>(labels: StoredLabel[], bubbles: B[], faces: F[]): { saved: Map<number, Speaker>; drawnBubbles: Tagged[]; drawnFaces: Tagged[] } {
+export function resolveLabels<B extends Tagged, F extends Tagged>(
+  labels: StoredLabel[],
+  bubbles: B[],
+  faces: F[],
+): { saved: Map<number, Speaker>; drawnBubbles: Tagged[]; drawnFaces: Tagged[] } {
   const saved = new Map<number, Speaker>()
   const drawnBubbles: Tagged[] = []
   const drawnFaces: Tagged[] = []
@@ -69,7 +84,11 @@ export function resolveLabels<B extends Tagged, F extends Tagged>(labels: Stored
     const bubble = best(bbox, bubbles) ?? best(bbox, drawnBubbles) ?? drawn(bbox, drawnBubbles)
     if (saved.has(bubble.id)) continue
     if (l.speaker !== 'face' || l.fx1 === null || l.fy1 === null || l.fx2 === null || l.fy2 === null) {
-      saved.set(bubble.id, { kind: l.speaker === 'face' ? 'offscreen' : l.speaker, faceId: null, thought: l.speaker !== 'narration' && l.thought })
+      saved.set(bubble.id, {
+        kind: l.speaker === 'face' ? 'offscreen' : l.speaker,
+        faceId: null,
+        thought: l.speaker !== 'narration' && l.thought,
+      })
       continue
     }
     const fbox = { x1: l.fx1, y1: l.fy1, x2: l.fx2, y2: l.fy2 }

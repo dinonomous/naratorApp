@@ -5,7 +5,12 @@ import { SAMPLE_RATE, type Waveform } from './types'
  * For engines with a per-request text limit: split on sentence boundaries, speak each piece, join the audio.
  * One place for it, so every online engine splits the same way.
  */
-export async function speakInChunks(text: string, maxChars: number, speak: (piece: string) => Promise<Waveform>, signal?: AbortSignal): Promise<Waveform> {
+export async function speakInChunks(
+  text: string,
+  maxChars: number,
+  speak: (piece: string) => Promise<Waveform>,
+  signal?: AbortSignal,
+): Promise<Waveform> {
   const parts: Waveform[] = []
   for (const piece of splitForTts(text, maxChars)) {
     signal?.throwIfAborted()

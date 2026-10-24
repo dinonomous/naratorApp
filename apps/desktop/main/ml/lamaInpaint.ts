@@ -91,7 +91,16 @@ function windowStart(centre: number, side: number, extent: number): number {
 }
 
 /** Runs the model on one square window of `out` and returns its answer at the window's own size (RGB, side x side). */
-async function paintWindow(out: Buffer, todo: Uint8Array, W: number, H: number, left: number, top: number, side: number, run: LamaRun): Promise<Buffer> {
+async function paintWindow(
+  out: Buffer,
+  todo: Uint8Array,
+  W: number,
+  H: number,
+  left: number,
+  top: number,
+  side: number,
+  run: LamaRun,
+): Promise<Buffer> {
   // Pixels the window overhangs the image by repeat the nearest edge pixel, and are never masked.
   const tile = Buffer.allocUnsafe(side * side * 3)
   const tileMask = new Uint8Array(side * side)
@@ -112,7 +121,8 @@ async function paintWindow(out: Buffer, todo: Uint8Array, W: number, H: number, 
     for (let x = 0; x < S; x++) {
       const i = y * S + x
       for (let c = 0; c < 3; c++) pixels[c * S * S + i] = small[i * 3 + c] / 255
-      hole[i] = tileMask[Math.min(side - 1, Math.floor(((y + 0.5) * side) / S)) * side + Math.min(side - 1, Math.floor(((x + 0.5) * side) / S))]
+      hole[i] =
+        tileMask[Math.min(side - 1, Math.floor(((y + 0.5) * side) / S)) * side + Math.min(side - 1, Math.floor(((x + 0.5) * side) / S))]
     }
 
   const answer = await run(pixels, hole)
@@ -121,6 +131,7 @@ async function paintWindow(out: Buffer, todo: Uint8Array, W: number, H: number, 
   for (let i = 0; i < answer.length; i += 97) peak = Math.max(peak, answer[i])
   const scale = peak > 2 ? 1 : 255
   const painted = Buffer.allocUnsafe(S * S * 3)
-  for (let i = 0; i < S * S; i++) for (let c = 0; c < 3; c++) painted[i * 3 + c] = Math.max(0, Math.min(255, Math.round(answer[c * S * S + i] * scale)))
+  for (let i = 0; i < S * S; i++)
+    for (let c = 0; c < 3; c++) painted[i * 3 + c] = Math.max(0, Math.min(255, Math.round(answer[c * S * S + i] * scale)))
   return side === S ? painted : resizeBilinear({ data: painted, width: S, height: S, channels: 3 }, side, side).data
 }

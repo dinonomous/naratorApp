@@ -109,8 +109,8 @@ function TextRemovalCard({ slug, removeText, onChanged }: { slug: string; remove
       <CardHeader>
         <CardTitle>Detected text in panels</CardTitle>
         <CardDescription>
-          Erases detected dialogue and sound-effect text in the video, while the narrator still reads the original panels. Unsafe or uncertain
-          regions are preserved. Turn it off for a single panel in the editor&apos;s inspector.
+          Erases detected dialogue and sound-effect text in the video, while the narrator still reads the original panels. Unsafe or
+          uncertain regions are preserved. Turn it off for a single panel in the editor&apos;s inspector.
         </CardDescription>
       </CardHeader>
       <CardContent>

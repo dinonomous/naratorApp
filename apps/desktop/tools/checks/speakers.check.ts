@@ -19,7 +19,12 @@ assert.equal(nearestFace(bubbles[0], []), null)
 assert.deepEqual(guess(bubbles[0], faces), { kind: 'face', faceId: 1, thought: false })
 assert.deepEqual(guess(bubbles[0], []), { kind: 'offscreen', faceId: null, thought: false }, 'no face detected = nobody visible')
 
-const label = (b: { x1: number; y1: number; x2: number; y2: number }, speaker: StoredLabel['speaker'], f?: { x1: number; y1: number; x2: number; y2: number }, thought = false): StoredLabel => ({
+const label = (
+  b: { x1: number; y1: number; x2: number; y2: number },
+  speaker: StoredLabel['speaker'],
+  f?: { x1: number; y1: number; x2: number; y2: number },
+  thought = false,
+): StoredLabel => ({
   bx1: b.x1,
   by1: b.y1,
   bx2: b.x2,
@@ -35,10 +40,13 @@ const label = (b: { x1: number; y1: number; x2: number; y2: number }, speaker: S
 // A person said bubble 10 belongs to face 2 (NOT the nearest) as a thought, and bubble 11 is narration.
 const stored = [label(bubbles[0], 'face', faces[1], true), label(bubbles[1], 'narration', undefined, true)]
 const first = resolveLabels(stored, bubbles, faces)
-assert.deepEqual([...first.saved], [
-  [10, { kind: 'face', faceId: 2, thought: true }],
-  [11, { kind: 'narration', faceId: null, thought: false }], // narration is never a thought
-])
+assert.deepEqual(
+  [...first.saved],
+  [
+    [10, { kind: 'face', faceId: 2, thought: true }],
+    [11, { kind: 'narration', faceId: null, thought: false }], // narration is never a thought
+  ],
+)
 assert.deepEqual([first.drawnBubbles, first.drawnFaces], [[], []], 'every box had a detection')
 
 // The detector was re-run: new ids, boxes moved by a few pixels. The labels still land on the same objects.
@@ -56,14 +64,21 @@ assert.equal(resolveLabels(stored, redetectedBubbles, redetectedFaces).saved.get
 // Boxes a person DREW: a head turned away (never detected as a face) that two bubbles belong to, and a missed bubble.
 const head = { x1: 600, y1: 300, x2: 700, y2: 400 }
 const missed = { x1: 600, y1: 450, x2: 760, y2: 520 }
-const handDrawn = resolveLabels([label(bubbles[0], 'face', head), label(missed, 'face', head), label(bubbles[1], 'offscreen')], bubbles, faces)
+const handDrawn = resolveLabels(
+  [label(bubbles[0], 'face', head), label(missed, 'face', head), label(bubbles[1], 'offscreen')],
+  bubbles,
+  faces,
+)
 assert.deepEqual(handDrawn.drawnFaces, [{ id: -1, ...head }], 'one drawn face, shared by both bubbles, with a negative id')
 assert.deepEqual(handDrawn.drawnBubbles, [{ id: -2, ...missed }])
-assert.deepEqual([...handDrawn.saved], [
-  [10, { kind: 'face', faceId: -1, thought: false }],
-  [-2, { kind: 'face', faceId: -1, thought: false }],
-  [11, { kind: 'offscreen', faceId: null, thought: false }],
-])
+assert.deepEqual(
+  [...handDrawn.saved],
+  [
+    [10, { kind: 'face', faceId: -1, thought: false }],
+    [-2, { kind: 'face', faceId: -1, thought: false }],
+    [11, { kind: 'offscreen', faceId: null, thought: false }],
+  ],
+)
 // The same labels after the detector learned to find that head: the drawn box gives way to the detection.
 const learned = resolveLabels([label(bubbles[0], 'face', head)], bubbles, [...faces, { id: 3, x1: 598, y1: 303, x2: 702, y2: 398 }])
 assert.deepEqual([learned.saved.get(10)?.faceId, learned.drawnFaces.length], [3, 0])

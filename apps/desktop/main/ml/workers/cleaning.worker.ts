@@ -26,7 +26,9 @@ const { tuning, ...models } = workerData as Record<ModelName, ModelSource> & { t
 const sessions: Partial<Record<ModelName, Promise<ManagedSession>>> = {}
 function session(name: ModelName): Promise<OcrSession> {
   const model = models[name]
-  const source: ByteSource = model.key ? () => decryptModel(model.path, Buffer.from(model.key!), model.aad!) : () => Promise.resolve(model.path)
+  const source: ByteSource = model.key
+    ? () => decryptModel(model.path, Buffer.from(model.key!), model.aad!)
+    : () => Promise.resolve(model.path)
   // LaMa takes the GPU like the rest. The int8 OpenCV Zoo export it replaced painted every hole pure
   // white on WebGPU (its quantized ops, not LaMa); this fp32 one matches CPU exactly there and runs a
   // 512 window in 1.3s against 6.6s on CPU (Radeon 780M, 2026-10-15).

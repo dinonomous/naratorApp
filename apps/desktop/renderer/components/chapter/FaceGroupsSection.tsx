@@ -286,9 +286,21 @@ export function FaceGroupsSection({
             {panels.length === 0 ? (
               <EmptyState icon={ScanFace} title="No panels yet" />
             ) : (
-              <div className={cn('grid items-start gap-3', labelling ? 'grid-cols-[repeat(auto-fill,minmax(22rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]')}>
+              <div
+                className={cn(
+                  'grid items-start gap-3',
+                  labelling ? 'grid-cols-[repeat(auto-fill,minmax(22rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]',
+                )}
+              >
                 {(labelling ? withBubbles : panels).map((panel) => (
-                  <PanelCard key={panel.id} panel={panel} characters={characters} onDeleted={onResolved} onFaceAssigned={onResolved} speakers={labelling} />
+                  <PanelCard
+                    key={panel.id}
+                    panel={panel}
+                    characters={characters}
+                    onDeleted={onResolved}
+                    onFaceAssigned={onResolved}
+                    speakers={labelling}
+                  />
                 ))}
               </div>
             )}

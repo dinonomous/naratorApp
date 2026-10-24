@@ -33,7 +33,7 @@ export function kindForStatus(status: number): RemoteErrorKind {
 export function vendorMessage(body: string): string {
   try {
     const json = JSON.parse(body) as { error?: { message?: string } | string; message?: string; detail?: string }
-    const message = typeof json.error === 'string' ? json.error : json.error?.message ?? json.message ?? json.detail
+    const message = typeof json.error === 'string' ? json.error : (json.error?.message ?? json.message ?? json.detail)
     if (message) return String(message).slice(0, 300)
   } catch {
     // not JSON: fall through to the raw text

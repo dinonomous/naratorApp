@@ -442,7 +442,18 @@ console.log('castScoring.check.ts OK')
   const cosTo0 = (c: number, j: number) => at(0, j, Math.sqrt(1 / (c * c) - 1))
   const hubFace: PoolFace = { label: 'alan', v: cosTo0(0.6, 1), hub: 0.9 }
   const rareFace: PoolFace = { label: 'newcomer', v: cosTo0(0.55, 2), hub: 0.1 }
-  assert.equal(knnVote(at(0), [{ ...hubFace, hub: undefined }, { ...rareFace, hub: undefined }], 1, 0.5)!.name, 'alan')
+  assert.equal(
+    knnVote(
+      at(0),
+      [
+        { ...hubFace, hub: undefined },
+        { ...rareFace, hub: undefined },
+      ],
+      1,
+      0.5,
+    )!.name,
+    'alan',
+  )
   assert.equal(knnVote(at(0), [hubFace, rareFace], 1, 0.5)!.name, 'newcomer', 'ranked by 2·sim − hub')
 
   // withHubScores: crowded faces score higher than lonely ones, and a face's own chapter does not count.

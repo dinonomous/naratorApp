@@ -27,8 +27,17 @@ function harness(script: Array<(init: RequestInit) => Response | Promise<Respons
   return { call: createRemoteCaller(deps, { attempts: 3, baseMs: 100, maxMs: 1000 }), calls, booked, slept }
 }
 
-const json = (status: number, body: unknown, headers: Record<string, string> = {}) => () => new Response(JSON.stringify(body), { status, headers })
-const request = { provider: 'openrouter' as const, path: '/audio/speech', body: { input: 'hi' }, parse: (r: Response) => r.json() as Promise<{ ok: boolean }>, usage: { label: 'tts:speech', model: 'm' } }
+const json =
+  (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  () =>
+    new Response(JSON.stringify(body), { status, headers })
+const request = {
+  provider: 'openrouter' as const,
+  path: '/audio/speech',
+  body: { input: 'hi' },
+  parse: (r: Response) => r.json() as Promise<{ ok: boolean }>,
+  usage: { label: 'tts:speech', model: 'm' },
+}
 
 async function main() {
   // Success: the vendor's URL, auth header and JSON body; one ledger row.
@@ -54,7 +63,10 @@ async function main() {
   // A 400 is our fault: not retried, typed, the vendor's reason in the message, booked as a failure.
   {
     const h = harness([json(400, { error: { message: 'unknown voice "zz"' } })])
-    await assert.rejects(h.call(request), (e: unknown) => e instanceof RemoteError && e.kind === 'bad_request' && e.status === 400 && /unknown voice/.test(e.message))
+    await assert.rejects(
+      h.call(request),
+      (e: unknown) => e instanceof RemoteError && e.kind === 'bad_request' && e.status === 400 && /unknown voice/.test(e.message),
+    )
     assert.equal(h.calls.length, 1)
     assert.equal(h.booked[0].ok, false)
   }
@@ -86,7 +98,10 @@ async function main() {
   {
     const timeout = () => Promise.reject(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }))
     const h = harness([timeout, timeout, timeout])
-    await assert.rejects(h.call({ ...request, timeoutMs: 5000 }), (e: unknown) => e instanceof RemoteError && e.kind === 'timeout' && /5s/.test(e.message))
+    await assert.rejects(
+      h.call({ ...request, timeoutMs: 5000 }),
+      (e: unknown) => e instanceof RemoteError && e.kind === 'timeout' && /5s/.test(e.message),
+    )
   }
 
   // Stop is the user's choice: thrown as-is, never retried, never booked.
@@ -101,7 +116,11 @@ async function main() {
   // Billed cost is read from the answer when the vendor reports it.
   {
     const h = harness([json(200, { ok: true, usage: { cost: 0.0042 } })])
-    await h.call({ ...request, parse: (r: Response) => r.json() as Promise<{ usage: { cost: number } }>, usage: { label: 'x', model: 'm', cost: (_r, v) => v.usage.cost } })
+    await h.call({
+      ...request,
+      parse: (r: Response) => r.json() as Promise<{ usage: { cost: number } }>,
+      usage: { label: 'x', model: 'm', cost: (_r, v) => v.usage.cost },
+    })
     assert.equal(h.booked[0].costUsd, 0.0042)
   }
 

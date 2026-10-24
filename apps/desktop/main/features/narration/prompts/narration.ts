@@ -80,7 +80,11 @@ export function joinSegments(segments: string[], from: number, to: number): stri
     .trim()
 }
 
-const sentenceKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const sentenceKey = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
 
 /**
  * Drops a batch's opening sentences when they repeat the last ones already spoken.

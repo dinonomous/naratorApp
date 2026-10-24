@@ -36,7 +36,12 @@ export interface PacingProfile {
 
 const DEFAULT_PACING_PROFILE: PacingProfile = { speed: 1, pause: 1, emotions: PACING.emotion }
 
-export function applyChunkPacing(emotion: string, intensity: number, narration = '', profile: PacingProfile = DEFAULT_PACING_PROFILE): ChunkPacing {
+export function applyChunkPacing(
+  emotion: string,
+  intensity: number,
+  narration = '',
+  profile: PacingProfile = DEFAULT_PACING_PROFILE,
+): ChunkPacing {
   const em = (emotion || 'neutral').toLowerCase()
   const t = clamp(Number(intensity), 0, 1)
   const trimmed = (narration || '').trim()

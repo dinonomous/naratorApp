@@ -49,10 +49,26 @@ async function main() {
   // Two bubbles close together are finished by ONE pass; far apart they need one each.
   {
     const near = stub(10)
-    await inpaint(image(900, 700), maskOf(900, 700, [[300, 300, 340, 330], [420, 300, 460, 330]]), near.run, CONTEXT)
+    await inpaint(
+      image(900, 700),
+      maskOf(900, 700, [
+        [300, 300, 340, 330],
+        [420, 300, 460, 330],
+      ]),
+      near.run,
+      CONTEXT,
+    )
     assert.equal(near.calls.length, 1)
     const far = stub(10)
-    const out = await inpaint(image(800, 2400), maskOf(800, 2400, [[300, 100, 340, 130], [300, 2200, 340, 2230]]), far.run, CONTEXT)
+    const out = await inpaint(
+      image(800, 2400),
+      maskOf(800, 2400, [
+        [300, 100, 340, 130],
+        [300, 2200, 340, 2230],
+      ]),
+      far.run,
+      CONTEXT,
+    )
     assert.equal(far.calls.length, 2)
     assert.equal(px(out, 800, 320, 2210), 10)
   }
@@ -74,7 +90,12 @@ async function main() {
     const W = 1400
     const out = await inpaint(image(W, 1400), maskOf(W, 1400, [[200, 200, 1200, 1100]]), run, CONTEXT)
     assert.equal(calls.length, 1)
-    for (const [x, y] of [[200, 200], [1199, 1099], [700, 650]]) assert.equal(px(out, W, x, y), 10)
+    for (const [x, y] of [
+      [200, 200],
+      [1199, 1099],
+      [700, 650],
+    ])
+      assert.equal(px(out, W, x, y), 10)
     assert.equal(px(out, W, 199, 650), 200)
   }
 

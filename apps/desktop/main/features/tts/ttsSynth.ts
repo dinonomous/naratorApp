@@ -47,7 +47,13 @@ export interface TtsChunkInput {
  * passes (stage, preview, outro, a video re-render): a profile that can't speak is refused here, before panel 1,
  * and the engine only ever sees cleaned, non-empty text at a speed inside SPEED_RANGE.
  */
-export async function synthesizeWaveform(text: string, speed: number, tension: number, profile: VoiceProfile, signal?: AbortSignal): Promise<Waveform> {
+export async function synthesizeWaveform(
+  text: string,
+  speed: number,
+  tension: number,
+  profile: VoiceProfile,
+  signal?: AbortSignal,
+): Promise<Waveform> {
   const problem = profileProblem(profile)
   if (problem) throw new VoiceSetupError(`${problem} (Narrator voice: the chapter's TTS view, or Settings)`)
   const transformed = transformProsody(expandTitlesForSpeech(cleanNarrationText(text)))
@@ -66,7 +72,12 @@ export async function synthesizeWaveform(text: string, speed: number, tension: n
 export function voiceLabel(profile: VoiceProfile): string {
   const engine = engineFor(profile).id
   // Sarvam's speaker and model are env settings, not profile fields, so they go in the label themselves.
-  const detail = engine === 'sarvam' ? `${config.sarvamTtsModel}/${config.sarvamTtsSpeaker}` : engine === 'kokoro' ? `${profile.kokoro.baseVoice}+${profile.kokoro.emotionVoice}` : profile.openrouter.model
+  const detail =
+    engine === 'sarvam'
+      ? `${config.sarvamTtsModel}/${config.sarvamTtsSpeaker}`
+      : engine === 'kokoro'
+        ? `${profile.kokoro.baseVoice}+${profile.kokoro.emotionVoice}`
+        : profile.openrouter.model
   return `${engine}:${detail}:${profileKey(profile)}`
 }
 
@@ -78,7 +89,11 @@ export function voiceLabel(profile: VoiceProfile): string {
 export function isCurrentVoice(label: string | undefined, profile: VoiceProfile): boolean {
   if (label === voiceLabel(profile)) return true
   const d = DEFAULT_VOICE_PROFILE
-  return engineFor(profile).id === 'kokoro' && label === `${d.kokoro.baseVoice}+${d.kokoro.emotionVoice}` && profileKey(profile) === profileKey(d)
+  return (
+    engineFor(profile).id === 'kokoro' &&
+    label === `${d.kokoro.baseVoice}+${d.kokoro.emotionVoice}` &&
+    profileKey(profile) === profileKey(d)
+  )
 }
 
 /** Scratch path of a panel's synthesized wav — derived from the id, so no column stores it. */

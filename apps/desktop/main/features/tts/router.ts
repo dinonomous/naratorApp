@@ -58,16 +58,16 @@ export const ttsRouter = router({
     .mutation(({ input }) => setSeriesVoiceProfile(input.seriesSlug, input.profile && speakable(input.profile))),
 
   /** Speaks a line with an UNSAVED profile, so a setting can be heard before it is kept. */
-  preview: publicProcedure
-    .input(z.object({ profile: profileInput, emotion: z.enum(EMOTIONS) }))
-    .mutation(async ({ input }) => {
-      const { path: wav } = await synthesizeAdHocAudio(SAMPLE_LINES[input.emotion], input.emotion, PREVIEW_INTENSITY, { profile: speakable(input.profile) })
-      const name = `tts-preview-${randomUUID()}.wav`
-      await fsp.rename(wav, path.join(storageDirs().tmp, name))
-      if (lastPreview) await fsp.rm(path.join(storageDirs().tmp, lastPreview), { force: true }).catch(() => {})
-      lastPreview = name
-      return { url: tmpAudioUrl(name) }
-    }),
+  preview: publicProcedure.input(z.object({ profile: profileInput, emotion: z.enum(EMOTIONS) })).mutation(async ({ input }) => {
+    const { path: wav } = await synthesizeAdHocAudio(SAMPLE_LINES[input.emotion], input.emotion, PREVIEW_INTENSITY, {
+      profile: speakable(input.profile),
+    })
+    const name = `tts-preview-${randomUUID()}.wav`
+    await fsp.rename(wav, path.join(storageDirs().tmp, name))
+    if (lastPreview) await fsp.rm(path.join(storageDirs().tmp, lastPreview), { force: true }).catch(() => {})
+    lastPreview = name
+    return { url: tmpAudioUrl(name) }
+  }),
 
   /**
    * The chapter's narrated lines with their audio, and which were voiced with settings other than the

@@ -134,7 +134,8 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
   }
 
   const [, route, key] = /^\/(media|panel|audio|thumb|preview|region|tmpaudio)\/([^/]+)$/.exec(url.pathname) ?? []
-  if (route === 'panel') return servePanelCrop(res, Number(key), url.searchParams.get('f') === '1', url.searchParams.get('v'), url.searchParams.has('c'))
+  if (route === 'panel')
+    return servePanelCrop(res, Number(key), url.searchParams.get('f') === '1', url.searchParams.get('v'), url.searchParams.has('c'))
   if (route === 'preview') return serveChapterPreview(req, res, Number(key), url.searchParams)
   if (route === 'region') return serveChapterRegion(req, res, Number(key), url.searchParams)
   if (route === 'audio') return servePanelAudio(req, res, Number(key))
@@ -161,7 +162,13 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
  * every time, which is what made a panel take seconds to appear while TTS had
  * the CPU. `panelCropCachedFile` does it once per bbox.
  */
-async function servePanelCrop(res: http.ServerResponse, panelId: number, framed: boolean, revision: string | null, clean: boolean): Promise<void> {
+async function servePanelCrop(
+  res: http.ServerResponse,
+  panelId: number,
+  framed: boolean,
+  revision: string | null,
+  clean: boolean,
+): Promise<void> {
   const panel = Number.isFinite(panelId) ? panelsRepo.getPanel(panelId) : undefined
   if (!panel || !revision || chapterImageCacheIdentity(panel.chapterId) !== revision) {
     res.writeHead(404).end('not found')
@@ -169,12 +176,11 @@ async function servePanelCrop(res: http.ServerResponse, panelId: number, framed:
   }
   // Cleaned only when the URL asks for it (`panelUrl`'s `clean`, the editor's monitor). Every other picture is the
   // original crop: castId's cards need the lettering, and this used to blank it everywhere.
-  const cropPath = await (async () => (clean && (await resolvePanelClean(panel, { framed }))) || (await panelCropCachedFile(panel, { framed })))().catch(
-    (err) => {
-      log.warn(`[media] panel ${panelId} crop failed: ${(err as Error).message}`)
-      return null
-    },
-  )
+  const cropPath = await (async () =>
+    (clean && (await resolvePanelClean(panel, { framed }))) || (await panelCropCachedFile(panel, { framed })))().catch((err) => {
+    log.warn(`[media] panel ${panelId} crop failed: ${(err as Error).message}`)
+    return null
+  })
   if (!cropPath || chapterImageCacheIdentity(panel.chapterId) !== revision) {
     res.writeHead(404).end('not found')
     return

@@ -249,7 +249,12 @@ export async function castIdStage(
   // Only now is every face of the chapter encoded, so only now can a name be checked against the chapter.
   if (gallery) {
     const thisRun = (face: PanelFace) => freshPanels.has(face.panelId) || renamedIds.has(face.id)
-    const undone = uncheckNewNames(gallery, ctx.chapterNumber, panels.map((p) => p.id), thisRun)
+    const undone = uncheckNewNames(
+      gallery,
+      ctx.chapterNumber,
+      panels.map((p) => p.id),
+      thisRun,
+    )
     named -= undone
     if (undone) console.log(`[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: ${undone} name(s) withdrawn by the chapter check`)
   }
@@ -284,7 +289,11 @@ function chapterFaces(panelIds: number[]): (PanelFace & { vector: Float32Array }
  */
 function uncheckNewNames(gallery: Gallery, chapter: number, panelIds: number[], thisRun: (face: PanelFace) => boolean): number {
   const all = chapterFaces(panelIds)
-  const fits = chapterCheck(gallery, chapter, all.map((f) => ({ id: f.id, embedding: f.vector })))
+  const fits = chapterCheck(
+    gallery,
+    chapter,
+    all.map((f) => ({ id: f.id, embedding: f.vector })),
+  )
   let undone = 0
   for (const face of all) {
     if (!face.name || !thisRun(face) || fits(face.id, face.name)) continue

@@ -89,7 +89,8 @@ export const chapterTagsRouter = router({
       const chapter = requireChapter(input.chapterId)
       // An answer re-renders the text and re-queues voicing: a running stage would read half of it.
       const active = findActiveRunForChapter(chapter.seriesSlug, chapter.chapterNumber)
-      if (active) throw new TRPCError({ code: 'CONFLICT', message: `Cancel the active ${active.lastStage ?? 'pipeline'} run before answering` })
+      if (active)
+        throw new TRPCError({ code: 'CONFLICT', message: `Cancel the active ${active.lastStage ?? 'pipeline'} run before answering` })
       const tags = new Map(chapterTagsRepo.listByChapter(chapter.id).map((t) => [t.tag, t]))
 
       for (const { tag, name } of input.answers) {

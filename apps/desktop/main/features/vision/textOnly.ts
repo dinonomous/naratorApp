@@ -25,7 +25,9 @@ function facts(panel: Panel, text: string, spoken: boolean): VisionFacts {
   return {
     panelDbId: panel.id,
     panelId: panel.panelIndex,
-    scene: spoken ? 'Text-only panel: a lone speech bubble on an empty background, no one drawn.' : 'Text-only panel: lettering alone, no one drawn.',
+    scene: spoken
+      ? 'Text-only panel: a lone speech bubble on an empty background, no one drawn.'
+      : 'Text-only panel: lettering alone, no one drawn.',
     continuity: spoken ? 'The speaker is not drawn; the line most likely belongs to whoever is speaking in the neighbouring panels.' : '',
     environment: '',
     characterDialogue: `${spoken ? 'Off-panel' : 'Caption'}: "${text.replace(/"/g, "'")}"`,
@@ -57,7 +59,9 @@ export async function readTextOnlyPanels(panels: Panel[], signal: AbortSignal): 
           const lines = (await runGpuInference<OcrLine[]>(getCleaningPool(), { read: true, image })).filter((l) => !isSpeck(l))
           const sure = lines.length > 0 && lines.every((l) => l.confidence >= MIN_LINE_CONFIDENCE)
           if (sure) text = joinLines(lines, boxes)
-          console.log(`[Vision Stage] Panel ${panel.panelIndex} is text only: ${sure ? `OCR read "${text}"` : 'OCR unsure, left to the vision model'}`)
+          console.log(
+            `[Vision Stage] Panel ${panel.panelIndex} is text only: ${sure ? `OCR read "${text}"` : 'OCR unsure, left to the vision model'}`,
+          )
         }
       } catch (err) {
         signal.throwIfAborted()
@@ -66,7 +70,14 @@ export async function readTextOnlyPanels(panels: Panel[], signal: AbortSignal): 
         console.warn(`[Vision Stage] Text-only OCR is unavailable, every panel goes to the vision model: ${(err as Error).message}`)
       }
     }
-    if (/[A-Za-z0-9]{2}/.test(text)) read.push(facts(panel, text, boxes.some((b) => b.kind === 'bubble')))
+    if (/[A-Za-z0-9]{2}/.test(text))
+      read.push(
+        facts(
+          panel,
+          text,
+          boxes.some((b) => b.kind === 'bubble'),
+        ),
+      )
     else rest.push(panel)
   }
   return { read, rest }

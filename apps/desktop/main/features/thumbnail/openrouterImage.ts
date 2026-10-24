@@ -83,7 +83,8 @@ export async function generateImage(prompt: string, opts: GenerateImageOptions =
       const text = await response.text()
       const parsed = JSON.parse(text) as ImagesResponse
       // A 200 can still carry an error, or no image at all: both are the vendor failing, said in its words.
-      if (parsed.error || !parsed.data?.[0]?.b64_json) throw new Error(parsed.error?.message ?? `no image in the answer: ${text.slice(0, 300)}`)
+      if (parsed.error || !parsed.data?.[0]?.b64_json)
+        throw new Error(parsed.error?.message ?? `no image in the answer: ${text.slice(0, 300)}`)
       return parsed
     },
     usage: {

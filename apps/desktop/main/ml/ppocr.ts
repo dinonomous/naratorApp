@@ -58,7 +58,8 @@ export async function recognizeLine(session: OcrSession, image: RawImage, box: O
   const output = await runLine(session, line)
   const classes = output.dims[2]
   // A recognizer trained on another dictionary would decode to confident nonsense.
-  if (classes !== OCR_CHARS.length + 1) throw new Error(`text-recognizer has ${classes} classes, the dictionary has ${OCR_CHARS.length + 1}`)
+  if (classes !== OCR_CHARS.length + 1)
+    throw new Error(`text-recognizer has ${classes} classes, the dictionary has ${OCR_CHARS.length + 1}`)
   return ctcDecode(output.data, output.dims[1], classes)
 }
 

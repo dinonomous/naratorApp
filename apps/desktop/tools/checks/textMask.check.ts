@@ -18,7 +18,10 @@ const block = (map: Float32Array, x: number, y: number, w: number, h: number, p:
 }
 
 // Text inside a box castId drew is removed on the box's word, however faint the detector is.
-for (const boxes of [{ bubbles: [box(10, 10, 30, 30)], freeText: [] }, { bubbles: [], freeText: [box(10, 10, 30, 30)] }]) {
+for (const boxes of [
+  { bubbles: [box(10, 10, 30, 30)], freeText: [] },
+  { bubbles: [], freeText: [box(10, 10, 30, 30)] },
+]) {
   const mask = textMask({ probability: block(new Float32Array(W * H), 15, 15, 2, 2, 0.35), width: W, height: H, faces: [], ...boxes })
   assert.equal(at(mask, 15, 15), 1)
 }
@@ -59,7 +62,14 @@ for (const boxes of [{ bubbles: [box(10, 10, 30, 30)], freeText: [] }, { bubbles
 
 // Growth is capped: a big region is grown by growCap of the width, not by growBySize of its side.
 {
-  const mask = textMask({ probability: block(new Float32Array(W * H), 20, 20, 40, 40, 0.5), width: W, height: H, bubbles: [box(20, 20, 60, 60)], freeText: [], faces: [] })
+  const mask = textMask({
+    probability: block(new Float32Array(W * H), 20, 20, 40, 40, 0.5),
+    width: W,
+    height: H,
+    bubbles: [box(20, 20, 60, 60)],
+    freeText: [],
+    faces: [],
+  })
   assert.equal(at(mask, 20 - 5, 40), 1, 'grown by 5% of the width')
   assert.equal(at(mask, 20 - 7, 40), 0, 'and no further (0.6 x 40 would have been 24 px)')
 }

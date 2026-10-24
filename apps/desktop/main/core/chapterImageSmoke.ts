@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import sharp from 'sharp'
 import type { BrowserWindow } from 'electron'
 import { SMOKE } from './smokeMode'
@@ -12,8 +13,7 @@ import * as bubblesRepo from '~/shared/db/repository/panelBubbles'
 import { importFile, tmpFile } from '~/shared/storage'
 import { chapterPreviewUrl, chapterRegionUrl, panelUrl } from '~/shared/storage/server'
 import { chapterImageCacheIdentity } from '~/shared/media/chapterImageSource'
-import { chapterPreviewBands, panelCropRaw } from '~/shared/media/panelImage'
-import { rawInput } from '~/shared/media/rawImage'
+import { chapterPreviewBands, panelCropCachedFile, panelCropRaw } from '~/shared/media/panelImage'
 import { cleanedPanelRaw } from '~/features/cleaning/clean'
 
 /** Real packaged HTTP/IPC/renderer checks, restricted to smokeMode's throwaway data. */
@@ -93,10 +93,8 @@ export async function chapterImageSmoke(win: BrowserWindow) {
   assert.deepEqual(cleaned, await panelCropRaw(currentPanel, { framed: true }))
   const monitor = await fetch(panelUrl(currentPanel, { framed: true, clean: 'empty-smoke' }))
   assert.equal(monitor.status, 200)
-  assert.deepEqual(
-    Buffer.from(await monitor.arrayBuffer()),
-    await sharp(cleaned!.data, rawInput(cleaned!)).jpeg({ quality: 90 }).toBuffer(),
-  )
+  // removeText is off, so the monitor falls back to the plain framed crop: exactly that cached file.
+  assert.deepEqual(Buffer.from(await monitor.arrayBuffer()), fs.readFileSync((await panelCropCachedFile(currentPanel, { framed: true }))!))
   const gallery = await fetch(panelUrl(currentPanel))
   assert.equal(gallery.status, 200)
 

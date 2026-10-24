@@ -72,7 +72,10 @@ export function PanelCard({
   const nextId = useRef(-1000) // far below resolveLabels' -1, -2, ... so the two never collide
   const dragFrom = useRef<{ x: number; y: number } | null>(null)
 
-  const resolved = useMemo(() => resolveLabels(panel.speakerLabels, panel.bubbles, panel.faces), [panel.speakerLabels, panel.bubbles, panel.faces])
+  const resolved = useMemo(
+    () => resolveLabels(panel.speakerLabels, panel.bubbles, panel.faces),
+    [panel.speakerLabels, panel.bubbles, panel.faces],
+  )
   const saved = resolved.saved
   const drawnFaces = useMemo(() => [...resolved.drawnFaces, ...newFaces], [resolved.drawnFaces, newFaces])
   const faces = useMemo(() => [...panel.faces, ...drawnFaces], [panel.faces, drawnFaces])
@@ -80,8 +83,14 @@ export function PanelCard({
     () => [...panel.bubbles, ...resolved.drawnBubbles, ...newBubbles].filter((b) => !removed.has(b.id)),
     [panel.bubbles, resolved.drawnBubbles, newBubbles, removed],
   )
-  const answers = useMemo(() => new Map(bubbles.map((b) => [b.id, edits.get(b.id) ?? saved.get(b.id) ?? guess(b, faces)])), [bubbles, faces, edits, saved])
-  const confirmed = useMemo(() => new Set(bubbles.filter((b) => same(saved.get(b.id), answers.get(b.id))).map((b) => b.id)), [bubbles, saved, answers])
+  const answers = useMemo(
+    () => new Map(bubbles.map((b) => [b.id, edits.get(b.id) ?? saved.get(b.id) ?? guess(b, faces)])),
+    [bubbles, faces, edits, saved],
+  )
+  const confirmed = useMemo(
+    () => new Set(bubbles.filter((b) => same(saved.get(b.id), answers.get(b.id))).map((b) => b.id)),
+    [bubbles, saved, answers],
+  )
   const allConfirmed = bubbles.length > 0 && confirmed.size === bubbles.length && removed.size === 0
   const active = activeBubbleId === null ? undefined : answers.get(activeBubbleId)
 
@@ -102,7 +111,10 @@ export function PanelCard({
   const cropPoint = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     const clamp = (v: number, hi: number) => Math.max(0, Math.min(hi, Math.round(v)))
-    return { x: clamp(((e.clientX - r.left) / r.width) * panel.panelWidth, panel.panelWidth), y: clamp(((e.clientY - r.top) / r.height) * panel.panelHeight, panel.panelHeight) }
+    return {
+      x: clamp(((e.clientX - r.left) / r.width) * panel.panelWidth, panel.panelWidth),
+      y: clamp(((e.clientY - r.top) / r.height) * panel.panelHeight, panel.panelHeight),
+    }
   }
 
   const finishDraw = () => {
@@ -298,7 +310,10 @@ export function PanelCard({
         {/* Reading order, like the page number of a printed chapter. */}
         <span className="order-tag absolute left-2 top-2">{panel.panelIndex}</span>
         {panel.textOnly && (
-          <span className="absolute right-2 top-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-muted-foreground" title="Only lettering: read by OCR, not narrated on its own">
+          <span
+            className="absolute right-2 top-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+            title="Only lettering: read by OCR, not narrated on its own"
+          >
             Text only
           </span>
         )}
@@ -386,7 +401,9 @@ export function PanelCard({
       {showSpeakers && (
         <div className="flex flex-wrap items-center gap-1.5 border-t p-2">
           {draw ? (
-            <span className="text-[12px] text-muted-foreground">Drag a box around the {draw === 'face' ? "speaker's head" : 'bubble'}.</span>
+            <span className="text-[12px] text-muted-foreground">
+              Drag a box around the {draw === 'face' ? "speaker's head" : 'bubble'}.
+            </span>
           ) : activeBubbleId === null ? (
             <span className="text-[12px] text-muted-foreground">
               {bubbles.length === 0
@@ -398,14 +415,29 @@ export function PanelCard({
           ) : (
             <>
               <span className="text-[12px] text-muted-foreground">{describe(active)}. Click a face, or:</span>
-              <Button size="sm" variant="secondary" onClick={() => answer({ kind: 'offscreen', faceId: null })} title="The speaker is outside this panel">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => answer({ kind: 'offscreen', faceId: null })}
+                title="The speaker is outside this panel"
+              >
                 Off-panel
               </Button>
-              <Button size="sm" variant="secondary" onClick={() => answer({ kind: 'narration', faceId: null })} title="Nobody in the story says it: a caption or a system window">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => answer({ kind: 'narration', faceId: null })}
+                title="Nobody in the story says it: a caption or a system window"
+              >
                 Narration
               </Button>
               {active && active.kind !== 'narration' && (
-                <Button size="sm" variant={active.thought ? 'default' : 'secondary'} onClick={toggleThought} title="An inner thought, not said aloud. It still belongs to a character">
+                <Button
+                  size="sm"
+                  variant={active.thought ? 'default' : 'secondary'}
+                  onClick={toggleThought}
+                  title="An inner thought, not said aloud. It still belongs to a character"
+                >
                   Thought
                 </Button>
               )}
@@ -446,7 +478,8 @@ export function PanelCard({
   )
 }
 
-const same = (a: Speaker | undefined, b: Speaker | undefined) => Boolean(a && b) && a!.kind === b!.kind && a!.faceId === b!.faceId && a!.thought === b!.thought
+const same = (a: Speaker | undefined, b: Speaker | undefined) =>
+  Boolean(a && b) && a!.kind === b!.kind && a!.faceId === b!.faceId && a!.thought === b!.thought
 
 /** Crop pixels. Below this a drag is a stray click, not a box someone meant. */
 const MIN_DRAWN = 12

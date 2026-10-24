@@ -91,7 +91,10 @@ export function SpeakerOverlay({
               height={b.y2 - b.y1}
               vectorEffect="non-scaling-stroke"
               strokeDasharray={saved ? undefined : '6 5'}
-              className={cn('pointer-events-auto cursor-pointer stroke-brand stroke-2 hover:fill-brand/15', active ? 'fill-brand/20' : 'fill-transparent')}
+              className={cn(
+                'pointer-events-auto cursor-pointer stroke-brand stroke-2 hover:fill-brand/15',
+                active ? 'fill-brand/20' : 'fill-transparent',
+              )}
               onClick={(e) => {
                 e.stopPropagation()
                 onPickBubble(b.id)

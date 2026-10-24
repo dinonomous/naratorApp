@@ -35,7 +35,11 @@ function voiceSummary(p: VoiceProfile): { name: string; detail: string } {
  * there is no chapter level. `collapsible` shows only the summary until "Edit voice".
  */
 export function VoiceCard({ seriesSlug, onSaved, collapsible }: { seriesSlug?: string; onSaved?: () => void; collapsible?: boolean }) {
-  const { data, loading, refetch } = useQuery<RouterOutputs['tts']['profile'] | null>(() => getTrpc().tts.profile.query({ seriesSlug }), [seriesSlug], null)
+  const { data, loading, refetch } = useQuery<RouterOutputs['tts']['profile'] | null>(
+    () => getTrpc().tts.profile.query({ seriesSlug }),
+    [seriesSlug],
+    null,
+  )
   const [draft, setDraft] = useState<VoiceProfile | null>(null)
   const [custom, setCustom] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -82,7 +86,9 @@ export function VoiceCard({ seriesSlug, onSaved, collapsible }: { seriesSlug?: s
       setDraft(saved)
     } else if (data.series) {
       // Back to the default: the series' own profile is dropped.
-      void run('This series now uses the default voice', () => getTrpc().tts.setSeriesProfile.mutate({ seriesSlug: seriesSlug!, profile: null }))
+      void run('This series now uses the default voice', () =>
+        getTrpc().tts.setSeriesProfile.mutate({ seriesSlug: seriesSlug!, profile: null }),
+      )
     } else setCustom(false)
   }
 
@@ -110,8 +116,16 @@ export function VoiceCard({ seriesSlug, onSaved, collapsible }: { seriesSlug?: s
 
         {open && seriesSlug && (
           <div className="flex flex-wrap items-center gap-3">
-            <Segmented label="Voice for this series" value={custom ? 'custom' : 'default'} options={SOURCES} onChange={setSource} disabled={saving} />
-            <p className="text-[12px] text-muted-foreground">{followsDefault ? 'Set in Settings → Narrator voice.' : 'Used by every chapter of this series.'}</p>
+            <Segmented
+              label="Voice for this series"
+              value={custom ? 'custom' : 'default'}
+              options={SOURCES}
+              onChange={setSource}
+              disabled={saving}
+            />
+            <p className="text-[12px] text-muted-foreground">
+              {followsDefault ? 'Set in Settings → Narrator voice.' : 'Used by every chapter of this series.'}
+            </p>
           </div>
         )}
 

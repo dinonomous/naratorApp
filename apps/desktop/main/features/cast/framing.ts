@@ -144,7 +144,7 @@ function lineLevel(g: Uint8Array, start: number, stride: number, n: number, cfg:
  */
 function borderDepth(level: (k: number) => number, band: number, maxThick: number, tol: number): number {
   let cut = 0
-  for (let k = 0; k < band; ) {
+  for (let k = 0; k < band;) {
     const first = level(k)
     if (first < 0) {
       k++
@@ -164,7 +164,13 @@ function borderDepth(level: (k: number) => number, band: number, maxThick: numbe
  * [left, top, right, bottom) with margins and panel borders removed, or null when nothing is left.
  * `bubbles` (panel pixels) are looked past when hunting for a border, never cut at.
  */
-export function contentBox(g: Uint8Array, W: number, H: number, cfg: FramingConfig, bubbles: FrameBox[] = []): [number, number, number, number] | null {
+export function contentBox(
+  g: Uint8Array,
+  W: number,
+  H: number,
+  cfg: FramingConfig,
+  bubbles: FrameBox[] = [],
+): [number, number, number, number] | null {
   // Per row / per column: which samples lie inside a bubble.
   const inBubbleX = (y: number) => {
     const skip = new Uint8Array(W)

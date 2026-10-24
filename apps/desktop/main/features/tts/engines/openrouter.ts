@@ -32,7 +32,12 @@ export const openrouterEngine: SpeechEngine = {
             body: { model, input: piece, voice, response_format: 'mp3' },
             signal,
             parse: (response) => response.arrayBuffer(),
-            usage: { label: 'tts:speech', model, prompt: [{ role: 'input', content: piece }], describe: (bytes) => `[${bytes.byteLength} bytes of mp3]` },
+            usage: {
+              label: 'tts:speech',
+              model,
+              prompt: [{ role: 'input', content: piece }],
+              describe: (bytes) => `[${bytes.byteLength} bytes of mp3]`,
+            },
           }),
           'mp3',
           speed,

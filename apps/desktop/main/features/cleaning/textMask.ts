@@ -71,7 +71,8 @@ export function textMask(input: TextMaskInput, cfg = CLEANING): Uint8Array {
   for (const face of input.faces) {
     const dx = Math.round((face.x2 - face.x1) * cfg.faceCoreInset)
     const dy = Math.round((face.y2 - face.y1) * cfg.faceCoreInset)
-    for (let y = Math.max(0, face.y1 + dy); y < Math.min(h, face.y2 - dy); y++) out.fill(0, y * w + Math.max(0, face.x1 + dx), y * w + Math.min(w, face.x2 - dx))
+    for (let y = Math.max(0, face.y1 + dy); y < Math.min(h, face.y2 - dy); y++)
+      out.fill(0, y * w + Math.max(0, face.x1 + dx), y * w + Math.min(w, face.x2 - dx))
   }
   return out
 }
@@ -94,7 +95,8 @@ function analyse(input: TextMaskInput, cfg: typeof CLEANING): { boxed: Component
   const gap = cfg.groupGap * w
   let groups: Component[][] = []
   for (const c of strong) {
-    const near = (d: Component) => c.box.x1 - gap < d.box.x2 && d.box.x1 - gap < c.box.x2 && c.box.y1 - gap < d.box.y2 && d.box.y1 - gap < c.box.y2
+    const near = (d: Component) =>
+      c.box.x1 - gap < d.box.x2 && d.box.x1 - gap < c.box.x2 && c.box.y1 - gap < d.box.y2 && d.box.y1 - gap < c.box.y2
     const hit = groups.filter((g) => g.some(near))
     groups = [...groups.filter((g) => !hit.includes(g)), [c, ...hit.flat()]]
   }
@@ -118,13 +120,23 @@ function analyse(input: TextMaskInput, cfg: typeof CLEANING): { boxed: Component
 }
 
 /** Every text region the detector found, as rectangles: what the reader turns into lines. */
-export function textCandidateBoxes(probability: Float32Array, width: number, height: number, threshold = CLEANING.detectorThreshold): TextMaskBox[] {
+export function textCandidateBoxes(
+  probability: Float32Array,
+  width: number,
+  height: number,
+  threshold = CLEANING.detectorThreshold,
+): TextMaskBox[] {
   return componentsAbove(probability, width, height, threshold).map((component) => component.box)
 }
 
 /** Bounding-box overlap is intentional: facebubble rows are coarse semantic anchors, not masks. */
 function overlaps(box: TextMaskBox, anchors: TextMaskBox[]): boolean {
-  return anchors.some((anchor) => Math.max(0, Math.min(box.x2, anchor.x2) - Math.max(box.x1, anchor.x1)) * Math.max(0, Math.min(box.y2, anchor.y2) - Math.max(box.y1, anchor.y1)) > 0)
+  return anchors.some(
+    (anchor) =>
+      Math.max(0, Math.min(box.x2, anchor.x2) - Math.max(box.x1, anchor.x1)) *
+        Math.max(0, Math.min(box.y2, anchor.y2) - Math.max(box.y1, anchor.y1)) >
+      0,
+  )
 }
 
 function faceOverlap(box: TextMaskBox, faces: TextMaskBox[], inset: number): number {
@@ -133,7 +145,9 @@ function faceOverlap(box: TextMaskBox, faces: TextMaskBox[], inset: number): num
   for (const face of faces) {
     const dx = Math.round((face.x2 - face.x1) * inset)
     const dy = Math.round((face.y2 - face.y1) * inset)
-    covered += Math.max(0, Math.min(box.x2, face.x2 - dx) - Math.max(box.x1, face.x1 + dx)) * Math.max(0, Math.min(box.y2, face.y2 - dy) - Math.max(box.y1, face.y1 + dy))
+    covered +=
+      Math.max(0, Math.min(box.x2, face.x2 - dx) - Math.max(box.x1, face.x1 + dx)) *
+      Math.max(0, Math.min(box.y2, face.y2 - dy) - Math.max(box.y1, face.y1 + dy))
   }
   return covered / area
 }
@@ -147,7 +161,10 @@ function componentsAbove(probability: Float32Array, w: number, h: number, thresh
     seen[first] = 1
     queue.push(first)
     const pixels: number[] = []
-    let x1 = w, y1 = h, x2 = 0, y2 = 0
+    let x1 = w,
+      y1 = h,
+      x2 = 0,
+      y2 = 0
     let sum = 0
     for (let head = 0; head < queue.length; head++) {
       const i = queue[head]
@@ -155,8 +172,16 @@ function componentsAbove(probability: Float32Array, w: number, h: number, thresh
       sum += probability[i]
       const x = i % w
       const y = (i - x) / w
-      x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x + 1); y2 = Math.max(y2, y + 1)
-      const add = (next: number) => { if (!seen[next] && probability[next] >= threshold) { seen[next] = 1; queue.push(next) } }
+      x1 = Math.min(x1, x)
+      y1 = Math.min(y1, y)
+      x2 = Math.max(x2, x + 1)
+      y2 = Math.max(y2, y + 1)
+      const add = (next: number) => {
+        if (!seen[next] && probability[next] >= threshold) {
+          seen[next] = 1
+          queue.push(next)
+        }
+      }
       if (x > 0) add(i - 1)
       if (x + 1 < w) add(i + 1)
       if (y > 0) add(i - w)

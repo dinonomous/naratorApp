@@ -153,7 +153,10 @@ const insideFrac = (f: number[], b: FrameBox) => {
     .noise(0, 28, 800, 1600)
     .solid(bubble.x1, bubble.y1, bubble.x2, bubble.y2, 255)
   assert.equal(contentBox(c.gray, c.w, c.h, cfg, [bubble])![1], 28)
-  assert.ok(contentBox(c.gray, c.w, c.h, cfg)![1] < 28, 'without the bubble box the hidden border is not found: the box stops in the gutter')
+  assert.ok(
+    contentBox(c.gray, c.w, c.h, cfg)![1] < 28,
+    'without the bubble box the hidden border is not found: the box stops in the gutter',
+  )
   assert.ok(c.run([], [bubble])[1] >= 28)
 }
 
@@ -163,7 +166,10 @@ const insideFrac = (f: number[], b: FrameBox) => {
   const top = box(100, 0, 700, 400)
   const bottom = box(100, 2600, 700, 2990)
   const face = box(280, 600, 720, 1100)
-  const c = new Canvas(800, 3000).noise(0, 0, 800, 3000).solid(top.x1, top.y1, top.x2, top.y2, 255).solid(bottom.x1, bottom.y1, bottom.x2, bottom.y2, 255)
+  const c = new Canvas(800, 3000)
+    .noise(0, 0, 800, 3000)
+    .solid(top.x1, top.y1, top.x2, top.y2, 255)
+    .solid(bottom.x1, bottom.y1, bottom.x2, bottom.y2, 255)
   const f = c.run([face], [top, bottom])
   assert.ok(isPreset(f), `not a preset ratio: ${f}`)
   assert.ok(inside(f, face), `face cut by ${f}`)

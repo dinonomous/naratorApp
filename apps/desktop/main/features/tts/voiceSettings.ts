@@ -41,7 +41,8 @@ export function seriesVoiceProfile(seriesSlug: string): VoiceProfile | null {
 /** Null puts the series back on the app default. */
 export function setSeriesVoiceProfile(seriesSlug: string, profile: VoiceProfile | null): VoiceProfile | null {
   const clean = profile ? normalizeProfile(profile) : null
-  if (!seriesRepo.updateSeries(seriesSlug, { voiceProfile: clean ? JSON.stringify(clean) : null })) throw new Error(`Series '${seriesSlug}' not found`)
+  if (!seriesRepo.updateSeries(seriesSlug, { voiceProfile: clean ? JSON.stringify(clean) : null }))
+    throw new Error(`Series '${seriesSlug}' not found`)
   return clean
 }
 

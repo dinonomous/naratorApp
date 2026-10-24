@@ -6,7 +6,14 @@ export const kokoroEngine: SpeechEngine = {
   id: 'kokoro',
   async synthesize({ text, speed, tension, profile }) {
     const { baseVoice, emotionVoice, blendPower } = profile.kokoro
-    const result = (await getKokoroPool().run({ text, baseVoice, tensionVoice: emotionVoice, voiceTension: tension, blendPower, speed })) as {
+    const result = (await getKokoroPool().run({
+      text,
+      baseVoice,
+      tensionVoice: emotionVoice,
+      voiceTension: tension,
+      blendPower,
+      speed,
+    })) as {
       samples: number[]
       sampleRate: number
     }

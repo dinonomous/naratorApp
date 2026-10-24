@@ -20,7 +20,10 @@ export async function decodeSpeech(bytes: ArrayBuffer, ext: string, speed: numbe
     await fsp.writeFile(input, Buffer.from(bytes))
     // One atempo stage takes 0.5-100; speed is already inside SPEED_RANGE.
     const tempo = Math.abs(speed - 1) < 0.005 ? [] : ['-filter:a', `atempo=${speed.toFixed(3)}`]
-    await runFfmpeg(['-y', '-v', 'error', '-i', input, ...tempo, '-ac', '1', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', output], { signal, timeoutMs: 60_000 })
+    await runFfmpeg(['-y', '-v', 'error', '-i', input, ...tempo, '-ac', '1', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', output], {
+      signal,
+      timeoutMs: 60_000,
+    })
     return decodeWavPCM16(await fsp.readFile(output))
   } finally {
     await Promise.all([fsp.rm(input, { force: true }), fsp.rm(output, { force: true })])

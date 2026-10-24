@@ -38,7 +38,12 @@ if (!dbPath) {
   fs.copyFileSync(defaultDbPath(), dbPath)
 }
 const db = new DatabaseSync(dbPath, { readOnly: true })
-const slugs: string[] = args.length ? args : db.prepare('select distinct series_slug s from chapters').all().map((r: { s: string }) => r.s)
+const slugs: string[] = args.length
+  ? args
+  : db
+      .prepare('select distinct series_slug s from chapters')
+      .all()
+      .map((r: { s: string }) => r.s)
 
 interface Face {
   id: number
@@ -103,4 +108,3 @@ for (const slug of slugs) {
     )
   }
 }
-

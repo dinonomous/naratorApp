@@ -12,9 +12,34 @@ import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '../nar
 
 /** The English voices in voices-v1.0.bin. The rest need phonemizers this app does not ship. */
 export const KOKORO_VOICES = [
-  'af_alloy', 'af_aoede', 'af_bella', 'af_heart', 'af_jessica', 'af_kore', 'af_nicole', 'af_nova', 'af_river', 'af_sarah', 'af_sky',
-  'am_adam', 'am_echo', 'am_eric', 'am_fenrir', 'am_liam', 'am_michael', 'am_onyx', 'am_puck', 'am_santa',
-  'bf_alice', 'bf_emma', 'bf_isabella', 'bf_lily', 'bm_daniel', 'bm_fable', 'bm_george', 'bm_lewis',
+  'af_alloy',
+  'af_aoede',
+  'af_bella',
+  'af_heart',
+  'af_jessica',
+  'af_kore',
+  'af_nicole',
+  'af_nova',
+  'af_river',
+  'af_sarah',
+  'af_sky',
+  'am_adam',
+  'am_echo',
+  'am_eric',
+  'am_fenrir',
+  'am_liam',
+  'am_michael',
+  'am_onyx',
+  'am_puck',
+  'am_santa',
+  'bf_alice',
+  'bf_emma',
+  'bf_isabella',
+  'bf_lily',
+  'bm_daniel',
+  'bm_fable',
+  'bm_george',
+  'bm_lewis',
 ] as const
 
 /** `am_adam` -> { name: 'Adam', kind: 'American male' }: the prefix is accent + gender. */
@@ -94,7 +119,7 @@ export function normalizeProfile(raw: unknown): VoiceProfile {
   for (const e of EMOTIONS) {
     const row = (p.emotions?.[e] ?? {}) as Partial<EmotionPacing>
     const def = d.emotions[e]
-    const pause = row.pause === null ? null : row.pause ?? def.pause
+    const pause = row.pause === null ? null : (row.pause ?? def.pause)
     emotions[e] = {
       speed: {
         base: num(row.speed?.base, def.speed.base, VOICE_LIMITS.emotionSpeed),
@@ -158,6 +183,7 @@ export function profileProblem(profile: VoiceProfile): string | null {
   if (profile.engine === 'openrouter' && !profile.openrouter.model) return 'Choose an OpenRouter speech model for this voice.'
   // Without a named voice some models (fish-audio, 2026-10-17) invent a new speaker per request: every panel a
   // different person. A narrator must be one voice, so a voice is required.
-  if (profile.engine === 'openrouter' && !profile.openrouter.voice) return 'Choose a voice — without one, some models use a different speaker for every line.'
+  if (profile.engine === 'openrouter' && !profile.openrouter.voice)
+    return 'Choose a voice — without one, some models use a different speaker for every line.'
   return null
 }

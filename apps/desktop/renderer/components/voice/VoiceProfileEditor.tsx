@@ -1,4 +1,22 @@
-import { Blend, Boxes, ChevronDown, CircleAlert, Cloud, Cpu, Gauge, Loader2, Mic, Play, RotateCcw, Server, SlidersHorizontal, Spline, Square, Timer, type LucideIcon } from 'lucide-react'
+import {
+  Blend,
+  Boxes,
+  ChevronDown,
+  CircleAlert,
+  Cloud,
+  Cpu,
+  Gauge,
+  Loader2,
+  Mic,
+  Play,
+  RotateCcw,
+  Server,
+  SlidersHorizontal,
+  Spline,
+  Square,
+  Timer,
+  type LucideIcon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useQuery } from '@/hooks/useQuery'
@@ -8,7 +26,16 @@ import { getTrpc } from '@/lib/trpc'
 import { cn } from '@/lib/utils'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 // Import-free main modules: the voice list, defaults, limits, engine capabilities and pacing table are the backend's own.
-import { DEFAULT_VOICE_PROFILE, KOKORO_VOICES, PROFILE_ENGINES, VOICE_LIMITS, describeVoice, profileProblem, type ProfileEngine, type VoiceProfile } from '~/features/tts/voiceProfile'
+import {
+  DEFAULT_VOICE_PROFILE,
+  KOKORO_VOICES,
+  PROFILE_ENGINES,
+  VOICE_LIMITS,
+  describeVoice,
+  profileProblem,
+  type ProfileEngine,
+  type VoiceProfile,
+} from '~/features/tts/voiceProfile'
 import { ENGINE_META } from '~/features/tts/engines/meta'
 import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '~/features/narration/pacing.config'
 
@@ -27,7 +54,15 @@ const VOICE_GROUPS = Object.entries(
  * and per-emotion pacing sit behind "Fine-tune". Sections follow what the engine can DO (ENGINE_META), never its
  * name. Controlled: the parent saves. Every play button speaks the UNSAVED draft.
  */
-export function VoiceProfileEditor({ value, onChange, disabled }: { value: VoiceProfile; onChange: (next: VoiceProfile) => void; disabled?: boolean }) {
+export function VoiceProfileEditor({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: VoiceProfile
+  onChange: (next: VoiceProfile) => void
+  disabled?: boolean
+}) {
   const player = useClipPlayer()
   const { blend } = ENGINE_META[value.engine]
   const set = (patch: Partial<VoiceProfile>) => onChange({ ...value, ...patch })
@@ -35,7 +70,8 @@ export function VoiceProfileEditor({ value, onChange, disabled }: { value: Voice
   const setEmotion = (emotion: PacingEmotion, row: EmotionPacing) => set({ emotions: { ...value.emotions, [emotion]: row } })
   const problem = profileProblem(value)
   const canSpeak = !problem
-  const preview = (emotion: PacingEmotion) => player.toggle(emotion, async () => (await getTrpc().tts.preview.mutate({ profile: value, emotion })).url)
+  const preview = (emotion: PacingEmotion) =>
+    player.toggle(emotion, async () => (await getTrpc().tts.preview.mutate({ profile: value, emotion })).url)
 
   const listen = <PlayButton state={player.stateOf('neutral')} onClick={() => preview('neutral')} disabled={!canSpeak} label="Listen" />
 
@@ -77,11 +113,23 @@ export function VoiceProfileEditor({ value, onChange, disabled }: { value: Voice
           </div>
         </Field>
       ) : (
-        <OpenRouterVoice value={value.openrouter} onChange={(patch) => set({ openrouter: { ...value.openrouter, ...patch } })} listen={listen} problem={problem} />
+        <OpenRouterVoice
+          value={value.openrouter}
+          onChange={(patch) => set({ openrouter: { ...value.openrouter, ...patch } })}
+          listen={listen}
+          problem={problem}
+        />
       )}
 
       <Field icon={Gauge} label="Speed" hint="The whole narration: 1.5× makes the video about a third shorter.">
-        <Range label="Speed" value={value.speed} range={VOICE_LIMITS.speed} step={0.05} format={(v) => `${v.toFixed(2)}×`} onChange={(speed) => set({ speed })} />
+        <Range
+          label="Speed"
+          value={value.speed}
+          range={VOICE_LIMITS.speed}
+          step={0.05}
+          format={(v) => `${v.toFixed(2)}×`}
+          onChange={(speed) => set({ speed })}
+        />
       </Field>
 
       <details className="group rounded-xl border">
@@ -93,21 +141,45 @@ export function VoiceProfileEditor({ value, onChange, disabled }: { value: Voice
         </summary>
         <div className="space-y-4 border-t p-3">
           <Field icon={Timer} label="Pauses" hint="The beat before weighty lines. 0 removes them.">
-            <Range label="Pauses" value={value.pause} range={VOICE_LIMITS.pause} step={0.1} format={(v) => `${v.toFixed(1)}×`} onChange={(pause) => set({ pause })} />
+            <Range
+              label="Pauses"
+              value={value.pause}
+              range={VOICE_LIMITS.pause}
+              step={0.1}
+              format={(v) => `${v.toFixed(1)}×`}
+              onChange={(pause) => set({ pause })}
+            />
           </Field>
           {blend && (
             <>
               <Field icon={Blend} label="Emotion voice" hint="Charged lines lean toward this voice.">
-                <VoiceSelect label="Emotion voice" value={value.kokoro.emotionVoice} onChange={(emotionVoice) => setKokoro({ emotionVoice })} />
+                <VoiceSelect
+                  label="Emotion voice"
+                  value={value.kokoro.emotionVoice}
+                  onChange={(emotionVoice) => setKokoro({ emotionVoice })}
+                />
               </Field>
               <Field icon={Spline} label="Mix curve" hint="Lower reaches the emotion voice sooner.">
-                <Range label="Mix curve" value={value.kokoro.blendPower} range={VOICE_LIMITS.blendPower} step={0.1} format={(v) => v.toFixed(1)} onChange={(blendPower) => setKokoro({ blendPower })} />
+                <Range
+                  label="Mix curve"
+                  value={value.kokoro.blendPower}
+                  range={VOICE_LIMITS.blendPower}
+                  step={0.1}
+                  format={(v) => v.toFixed(1)}
+                  onChange={(blendPower) => setKokoro({ blendPower })}
+                />
               </Field>
             </>
           )}
 
           <div role="table" aria-label="Pacing per emotion" className="space-y-0.5 pt-1">
-            <div role="row" className={cn('grid items-center gap-3 px-1.5 pb-1 text-[11px] text-muted-foreground', blend ? 'grid-cols-[7rem_1fr_1fr_1fr_4rem]' : 'grid-cols-[7rem_1fr_1fr_4rem]')}>
+            <div
+              role="row"
+              className={cn(
+                'grid items-center gap-3 px-1.5 pb-1 text-[11px] text-muted-foreground',
+                blend ? 'grid-cols-[7rem_1fr_1fr_1fr_4rem]' : 'grid-cols-[7rem_1fr_1fr_4rem]',
+              )}
+            >
               <span role="columnheader">Emotion</span>
               <ColumnHead icon={Gauge} label="Pace" />
               <ColumnHead icon={Timer} label="Pause" />
@@ -120,13 +192,27 @@ export function VoiceProfileEditor({ value, onChange, disabled }: { value: Voice
                 emotion={emotion}
                 row={value.emotions[emotion]}
                 blend={blend}
-                play={<PlayButton compact state={player.stateOf(emotion)} onClick={() => preview(emotion)} disabled={!canSpeak} label={`Hear ${emotion}`} />}
+                play={
+                  <PlayButton
+                    compact
+                    state={player.stateOf(emotion)}
+                    onClick={() => preview(emotion)}
+                    disabled={!canSpeak}
+                    label={`Hear ${emotion}`}
+                  />
+                }
                 onChange={(row) => setEmotion(emotion, row)}
               />
             ))}
           </div>
           {JSON.stringify(value) !== JSON.stringify(DEFAULT_VOICE_PROFILE) && (
-            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onChange(structuredClone(DEFAULT_VOICE_PROFILE))}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => onChange(structuredClone(DEFAULT_VOICE_PROFILE))}
+            >
               <RotateCcw />
               Reset everything to the original voice
             </Button>
@@ -155,24 +241,72 @@ function peakPause(row: EmotionPacing): number {
 function withPeakPause(row: EmotionPacing, seconds: number): EmotionPacing {
   if (seconds <= 0) return { ...row, pause: null }
   const k = row.pause && peakPause(row) > 0 ? seconds / peakPause(row) : 0
-  return { ...row, pause: row.pause && k ? { ...row.pause, base: row.pause.base * k, slope: row.pause.slope * k } : { from: 0, base: 0, slope: seconds } }
+  return {
+    ...row,
+    pause: row.pause && k ? { ...row.pause, base: row.pause.base * k, slope: row.pause.slope * k } : { from: 0, base: 0, slope: seconds },
+  }
 }
 
-function EmotionRow({ emotion, row, blend, play, onChange }: { emotion: PacingEmotion; row: EmotionPacing; blend: boolean; play: React.ReactNode; onChange: (row: EmotionPacing) => void }) {
+function EmotionRow({
+  emotion,
+  row,
+  blend,
+  play,
+  onChange,
+}: {
+  emotion: PacingEmotion
+  row: EmotionPacing
+  blend: boolean
+  play: React.ReactNode
+  onChange: (row: EmotionPacing) => void
+}) {
   const original = DEFAULT_VOICE_PROFILE.emotions[emotion]
   const { color, icon: Icon } = emotionLook(emotion)
   return (
-    <div role="row" className={cn('grid items-center gap-3 rounded-lg px-1.5 py-1 hover:bg-fill', blend ? 'grid-cols-[7rem_1fr_1fr_1fr_4rem]' : 'grid-cols-[7rem_1fr_1fr_4rem]')}>
+    <div
+      role="row"
+      className={cn(
+        'grid items-center gap-3 rounded-lg px-1.5 py-1 hover:bg-fill',
+        blend ? 'grid-cols-[7rem_1fr_1fr_1fr_4rem]' : 'grid-cols-[7rem_1fr_1fr_4rem]',
+      )}
+    >
       <span role="rowheader" className="flex items-center gap-2 text-[13px] capitalize">
-        <span className="grid size-6 shrink-0 place-items-center rounded-md" style={{ color, backgroundColor: `color-mix(in oklch, ${color} 14%, transparent)` }}>
+        <span
+          className="grid size-6 shrink-0 place-items-center rounded-md"
+          style={{ color, backgroundColor: `color-mix(in oklch, ${color} 14%, transparent)` }}
+        >
           <Icon className="size-3.5" />
         </span>
         {emotion}
       </span>
-      <Range slim label={`${emotion} pace`} value={peakSpeed(row)} range={VOICE_LIMITS.emotionSpeed} step={0.01} format={(v) => `${v.toFixed(2)}×`} onChange={(v) => onChange(withPeakSpeed(row, v))} />
-      <Range slim label={`${emotion} pause`} value={peakPause(row)} range={[0, PACING.pauseCap]} step={0.01} format={(v) => (v ? `${v.toFixed(2)}s` : 'none')} onChange={(v) => onChange(withPeakPause(row, v))} />
+      <Range
+        slim
+        label={`${emotion} pace`}
+        value={peakSpeed(row)}
+        range={VOICE_LIMITS.emotionSpeed}
+        step={0.01}
+        format={(v) => `${v.toFixed(2)}×`}
+        onChange={(v) => onChange(withPeakSpeed(row, v))}
+      />
+      <Range
+        slim
+        label={`${emotion} pause`}
+        value={peakPause(row)}
+        range={[0, PACING.pauseCap]}
+        step={0.01}
+        format={(v) => (v ? `${v.toFixed(2)}s` : 'none')}
+        onChange={(v) => onChange(withPeakPause(row, v))}
+      />
       {blend && (
-        <Range slim label={`${emotion} voice lean`} value={row.tension} range={VOICE_LIMITS.tension} step={0.01} format={(v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2))} onChange={(tension) => onChange({ ...row, tension })} />
+        <Range
+          slim
+          label={`${emotion} voice lean`}
+          value={row.tension}
+          range={VOICE_LIMITS.tension}
+          step={0.01}
+          format={(v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2))}
+          onChange={(tension) => onChange({ ...row, tension })}
+        />
       )}
       <div className="flex justify-end">
         {play}
@@ -193,17 +327,43 @@ function EmotionRow({ emotion, row, blend, play, onChange }: { emotion: PacingEm
 }
 
 /** Play / stop, with a spinner while a preview is being voiced. `compact` is the icon-only version for table rows. */
-function PlayButton({ state, onClick, disabled, label, compact }: { state: ClipState; onClick: () => void; disabled?: boolean; label: string; compact?: boolean }) {
+function PlayButton({
+  state,
+  onClick,
+  disabled,
+  label,
+  compact,
+}: {
+  state: ClipState
+  onClick: () => void
+  disabled?: boolean
+  label: string
+  compact?: boolean
+}) {
   const Icon = state === 'loading' ? Loader2 : state === 'playing' ? Square : Play
   const icon = <Icon className={cn(state === 'loading' ? 'animate-spin' : 'fill-current', compact && 'size-3')} />
   if (compact)
     return (
-      <Button type="button" size="icon" variant="ghost" className={cn('size-7', state !== 'idle' && 'text-brand')} onClick={onClick} disabled={disabled} aria-label={state === 'playing' ? 'Stop' : label}>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className={cn('size-7', state !== 'idle' && 'text-brand')}
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={state === 'playing' ? 'Stop' : label}
+      >
         {icon}
       </Button>
     )
   return (
-    <Button type="button" variant="secondary" className={cn('shrink-0', state !== 'idle' && 'text-brand')} onClick={onClick} disabled={disabled}>
+    <Button
+      type="button"
+      variant="secondary"
+      className={cn('shrink-0', state !== 'idle' && 'text-brand')}
+      onClick={onClick}
+      disabled={disabled}
+    >
       {icon}
       {state === 'playing' ? 'Stop' : label}
     </Button>
@@ -229,7 +389,9 @@ function OpenRouterVoice({
   if (error)
     return (
       <Field icon={Boxes} label="Model">
-        <p className="pt-1.5 text-[12px] text-destructive">Couldn&apos;t load OpenRouter&apos;s speech models. Check the OpenRouter key under Providers.</p>
+        <p className="pt-1.5 text-[12px] text-destructive">
+          Couldn&apos;t load OpenRouter&apos;s speech models. Check the OpenRouter key under Providers.
+        </p>
       </Field>
     )
   return (
@@ -295,7 +457,19 @@ function VoiceSelect({ label, value, onChange }: { label: string; value: string;
 }
 
 /** A label (with its icon) and its control, so every row lines up on one edge. `error` replaces the hint. */
-export function Field({ icon: Icon, label, hint, error, children }: { icon: LucideIcon; label: string; hint?: string; error?: string | null; children: React.ReactNode }) {
+export function Field({
+  icon: Icon,
+  label,
+  hint,
+  error,
+  children,
+}: {
+  icon: LucideIcon
+  label: string
+  hint?: string
+  error?: string | null
+  children: React.ReactNode
+}) {
   return (
     <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-[13px]">
       <span className="flex h-8 items-center gap-2 text-muted-foreground">
@@ -327,7 +501,23 @@ function ColumnHead({ icon: Icon, label }: { icon: LucideIcon; label: string }) 
 }
 
 /** A slider with its value beside it; `slim` is the table-cell size. */
-export function Range({ label, value, range: [min, max], step, format, onChange, slim }: { label: string; value: number; range: readonly [number, number]; step: number; format: (v: number) => string; onChange: (v: number) => void; slim?: boolean }) {
+export function Range({
+  label,
+  value,
+  range: [min, max],
+  step,
+  format,
+  onChange,
+  slim,
+}: {
+  label: string
+  value: number
+  range: readonly [number, number]
+  step: number
+  format: (v: number) => string
+  onChange: (v: number) => void
+  slim?: boolean
+}) {
   return (
     <div className={cn('flex items-center', slim ? 'gap-2' : 'h-8 gap-3')}>
       <input
@@ -340,7 +530,11 @@ export function Range({ label, value, range: [min, max], step, format, onChange,
         onChange={(e) => onChange(Number(e.target.value))}
         className="h-1.5 w-full min-w-0 cursor-pointer accent-primary disabled:cursor-not-allowed"
       />
-      <span className={cn('shrink-0 text-right font-mono tabular-nums', slim ? 'w-11 text-[11px] text-muted-foreground' : 'w-12 text-[12px]')}>{format(value)}</span>
+      <span
+        className={cn('shrink-0 text-right font-mono tabular-nums', slim ? 'w-11 text-[11px] text-muted-foreground' : 'w-12 text-[12px]')}
+      >
+        {format(value)}
+      </span>
     </div>
   )
 }

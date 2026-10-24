@@ -264,10 +264,15 @@ async function main() {
     )
     assert.deepEqual(coverAllSegments([], 5), [], 'nothing assigned stays nothing — no panel is invented')
     const segs = splitIntoSegments('He raises his hand, and the ground tears loose, rock, blade, monster. One gem goes dark.')
-    const spoken = coverAllSegments(clampToDisjointRanges([
-      { panel_id: 1, from: 1, to: 1 },
-      { panel_id: 2, from: segs.length, to: segs.length },
-    ]), segs.length).map((c) => joinSegments(segs, c.from!, c.to!)).join(' ')
+    const spoken = coverAllSegments(
+      clampToDisjointRanges([
+        { panel_id: 1, from: 1, to: 1 },
+        { panel_id: 2, from: segs.length, to: segs.length },
+      ]),
+      segs.length,
+    )
+      .map((c) => joinSegments(segs, c.from!, c.to!))
+      .join(' ')
     assert.equal(spoken, segs.join('').trim().replace(/\s+/g, ' '), 'every word narrate wrote is spoken, once')
   }
 

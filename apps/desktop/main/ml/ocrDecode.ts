@@ -28,7 +28,12 @@ export interface OcrLine {
 export const OCR_CHARS: readonly string[] = [...Array.from(dictionary), ' ']
 
 /** Greedy CTC: best class per step, repeats collapsed, blanks dropped. Confidence = mean over the non-blank steps. */
-export function ctcDecode(data: ArrayLike<number>, steps: number, classes: number, chars: ArrayLike<string> = OCR_CHARS): { text: string; confidence: number } {
+export function ctcDecode(
+  data: ArrayLike<number>,
+  steps: number,
+  classes: number,
+  chars: ArrayLike<string> = OCR_CHARS,
+): { text: string; confidence: number } {
   let text = ''
   let sum = 0
   let n = 0

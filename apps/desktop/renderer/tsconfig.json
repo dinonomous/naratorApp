@@ -14,9 +14,12 @@
     "jsx": "preserve",
     "incremental": true,
     "baseUrl": ".",
+    "typeRoots": ["../node_modules/@types"],
     "paths": {
       "@/*": ["./*"],
-      "~/*": ["../main/*"]
+      "~/*": ["../main/*"],
+      "react": ["../node_modules/@types/react"],
+      "react/*": ["../node_modules/@types/react/*"]
     }
   },
   "include": ["next-env.d.ts", "preload.d.ts", "**/*.ts", "**/*.tsx"],
