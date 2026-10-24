@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { dialog } from 'electron'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
@@ -55,6 +56,19 @@ export const chaptersRouter = router({
     .mutation(async ({ input: { rawImagePath, ...values } }) => {
       return withUrl(rawImagePath ? await importChapterImages(values, [rawImagePath]) : chaptersRepo.insertChapter(values))
     }),
+
+  // A chapter from the creator's own image files, stacked top to bottom in filename order
+  // (numeric-aware, so page-10 follows page-9). Null when the picker is cancelled.
+  importFiles: publicProcedure.input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() })).mutation(async ({ input }) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: `Images for chapter ${input.chapterNumber}`,
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'tif', 'tiff'] }],
+    })
+    if (canceled || !filePaths.length) return null
+    const ordered = [...filePaths].sort(new Intl.Collator(undefined, { numeric: true }).compare)
+    return { chapter: withUrl(await importChapterImages(input, ordered)), files: ordered.length }
+  }),
 
   // Scrapes a webtoon URL and registers/updates the chapter's segmented
   // raw image in one call — the renderer's "add chapter from URL" flow.

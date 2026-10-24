@@ -94,7 +94,13 @@ export function ChaptersSection({
   if (loading) return <LoadingState count={12} />
 
   if (chapters.length === 0) {
-    return <EmptyState icon={Film} title="No chapters yet" description="Sync them from the linked source, or add one by URL below." />
+    return (
+      <EmptyState
+        icon={Film}
+        title="No chapters yet"
+        description="Sync them from the linked source, or add one below by URL or from image files."
+      />
+    )
   }
 
   return (

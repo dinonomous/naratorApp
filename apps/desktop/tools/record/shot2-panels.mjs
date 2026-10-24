@@ -10,7 +10,7 @@ const SWEEP_MS = 5200
 // the strip's scroll container, its content shrunk so several panels fit, boxes hidden until revealed
 const STAGE = `(() => {
   const sc = [...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight + 500 && getComputedStyle(e).overflowY !== 'visible').sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
-  const wrap = sc.querySelector('img').parentElement;
+  const wrap = document.querySelector('[aria-label="Chapter image with panel boxes"]'); // the canvas renders the strip in virtualized bands
   window.__sc = sc; window.__wrap = wrap;
   wrap.style.width = '60%'; wrap.style.margin = '0 auto';
   if (!document.getElementById('__scanCss')) {

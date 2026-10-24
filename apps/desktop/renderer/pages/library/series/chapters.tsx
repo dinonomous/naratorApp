@@ -52,7 +52,7 @@ function Chapters({ slug, series }: SeriesContext) {
           description={
             canSync
               ? `${pulled} pulled. Sync registers chapters the source has added since; each still needs its image pulled.`
-              : 'This series has no linked source, so chapters are added by URL below.'
+              : 'This series has no linked source, so chapters are added by URL or from image files below.'
           }
           actions={
             canSync && (
@@ -68,7 +68,7 @@ function Chapters({ slug, series }: SeriesContext) {
 
         <details className="group rounded-xl border" open={!canSync || undefined}>
           <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-4 py-2.5 text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
-            Add a chapter by URL
+            Add a chapter
             <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
           </summary>
           <div className="border-t p-4">
