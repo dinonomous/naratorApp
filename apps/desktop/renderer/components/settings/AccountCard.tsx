@@ -171,7 +171,7 @@ export function AccountCard() {
             disabled={busy}
             onCheckedChange={(checked) =>
               run(async () => {
-                const result = await getTrpc().account.setTelemetry.mutate(checked === true)
+                const result = await getTrpc().account.setTelemetry.mutate({ enabled: checked === true })
                 setStatus((s) => (s ? { ...s, telemetryEnabled: result.telemetryEnabled } : s))
               }, 'Could not change usage analytics')
             }

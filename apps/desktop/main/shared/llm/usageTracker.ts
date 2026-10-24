@@ -42,6 +42,10 @@ export function withUsageScope<T>(scope: UsageScope, fn: () => T): T {
   return scopeStore.run(scope, fn)
 }
 
+export function currentUsageScope(): UsageScope | undefined {
+  return scopeStore.getStore()
+}
+
 export interface LlmUsageEvent {
   label: string
   /** The Settings provider (`openrouter`, `gemini`, `sarvam`). */

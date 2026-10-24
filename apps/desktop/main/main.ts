@@ -24,7 +24,11 @@ import { initUpdater } from '~/features/updates/updater'
 import { findActiveRunForChapter, listActiveRuns } from '~/pipeline/jobRunner'
 import { setAccountGate } from '~/shared/settings'
 import { setChapterImageImportGate } from '~/shared/media/chapterImageImport'
+import { setNarrationEditGate } from '~/features/narration/narrationRefresh'
+import { TRPCError } from '@trpc/server'
 import { appRouter } from '~/trpc/router'
+import { setCaller as setMcpCaller } from '~/mcp/tool'
+import { isEnabled as isMcpEnabled, startAgentServer, stopAgentServer } from '~/mcp/server'
 
 const isProd = process.env.NODE_ENV === 'production'
 
@@ -86,10 +90,21 @@ let startupError: unknown = null
       const active = findActiveRunForChapter(seriesSlug, chapterNumber)
       if (active) throw new Error(`Cancel the active ${active.lastStage ?? 'pipeline'} run before replacing this chapter image`)
     })
+    setNarrationEditGate(({ seriesSlug, chapterNumber }) => {
+      const active = findActiveRunForChapter(seriesSlug, chapterNumber)
+      if (active)
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: `Cancel the active ${active.lastStage ?? 'pipeline'} run before editing its narration`,
+        })
+    })
     setAccountGate(requireAccountForPaidCall)
     setModelSource(resolveModelSource)
     initModelStore()
     if (!SMOKE) initUpdater({ isBusy: () => listActiveRuns().length > 0 })
+    // The agent server's tools call the same procedures the window does.
+    setMcpCaller(appRouter.createCaller({}))
+    if (!SMOKE && isMcpEnabled()) void startAgentServer().catch((err) => log.error('[startup] agent server failed to start:', err))
     track('app_started', { appVersion: app.getVersion(), platform: process.platform, arch: process.arch })
     // Flush on every sign-in (including the restore below) and every 5 minutes; unref so it never holds the app open on its own.
     onAccountChange((status) => {
@@ -151,6 +166,7 @@ app.on('before-quit', (event) => {
   event.preventDefault()
   log.info(`[shutdown] quitting; ${listActiveRuns().length} run(s) in flight`)
   killAllFfmpeg()
+  void stopAgentServer()
   const flushCapped = Promise.race([flushTelemetry(), new Promise((resolve) => setTimeout(resolve, 3000))])
   Promise.allSettled([
     flushCapped.catch((err) => log.warn('[shutdown] telemetry flush failed:', err)),

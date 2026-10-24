@@ -20,6 +20,7 @@ import { accountRouter } from '~/features/account/router'
 import { modelsRouter } from '~/features/models/router'
 import { updatesRouter } from '~/features/updates/router'
 import { ttsRouter } from '~/features/tts/router'
+import { mcpRouter } from '~/mcp/router'
 
 /**
  * Root tRPC router — the single typed contract between renderer and main.
@@ -47,6 +48,7 @@ export const appRouter = router({
   account: accountRouter,
   models: modelsRouter,
   updates: updatesRouter,
+  mcp: mcpRouter,
 })
 
 export type AppRouter = typeof appRouter

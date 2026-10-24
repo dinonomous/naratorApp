@@ -5,6 +5,7 @@ import { runChapterPipeline, type RunResult, type StageEventCallback } from './r
 import { runChunkStage } from '~/features/chunking/chunk'
 import log from '~/core/logger'
 import { CancelledError } from '~/shared/cancel'
+import { currentAgent } from '~/shared/llm/agentQueue'
 import type { ChapterStage, Stage, StageNotice } from './types'
 
 export interface PipelineEvent {
@@ -39,6 +40,8 @@ interface ActiveRun {
   message?: string
   startedAt: number
   finishedAt?: number
+  /** The agent harness that started this run over MCP; its model calls go to that harness. Unset = the app. */
+  startedBy?: string
 }
 
 export interface RunStatus {
@@ -51,6 +54,7 @@ export interface RunStatus {
   current?: number
   total?: number
   message?: string
+  startedBy?: string
 }
 
 const bus = new EventEmitter()
@@ -83,6 +87,7 @@ function toRunStatus(runId: string, run: ActiveRun): RunStatus {
     current: run.current,
     total: run.total,
     message: run.message,
+    startedBy: run.startedBy,
   }
 }
 
@@ -130,9 +135,10 @@ function startRun(
     chapterNumber,
     status: 'running',
     startedAt: Date.now(),
+    startedBy: currentAgent()?.harness,
   }
   activeRuns.set(runId, run)
-  log.info(`[run ${runId.slice(0, 8)}] ${seriesSlug} #${chapterNumber} started`)
+  log.info(`[run ${runId.slice(0, 8)}] ${seriesSlug} #${chapterNumber} started${run.startedBy ? ` by ${run.startedBy}` : ''}`)
 
   exec(controller.signal, (stage, phase, error, progress, notices) => {
     // A notice is news, not run state: it must not move lastStage or the counter.

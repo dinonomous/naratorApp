@@ -6,6 +6,16 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import { synthesizePanelAudio } from '~/features/tts/ttsSynth'
 
 /**
+ * Refuses an edit while a run owns this chapter: the narration stage would overwrite it when it writes
+ * the chapter, and tts/video would voice half of it. Injected by main.ts (features can't import pipeline/).
+ */
+let editGate: (chapter: { seriesSlug: string; chapterNumber: number }) => void = () => {}
+
+export function setNarrationEditGate(gate: typeof editGate): void {
+  editGate = gate
+}
+
+/**
  * Edits one panel's narration and re-synthesizes only that panel's audio. Video
  * restitch is deliberately separate — this queues the video stage as pending
  * and the caller triggers the actual re-render.
@@ -22,6 +32,7 @@ export async function refreshPanelNarration(
 ): Promise<{ panelId: number; narrationResultId: number }> {
   const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
   if (!chapter) throw new Error(`Chapter ${chapterNumber} of '${seriesSlug}' not found`)
+  editGate(chapter)
 
   const panel = panelsRepo.listPanelsByChapter(chapter.id).find((p) => p.panelIndex === panelIndex)
   if (!panel) throw new Error(`Panel ${panelIndex} not found`)

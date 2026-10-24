@@ -16,8 +16,10 @@ function withExtras(status: session.AccountStatus) {
 export const accountRouter = router({
   status: publicProcedure.query(() => withExtras(session.getStatus())),
 
-  setTelemetry: publicProcedure.input(z.boolean()).mutation(({ input }) => {
-    telemetry.setTelemetry(input)
+  // An object, not a bare boolean: electron-trpc 0.7.1 only deserializes a truthy input, so `false` arrived as
+  // undefined and the opt-out was always refused.
+  setTelemetry: publicProcedure.input(z.object({ enabled: z.boolean() })).mutation(({ input }) => {
+    telemetry.setTelemetry(input.enabled)
     return { telemetryEnabled: telemetry.getTelemetryEnabled() }
   }),
 

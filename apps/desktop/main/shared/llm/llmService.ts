@@ -3,6 +3,7 @@ import { HumanMessage } from '@langchain/core/messages'
 import { type InteropZodType } from '@langchain/core/utils/types'
 import { config } from '~/core/config'
 import { getApiKey, getModelChoice, type ModelSlot, type Provider, type Thinking } from '../settings'
+import { agentQueue, checkJson, checkText, currentAgent, jsonSchemaOf, type AgentOwner } from './agentQueue'
 import { Cooldown } from './cooldown'
 import { buildChatModel, pinRouting, type ThinkingLevel } from './providers'
 import { learnOffStep, reasoningForStep, setReasoning, type OffStep } from './reasoning'
@@ -16,7 +17,7 @@ import {
   type StructuredContext,
   type StructuredOptions,
 } from './structured'
-import { TokenUsageCallbackHandler } from './usageTracker'
+import { currentUsageScope, recordUsage, TokenUsageCallbackHandler, type UsageScope } from './usageTracker'
 
 export type { StructuredOptions } from './structured'
 export type { ThinkingLevel } from './providers'
@@ -54,7 +55,7 @@ export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; 
  * transport retry loop is retry.ts, schema fallback and repair are structured.ts.
  */
 export class LLMService {
-  private llm: BaseChatModel
+  private llm!: BaseChatModel
   private signal?: AbortSignal
   // ponytail: per instance, so two stages or chapters on the same key don't
   // share it; a module-level map keyed by provider+model if that shows in logs.
@@ -90,9 +91,30 @@ export class LLMService {
   private offStep: OffStep | null = null
   /** The model id this instance calls — what vision records on its results. */
   readonly model: string
-  readonly provider: Provider
+  readonly provider: Provider | 'agent'
+  /**
+   * Set when this instance was built inside work an agent harness started (agentQueue.ts): every call
+   * goes to that harness instead of the slot's provider, and no key is read.
+   */
+  private agent?: { owner: AgentOwner; label: string; slot: string; scope?: UsageScope; hints: { temperature?: number; thinking?: string } }
 
   constructor(options: LLMServiceOptions) {
+    const owner = currentAgent()
+    if (owner) {
+      this.signal = options.signal
+      this.model = `agent:${owner.harness}`
+      this.provider = 'agent'
+      this.openRouter = false
+      this.sarvam = false
+      this.agent = {
+        owner,
+        label: options.label ?? options.slot,
+        slot: options.slot,
+        scope: currentUsageScope(),
+        hints: { temperature: options.temperature, thinking: options.thinking },
+      }
+      return
+    }
     // Both throw a SettingsError naming the Settings row to fix, which is what
     // the stage then fails with — before any work, not on the first batch.
     const choice = getModelChoice(options.slot)
@@ -154,6 +176,7 @@ export class LLMService {
 
   /** Simple text-based generation. Same retry loop as structured calls. */
   async generate(prompt: string): Promise<string> {
+    if (this.agent) return this.ask([{ type: 'text', text: prompt }]) as Promise<string>
     // Pinned like the structured calls: an unrestricted pool is what stopped
     // narrate ever warming a prompt cache. See pinRouting.
     await this.pinRouting()
@@ -168,11 +191,13 @@ export class LLMService {
     schema: InteropZodType<T>,
     options: StructuredOptions<T> = {},
   ): Promise<T> {
+    if (this.agent) return this.ask(contentParts, schema, options) as Promise<T>
     return this.generateStructured(new HumanMessage({ content: contentParts }), schema, options)
   }
 
   /** Plain text generation from pre-built multimodal content parts. */
   async generateWithContent(contentParts: ContentPart[]): Promise<string> {
+    if (this.agent) return this.ask(contentParts) as Promise<string>
     const message = new HumanMessage({ content: contentParts })
     const response = await this.retry(() => this.llm.invoke([message], { signal: this.signal }))
     return messageContentToText(response.content)
@@ -184,7 +209,57 @@ export class LLMService {
     schema: InteropZodType<T>,
     options: StructuredOptions<T> = {},
   ): Promise<T> {
+    if (this.agent) return this.ask([{ type: 'text', text: prompt }], schema, options) as Promise<T>
     return this.generateStructured(new HumanMessage({ content: prompt }), schema, options)
+  }
+
+  /**
+   * One call answered by the agent harness. The same schema and `accept` check as the API path decide
+   * whether its answer is used; a rejection goes back to the harness with the reason, in place of the
+   * repair call. The retry ladder, cooldown and schema fallback don't apply: there is no provider.
+   */
+  private async ask<T extends Record<string, unknown>>(
+    parts: ContentPart[],
+    schema?: InteropZodType<T>,
+    options: StructuredOptions<T> = {},
+  ): Promise<unknown> {
+    const agent = this.agent!
+    const started = Date.now()
+    const usage = {
+      label: agent.label,
+      provider: 'agent',
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cachedTokens: 0,
+      scope: agent.scope,
+    }
+    try {
+      const answer = await agentQueue.enqueue({
+        label: agent.label,
+        slot: agent.slot,
+        scope: agent.scope,
+        hints: agent.hints,
+        output: schema ? { kind: 'json', schema: jsonSchemaOf(schema) } : { kind: 'text' },
+        parts,
+        signal: this.signal,
+        attempts: config.structuredValidationAttempts + 1,
+        validate: (raw) => (schema ? checkJson(schema, raw, options.accept) : checkText(raw)),
+      })
+      recordUsage({
+        ...usage,
+        model: answer.model ? `${this.model}/${answer.model}` : this.model,
+        ok: true,
+        latencyMs: Date.now() - started,
+      })
+      return answer.value
+    } catch (err) {
+      if (!this.signal?.aborted) {
+        const error = err instanceof Error ? err.message : String(err)
+        recordUsage({ ...usage, model: this.model, ok: false, error, latencyMs: Date.now() - started })
+      }
+      throw err
+    }
   }
 
   /**

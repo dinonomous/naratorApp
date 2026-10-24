@@ -12,6 +12,7 @@ import { ProvidersCard } from '@/components/settings/ProvidersCard'
 import { AccountCard } from '@/components/settings/AccountCard'
 import { VoiceCard } from '@/components/voice/VoiceCard'
 import { WatermarkCard } from '@/components/settings/WatermarkCard'
+import { AgentsCard } from '@/components/settings/AgentsCard'
 import { Segmented } from '@/components/Segmented'
 import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
@@ -137,6 +138,9 @@ export default function SettingsPage() {
                 </Section>
                 <Section title="Watermark" description="Burned into every chapter, recap and range video, from every series.">
                   <WatermarkCard />
+                </Section>
+                <Section title="Agents" description="Claude Code or Codex can run Narrator from their chat, using their own model.">
+                  <AgentsCard />
                 </Section>
               </>
             )}
