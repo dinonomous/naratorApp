@@ -10,7 +10,7 @@
   --line: #e4e0d8;
   --muted: #6b675f;
   --faint: #9d998f;
-  --seal: #d2472a;
+  --seal: #cf4528;
   --seal-soft: #fbe9e4;
   --cap: #fbf7ec;
   --cap-line: #e6d9b6;
@@ -729,7 +729,7 @@
   color: #fff;
 }
 .table thead .us small {
-  color: rgba(255, 255, 255, 0.85);
+  color: #fff;
 }
 
 /* ---------- pricing ---------- */
@@ -884,7 +884,7 @@
   font-size: 19px;
   max-width: 28em;
   margin: 22px 0 0;
-  color: #ffe9e3;
+  color: #fff;
 }
 .final .btn {
   border-color: var(--ink);

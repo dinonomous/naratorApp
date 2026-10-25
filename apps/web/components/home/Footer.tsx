@@ -13,10 +13,14 @@ export function Footer() {
         </Link>
         <nav aria-label="Footer">
           <Link href="/beta">Join the beta</Link>
-          <a href="#how">How it works</a>
-          <a href="#pricing">Pricing</a>
+          <Link href="/#how">How it works</Link>
+          <Link href="/#pricing">Pricing</Link>
+          <Link href="/guides">Guides</Link>
+          <Link href="/changelog">Changelog</Link>
+          <Link href="/about">About</Link>
           <Link href="/account">Account</Link>
           <Link href="/privacy">Privacy</Link>
+          <Link href="/terms">Terms</Link>
           <Link href="/sign-in">Sign in</Link>
         </nav>
         <small>© 2026 Narrator</small>

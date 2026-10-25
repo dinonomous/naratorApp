@@ -5,18 +5,18 @@ export function Nav() {
   return (
     <header className={styles.nav}>
       <div className={`${styles.wrap} ${styles.navRow}`}>
-        <Link href="/" className={styles.brand} aria-label="Narrator home">
+        <Link href="/" className={styles.brand}>
           <span className={styles.seal} aria-hidden="true">
             N
           </span>
           Narrator
         </Link>
         <nav className={styles.navLinks} aria-label="Sections">
-          <a href="#how">How it works</a>
-          <a href="#narrators">Narrators</a>
-          <a href="#compare">Compare</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#faq">FAQ</a>
+          <Link href="/#how">How it works</Link>
+          <Link href="/#narrators">Narrators</Link>
+          <Link href="/#compare">Compare</Link>
+          <Link href="/#pricing">Pricing</Link>
+          <Link href="/#faq">FAQ</Link>
         </nav>
         <div className={styles.navRight}>
           <Link className={styles.signin} href="/sign-in">

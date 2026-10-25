@@ -25,6 +25,7 @@ Index and quick start for `apps/web`, the Next 16 site at https://narrator.dines
 | [routes.md](routes.md) | Every route: purpose, audience, data, API calls, states |
 | [auth-flows.md](auth-flows.md) | Email code + Turnstile, Google, desktop OAuth resume, sign-out everywhere, account deletion (sequence diagrams) |
 | [beta-and-admin.md](beta-and-admin.md) | The 10-question beta form, its submit contract, statuses, `/admin/beta` |
+| [seo.md](seo.md) | robots, sitemap, metadata, JSON-LD, share image, guides, llms.txt, IndexNow, security.txt |
 | [homepage.md](homepage.md) | `app/page.tsx`, `components/home/*`, `public/home/` assets |
 | [styling.md](styling.md) | Tokens in `globals.css`, fonts, CSS modules, shadcn `components/ui`, relation to the desktop design language |
 | [testing.md](testing.md) | Playwright: how it boots API + web, OTP from the wrangler log, rate-limit wait, per-test coverage, CI |

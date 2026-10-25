@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Dela_Gothic_One, Figtree, Geist_Mono, Newsreader } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
+import { SITE } from "@/lib/site";
 import "@/styles/globals.css";
 
 const figtree = Figtree({ variable: "--typeface-sans", subsets: ["latin"] });
@@ -12,11 +14,18 @@ const newsreader = Newsreader({
 // Homepage-only fonts (SFX lettering + measured figures). Dela Gothic One
 // ships a single weight, so it's required here.
 const delaGothicOne = Dela_Gothic_One({ variable: "--typeface-display", subsets: ["latin"], weight: "400" });
-const geistMono = Geist_Mono({ variable: "--typeface-mono", subsets: ["latin"] });
+// Mono is for small labels below the fold: not worth a preload competing with the hero.
+const geistMono = Geist_Mono({ variable: "--typeface-mono", subsets: ["latin"], preload: false });
 
+// Canonicals are set per page: one set here would be inherited by every page and point them all at the homepage.
 export const metadata: Metadata = {
-  title: "Narrator",
-  description: "Turn manhwa, manhua and manga chapters into narrated recap videos.",
+  metadataBase: new URL(SITE.url),
+  title: { default: SITE.descriptor, template: `%s · ${SITE.name}` },
+  description: SITE.description,
+  applicationName: SITE.name,
+  authors: [{ name: SITE.author }],
+  openGraph: { type: "website", siteName: SITE.name, locale: "en_US" },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -24,6 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className={`${figtree.variable} ${newsreader.variable} ${delaGothicOne.variable} ${geistMono.variable} antialiased`}>
         {children}
+        <Analytics />
       </body>
     </html>
   );
