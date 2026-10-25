@@ -94,7 +94,7 @@ const CHOICE_QUESTIONS: ChoiceQuestion[] = [
     multi: false,
     optional: false,
     title: "What language will the narration be in?",
-    help: "Narrator writes and voices English and Hindi today.",
+    help: "Narrator writes and voices English today.",
     options: LANG_OPTIONS,
   },
   {

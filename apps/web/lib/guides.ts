@@ -30,7 +30,7 @@ export const GUIDES: Guide[] = [
           "Panels: a detection model built for webtoon and manga layouts cuts the chapter into panels in reading order and frames each one for widescreen.",
           "Cast: every face is matched against the series' own cast list, so characters are named the same way in every chapter. When it isn't sure who someone is, it asks you once.",
           "Script: the AI model you picked writes the narration with a hook up front, tight pacing, and callbacks to earlier chapters.",
-          "Voice: the English voice runs free on your computer. Pick a voice or blend two, and set the speed and pauses for each mood. Hindi narration uses a Hindi voice.",
+          "Voice: the English voice runs free on your computer. Pick a voice or blend two, and set the speed and pauses for each mood.",
           "Video: Narrator renders the clips, can paint the speech bubbles out of every frame, and makes a thumbnail.",
         ],
       },

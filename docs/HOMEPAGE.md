@@ -41,7 +41,7 @@ Taken from the code, not the roadmap. Each item is something the homepage can sh
 | 10 | **YouTube subtitles** timed to the voice (about 0.09 s off) | `video/srt.ts` | Rarely mentioned |
 | 11 | **Real panels, not redrawn art** | the whole pipeline | RecapDrop, Revid and FluxNote generate new images |
 | 12 | **Runs on your computer.** Files stay local, the English voice is free and local (Kokoro) | architecture | Web tools keep your files on their servers |
-| 13 | **Hindi** narration and voice | `NARRATION_LANGUAGE`, Sarvam | Not seen elsewhere |
+| 13 | **Hindi** narration and voice | Sarvam (REMOVED in plan 25; other languages are paused) | Not seen elsewhere |
 
 ### 1.2 Cost: measured, not estimated
 

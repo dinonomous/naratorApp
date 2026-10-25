@@ -226,7 +226,6 @@ export const FAQ: { q: string; a: string }[] = [
     q: "Can I change what the narrator says?",
     a: "Yes. Every line is editable. When you change one, only that line is voiced again and the video updates.",
   },
-  { q: "Does it narrate in Hindi?", a: "Yes. Narrator writes the narration in Hindi and voices it with a Hindi voice." },
   {
     q: "Do you see my chapters or videos?",
     a: "No. Your chapters, narration and videos stay on your computer. We count usage, like how many chapters you ran and which models you picked, and never the content.",

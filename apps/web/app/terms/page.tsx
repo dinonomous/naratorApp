@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ContentPage, humanDate, prose } from "@/components/ContentPage";
 import { SITE } from "@/lib/site";
 
-const UPDATED = "2026-10-25";
+const UPDATED = "2026-10-26";
 
 export const metadata: Metadata = {
   title: "Terms",
@@ -137,6 +137,20 @@ export default function Terms() {
         <a href={`mailto:${SITE.email}`} className={prose.link}>
           {SITE.email}
         </a>
+      </p>
+
+      <h2 className={prose.h2}>Open-source models</h2>
+      <p className={prose.p}>
+        Narrator times its subtitles with a speech model based on{" "}
+        <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m" className={prose.link}>
+          parakeet-tdt_ctc-110m
+        </a>{" "}
+        by NVIDIA, used under the{" "}
+        <a href="https://creativecommons.org/licenses/by/4.0/" className={prose.link}>
+          Creative Commons Attribution 4.0 licence (CC BY 4.0)
+        </a>
+        . We use the Hugging Face port ctaguchi/parakeet-hf-ctc-110m-en, which we checked against NVIDIA&apos;s weights. We changed it: we
+        converted it to ONNX and quantized it to int8. NVIDIA does not endorse Narrator.
       </p>
     </ContentPage>
   );

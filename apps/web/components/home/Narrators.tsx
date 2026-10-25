@@ -11,8 +11,8 @@ export function Narrators() {
             <h2 className={styles.h2}>A voice for every kind of story.</h2>
           </div>
           <p>
-            A fight, a confession and a joke shouldn’t sound the same. Pick the narrator that fits the series, in English or Hindi. Each one
-            retells the story instead of reading the speech bubbles aloud.
+            A fight, a confession and a joke shouldn’t sound the same. Pick the narrator that fits the series. Each one retells the story
+            instead of reading the speech bubbles aloud.
           </p>
         </div>
         <ul className={styles.narrGrid}>
