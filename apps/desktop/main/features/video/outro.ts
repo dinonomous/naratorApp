@@ -33,7 +33,6 @@ export async function generateOutroText(input: GenerateOutroInput): Promise<stri
     closingLine: input.closingLine,
     hasPreviousRanges: input.hasPreviousRanges,
     direction: input.direction,
-    language: config.narrationLanguage,
   })
   const result = await llm.generateParsed(prompt, OutroSchema)
   return result.text.trim()

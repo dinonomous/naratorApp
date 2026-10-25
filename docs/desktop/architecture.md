@@ -74,8 +74,8 @@ How the desktop app is put together: its processes and threads, what happens at 
 | Dir | Contents | Rule |
 |---|---|---|
 | `core/` | Runs once at startup: `config.ts`, `logger.ts`, `window.ts` | No domain logic |
-| `shared/` | `db/` (schema, connection, repositories), `storage/` (paths, StorageService, lifecycle, media server), `llm/` (LLMService, usage tracker, call trace, routing), `remote/` (the HTTP transport for online vendors), `settings/` (slots, secrets, keys), `media/` (ffmpeg, wav, chapter image strips and regions, panel crops, geometry, raw image, the text-only rule) | Used by 3+ features; knows nothing of any of them; never imports `features/` or `pipeline/` |
-| `features/` | `chunking cast vision narration tts music cleaning video thumbnail usage account models updates settings library sources` | One folder per stage/domain, each owning its tRPC router |
+| `shared/` | `db/` (schema, connection, repositories), `storage/` (paths, StorageService, lifecycle, media server), `llm/` (LLMService, usage tracker, call trace, routing), `remote/` (the HTTP transport for online vendors), `settings/` (slots, secrets, keys), `language/` (the language registry and the one text splitter; English only), `media/` (ffmpeg, wav, chapter image strips and regions, panel crops, geometry, raw image, the text-only rule) | Used by 3+ features; knows nothing of any of them; never imports `features/` or `pipeline/` |
+| `features/` | `chunking cast vision narration tts subtitles music cleaning video thumbnail usage account models updates settings library sources` | One folder per stage/domain, each owning its tRPC router |
 | `pipeline/` | `run.ts` (stage order/resume), `jobRunner.ts` (run lifecycle, cancellation, event bus), `stageQueue.ts` (serializes cross-chapter stages), `types.ts` (import-free stage list), `routers/` | Orchestration only. Knows every feature; no feature knows it (except the `StageRunContext` type) |
 | `ml/` | `workerPool.ts`, `session.ts`, `inferenceQueue.ts`, `modelFormat.ts`, `modelSource.ts`, `onnx.ts`, `npz.ts`, `facebubble.ts`, `panelDetect.ts`, `ppocr.ts`, `ocrDecode.ts`, `lamaInpaint.ts`, `workers/` | Local ONNX. Deliberately not under `features/` |
 | `trpc/` | `trpc.ts` (init), `router.ts` (root), `system.ts` (diagnostics) | Only stitches routers together |
@@ -96,8 +96,10 @@ Each is deliberate. Add new ones deliberately or not at all; a helper gaining it
 
 | Edge | Why |
 |---|---|
-| narration helpers (`cleanNarrationText`, `applyChunkPacing`, `EMOTIONS`, `LANGUAGE_BLOCK`, `resolveChapterGroups`, `VisionPanelFacts`) -> tts, music, video, vision, cast | Shared narration vocabulary |
+| narration helpers (`cleanNarrationText`, `applyChunkPacing`, `EMOTIONS`, `resolveChapterGroups`, `VisionPanelFacts`) -> tts, music, video, vision, cast | Shared narration vocabulary |
 | tts <-> narration | `synthesizePanelAudio` for narration refresh |
+| tts -> subtitles | `alignerFor`, `WordTiming`: timing a panel's words as it is voiced |
+| video -> subtitles | `panelCues`: the cues of the SRT export |
 | video -> tts | `ensurePanelAudio`; the series' voice profile for the range intro |
 | vision -> narration | `groupLabels`: the `#N` drawn on an unnamed face |
 | cast -> narration | `renderChapterNarration`: naming a face group re-renders its chapter's name tag |

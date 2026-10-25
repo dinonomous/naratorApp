@@ -1,3 +1,4 @@
+import type { LanguageSpec } from '../../../shared/language'
 import type { VoiceProfile } from '../voiceProfile'
 import type { EngineId } from './meta'
 
@@ -26,6 +27,8 @@ export interface SpeechRequest {
   speed: number
   /** 0-1: how far toward the emotion voice (blend engines). */
   tension: number
+  /** The language of `text`; profileProblem has already checked this engine lists it. */
+  language: LanguageSpec
   /** The engine reads its own block (`profile.kokoro`, `profile.openrouter`). */
   profile: VoiceProfile
 }

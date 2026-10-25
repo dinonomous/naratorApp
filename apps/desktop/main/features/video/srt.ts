@@ -1,24 +1,7 @@
-import { cleanNarrationText } from '../narration/prompts/common'
-import type { PlannedClip } from './clipPlan'
-
 /**
- * Subtitles (SubRip .srt) for YouTube: ONE cue per narrated panel, shown for
- * exactly as long as the panel is — from the end of its pause to the end of
- * its speech, on the clip plan the render itself used. Pure: the DB reads and
- * the save dialog live in subtitles.ts, so this runs under plain node in
- * tools/checks/srt.check.ts. Ported from the pre-git Python app's
- * transcript_export.py.
- *
- * The timing needs no audio file: the plan comes from `audio_results`
- * (duration + pause), which outlive the wavs. Measured on chapter 31 against
- * the rendered video: panel boundaries within ~0.07 s, chapter length within
- * 0.05 s.
- *
- * Do NOT split a panel into several timed cues. That was tried: dividing a
- * panel's time by character count put the split points a median 1.2 s (worst
- * 3.3 s) away from where the voice actually paused — TTS does not speak at an
- * even rate — which is exactly what reads as "out of sync". The panel is the
- * finest unit whose timing is actually known; YouTube wraps a long cue itself.
+ * Subtitles (SubRip .srt) for YouTube: the file format and offsets. The CUES (short, balanced, timed from the
+ * stored word timings) are built per panel by features/subtitles/cues.ts, driven from subtitles.ts. Pure, so
+ * tools/checks/srt.check.ts runs it under plain node.
  */
 
 export interface SubtitleCue {
@@ -26,15 +9,6 @@ export interface SubtitleCue {
   start: number
   end: number
   text: string
-}
-
-/** A chapter's cues from its clip plan. `textByPanel` is the raw narration, as stored. */
-export function cuesFromClips(clips: PlannedClip[], textByPanel: Map<number, string>): SubtitleCue[] {
-  return clips.flatMap((clip) => {
-    const text = cleanNarrationText(textByPanel.get(clip.panelId) ?? '')
-    // Speech starts after the clip's pause — the picture is already moving.
-    return text ? [{ start: clip.start + clip.pause, end: clip.start + clip.duration, text }] : []
-  })
 }
 
 export function offsetCues(cues: SubtitleCue[], seconds: number): SubtitleCue[] {

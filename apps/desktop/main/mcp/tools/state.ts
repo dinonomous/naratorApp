@@ -3,6 +3,7 @@ import { z } from 'zod'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
@@ -208,7 +209,9 @@ export const stateTools = [
         .listPanelsByChapter(chapter.id)
         .filter((p) => (fromPanel === undefined || p.panelIndex >= fromPanel) && (toPanel === undefined || p.panelIndex <= toPanel))
       const vision = new Map(visionResultsRepo.listLatestVisionResultsByChapter(chapter.id).map((v) => [v.panelIndex, v]))
-      const narration = new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapter.id).map((n) => [n.panelIndex, n]))
+      const narration = new Map(
+        narrationResultsRepo.listLatestNarrationResultsByChapter(chapter.id, DEFAULT_LANGUAGE).map((n) => [n.panelIndex, n]),
+      )
       const faces = include.includes('faces') ? panelFacesRepo.listByPanelIds(panels.map((p) => p.id)) : new Map()
       const rows = panels.map((p) => {
         const v = vision.get(p.panelIndex)

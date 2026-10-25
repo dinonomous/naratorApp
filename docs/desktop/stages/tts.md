@@ -32,6 +32,10 @@ A profile is: `engine` (`kokoro` | `openrouter`), an overall `speed` and `pause`
 - **One gate.** Every profile read or sent passes `normalizeProfile` (missing fields filled, numbers clamped to `VOICE_LIMITS`, unknown voices replaced). `profileProblem` (an OpenRouter engine with no model or no voice) is checked by the editor (Save stays off), the router (refuses to store it) and `synthesizeWaveform` (throws `VoiceSetupError` before panel 1).
 - **Levels:** app default and per series. A series is one narrator, so there is no per-chapter level.
 
+## Word timing (plan 25)
+
+`synthesizePanelAudio` times the words it just voiced: `spokenText(text, language)` is the one function for what the voice says (the engine and the aligner both use it), and `alignSpoken` hands those samples to the `SpeechAligner` (`features/subtitles/align`, model `aligner-en`) while they are still in memory. The result goes to `audio_results.word_timings` with the model tag in `aligner`; null = not aligned. It **never fails voicing**: no aligner, no model, or a failed run stores nulls ("unavailable" is logged once per session). There is no align stage, so every engine, re-voice and refresh gets timings. Subtitle cues read them (see [Video](video.md#subtitles)).
+
 ## Panel audio is scratch, not an asset
 
 WAVs land in `storage/tmp/panel-<id>.wav` (`panelAudioPath`, derived from the id; no column stores it), wiped at startup. Only metadata is durable. `ensurePanelAudio(panelId)` returns the path, **re-synthesizing from `narration_results`** if the file is gone or stale, so the video stage and the localhost `/audio/<panelId>` route both work after a restart. `ensurePanelAudioWithStatus` also says whether it had to (`restored`), which the video stage counts. Concurrent callers for one panel share a single in-flight synthesis. The media server receives this function by injection (`startMediaServer({panelAudio})`), never by import (`shared/` cannot import `features/`).
@@ -52,8 +56,6 @@ Files are written to a temp path and renamed, so ffmpeg or the server never open
 | Limit | phoneme length 510; long text split at sentences in the worker | 4000 chars, split by `speakInChunks` | 2500 chars, split by `speakInChunks` |
 
 `tts.speechModels` lists OpenRouter's speech models (`/models?output_modalities=speech`), keeping only those with named voices; one fetch per session, a failure is not cached.
-
-Language: `NARRATION_LANGUAGE` drives Bulbul's `language_code` (`<lang>-IN`, overridable via `SARVAM_TTS_LANGUAGE`); a Hindi voice reading English is the failure that single knob prevents.
 
 ## Stage flow (`ttsStage`)
 
@@ -86,7 +88,7 @@ Settings → **Narrator voice** edits the app default. The chapter page's **TTS*
 
 ## Config
 
-`TTS_PROVIDER` (only `sarvam` changes anything), `TTS_PARALLEL_WORKERS`, `TTS_EXECUTION_PROVIDERS`, `SARVAM_TTS_MODEL` (`bulbul:v3`), `SARVAM_TTS_SPEAKER`, `SARVAM_TTS_LANGUAGE`, `SARVAM_TIMEOUT_MS`, `NARRATION_LANGUAGE`. Voices, blend and pacing are no longer env settings; they are the profile. See [configuration](../configuration.md).
+`TTS_PROVIDER` (only `sarvam` changes anything), `TTS_PARALLEL_WORKERS`, `TTS_EXECUTION_PROVIDERS`, `SARVAM_TTS_MODEL` (`bulbul:v3`), `SARVAM_TTS_SPEAKER`, `SARVAM_TIMEOUT_MS`. Voices, blend and pacing are no longer env settings; they are the profile. See [configuration](../configuration.md).
 
 ## Gotchas
 

@@ -1,3 +1,4 @@
+import type { LanguageSpec } from '../../../shared/language'
 import { splitForTts } from '../ttsText'
 import { SAMPLE_RATE, type Waveform } from './types'
 
@@ -7,12 +8,13 @@ import { SAMPLE_RATE, type Waveform } from './types'
  */
 export async function speakInChunks(
   text: string,
+  lang: LanguageSpec,
   maxChars: number,
   speak: (piece: string) => Promise<Waveform>,
   signal?: AbortSignal,
 ): Promise<Waveform> {
   const parts: Waveform[] = []
-  for (const piece of splitForTts(text, maxChars)) {
+  for (const piece of splitForTts(text, maxChars, lang)) {
     signal?.throwIfAborted()
     parts.push(await speak(piece))
   }

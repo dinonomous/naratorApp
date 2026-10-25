@@ -7,6 +7,7 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
 import { storageDirs } from '~/shared/storage/paths'
 import { panelAudioUrl, tmpAudioUrl } from '~/shared/storage/server'
 import { EMOTIONS, type PacingEmotion } from '~/features/narration/pacing.config'
@@ -32,7 +33,7 @@ const SAMPLE_LINES: Record<PacingEmotion, string> = {
 /** The same rule the editor and the TTS stage apply: a voice that can't speak is never stored or tried. */
 function speakable(profile: VoiceProfile): VoiceProfile {
   const clean = normalizeProfile(profile)
-  const problem = profileProblem(clean)
+  const problem = profileProblem(clean, getLanguage(DEFAULT_LANGUAGE))
   if (problem) throw new TRPCError({ code: 'BAD_REQUEST', message: problem })
   return clean
 }
@@ -79,7 +80,7 @@ export const ttsRouter = router({
     const profile = voiceProfileFor(chapter.seriesSlug)
     const audio = new Map(audioResultsRepo.listLatestAudioResultsByChapter(input.chapterId).map((a) => [a.panelId, a]))
     const lines = narrationResultsRepo
-      .listLatestNarrationResultsByChapter(input.chapterId)
+      .listLatestNarrationResultsByChapter(input.chapterId, DEFAULT_LANGUAGE)
       .filter((n) => n.text.trim())
       .map((n) => {
         const a = audio.get(n.panelId)

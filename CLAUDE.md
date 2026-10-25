@@ -109,6 +109,9 @@ main/
                       # startMediaServer({ panelAudio }), never imported (shared/ ↛ features/)
       httpRange.ts    # Range header parsing, import-free (tools/checks/httpRange.check.ts)
       lifecycle.ts    # initStorage (startup: dirs, tmp wipe, orphan sweep) + replaceAsset (+ replaceAssetWithBytes for in-memory bytes)/detachAsset
+    language/         # the language registry (plan 25): one LanguageSpec of data per language (sentence/line limits,
+                      #   speechExpansions, chunkEnd, aligner name) + the ONE text splitter. English only; the other
+                      #   languages are PAUSED by the user (plan 25 "Paused"). Import-free (tools/checks/language.check.ts).
     llm/
       llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
                       # `new LLMService({ slot })` — provider, model, thinking and key all
@@ -199,6 +202,10 @@ main/
                       # winner is slid so no edge runs through a bubble. framingPresets.ts is the ratio
                       # list shared with the editor.
     tts/              # tts.ts (stage), ttsSynth.ts (synthesizeWaveform, ensurePanelAudio), ttsText.ts
+                      # `spokenText(text, language)` (ttsSynth) is the ONE function for what the voice says; the engine and
+                      #   the aligner both call it. Alignment runs INSIDE synthesizePanelAudio (`alignSpoken`), the one place
+                      #   every voiced panel passes, while the samples are in memory: no align stage. It never fails
+                      #   voicing (no model / failed run = nulls) and stores audio_results.word_timings + aligner.
                       # voiceProfile.ts (import-free: voices, defaults = the old hardcoded values, normalizeProfile,
                       #   profileKey) + voiceSettings.ts (app default in app_settings, per-series `series.voice_profile`)
                       #   + router.ts (tts.*: profile get/set, preview via /tmpaudio/, chapterLines). Plan 19.
@@ -217,15 +224,6 @@ main/
                       # Every engine returns a 24 kHz Waveform, which is why nothing downstream of
                       # ttsSynth knows which one spoke. Online engines are why ttsStage caps its own
                       # concurrency and the retry loop backs off; auth/quota errors stop the stage once.
-                      # NARRATION_LANGUAGE (en|hi) is ONE knob driving two things: the narrate
-                      # prompt's LANGUAGE_BLOCK and Bulbul's language_code — a Hindi voice
-                      # reading English text is the failure it exists to prevent. Only `narrate`
-                      # switches; tag returns segment RANGES, never words, so Hindi prose reaches
-                      # TTS exactly as the narrator wrote it. Devanagari's danda (।) had to be
-                      # added to BOTH sentence splitters (prompts/narration.ts splitIntoSegments,
-                      # ttsText.ts splitForTts): it is the Hindi sentence end, and without it a
-                      # whole batch is ONE segment, so tag gives every panel's narration to a
-                      # single panel and the rest fall silent. hi needs TTS_PROVIDER=sarvam.
     video/            # video.ts, videoRender.ts, kenBurns{Geometry,Render}.ts, outro.ts, prompts/
                       # scene.ts   — THE shared look of a clip (movement/background/transition).
                       #   Two backends consume it and nothing else: sharp+ffmpeg here, and the
@@ -242,13 +240,11 @@ main/
                       #   What a tRPC handler (and the music stage) may call; video.ts's
                       #   collectValidPanels is the render's version and re-synthesizes missing
                       #   audio on the way.
-                      # srt.ts      — YouTube subtitles, pure: ONE cue per narrated panel, from
-                      #   the end of its pause to the end of its speech, on the render's own plan
-                      #   (audio_results duration+pause — no wav needed; ported from the pre-git
-                      #   Python app). Never split a panel into timed pieces: char-count timing
-                      #   measured 1.2s median off the voice. Panel cues: ~0.09s. subtitles.ts —
-                      #   DB + ffprobe + save dialog. Ranges (chapterRanges.saveSrt) offset each
-                      #   chapter by its probed video length and caption the end-credits line.
+                      # srt.ts      — SubRip format + range offsets, pure. Cues come from subtitles/cues.ts (`panelCues`) on
+                      #   the aligned word times (char-share inside the panel when a panel has none), driven by
+                      #   subtitles.ts (DB + ffprobe + save dialog; the export stays in video/ so video -> subtitles
+                      #   stays one-way). The save toast reports "N captions · M panels estimated". Ranges
+                      #   (chapterRanges.saveSrt) offset each chapter by its probed video length and caption the end-credits line.
                       # router.ts   — audioLayers CRUD (the editor writes here).
                       # watermark.ts (import-free: settings, normalize, markBox placement, key) + watermarkRender.ts
                       #   (app_settings `video.watermark`, sharp rasterizes logo/text to one RGBA PNG). The mark is
@@ -264,6 +260,11 @@ main/
                       #   chapter_ranges.intro_asset_id on intro_key; render prepends it while intro_enabled.
                       #   normalizeScript is the ONE validator (generator drops, editor save refuses). video_intro_key =
                       #   the intro burned into the range video; saveSrt refuses when it no longer matches.
+    subtitles/        # word-timed captions (plan 25). align/ = the SpeechAligner port (index.ts `alignerFor`) + the parakeet-tdt_ctc-110m
+                      #   CTC adapter (parakeet.ts) + pure ctc/tokenize/features/resample (tools/checks/ctcAlign, alignFeatures);
+                      #   model `aligner-en`, int8, run in ml/workers/align.worker.ts. A model that can't be resolved returns
+                      #   `unavailable`, never throws. cues.ts = pure cue builder (`panelCues`: line/cue limits from the
+                      #   LanguageSpec, no cue crosses a panel); subtitles.config.ts = every number. Credit (CC-BY) is on the website.
     music/            # the `music` pipeline STAGE: background music chosen from emotion tags
                       # music.config.ts — every tuning number (cue length, fades, target bed
                       #   loudness, the energy formula). Same role PACING has for narration:
@@ -375,7 +376,7 @@ main/
                       # chapterRanges.ts — recap videos stitch video+tts+thumbnail+outro,
                       # which makes it orchestration, so it lives here, not in library/
   ml/                 # local ONNX inference — deliberately NOT under features/
-    workerPool.ts     # lazy piscina pools (yolo / facebubble / clip / kokoro); each gets its model as a ModelSource
+    workerPool.ts     # lazy piscina pools (yolo / facebubble / clip / kokoro / align via `getAlignPool()`); each gets its model as a ModelSource
                       #   {path, key?, aad?} from the injected resolver (features/models)
     facebubble.ts     # the facebubble forward pass minus the session, shared by the worker and the evals.
                       #   rfdetrDecode.ts is its pure decode (sigmoid per class, no NMS, no clamp)
@@ -387,6 +388,7 @@ main/
     session.ts        # ONNX sessions open from a byte source, never a held plaintext (the CPU reopen
                       #   decrypts again)
     workers/          # separate webpack entries; must never import core/config.ts
+                      #   align.worker.ts = resample 24->16 kHz + mel + the CTC aligner (CPU, 4 threads, one worker).
                       #   facebubble.worker.ts = RF-DETR 768 (face / bubble / text_free), our own model.
                       #   yolo.worker.ts = the PANEL detector: panel_detector.onnx, YOLOX-S 1280×256, our own
                       #   model (plan 14). The AGPL best.onnx and anime-face-detector are gone from the app.
@@ -433,7 +435,7 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
 - **Dependency direction:** `features/*` → `shared/*` and `core/*`. `pipeline/` imports features;
   features never import `pipeline/` except for the `StageRunContext` type. Features should not
   import each other, but several do today, and each is a known edge rather than an accident:
-  narration's helpers (`cleanNarrationText`, `applyChunkPacing`, `EMOTIONS`, `LANGUAGE_BLOCK`,
+  narration's helpers (`cleanNarrationText`, `applyChunkPacing`, `EMOTIONS`,
   `resolveChapterGroups`, the `VisionPanelFacts` type) are read by tts, music, video, vision and cast;
   tts ↔ narration (`synthesizePanelAudio` for refresh); video → tts (`ensurePanelAudio`, and the series'
   voice profile for the range intro); vision → narration (`groupLabels`: the `#N` drawn on an unnamed face);
@@ -442,6 +444,8 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   video → cleaning (`cleanedPanelRaw`); video → thumbnail (`narrowRange`, `spread`, `panelRef`, `storySummaries`: the range
   intro narrows a range the way the thumbnail does); library → cleaning (`cleanKey`/`cleanMode` for the monitor URL);
   library → chunking (`frameChapter`: a resized panel box is re-framed by the frame model);
+  tts → subtitles (`alignerFor`, `WordTiming`: timing a panel's words as it is voiced); video → subtitles (`panelCues`:
+  the cues of the SRT export);
   chunking → library (`clearPanelResults`); models → account (`apiFetch`, `onAccountChange` — the
   model download store needs a signed-in session the same way telemetry does). Add to this list
   deliberately or not at all. When a
@@ -458,7 +462,8 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   `faceMargin` choice; COPY path as argument), `eval:framing` (auto frame vs hand trims, TRAIN/TEST; COPY path
   as argument), `eval:panel-parity` (the panel model's TS path vs Python), `eval:chunk` (plan 13's gate,
   written for best.onnx vs v1's combineWindows: needs updating before it judges a new panel model; backs up the dev
-  DB to a temp copy itself).
+  DB to a temp copy itself). `eval:align-timing` (the aligner's word starts vs Kokoro's phoneme durations; needs
+  `KOKORO_DUR_MODEL`, loads only the shipped int8 model; never run two model evals at once, the 26 GB dev machine ran out of memory).
 
 ## IPC — tRPC (end-to-end typed)
 
@@ -511,6 +516,10 @@ Binary bytes never go over tRPC — media is served by the http server (see File
   `[0,0,w,h]`. Consumers use `panelImage.effectiveTrim` = hand `trim_bbox` ?? auto, and a hand trim is
   never overwritten. `updateBbox` (the crop moved) clears the bubbles and both markers. Hence
   FramingEditor's "Full panel" saves `[0,0,w,h]`, not null: null now means "follow the auto frame".
+- **`narration_results.language`: one row per panel per language, and reads take a REQUIRED `language`.**
+  `source_narration_id` is deliberately NOT a foreign key: re-narrating English deletes the old English rows, which an
+  FK would refuse (or cascade the other language away); a source id that isn't the panel's latest English row marks
+  the row stale. `audio_results.word_timings` / `aligner`: null = not aligned.
 - **`speaker_labels` is hand-made training data and carries its own boxes.** Who speaks each bubble, confirmed in the
   Cast ID view's "Label speakers" pass (docs/training/speaker-assignment.md), which exists in dev builds only
   (`SPEAKER_LABELLING` in SpeakerOverlay.tsx; `panels.saveSpeakers` refuses in a packaged app). A row stores the bubble box and the face

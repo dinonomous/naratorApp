@@ -16,7 +16,7 @@ Renders a chapter's panels into a 1080p Ken Burns clip sequence with the narrati
 | `apps/desktop/main/features/video/videoConcat.ts` | `ffmpegConcat` (chapter clips) and `rebuildFullRecapVideo` (chapters, ranges, intros). |
 | `apps/desktop/main/features/video/effects.ts` | The named pan/zoom effect ids; import-free. |
 | `apps/desktop/main/features/video/audioMix.ts` | Pure audio-layer timing/gain and `mixFilterGraph`; two backends (ffmpeg, editor `<audio>`). |
-| `apps/desktop/main/features/video/srt.ts`, `subtitles.ts` | SubRip cues (pure) and DB + probe + save dialog. |
+| `apps/desktop/main/features/video/srt.ts`, `subtitles.ts` | SubRip format and offsets (pure) and DB + probe + save dialog. |
 | `apps/desktop/main/features/video/outro.ts`, `prompts/outro.ts` | End-credits pivot line (used by chapter ranges). |
 | `apps/desktop/main/features/video/watermark.ts` | Import-free: `WatermarkSettings`, defaults, `normalizeWatermark`, `markBox` placement, `watermarkKey`. The Settings preview places the mark with the same `markBox`. |
 | `apps/desktop/main/features/video/watermarkRender.ts` | The `app_settings` row (`video.watermark`) and rasterizing the mark to one RGBA PNG (`prepareWatermark`). |
@@ -79,7 +79,7 @@ A range (see [pipeline](../pipeline.md#chapter-ranges-and-recap-videos-chapterra
 
 ## Subtitles
 
-`srt.ts` is pure: **one cue per narrated panel**, from the end of its pause to the end of its speech, on the same clip plan the render used (timing comes from `audio_results` duration + pause, so no wav is needed). Measured against the chapter 31 render: panel boundaries within ~0.07 s, chapter length within 0.05 s. Never split a panel into timed pieces: dividing by character count was a median 1.2 s (worst 3.3 s) away from where the voice pauses. `chapterSubtitleCues` returns the measured video length when a video exists so ranges can offset the next chapter. `video.saveChapterSrt` and `chapterRanges.saveSrt` open a native save dialog. Ported from the pre-git Python app.
+`srt.ts` is pure: the SubRip format and range offsets. The cues come from `features/subtitles/cues.ts` (`panelCues`): short, balanced lines (limits from the `LanguageSpec`, numbers in `subtitles.config.ts`), timed from the stored aligned word times (`audio_results.word_timings`, see [TTS](tts.md#word-timing-plan-25)), none crossing a panel. A panel without timings (not aligned, or re-narrated since it was voiced) is split by character share inside its own span, which is why the save toast reports "N captions · M panels estimated". Panel spans come from the same clip plan the render used (`audio_results` duration + pause, so no wav is needed). `subtitles.ts` stays in `video/` (DB, ffprobe, save dialog) so the edge is video -> subtitles only. `chapterSubtitleCues` returns the measured video length when a video exists so ranges can offset the next chapter. `video.saveChapterSrt` and `chapterRanges.saveSrt` open a native save dialog.
 
 ## tRPC (`video.*`)
 

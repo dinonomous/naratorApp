@@ -7,6 +7,7 @@ import { buildNarrationPrompt, dropRepeatedOpening, formatResolvedCastFromStore,
 import { getNarrationSampling, validateMode, validateNarrationPerson } from './prompts/personality'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
@@ -263,7 +264,6 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
         narrationPerson,
         isChapterOpen,
         priorPanelsBlock,
-        language: config.narrationLanguage,
       })
 
       const narratedText = dropRepeatedOpening(await narrationGraph.narrate({ prompt }), spokenSoFar)
@@ -338,6 +338,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   // keep the previous run's line (see replaceChapterNarration).
   narrationResultsRepo.replaceChapterNarration(
     ctx.chapterId,
+    DEFAULT_LANGUAGE,
     finalChunks.flatMap((chunk) => {
       const panelDbId = panelIndexToDbId.get(chunk.panelId)
       if (!panelDbId) return []
@@ -389,7 +390,7 @@ function chapterTagLookup(chapterId: number): (id: string) => TagValue | undefin
  */
 export function renderChapterNarration(chapterId: number): number {
   const lookup = chapterTagLookup(chapterId)
-  const changed = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).flatMap((row) => {
+  const changed = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE).flatMap((row) => {
     if (!row.template) return []
     const text = renderTags(row.template, lookup)
     return text === row.text ? [] : [{ id: row.id, text }]
@@ -408,7 +409,9 @@ export async function finalizeNarrationMemory(
   ctx: Pick<StageRunContext, 'chapterId' | 'seriesSlug' | 'chapterNumber' | 'signal'>,
   options: { summaryOnly?: boolean } = {},
 ): Promise<void> {
-  const rows = narrationResultsRepo.listLatestNarrationResultsByChapter(ctx.chapterId).sort((a, b) => a.panelIndex - b.panelIndex)
+  const rows = narrationResultsRepo
+    .listLatestNarrationResultsByChapter(ctx.chapterId, DEFAULT_LANGUAGE)
+    .sort((a, b) => a.panelIndex - b.panelIndex)
   if (rows.length === 0) return
   const lookup = chapterTagLookup(ctx.chapterId)
   const render = (s: string | null) => (s ? renderTags(s, lookup) : null)

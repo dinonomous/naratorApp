@@ -2,11 +2,15 @@
  * Name tags in narration (docs/plans/desktop/18-chapter-name-tags.md): the narrator writes `{#3|the scarred man}`
  * where a name would go, and this turns the stored template into the text everything downstream reads.
  *
- * Pure and import-free: tools/checks/nameTags.check.ts runs it under plain node.
+ * Pure: its only import is shared/language, and tools/checks/nameTags.check.ts runs it under plain node.
  *
  * `#3` is a face group's chapter-local label (drawn on the face for vision); `n1` is one the narrator made
  * for someone with no tag. Spaces inside the braces are tolerated, because models add them.
  */
+// Relative, not ~/: tools/checks run this under plain node.
+import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '../../shared/language'
+import { endsSentence } from '../../shared/language/text'
+
 const TAG_RE = /\{\s*(#\d+|n\d+)\s*(?:\|\s*([^{}]*?)\s*)?\}/g
 
 /** Anything still in braces after rendering: a name the model put in braces, a malformed tag. */
@@ -40,10 +44,10 @@ export interface TagValue {
   description?: string
 }
 
-/** True when `index` starts a sentence: start of text, or after a sentence end (incl. the Devanagari danda). */
-function startsSentence(text: string, index: number): boolean {
+/** True when `index` starts a sentence: start of text, or after a sentence end. */
+function startsSentence(text: string, index: number, lang: LanguageSpec): boolean {
   const before = text.slice(0, index).replace(/["'“‘(\s]+$/, '')
-  return before === '' || /[.!?।]$/.test(before)
+  return before === '' || endsSentence(before, lang)
 }
 
 function capitalise(s: string): string {
@@ -67,7 +71,7 @@ export function renderTags(template: string, lookup: (id: string) => TagValue | 
     const description = (m[2] ?? '').trim() || value?.description?.trim() || 'someone'
     const word = name || description
     if (name) names.add(name)
-    out += !name && startsSentence(out, out.length) ? capitalise(word) : word
+    out += !name && startsSentence(out, out.length, getLanguage(DEFAULT_LANGUAGE)) ? capitalise(word) : word
     last = index + m[0].length
   }
   out += template.slice(last)

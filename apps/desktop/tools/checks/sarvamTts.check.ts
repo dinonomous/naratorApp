@@ -96,35 +96,7 @@ assert.throws(() => decodeWavPCM16(Buffer.from('not audio at all, really')), /RI
   }
 }
 
-// --- Hindi: the danda is a sentence end, or nothing splits ------------------
-{
-  // Real Hindi prose uses `।`, not `.`. Without it in the boundary class this
-  // whole passage is one unsplittable chunk.
-  const hindi = 'वह दरवाज़ा खोलता है। गार्ड पीछे हट जाता है। कमरा खाली है।'
-  const chunks = splitForTts(hindi, 30)
-  assert.ok(chunks.length > 1, 'Hindi text over the limit must split at the danda')
-  for (const chunk of chunks) {
-    assert.ok(chunk.length <= 30, `Hindi chunk of ${chunk.length} exceeds the limit`)
-  }
-  assert.ok(
-    chunks.every((c) => c.endsWith('।')),
-    'Hindi splits should land on the danda, not mid-sentence',
-  )
-  assert.strictEqual(chunks.join(' ').replace(/\s+/g, ' '), hindi.replace(/\s+/g, ' '), 'Hindi text must reassemble to the original')
-}
-
-// --- Hindi: the narration segmenter must split too, or one panel takes all ---
-{
-  const hindi = 'वह दरवाज़ा खोलता है। गार्ड पीछे हट जाता है। कमरा खाली है।'
-  const segments = splitIntoSegments(hindi)
-  assert.strictEqual(segments.length, 3, 'each Hindi sentence must be its own segment')
-  // The invariant the whole tag pass rests on: joining a range reproduces the
-  // narrator's own words exactly.
-  assert.strictEqual(joinSegments(segments, 1, 3), hindi, 'joining all Hindi segments must be lossless')
-  assert.strictEqual(joinSegments(segments, 2, 2), 'गार्ड पीछे हट जाता है।', 'a single Hindi segment joins cleanly')
-}
-
-// --- English segmentation must be untouched by the danda addition -----------
+// --- English segmentation -----------------------------------------------------
 {
   const english = 'He opens the door. The guard backs down, and the room is empty.'
   const segments = splitIntoSegments(english)

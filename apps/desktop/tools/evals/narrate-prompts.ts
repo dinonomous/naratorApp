@@ -116,7 +116,6 @@ function build(id: string, file: string): ChapterPrompts {
         isChapterOpen: meaningful[0].panelId === 1,
         priorPanelsBlock: formatPriorPanelsBlock(facts, meaningful[0].panelId),
         wordsPerPanel: WORDS_PER_PANEL,
-        language: 'en',
       },
     )
     batches.push({

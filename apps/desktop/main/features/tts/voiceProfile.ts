@@ -1,4 +1,6 @@
 import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '../narration/pacing.config'
+import type { LanguageSpec } from '../../shared/language'
+import { ENGINE_META } from './engines/meta'
 
 /**
  * The narrator's voice as the user sets it: which Kokoro voices, how emotion mixes them, how fast and
@@ -178,8 +180,12 @@ function voice(value: unknown, fallback: string): string {
 /**
  * Why this profile can't voice anything yet, in words for the person fixing it; null when it can. One rule,
  * read by the editor (Save stays off), the API (refuses to store it) and the TTS stage (stops before panel 1).
+ * `language` is the language of the line to voice.
  */
-export function profileProblem(profile: VoiceProfile): string | null {
+export function profileProblem(profile: VoiceProfile, language: LanguageSpec): string | null {
+  const engine = ENGINE_META[profile.engine]
+  if (!(engine.languages as readonly string[]).includes(language.code))
+    return `${engine.name} can't speak ${language.name}. Choose a voice engine that can.`
   if (profile.engine === 'openrouter' && !profile.openrouter.model) return 'Choose an OpenRouter speech model for this voice.'
   // Without a named voice some models (fish-audio, 2026-10-17) invent a new speaker per request: every panel a
   // different person. A narrator must be one voice, so a voice is required.

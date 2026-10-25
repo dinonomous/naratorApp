@@ -51,6 +51,7 @@ The API and web fixes from the audit (O-4, O-5, O-6 server side, A-3, A-4, S-1, 
 | 21 | [Video watermark: one app-wide image or text mark, burned into every video](21-video-watermark.md) | user request; placement research + corner-overlap measurement | M (3 stages) | No |
 | 22 | [Range intro: a cold-open hook cut from the range's own panels](22-range-intro.md) | user request; hook/retention research; reuses the thumbnail hook pick + clip renderer | M–L (4 stages + optional music) | No (one paid generate to verify) |
 | 23 | [Agent harness over MCP: Claude Code / Codex as the app's model](23-agent-harness-mcp.md) | user request; run model calls on the user's harness subscription, no API key | L (5 stages + spike) | Built, uncommitted |
+| 25 | [A language system, and subtitles timed by a speech model](25-language-and-subtitles.md) | English assumed in scattered code; one wall-of-text cue per panel; narration rows carry their language (other languages paused). Supersedes 21-subtitle-timing | L (8 stages, 0 is a measurement gate) | No |
 
 ## Order
 

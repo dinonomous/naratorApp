@@ -1,5 +1,6 @@
 import { config } from '~/core/config'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import { synthesizePanelAudioWithRetry } from './ttsSynth'
 import type { StageRunContext } from '~/pipeline/types'
 
@@ -18,7 +19,7 @@ import type { StageRunContext } from '~/pipeline/types'
  * with resume/retry handled at stage level via `jobs`, not per-panel dedup.
  */
 export async function ttsStage(ctx: StageRunContext): Promise<void> {
-  const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(ctx.chapterId)
+  const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(ctx.chapterId, DEFAULT_LANGUAGE)
   if (narrationRows.length === 0) return
   ctx.signal.throwIfAborted()
 
@@ -35,6 +36,7 @@ export async function ttsStage(ctx: StageRunContext): Promise<void> {
         const ok = await synthesizePanelAudioWithRetry(
           {
             panelId: nr.panelId,
+            language: nr.language,
             narrationResultId: nr.id,
             narration: nr.text,
             emotion: nr.emotion,

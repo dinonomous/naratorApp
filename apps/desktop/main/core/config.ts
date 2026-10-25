@@ -38,25 +38,6 @@ function bool(name: string, fallback: boolean): boolean {
 }
 
 /**
- * The language the finished video is NARRATED in: 'en' or 'hi'.
- *
- * One selector with two consumers — the narrate prompt and Bulbul's
- * `language_code` — because those two disagreeing is the entire failure mode:
- * an en-IN voice mangling Devanagari, or a Hindi voice spelling out English.
- *
- * Only `narrate` switches language. Vision facts, story memory and the tag pass
- * all stay English; tag returns segment ranges and never writes words, so the
- * Hindi prose reaches TTS exactly as the narrator wrote it.
- *
- * Requires TTS_PROVIDER=sarvam for anything but 'en' — Kokoro's voices are
- * English-only, and it would read Devanagari as noise.
- *
- * Hoisted out of the object below because `sarvamTtsLanguage` derives from it,
- * and an object literal cannot reference its own fields.
- */
-const narrationLanguage = str('NARRATION_LANGUAGE', 'en').toLowerCase()
-
-/**
  * Account/auth endpoints and gate (stage 3 of the auth plan). Packaged builds
  * point at the real API/web origins; dev talks to the local `wrangler dev` /
  * `next dev` pair. AUTH_REQUIRED defaults OFF in dev so the everyday dev loop
@@ -75,7 +56,6 @@ export const AUTH_REQUIRED = (!SMOKE && app.isPackaged) || str('NARATOR_AUTH').t
 export const MODELS_REMOTE = app.isPackaged || str('NARATOR_MODELS').toLowerCase() === 'remote'
 
 export const config = {
-  narrationLanguage,
   // Sarvam chat (the provider picked per stage in Settings → Models).
   //
   // Its chat API is OpenAI-compatible, so it rides the ChatOpenAI client that
@@ -177,11 +157,6 @@ export const config = {
   // replaces. Bulbul has no voice BLENDING, so `voice_tension` — which picks a
   // Kokoro mix — has no effect on this path; only pace carries over.
   sarvamTtsSpeaker: str('SARVAM_TTS_SPEAKER', 'varun'),
-  // Bulbul's language code. Derived from narrationLanguage below so ONE knob
-  // moves both halves — a Hindi voice reading English narration, or the
-  // reverse, is the failure this avoids. Override only to pair a language code
-  // with narration the model wrote in something else.
-  sarvamTtsLanguage: str('SARVAM_TTS_LANGUAGE') || `${narrationLanguage}-IN`,
 
   // Kokoro's voices, mix and pacing are the user's: features/tts/voiceProfile.ts, stored per series (plan 19).
   // Panels synthesized concurrently per chapter — one Kokoro session each, and

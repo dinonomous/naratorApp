@@ -1,6 +1,4 @@
 import { z } from 'zod'
-// Relative, not ~/, like outro.ts: tools/checks run this under plain node.
-import { LANGUAGE_BLOCK } from '../../narration/prompts/narration'
 import { INTRO } from '../intro.config'
 import type { IntroAsk, IntroStyle } from '../introScript'
 
@@ -38,8 +36,6 @@ export interface IntroBriefInput {
   firstChapter: number
   /** The creator's saved direction. Empty = none. */
   direction?: string
-  /** config.narrationLanguage. The intro is spoken by the narration voice. */
-  language?: string
 }
 
 export interface IntroOverviewInput {
@@ -123,11 +119,6 @@ ${text}
 """
 Follow it where it fits inside the rules below. Where it does not, the rules win.
 `
-}
-
-function languageBlock(language: string | undefined): string {
-  const block = LANGUAGE_BLOCK[language ?? 'en']
-  return block ? `\n${block}\nThe banned phrases above are English examples; the rule is the register, not the words.\n` : ''
 }
 
 function buildOverview(o: IntroOverviewInput): string {
@@ -255,7 +246,7 @@ HARD RULES:
 - Banned outright, the stock phrases that mark a lazy intro: "welcome back", "in today's video",
   "little did he know", "little did she know", "you won't believe", "buckle up", "let's dive in", "smash",
   "don't forget to", "make sure to", "stay tuned".
-${languageBlock(brief.language)}
+
 Return JSON with hook, ask (null when there is none), pivot, recap (empty when there is none). Every line item
 is {"panel": "chapter:panel", "line": "...", "emotion": "...", "intensity": 0.7}.`
 }

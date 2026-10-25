@@ -57,9 +57,9 @@ The persistence layer: SQLite via better-sqlite3 and Drizzle (schema, repositori
 | Table | Role |
 |---|---|
 | `vision_results` | Per-panel vision facts: scene, continuity, environment, dialogue, `is_meaningful`, `extraction_failed`, `skip_reason`, `model` |
-| `narration_results` | Per-panel narration: rendered `text`, `template` (the words with name tags; null = none, or hand-edited), emotion, intensity, hook open/resolved. Voice params are written null now; tts derives pacing |
+| `narration_results` | Per-panel narration, one row per panel per language (reads take a required `language`; `source_narration_id` is not an FK on purpose): rendered `text`, `template` (the words with name tags; null = none, or hand-edited), emotion, intensity, hook open/resolved. Voice params are written null now; tts derives pacing |
 | `chapter_tags` | A chapter's name tags: `tag` (`#3`, `n1`), `description`, `face_group_id` (plain integer), `status` (`open/named/nameless/question`), `name`, `candidates`, `evidence`, `resolved_by`. Rewritten by every narration run |
-| `audio_results` | Metadata only for panel audio: voice, speed, `applied_pause`, `duration_seconds` (these drive clip timing). The wav is scratch, not stored |
+| `audio_results` | Metadata only for panel audio: voice, speed, `applied_pause`, `duration_seconds` (these drive clip timing), `word_timings` + `aligner` (subtitle word times; null = not aligned). The wav is scratch, not stored |
 | `chapter_summaries` | Versioned typed summaries (`type` e.g. `narration`, `story`) per chapter |
 | `story_state` | One JSON blob per series (`total_summary`, open hooks, recent chunks): narration's rolling memory |
 | `artifacts` | Polymorphic named outputs (`chapter_video`, `full_recap`, `thumbnail`) by `entity_type`/`entity_id` string; no FK on `entity_id`, enforced by the `record*` functions in `repository/artifacts.ts` |

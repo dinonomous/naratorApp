@@ -37,6 +37,7 @@ import {
   type VoiceProfile,
 } from '~/features/tts/voiceProfile'
 import { ENGINE_META } from '~/features/tts/engines/meta'
+import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
 import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '~/features/narration/pacing.config'
 
 const ENGINE_ICON: Record<ProfileEngine, LucideIcon> = { kokoro: Cpu, openrouter: Cloud }
@@ -68,7 +69,7 @@ export function VoiceProfileEditor({
   const set = (patch: Partial<VoiceProfile>) => onChange({ ...value, ...patch })
   const setKokoro = (patch: Partial<VoiceProfile['kokoro']>) => set({ kokoro: { ...value.kokoro, ...patch } })
   const setEmotion = (emotion: PacingEmotion, row: EmotionPacing) => set({ emotions: { ...value.emotions, [emotion]: row } })
-  const problem = profileProblem(value)
+  const problem = profileProblem(value, getLanguage(DEFAULT_LANGUAGE))
   const canSpeak = !problem
   const preview = (emotion: PacingEmotion) =>
     player.toggle(emotion, async () => (await getTrpc().tts.preview.mutate({ profile: value, emotion })).url)

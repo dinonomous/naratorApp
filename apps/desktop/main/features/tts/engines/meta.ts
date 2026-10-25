@@ -12,10 +12,12 @@ export interface EngineInfo {
   note: string
   /** Mixes two voices by emotion (each emotion row's lean). */
   blend: boolean
+  /** Language codes (shared/language) this engine can voice; profileProblem refuses a line outside them. */
+  languages: readonly string[]
 }
 
 export const ENGINE_META = {
-  kokoro: { name: 'Kokoro', note: 'On this computer · free', blend: true },
-  openrouter: { name: 'OpenRouter', note: 'Online · billed per line', blend: false },
-  sarvam: { name: 'Sarvam Bulbul', note: 'Online · billed per character', blend: false },
+  kokoro: { name: 'Kokoro', note: 'On this computer · free', blend: true, languages: ['en'] },
+  openrouter: { name: 'OpenRouter', note: 'Online · billed per line', blend: false, languages: ['en'] },
+  sarvam: { name: 'Sarvam Bulbul', note: 'Online · billed per character', blend: false, languages: ['en'] },
 } as const satisfies Record<EngineId, EngineInfo>

@@ -2,6 +2,7 @@ import { config } from '~/core/config'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import { synthesizePanelAudio } from '~/features/tts/ttsSynth'
 
@@ -37,7 +38,7 @@ export async function refreshPanelNarration(
   const panel = panelsRepo.listPanelsByChapter(chapter.id).find((p) => p.panelIndex === panelIndex)
   if (!panel) throw new Error(`Panel ${panelIndex} not found`)
 
-  const previous = narrationResultsRepo.getLatestNarrationResult(panel.id)
+  const previous = narrationResultsRepo.getLatestNarrationResult(panel.id, DEFAULT_LANGUAGE)
   const emotion = previous?.emotion || 'neutral'
   const intensity = previous?.intensity ?? 0.5
 
@@ -62,6 +63,7 @@ export async function refreshPanelNarration(
     try {
       await synthesizePanelAudio({
         panelId: panel.id,
+        language: narrationResult.language,
         narrationResultId: narrationResult.id,
         narration,
         emotion,

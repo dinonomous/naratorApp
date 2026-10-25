@@ -11,6 +11,7 @@ import type { RouterOutputs } from '@/lib/trpcTypes'
 import { reportError } from '@/lib/report'
 import { describeVoice, profileProblem, type VoiceProfile } from '~/features/tts/voiceProfile'
 import { ENGINE_META } from '~/features/tts/engines/meta'
+import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
 import { VoiceProfileEditor } from './VoiceProfileEditor'
 
 const SOURCES = [
@@ -58,7 +59,7 @@ export function VoiceCard({ seriesSlug, onSaved, collapsible }: { seriesSlug?: s
   const editing = open && !followsDefault
   const dirty = !followsDefault && JSON.stringify(draft) !== JSON.stringify(saved)
   // The rule the API and the TTS stage enforce: the editor shows it at the field, and Save waits for it.
-  const problem = followsDefault ? null : profileProblem(draft)
+  const problem = followsDefault ? null : profileProblem(draft, getLanguage(DEFAULT_LANGUAGE))
   const { name, detail } = voiceSummary(followsDefault ? data.app : draft)
 
   const run = async (what: string, action: () => Promise<unknown>) => {

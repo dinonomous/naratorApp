@@ -16,7 +16,10 @@ import { SAMPLE_RATE, type SpeechEngine } from './types'
 /** Bulbul's per-request text limit; longer lines are split and the audio joined. */
 const MAX_CHARS = 2500
 
-function requestSpeech(text: string, pace: number, signal?: AbortSignal): Promise<Buffer> {
+/** Bulbul's `language_code` for each language code we speak with it. */
+const LANGUAGE_CODES: Record<string, string> = { en: 'en-IN' }
+
+function requestSpeech(text: string, language: string, pace: number, signal?: AbortSignal): Promise<Buffer> {
   return remoteCall({
     provider: 'sarvam',
     path: '/text-to-speech',
@@ -24,7 +27,7 @@ function requestSpeech(text: string, pace: number, signal?: AbortSignal): Promis
       text,
       model: config.sarvamTtsModel,
       speaker: config.sarvamTtsSpeaker,
-      language_code: config.sarvamTtsLanguage,
+      language_code: LANGUAGE_CODES[language],
       pace,
       speech_sample_rate: SAMPLE_RATE,
       // Lowercase. The docs list these as "WAV, MP3, Linear16, …" but the API
@@ -45,6 +48,12 @@ function requestSpeech(text: string, pace: number, signal?: AbortSignal): Promis
 
 export const sarvamEngine: SpeechEngine = {
   id: 'sarvam',
-  synthesize: ({ text, speed }, signal) =>
-    speakInChunks(text, MAX_CHARS, async (piece) => decodeWavPCM16(await requestSpeech(piece, speed, signal)), signal),
+  synthesize: ({ text, speed, language }, signal) =>
+    speakInChunks(
+      text,
+      language,
+      MAX_CHARS,
+      async (piece) => decodeWavPCM16(await requestSpeech(piece, language.code, speed, signal)),
+      signal,
+    ),
 }

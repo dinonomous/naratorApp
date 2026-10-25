@@ -4,6 +4,9 @@ import { EMOTIONS } from '../pacing.config'
 import type { PanelFactsLike } from './continuity'
 import { getNarrationSystem } from './personality'
 import { braceSpans } from '../tags'
+// Relative, not ~/: tools/checks run this under plain node.
+import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '../../../shared/language'
+import { firstSentence, segmentBoundary, splitSentences } from '../../../shared/language/text'
 
 /**
  * Narration prompt builders: personality voice + shared rules + mode DNA.
@@ -49,25 +52,13 @@ export const TagBatchSchema = z.object({
  * Segments are contiguous slices, so joining any range reproduces the original
  * exactly — trailing whitespace included.
  */
-/**
- * `।` (danda) and `॥` are the Devanagari sentence terminators — Hindi prose
- * ends most sentences with one and may never use a full stop at all. Without
- * them a whole Hindi batch is ONE segment, `tag` can only hand that single
- * range to one panel, and every other panel in the batch silently gets no
- * narration. The English joining words below are left as-is: a Hindi batch
- * already yields roughly one segment per sentence from the danda, which is the
- * granularity tag needs, and `\b` is ASCII-only so it cannot match after a
- * Devanagari word anyway.
- */
-const SEGMENT_BOUNDARY = /(?<=[.!?,।॥])\s+|\s+(?=(?:and|but|so|then|before|until|which|when|because)\b)/gi
-
-export function splitIntoSegments(text: string): string[] {
+export function splitIntoSegments(text: string, lang: LanguageSpec = getLanguage(DEFAULT_LANGUAGE)): string[] {
   const t = text.trim()
   if (!t) return []
   // Never inside a name tag: its description is a phrase ("the man before the gate") the boundary would split.
   const spans = braceSpans(t)
   const inTag = (i: number) => spans.some(([a, b]) => i > a && i < b)
-  const cuts = [0, ...[...t.matchAll(SEGMENT_BOUNDARY)].filter((m) => !inTag(m.index)).map((m) => m.index + m[0].length)]
+  const cuts = [0, ...[...t.matchAll(segmentBoundary(lang))].filter((m) => !inTag(m.index)).map((m) => m.index + m[0].length)]
   return cuts.map((start, i) => t.slice(start, cuts[i + 1] ?? t.length)).filter((seg) => seg.trim())
 }
 
@@ -94,21 +85,15 @@ const sentenceKey = (s: string) =>
  * cave mouth…"), and since the batches are joined end to end the video says it twice. Only an exact repeat
  * (case and punctuation aside) of three words or more counts — a short "No." echoed for effect is left alone.
  */
-export function dropRepeatedOpening(text: string, spokenSoFar: string[]): string {
-  const recent = new Set(
-    spokenSoFar
-      .join(' ')
-      .split(/(?<=[.!?।])\s+/)
-      .slice(-3)
-      .map(sentenceKey),
-  )
+export function dropRepeatedOpening(text: string, spokenSoFar: string[], lang: LanguageSpec = getLanguage(DEFAULT_LANGUAGE)): string {
+  const recent = new Set(splitSentences(spokenSoFar.join(' '), lang).slice(-3).map(sentenceKey))
   let rest = text.trim()
   for (;;) {
-    const m = rest.match(/^.+?[.!?।](?=\s|$)/s)
-    if (!m) return rest
-    const key = sentenceKey(m[0])
+    const first = firstSentence(rest, lang)
+    if (!first) return rest
+    const key = sentenceKey(first)
     if (key.split(' ').length < 3 || !recent.has(key)) return rest
-    rest = rest.slice(m[0].length).trim()
+    rest = rest.slice(first.length).trim()
   }
 }
 
@@ -235,30 +220,6 @@ export interface BuildNarrationPromptOptions {
    * load, and this module has to stay importable by tools/checks/ under plain node.
    */
   wordsPerPanel?: number
-  /** 'en' (default) or 'hi'. See LANGUAGE_BLOCK. Passed in, for the same reason. */
-  language?: string
-}
-
-/**
- * Appended to the narrate prompt when the output language is not English.
- *
- * Only `narrate` is switched. `tag` keeps working in English because it never
- * writes text — it returns segment RANGES over narrate's prose, and the words
- * are joined from the source (see joinSegments). Translating the analysis pass
- * too would buy nothing and give a second place for the language to drift.
- *
- * The script instruction is not decoration: Bulbul is handed this text
- * verbatim, and it voices Devanagari. Romanised Hindi ("vah darwaaza kholta
- * hai") is read as English-looking letters and comes out mangled.
- */
-export const LANGUAGE_BLOCK: Record<string, string> = {
-  hi: `━━ LANGUAGE ━━
-Write the narration in HINDI, in Devanagari script. Not English, not romanised Hindi.
-End sentences with the danda (।), as normal Hindi prose does.
-Keep character names, place names and sound effects as they appear in the panel facts —
-transliterate them into Devanagari rather than translating them into Hindi words.
-Everything else — the panel facts, the story context above — stays in English; only
-what you WRITE is Hindi.`,
 }
 
 export function buildNarrationPrompt(
@@ -276,7 +237,6 @@ export function buildNarrationPrompt(
     isChapterOpen = false,
     priorPanelsBlock = '',
     wordsPerPanel = 13,
-    language = 'en',
   } = options
 
   const systemBlock = getNarrationSystem(personalityMode, narrationPerson)
@@ -308,14 +268,8 @@ export function buildNarrationPrompt(
     wordBudget: Math.max(1, Math.round(panelFacts.length * wordsPerPanel)),
   })
 
-  // Late on purpose — a language instruction near the top gets buried under the
-  // English facts block and the model drifts back to English mid-batch. Placed
-  // just before FINAL_CHECK rather than after it, so FINAL_CHECK keeps the last
-  // word (see its header for why that matters).
-  const languageBlock = LANGUAGE_BLOCK[language] ? `\n\n${LANGUAGE_BLOCK[language]}` : ''
-
   // FINAL_CHECK goes last, after the facts — see its header for why.
-  return `${systemBlock}\n\n${PROSE_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}${languageBlock}\n\n${FINAL_CHECK}`
+  return `${systemBlock}\n\n${PROSE_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}\n\n${FINAL_CHECK}`
 }
 
 /**

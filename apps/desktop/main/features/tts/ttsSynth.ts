@@ -5,6 +5,7 @@ import { isCancelled } from '~/shared/cancel'
 import { config } from '~/core/config'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '~/shared/language'
 import { applyChunkPacing } from '~/features/narration/pacing'
 import { expandTitlesForSpeech, transformProsody } from './ttsText'
 import { SAMPLE_RATE, SPEED_RANGE, VoiceSetupError, engineFor, type Waveform } from './engines'
@@ -15,6 +16,7 @@ import { storageDirs } from '~/shared/storage/paths'
 import { encodeWavPCM16 } from '~/shared/media/wav'
 import { DEFAULT_VOICE_PROFILE, profileKey, profileProblem, type VoiceProfile } from './voiceProfile'
 import { voiceProfileFor, voiceProfileForPanel } from './voiceSettings'
+import { alignerFor, type WordTiming } from '~/features/subtitles/align'
 
 /**
  * Shared by the
@@ -35,11 +37,18 @@ import { voiceProfileFor, voiceProfileForPanel } from './voiceSettings'
  * heard on the next voicing, without re-running narration (plan 19).
  */
 export interface TtsChunkInput {
+  /** The narration row's language code. */
+  language: string
   panelId: number
   narrationResultId: number
   narration: string
   emotion: string
   intensity: number
+}
+
+/** The text the voice actually speaks: what every engine hears, and what the subtitle aligner times. */
+export function spokenText(text: string, language: LanguageSpec): string {
+  return transformProsody(expandTitlesForSpeech(cleanNarrationText(text), language))
 }
 
 /**
@@ -52,17 +61,18 @@ async function synthesizeWaveform(
   speed: number,
   tension: number,
   profile: VoiceProfile,
+  language: LanguageSpec,
   signal?: AbortSignal,
 ): Promise<Waveform> {
-  const problem = profileProblem(profile)
+  const problem = profileProblem(profile, language)
   if (problem) throw new VoiceSetupError(`${problem} (Narrator voice: the chapter's TTS view, or Settings)`)
-  const transformed = transformProsody(expandTitlesForSpeech(cleanNarrationText(text)))
+  const transformed = spokenText(text, language)
   // Empty text: a near-silent 1-sample clip.
   if (!transformed.trim()) return { samples: new Float32Array(1), sampleRate: SAMPLE_RATE }
   signal?.throwIfAborted()
 
   const [lo, hi] = SPEED_RANGE
-  return engineFor(profile).synthesize({ text: transformed, speed: Math.min(hi, Math.max(lo, speed)), tension, profile }, signal)
+  return engineFor(profile).synthesize({ text: transformed, speed: Math.min(hi, Math.max(lo, speed)), tension, language, profile }, signal)
 }
 
 /**
@@ -140,11 +150,12 @@ export function ensurePanelAudio(panelId: number, signal?: AbortSignal): Promise
 }
 
 async function synthesizeMissingPanelAudio(panelId: number, wavPath: string, signal?: AbortSignal): Promise<string | null> {
-  const nr = narrationResultsRepo.getLatestNarrationResult(panelId)
+  const nr = narrationResultsRepo.getLatestNarrationResult(panelId, DEFAULT_LANGUAGE)
   if (!nr) return null
   await synthesizePanelAudio(
     {
       panelId,
+      language: nr.language,
       narrationResultId: nr.id,
       narration: nr.text,
       emotion: nr.emotion,
@@ -159,7 +170,15 @@ async function synthesizeMissingPanelAudio(panelId: number, wavPath: string, sig
 export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortSignal): Promise<void> {
   const profile = voiceProfileForPanel(input.panelId)
   const pacing = applyChunkPacing(input.emotion, input.intensity, input.narration, profile)
-  const { samples, sampleRate } = await synthesizeWaveform(input.narration, pacing.voiceSpeed, pacing.voiceTension, profile, signal)
+  const language = getLanguage(input.language)
+  const { samples, sampleRate } = await synthesizeWaveform(
+    input.narration,
+    pacing.voiceSpeed,
+    pacing.voiceTension,
+    profile,
+    language,
+    signal,
+  )
   // Write-then-rename: ffmpeg (or the media server) must never open a wav
   // that's still being written.
   const tmpPath = tmpFile('.wav')
@@ -174,7 +193,37 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
     speed: pacing.voiceSpeed,
     appliedPause: pacing.voicePause,
     durationSeconds: samples.length / sampleRate,
+    ...(await alignSpoken(samples, sampleRate, spokenText(input.narration, language), language)),
   })
+}
+
+let warnedUnavailable = false
+
+/**
+ * Word timings for the subtitles (plan 25), measured while the audio is still in memory. Never fails the voicing:
+ * no aligner for the language, no model yet, or a failed run all store nulls, and the subtitles estimate instead.
+ */
+async function alignSpoken(
+  samples: Float32Array,
+  sampleRate: number,
+  text: string,
+  language: LanguageSpec,
+): Promise<{ wordTimings: string | null; aligner: string | null }> {
+  const aligner = alignerFor(language)
+  if (!aligner || !text.trim()) return { wordTimings: null, aligner: null }
+  const result = await aligner.align({ samples, sampleRate }, text, language)
+  if (!result.ok) {
+    if (result.reason === 'failed') console.warn(`[tts] word alignment failed: ${result.message}`)
+    else if (!warnedUnavailable) {
+      warnedUnavailable = true
+      console.warn(`[tts] subtitle aligner unavailable, subtitles will be estimated: ${result.message}`)
+    }
+    return { wordTimings: null, aligner: null }
+  }
+  // ms precision is plenty (the model's frames are 80 ms). A word with no token has score -Infinity, stored as null.
+  const r = (x: number) => Math.round(x * 1000) / 1000
+  const words: WordTiming[] = result.words.map((w) => ({ ...w, start: r(w.start), end: r(w.end), score: r(w.score) }))
+  return { wordTimings: JSON.stringify(words), aligner: aligner.id }
 }
 
 /**
@@ -193,7 +242,14 @@ export async function synthesizeAdHocAudio(
 ): Promise<{ path: string; durationSeconds: number }> {
   const profile = options.profile ?? voiceProfileFor(options.seriesSlug)
   const pacing = applyChunkPacing(emotion, intensity, text, profile)
-  const { samples, sampleRate } = await synthesizeWaveform(text, pacing.voiceSpeed, pacing.voiceTension, profile, options.signal)
+  const { samples, sampleRate } = await synthesizeWaveform(
+    text,
+    pacing.voiceSpeed,
+    pacing.voiceTension,
+    profile,
+    getLanguage(DEFAULT_LANGUAGE),
+    options.signal,
+  )
   const wavPath = tmpFile('.wav')
   await fsp.writeFile(wavPath, encodeWavPCM16(samples, sampleRate))
   return { path: wavPath, durationSeconds: samples.length / sampleRate }

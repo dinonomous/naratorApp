@@ -4,6 +4,7 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import { deleteAsset, resolvePath } from '~/shared/storage'
 import { replaceAsset, replaceAssetWithBytes } from '~/shared/storage/lifecycle'
 import { mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
@@ -43,7 +44,7 @@ function memberChapters(range: ChapterRange): Chapter[] {
 
 /** Last panel with actual narration in a chapter, read/skip panels excluded — what the viewer last heard. */
 function lastNonEmptyNarration(chapterId: number): string | null {
-  const results = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId)
+  const results = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE)
   for (let i = results.length - 1; i >= 0; i--) {
     const text = results[i].text.trim()
     if (text) return text
@@ -329,6 +330,7 @@ export const chapterRangesRouter = router({
     const range = requireChapterRange(rangeId)
     const cues: SubtitleCue[] = []
     let offset = 0
+    let estimated = 0
     if (range.videoIntroKey) {
       if (range.videoIntroKey !== range.introKey) {
         throw new TRPCError({
@@ -344,6 +346,7 @@ export const chapterRangesRouter = router({
     for (const chapter of memberChapters(range)) {
       const timed = await chapterSubtitleCues(chapter.id)
       cues.push(...offsetCues(timed.cues, offset))
+      estimated += timed.estimated
       offset += timed.seconds
     }
 
@@ -353,7 +356,7 @@ export const chapterRangesRouter = router({
     if (outro && total !== null && total - offset > 1) cues.push({ start: offset, end: total, text: outro })
 
     const name = (range.label || `${range.seriesSlug}-range-${range.id}`).trim().replace(/\s+/g, '-')
-    return saveSrtFile(name, cues)
+    return saveSrtFile(name, cues, estimated)
   }),
 
   update: publicProcedure

@@ -157,8 +157,8 @@ export const videoRouter = router({
   saveChapterSrt: publicProcedure.input(z.object({ chapterId: z.number() })).mutation(async ({ input }) => {
     const chapter = chaptersRepo.getChapter(input.chapterId)
     if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No chapter ${input.chapterId}` })
-    const { cues } = await chapterSubtitleCues(chapter.id)
-    return saveSrtFile(`${chapter.seriesSlug}-ch${String(chapter.chapterNumber).padStart(3, '0')}`, cues)
+    const { cues, estimated } = await chapterSubtitleCues(chapter.id)
+    return saveSrtFile(`${chapter.seriesSlug}-ch${String(chapter.chapterNumber).padStart(3, '0')}`, cues, estimated)
   }),
 
   /** Per-panel VideoEffect assignment — the Effects dialog's pool + random assign. */

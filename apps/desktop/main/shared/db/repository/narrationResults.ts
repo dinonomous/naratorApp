@@ -1,25 +1,40 @@
 import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
+import { DEFAULT_LANGUAGE } from '../../language'
 import { getDb } from '../connection'
 import { audioResults, narrationResults, panels, type NarrationResult, type NewNarrationResult } from '../schema'
 
+/** This panel's narration rows in one language. */
+const panelLanguage = (panelId: number, language: string) =>
+  and(eq(narrationResults.panelId, panelId), eq(narrationResults.language, language))
+
 /**
- * Replaces this panel's narration rather than appending — see visionResults.
+ * Replaces this panel's narration IN THE ROW'S LANGUAGE rather than appending — see visionResults. Other
+ * languages' rows are left alone.
  *
- * The panel's audio_results go first: they FK into narration_results with no
- * ON DELETE CASCADE, so the delete would otherwise be refused. Dropping them is
- * correct regardless — that wav was synthesized from the text being replaced,
- * so it no longer matches the words. The next tts run re-synthesizes it.
+ * The audio voiced from the replaced rows goes first: audio_results FK into narration_results with no
+ * ON DELETE CASCADE, so the delete would otherwise be refused. Dropping it is correct regardless — that wav
+ * was synthesized from the text being replaced, so it no longer matches the words. The next tts run
+ * re-synthesizes it.
  */
 export function insertNarrationResult(values: NewNarrationResult): NarrationResult {
+  const language = values.language ?? DEFAULT_LANGUAGE
   return getDb().transaction((tx) => {
-    tx.delete(audioResults).where(eq(audioResults.panelId, values.panelId)).run()
-    tx.delete(narrationResults).where(eq(narrationResults.panelId, values.panelId)).run()
-    return tx.insert(narrationResults).values(values).returning().get()
+    const old = tx.select({ id: narrationResults.id }).from(narrationResults).where(panelLanguage(values.panelId, language)).all()
+    const ids = old.map((r) => r.id)
+    if (ids.length > 0) {
+      tx.delete(audioResults).where(inArray(audioResults.narrationResultId, ids)).run()
+      tx.delete(narrationResults).where(inArray(narrationResults.id, ids)).run()
+    }
+    return tx
+      .insert(narrationResults)
+      .values({ ...values, language })
+      .returning()
+      .get()
   })
 }
 
 /**
- * Replaces a whole chapter's narration in one transaction.
+ * Replaces a whole chapter's narration in one language, in one transaction.
  *
  * Per-panel replace is not enough: a re-run that deliberately assigns NOTHING to
  * a panel writes no row for it, so the previous run's line survives and the
@@ -29,15 +44,33 @@ export function insertNarrationResult(values: NewNarrationResult): NarrationResu
  *
  * Audio goes first for the same FK reason as insertNarrationResult.
  */
-export function replaceChapterNarration(chapterId: number, rows: NewNarrationResult[]): void {
+export function replaceChapterNarration(chapterId: number, language: string, rows: NewNarrationResult[]): void {
   getDb().transaction((tx) => {
     const panelIds = tx.select({ id: panels.id }).from(panels).where(eq(panels.chapterId, chapterId)).all()
-    const ids = panelIds.map((p) => p.id)
-    if (ids.length > 0) {
-      tx.delete(audioResults).where(inArray(audioResults.panelId, ids)).run()
-      tx.delete(narrationResults).where(inArray(narrationResults.panelId, ids)).run()
+    if (panelIds.length > 0) {
+      const old = tx
+        .select({ id: narrationResults.id })
+        .from(narrationResults)
+        .where(
+          and(
+            inArray(
+              narrationResults.panelId,
+              panelIds.map((p) => p.id),
+            ),
+            eq(narrationResults.language, language),
+          ),
+        )
+        .all()
+      const ids = old.map((r) => r.id)
+      if (ids.length > 0) {
+        tx.delete(audioResults).where(inArray(audioResults.narrationResultId, ids)).run()
+        tx.delete(narrationResults).where(inArray(narrationResults.id, ids)).run()
+      }
     }
-    for (const row of rows) tx.insert(narrationResults).values(row).run()
+    for (const row of rows)
+      tx.insert(narrationResults)
+        .values({ ...row, language })
+        .run()
   })
 }
 
@@ -49,14 +82,8 @@ export function updateTexts(rows: { id: number; text: string }[]): void {
   })
 }
 
-export function getLatestNarrationResult(panelId: number): NarrationResult | undefined {
-  return getDb()
-    .select()
-    .from(narrationResults)
-    .where(eq(narrationResults.panelId, panelId))
-    .orderBy(desc(narrationResults.id))
-    .limit(1)
-    .get()
+export function getLatestNarrationResult(panelId: number, language: string): NarrationResult | undefined {
+  return getDb().select().from(narrationResults).where(panelLanguage(panelId, language)).orderBy(desc(narrationResults.id)).limit(1).get()
 }
 
 /**
@@ -69,14 +96,14 @@ export function deleteByPanel(panelId: number): void {
 }
 
 /**
- * One row per panel that has a narration result, in panel order.
+ * One row per panel that has a narration result in `language`, in panel order.
  *
  * One statement. This ran `getLatestNarrationResult` in a loop — 1 + N queries,
  * the same shape already fixed in visionResults. The MAX(id) guard is kept even
  * though inserts now replace: it costs nothing and keeps the read correct for
  * any row written before that change.
  */
-export function listLatestNarrationResultsByChapter(chapterId: number): (NarrationResult & { panelIndex: number })[] {
+export function listLatestNarrationResultsByChapter(chapterId: number, language: string): (NarrationResult & { panelIndex: number })[] {
   return getDb()
     .select({ ...getTableColumns(narrationResults), panelIndex: panels.panelIndex })
     .from(narrationResults)
@@ -84,7 +111,8 @@ export function listLatestNarrationResultsByChapter(chapterId: number): (Narrati
     .where(
       and(
         eq(panels.chapterId, chapterId),
-        sql`${narrationResults.id} = (SELECT MAX(n2.id) FROM narration_results n2 WHERE n2.panel_id = ${narrationResults.panelId})`,
+        eq(narrationResults.language, language),
+        sql`${narrationResults.id} = (SELECT MAX(n2.id) FROM narration_results n2 WHERE n2.panel_id = ${narrationResults.panelId} AND n2.language = ${language})`,
       ),
     )
     .orderBy(panels.panelIndex)

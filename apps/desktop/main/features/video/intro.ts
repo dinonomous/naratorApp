@@ -4,6 +4,7 @@ import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
@@ -60,7 +61,7 @@ const OPENING_LINES = 3
 /** The first narration lines a chapter's video speaks: rendered text, read/skip panels excluded. */
 function openingLines(chapterId: number): string[] {
   return narrationResultsRepo
-    .listLatestNarrationResultsByChapter(chapterId)
+    .listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE)
     .map((n) => n.text.trim())
     .filter(Boolean)
     .slice(0, OPENING_LINES)
@@ -69,7 +70,9 @@ function openingLines(chapterId: number): string[] {
 /** Vision + narration for one chapter, joined on panelIndex: the panel detail both graph calls read. */
 function chapterDetails(chapter: Chapter): PanelDetail[] {
   const vision = new Map(visionResultsRepo.listLatestVisionResultsByChapter(chapter.id).map((v) => [v.panelIndex, v]))
-  const narration = new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapter.id).map((n) => [n.panelIndex, n]))
+  const narration = new Map(
+    narrationResultsRepo.listLatestNarrationResultsByChapter(chapter.id, DEFAULT_LANGUAGE).map((n) => [n.panelIndex, n]),
+  )
   return [...new Set([...vision.keys(), ...narration.keys()])]
     .sort((a, b) => a - b)
     .map((panelIndex) => {
@@ -142,7 +145,7 @@ export async function generateIntroScript(input: GenerateIntroInput): Promise<Ge
   const result = await graph.run({
     chapters: chapters.map((c) => ({ id: c.id, chapterNumber: c.chapterNumber })),
     earlier: recap.map((r) => r.chapter.chapterNumber),
-    brief: { style, ask, firstChapter: chapters[0].chapterNumber, direction, language: config.narrationLanguage },
+    brief: { style, ask, firstChapter: chapters[0].chapterNumber, direction },
     overview: {
       series: seriesRepo.getSeries(seriesSlug),
       cast: castRepo.listCastMembersBySeries(seriesSlug),

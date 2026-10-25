@@ -15,6 +15,7 @@ let facebubblePool: Piscina | undefined
 let faceEmbedPool: Piscina | undefined
 let kokoroPool: Piscina | undefined
 let cleaningPool: Piscina | undefined
+let alignPool: Piscina | undefined
 
 /**
  * Every pool lets its idle workers go. Electron caps one process's native heap at ~15 GB
@@ -42,6 +43,7 @@ export const MODEL_FILES = {
   'text-detector': 'ppocrv5_det.onnx',
   'text-recognizer': 'ppocrv5_en_rec.onnx',
   lama: 'anime_lama_fp32.onnx',
+  'aligner-en': 'aligner_en_int8.onnx',
 } as const
 export type ModelName = keyof typeof MODEL_FILES
 
@@ -194,6 +196,24 @@ export function getCleaningPool(): Piscina {
 }
 
 /**
+ * The English subtitle aligner (parakeet CTC, int8, plan 25). CPU on purpose: the int8 graph is dynamic-quantized
+ * (no GPU gain) and measured 33x real time on ONE thread, 64x on 16, so a few threads are plenty and leave the
+ * rest of the machine to whatever stage runs beside it. `resolveModel` throws when the model is not downloaded
+ * yet, before any pool exists, so the caller (features/subtitles/align/parakeet.ts) can report "unavailable".
+ */
+export function getAlignPool(): Piscina {
+  if (!alignPool) {
+    alignPool = new Piscina({
+      filename: workerFile('align.worker.js'),
+      workerData: { model: resolveModel('aligner-en'), tuning: { providers: ['cpu'], intraOpNumThreads: 4 } },
+      maxThreads: 1,
+      ...IDLE_RELEASE,
+    })
+  }
+  return alignPool
+}
+
+/**
  * EVERY pool that may run on the GPU goes through this: inference is serialized process-wide (see
  * main/ml/inferenceQueue.ts). A pool that bypasses it crashes the app when its pass overlaps another's.
  */
@@ -210,6 +230,7 @@ export async function shutdownWorkerPools(): Promise<void> {
     faceEmbedPool?.destroy(),
     kokoroPool?.destroy(),
     cleaningPool?.destroy(),
+    alignPool?.destroy(),
   ])
   yoloPool = undefined
   framePool = undefined
@@ -217,4 +238,5 @@ export async function shutdownWorkerPools(): Promise<void> {
   faceEmbedPool = undefined
   kokoroPool = undefined
   cleaningPool = undefined
+  alignPool = undefined
 }

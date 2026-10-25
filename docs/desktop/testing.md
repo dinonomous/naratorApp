@@ -96,7 +96,11 @@ Scripts live in `apps/desktop/tools/checks/`, not beside the code they test. The
 | `scene` | The two clip renderers (ffmpeg expressions vs sampler) agree frame for frame |
 | `sourceFactory` | Source routing: a new adapter cannot fall through to Puppeteer; MangaDex chapter UUIDs |
 | `speakers` | Speaker labels finding their boxes again after a re-detection (dev-only tool) |
-| `srt` | One subtitle cue per narrated panel on the render's own plan |
+| `srt` | The SubRip format: timestamps, offsets, the .srt text |
+| `cues` | Subtitle cues: line limits, none crossing a panel, monotonic times, estimated fallback |
+| `ctcAlign` | CTC alignment on synthetic log-probs (known path) |
+| `alignFeatures` | The aligner's resampler and mel front end |
+| `language` | The language registry: the English spec and the splitter |
 | `stageQueue` | Cross-chapter stage serialization; a failed chapter does not wedge the queue |
 | `storage` | What decides which files get deleted: the orphan sweep and `deleteAsset`, on real files |
 | `telemetry` | The `llm_calls` allowlist mapping and error classification |
@@ -116,7 +120,7 @@ To add one, follow `.claude/skills/add-check-script`.
 
 ## Evals (not tests)
 
-`apps/desktop/tools/evals/` (`pnpm eval:grouping`, `eval:grouping-sweep`, `eval:identify`, `eval:labels`, `eval:facebubble-parity`, `eval:facebubble`, `eval:framing`, `eval:cast-naming`, `eval:panel-parity`, `eval:chunk`, the face bench `bench:*` including `bench:variants`; they read a COPY of `app.db`, never the live file), `apps/desktop/tools/scripts/*.mjs` and `apps/desktop/tools/baselines/*.json` measure model or prompt quality. Provider/model choice is a Settings row, so an A/B is: capture a baseline (`node tools/scripts/baseline.mjs "<userData dir>" <chapterId> tools/baselines/before.json`), point the slot at the other model, re-run the chapter, capture again, and `--compare`. These spend real API quota; do not run pipeline stages just to verify a change.
+`apps/desktop/tools/evals/` (`pnpm eval:grouping`, `eval:grouping-sweep`, `eval:identify`, `eval:labels`, `eval:facebubble-parity`, `eval:facebubble`, `eval:framing`, `eval:cast-naming`, `eval:align-timing` (needs `KOKORO_DUR_MODEL`; never run two model evals at once, memory), `eval:panel-parity`, `eval:chunk`, the face bench `bench:*` including `bench:variants`; they read a COPY of `app.db`, never the live file), `apps/desktop/tools/scripts/*.mjs` and `apps/desktop/tools/baselines/*.json` measure model or prompt quality. Provider/model choice is a Settings row, so an A/B is: capture a baseline (`node tools/scripts/baseline.mjs "<userData dir>" <chapterId> tools/baselines/before.json`), point the slot at the other model, re-run the chapter, capture again, and `--compare`. These spend real API quota; do not run pipeline stages just to verify a change.
 
 ## Headless UI verification (CDP)
 

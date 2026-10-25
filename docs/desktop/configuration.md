@@ -78,7 +78,6 @@ Why the Sarvam numbers are what they are is in [LLM and settings](llm-and-settin
 | `PANEL_VISION_BATCH_SIZE` | `6` | Panels per vision request |
 | `VISION_CONCURRENCY` | `4` | Vision batches of one chapter in flight; trades speed against rate limit |
 | `PANEL_MAX_PX` | `768` | Panel **width** sent to vision (not a square box: width carries bubble text and tails) |
-| `NARRATION_LANGUAGE` | `en` | `en` or `hi`. One knob driving both the narrate prompt's language block and Bulbul's `language_code`. Non-`en` requires `TTS_PROVIDER=sarvam` |
 | `NARRATION_MEMORY_TIER_CHAPTERS` | `3` | Chapters kept as detailed summaries before folding into the rolling series summary |
 | `NARRATION_WORDS_PER_PANEL` | `13` | Meant as the length dial for the whole video (22/panel produced 8.4 min on one 62-panel chapter; 13 lands near 5). **Not wired yet**: see [narration](stages/narration.md#gotchas) |
 
@@ -91,7 +90,6 @@ Fixed (not env): `recentWindow: 20`, `narrationBatchSize: 20`, `pipelineMaxRetri
 | `TTS_PROVIDER` | `kokoro` | Anything but `sarvam` means "follow the voice profile" (Kokoro or OpenRouter speech). `sarvam` forces Bulbul v3 (paid per character) for every series. Holding a Sarvam key does not switch it |
 | `SARVAM_TTS_MODEL` | `bulbul:v3` | Bulbul model |
 | `SARVAM_TTS_SPEAKER` | `varun` | Lowercase, case-sensitive speaker name |
-| `SARVAM_TTS_LANGUAGE` | `<NARRATION_LANGUAGE>-IN` | Override only to deliberately mismatch voice and text |
 | `TTS_PARALLEL_WORKERS` | `min(8, max(1, cpus-1))` | Kokoro sessions/panels synthesized concurrently; one core is left over so the app stays responsive |
 | `TTS_EXECUTION_PROVIDERS` | `cpu` | Kokoro providers (measured slower on WebGPU). `cuda,cpu` is how to re-test on a real CUDA box |
 

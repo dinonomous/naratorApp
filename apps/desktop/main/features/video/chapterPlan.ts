@@ -1,7 +1,8 @@
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
-import type { NarrationResult } from '~/shared/db/schema'
+import type { AudioResult, NarrationResult } from '~/shared/db/schema'
 import { planClips, type ClipPlan } from './clipPlan'
 
 /**
@@ -17,9 +18,13 @@ export function chapterClipPlan(chapterId: number): {
   plan: ClipPlan
   /** Latest narration per panel id — the text and emotion each clip was planned from. */
   narration: Map<number, NarrationResult>
+  /** Latest audio row per panel id — durations, and the word timings the subtitles are cut on. */
+  audio: Map<number, AudioResult>
 } {
   const panels = panelsRepo.listPanelsByChapter(chapterId)
-  const narration = new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelId, n]))
+  const narration = new Map(
+    narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE).map((n) => [n.panelId, n]),
+  )
   const audio = new Map(audioResultsRepo.listLatestAudioResultsByChapter(chapterId).map((a) => [a.panelId, a]))
 
   const plan = planClips(
@@ -34,5 +39,5 @@ export function chapterClipPlan(chapterId: number): {
       effect: panel.videoEffect,
     })),
   )
-  return { plan, narration }
+  return { plan, narration, audio }
 }

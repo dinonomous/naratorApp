@@ -21,13 +21,14 @@ Local ONNX inference (`main/ml/`: sessions, execution providers, piscina worker 
 | `apps/desktop/main/ml/lamaInpaint.ts` | LaMa windowing and write-back; the model call is injected |
 | `apps/desktop/main/ml/workers/clip.worker.ts` | CLIP vision tower for face embeddings |
 | `apps/desktop/main/ml/workers/kokoro.worker.ts` | Kokoro TTS synthesis |
+| `apps/desktop/main/ml/workers/align.worker.ts` | The subtitle aligner: resample 24 to 16 kHz, mel features, CTC model (`getAlignPool()`) |
 | `apps/desktop/main/features/models/store.ts` | Model store: manifest sync, download, verify, keys, `resolveModelSource` |
 | `apps/desktop/main/features/models/layout.ts` | Pure helpers: version compare, on-disk layout, prune rule |
 | `apps/desktop/main/features/models/router.ts` | `models.status/events/retry/openWebUrl` |
 | `apps/desktop/renderer/components/models/ModelDownloadDialog.tsx` | The download/update dialog (mounted from `_app.tsx`) |
 | `apps/desktop/renderer/components/models/ModelDownloadIndicator.tsx` | Compact download indicator |
 | `apps/desktop/renderer/hooks/useModelStatus.ts` | Seeds from `models.status`, then follows `models.events` |
-| `apps/desktop/nextron.config.js` | Adds the worker files (yolo, facebubble, clip, kokoro, cleaning) as webpack entries |
+| `apps/desktop/nextron.config.js` | Adds the worker files (yolo, facebubble, clip, kokoro, cleaning, align) as webpack entries |
 
 ## Models
 
@@ -44,6 +45,7 @@ Local ONNX inference (`main/ml/`: sessions, execution providers, piscina worker 
 | `text-detector` | `ppocrv5_det.onnx` (PP-OCRv5 mobile, multilingual, Apache-2.0) | finds text: video text removal (`features/cleaning`) and reading text-only panels (`features/vision/textOnly.ts`) | `getCleaningPool()` (shared serialized worker) |
 | `text-recognizer` | `ppocrv5_en_rec.onnx` (PP-OCRv5 English mobile, Apache-2.0; dictionary in `main/ml/ppocrv5EnDict.json`) | reads text-only panels (not used by text removal) | same pool |
 | `lama` | `anime_lama_fp32.onnx` (AnimeMangaInpainting weights, MIT, in Carve's fp32 LaMa graph, Apache-2.0; GPU when available) | paints out all removed text (`ml/lamaInpaint.ts`) | same pool |
+| `aligner-en` | `aligner_en_int8.onnx` (NVIDIA parakeet-tdt_ctc-110m, CTC head, int8, CC-BY-4.0; `tools/models/export-aligner.py`; its vocab is embedded in `features/subtitles/align/vocab.json`, so there is no second name) | English subtitle word timing (`features/subtitles/align`, plan 25); optional: a missing model makes the aligner report "unavailable" | `getAlignPool()` (1 thread, CPU, `align.worker.ts` does resample + mel + model) |
 
 In a dev checkout these are `apps/desktop/resources/models/*` (LFS objects, except our own models and the text models, which are gitignored; the OCR pair is built by `apps/desktop/tools/models/build-cleaning-models.sh`). The delivered app does not ship them; see below.
 

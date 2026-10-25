@@ -146,7 +146,7 @@ export function RangeCard({
   const downloadSrt = async () => {
     try {
       const result = await savingSrt.track(r.id, () => getTrpc().chapterRanges.saveSrt.mutate(r.id))
-      if (result.saved) toast.success('Subtitles saved', { description: `${result.cues} captions · ${result.path}` })
+      if (result.saved) toast.success('Subtitles saved', { description: `${result.cues} captions${result.estimated ? ` · ${result.estimated} panels estimated` : ''} · ${result.path}` })
     } catch (err) {
       reportError('Failed to save subtitles', err)
     }

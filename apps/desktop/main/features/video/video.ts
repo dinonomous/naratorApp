@@ -5,6 +5,7 @@ import * as seriesRepo from '~/shared/db/repository/series'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import { resolvePath, tmpFile } from '~/shared/storage'
@@ -72,7 +73,7 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
   >()
   let restoredAudio = 0
   for (const panel of panels) {
-    const narrationResult = narrationResultsRepo.getLatestNarrationResult(panel.id)
+    const narrationResult = narrationResultsRepo.getLatestNarrationResult(panel.id, DEFAULT_LANGUAGE)
     if (!narrationResult) {
       console.warn(`[video] Skipping panel ${panel.panelIndex}: no narration result`)
       continue

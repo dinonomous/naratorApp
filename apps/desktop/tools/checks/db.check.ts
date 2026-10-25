@@ -314,7 +314,7 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
 
   const n2 = narrationRepo.insertNarrationResult({ panelId, text: 'second' })
   assert.equal(countIn('narration_results', 'panel_id', panelId), 1, 'narration must replace')
-  assert.equal(narrationRepo.getLatestNarrationResult(panelId)!.text, 'second')
+  assert.equal(narrationRepo.getLatestNarrationResult(panelId, 'en')!.text, 'second')
   assert.equal(
     countIn('audio_results', 'panel_id', panelId),
     0,
@@ -348,17 +348,70 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
 // A re-run must not leave the previous run's lines on panels it skipped.
 {
   const pid = visionRepo.listLatestVisionResultsByChapter(1)[0].panelId
-  narrationRepo.replaceChapterNarration(1, [{ panelId: pid, text: 'run one' }])
-  const n = narrationRepo.getLatestNarrationResult(pid)!
+  narrationRepo.replaceChapterNarration(1, 'en', [{ panelId: pid, text: 'run one' }])
+  const n = narrationRepo.getLatestNarrationResult(pid, 'en')!
   audioRepo.insertAudioResult({ panelId: pid, narrationResultId: n.id, durationSeconds: 1 })
 
   // Run two narrates NOTHING for that panel — its old line must not survive.
-  narrationRepo.replaceChapterNarration(1, [])
+  narrationRepo.replaceChapterNarration(1, 'en', [])
   assert.equal(
-    narrationRepo.listLatestNarrationResultsByChapter(1).length,
+    narrationRepo.listLatestNarrationResultsByChapter(1, 'en').length,
     0,
     'a skipped panel must lose its previous line, not silently keep it',
   )
+}
+
+// Two languages on one panel are separate lines: each read, replace and "latest" is per language.
+{
+  const pid = visionRepo.listLatestVisionResultsByChapter(1)[0].panelId
+  const latest = (lang: string) => narrationRepo.getLatestNarrationResult(pid, lang)?.text
+  narrationRepo.replaceChapterNarration(1, 'en', [{ panelId: pid, text: 'english one' }])
+  const en1 = narrationRepo.getLatestNarrationResult(pid, 'en')!
+  assert.equal(en1.language, 'en', 'a writer that is given a language stamps it')
+  assert.equal(en1.sourceNarrationId, null)
+  narrationRepo.insertNarrationResult({ panelId: pid, text: 'zz one', language: 'zz', sourceNarrationId: en1.id })
+  assert.equal(latest('en'), 'english one')
+  assert.equal(latest('zz'), 'zz one')
+  assert.equal(narrationRepo.getLatestNarrationResult(pid, 'zz')!.sourceNarrationId, en1.id)
+  assert.equal(narrationRepo.getLatestNarrationResult(pid, 'qq'), undefined, 'a language with no row reads as none')
+  assert.deepEqual(
+    narrationRepo.listLatestNarrationResultsByChapter(1, 'en').map((r) => r.text),
+    ['english one'],
+  )
+  assert.deepEqual(
+    narrationRepo.listLatestNarrationResultsByChapter(1, 'zz').map((r) => r.text),
+    ['zz one'],
+  )
+
+  // The latest row of a language wins for that language only, and replacing English leaves 'zz' alone.
+  const zz = narrationRepo.getLatestNarrationResult(pid, 'zz')!
+  narrationRepo.insertNarrationResult({ panelId: pid, text: 'zz two', language: 'zz' })
+  assert.equal(latest('zz'), 'zz two')
+  assert.equal(latest('en'), 'english one')
+  // An English insert adds no source link of its own and keeps the 'zz' row.
+  assert.ok(zz.id < narrationRepo.getLatestNarrationResult(pid, 'zz')!.id)
+  narrationRepo.insertNarrationResult({ panelId: pid, text: 'english two' })
+  assert.equal(latest('en'), 'english two', 'the latest English row wins for en')
+  assert.equal(latest('zz'), 'zz two')
+  assert.equal(
+    (sqlite.prepare("SELECT COUNT(*) c FROM narration_results WHERE panel_id = ? AND language = 'en'").get(pid) as { c: number }).c,
+    1,
+    'English still replaces itself',
+  )
+
+  // Audio voiced from a language goes with that language's replace, not another's.
+  const enRow = narrationRepo.getLatestNarrationResult(pid, 'en')!
+  audioRepo.insertAudioResult({ panelId: pid, narrationResultId: enRow.id, durationSeconds: 1, wordTimings: '[]', aligner: 'x' })
+  assert.deepEqual(
+    (({ wordTimings, aligner }) => ({ wordTimings, aligner }))(audioRepo.getLatestAudioResult(pid)!),
+    { wordTimings: '[]', aligner: 'x' },
+    'alignment columns round-trip',
+  )
+  narrationRepo.replaceChapterNarration(1, 'zz', [])
+  assert.equal(latest('zz'), undefined, 'replacing zz with nothing clears zz')
+  assert.equal(latest('en'), 'english two', '... and leaves English alone')
+  assert.ok(audioRepo.getLatestAudioResult(pid), 'English audio survives a zz replace')
+  narrationRepo.replaceChapterNarration(1, 'en', [])
 }
 
 // ── Asset usage, and the invariant the asset manager depends on ───────────

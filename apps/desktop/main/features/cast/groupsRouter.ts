@@ -6,6 +6,7 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
 import * as castRepo from '~/shared/db/repository/castMembers'
@@ -27,7 +28,9 @@ export const groupsRouter = router({
     const panels = panelsRepo.listPanelsByChapter(chapterId)
     const byPanelId = new Map(panels.map((p) => [p.id, p]))
     const facesByPanel = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
-    const narration = new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n.text]))
+    const narration = new Map(
+      narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE).map((n) => [n.panelIndex, n.text]),
+    )
     const vision = new Map(visionResultsRepo.listLatestVisionResultsByChapter(chapterId).map((v) => [v.panelIndex, v.scene]))
 
     return faceGroupsRepo.listByChapter(chapterId).map(({ group, faces }) => {

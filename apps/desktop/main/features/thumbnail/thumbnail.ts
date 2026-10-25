@@ -6,6 +6,7 @@ import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
@@ -39,7 +40,9 @@ import type { Panel } from '~/shared/db/schema'
 /** Narration + vision for one chapter, joined on panelIndex. */
 function chapterPanelFacts(chapterId: number, chapterNumber: number): ThumbnailPanelFacts[] {
   const vision = new Map(visionResultsRepo.listLatestVisionResultsByChapter(chapterId).map((v) => [v.panelIndex, v]))
-  const narration = new Map(narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId).map((n) => [n.panelIndex, n]))
+  const narration = new Map(
+    narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE).map((n) => [n.panelIndex, n]),
+  )
 
   const indexes = [...new Set([...vision.keys(), ...narration.keys()])].sort((a, b) => a - b)
   return indexes.map((panelIndex) => {

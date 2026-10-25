@@ -38,9 +38,8 @@ assert.equal(
   renderTags(template, lookup({ '#3': 'Darius' })),
   'Darius slams the door. Later, Darius and the cloaked figure argue; Darius leaves.',
 )
-// After a quote and a danda too.
+// After a quote too.
 assert.equal(renderTags('"{n1|the girl} runs."', lookup({})), '"The girl runs."')
-assert.equal(renderTags('वह रुकी। {n1|लड़की} भागी।', lookup({})), 'वह रुकी। लड़की भागी।')
 // A tag nobody described still never reaches the TTS as a brace; a name the model wrapped in braces is unwrapped.
 assert.equal(
   renderTags('{#9} waits. {Rhea} nods.', () => undefined),

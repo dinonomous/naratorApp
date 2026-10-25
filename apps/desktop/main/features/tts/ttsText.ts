@@ -4,31 +4,16 @@
  * synthesis. They never touch the stored/displayed narration text.
  */
 
-const TITLE_ABBREVIATIONS: Record<string, string> = {
-  'Mr.': 'Mister',
-  'Mrs.': 'Missus',
-  'Ms.': 'Miss',
-  'Dr.': 'Doctor',
-  'Prof.': 'Professor',
-  'Jr.': 'Junior',
-  'Sr.': 'Senior',
-}
-
-const TITLE_ABBREV_RE = new RegExp(
-  '\\b(' +
-    Object.keys(TITLE_ABBREVIATIONS)
-      .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      .join('|') +
-    ')',
-  'g',
-)
+// Relative, not ~/: tools/checks run this under plain node.
+import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '../../shared/language'
+import { expandForSpeech, splitForSpeech } from '../../shared/language/text'
 
 /**
  * Spells out title abbreviations before TTS only. Kokoro's phonemizer treats
  * the period in "Mr." as a sentence end and inserts a false pause.
  */
-export function expandTitlesForSpeech(text: string): string {
-  return text.replace(TITLE_ABBREV_RE, (m) => TITLE_ABBREVIATIONS[m])
+export function expandTitlesForSpeech(text: string, lang: LanguageSpec = getLanguage(DEFAULT_LANGUAGE)): string {
+  return expandForSpeech(text, lang)
 }
 
 /**
@@ -40,16 +25,14 @@ export function expandTitlesForSpeech(text: string): string {
  * losing a panel's narration silently is worse than an audible seam, and
  * rejecting it fails the panel outright.
  */
-export function splitForTts(text: string, maxChars: number): string[] {
+export function splitForTts(text: string, maxChars: number, lang: LanguageSpec = getLanguage(DEFAULT_LANGUAGE)): string[] {
   if (!text.trim()) return []
   if (text.length <= maxChars) return [text]
 
   const parts: string[] = []
   let current = ''
 
-  // `।`/`॥` are Devanagari sentence ends — without them Hindi text has no
-  // boundary to prefer and every split becomes a hard cut mid-sentence.
-  for (const sentence of text.split(/(?<=[.!?…।॥])\s+/)) {
+  for (const sentence of splitForSpeech(text, lang)) {
     for (let i = 0; i < sentence.length; i += maxChars) {
       const slice = sentence.slice(i, i + maxChars)
       if (current && current.length + 1 + slice.length > maxChars) {

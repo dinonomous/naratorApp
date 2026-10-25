@@ -9,6 +9,8 @@ import {
   profileKey,
   profileProblem,
 } from '../../main/features/tts/voiceProfile'
+import { ENGINE_IDS, ENGINE_META } from '../../main/features/tts/engines/meta'
+import { DEFAULT_LANGUAGE, getLanguage } from '../../main/shared/language'
 
 // The default profile IS the hardcoded pacing it replaced: every emotion x intensity x line length
 // gives the same speed, tension and pause as before (plan 19 — an untouched install sounds the same).
@@ -93,17 +95,38 @@ assert.equal(KOKORO_VOICES.length, 28)
 assert.deepEqual(describeVoice('bm_george'), { name: 'George', kind: 'British male' })
 assert.deepEqual(describeVoice('af_heart'), { name: 'Heart', kind: 'American female' })
 
+const en = getLanguage(DEFAULT_LANGUAGE)
+
 // A voice that can't speak is caught by one rule (editor, API and TTS stage all read it).
-assert.equal(profileProblem(DEFAULT_VOICE_PROFILE), null)
-assert.match(profileProblem(normalizeProfile({ engine: 'openrouter' }))!, /OpenRouter speech model/, 'OpenRouter with no model chosen')
+assert.equal(profileProblem(DEFAULT_VOICE_PROFILE, en), null)
+assert.match(profileProblem(normalizeProfile({ engine: 'openrouter' }), en)!, /OpenRouter speech model/, 'OpenRouter with no model chosen')
 assert.match(
-  profileProblem(normalizeProfile({ engine: 'openrouter', openrouter: { model: 'fish-audio/s2.1-pro-free:free' } }))!,
+  profileProblem(normalizeProfile({ engine: 'openrouter', openrouter: { model: 'fish-audio/s2.1-pro-free:free' } }), en)!,
   /Choose a voice/,
   'no voice = a random speaker per line',
 )
 assert.equal(
-  profileProblem(normalizeProfile({ engine: 'openrouter', openrouter: { model: 'elevenlabs/eleven-v3', voice: 'george' } })),
+  profileProblem(normalizeProfile({ engine: 'openrouter', openrouter: { model: 'elevenlabs/eleven-v3', voice: 'george' } }), en),
   null,
 )
+
+// Every engine speaks English, and each lists (sarvam is no profile choice yet, so the engine is set directly) the languages it can speak.
+for (const id of ENGINE_IDS) {
+  assert.ok(ENGINE_META[id].languages.includes('en'), `${id} lists en`)
+  assert.equal(
+    profileProblem({ ...normalizeProfile({ openrouter: { model: 'm', voice: 'v' } }), engine: id as 'kokoro' }, en),
+    null,
+    `${id} speaks English`,
+  )
+}
+// A language the engine does not list is refused, naming the engine and the language. (A made-up spec: the
+// registry holds English only.)
+const other = { ...en, code: 'xx', name: 'Testish' }
+for (const id of ENGINE_IDS) {
+  assert.equal(
+    profileProblem({ ...normalizeProfile({ openrouter: { model: 'm', voice: 'v' } }), engine: id as 'kokoro' }, other),
+    `${ENGINE_META[id].name} can't speak Testish. Choose a voice engine that can.`,
+  )
+}
 
 console.log('voiceProfile.check: ok')

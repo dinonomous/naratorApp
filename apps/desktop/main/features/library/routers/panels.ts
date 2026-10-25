@@ -11,6 +11,7 @@ import * as seriesRepo from '~/shared/db/repository/series'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import { clearPanelResults } from '../chapterMaintenance'
 import { panelAudioUrl, panelUrl } from '~/shared/storage/server'
@@ -57,7 +58,7 @@ export const panelsRouter = router({
 
     return panels.map((panel) => {
       const vision = visionResultsRepo.getLatestVisionResult(panel.id)
-      const narration = narrationResultsRepo.getLatestNarrationResult(panel.id)
+      const narration = narrationResultsRepo.getLatestNarrationResult(panel.id, DEFAULT_LANGUAGE)
       const audio = narration ? audioResultsRepo.getLatestAudioResult(panel.id) : undefined
 
       const trimBbox = asBox(parseTrimBbox(panel.trimBbox))

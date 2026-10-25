@@ -7,6 +7,7 @@ import * as castRepo from '~/shared/db/repository/castMembers'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import { panelUrl } from '~/shared/storage/server'
 import { withUsageScope } from '~/shared/llm/usageTracker'
@@ -36,7 +37,7 @@ export const chapterTagsRouter = router({
     const byTag = new Map(tags.map((t) => [t.tag, t]))
     const panels = new Map(panelsRepo.listPanelsByChapter(chapterId).map((p) => [p.panelIndex, p]))
     const rows = narrationResultsRepo
-      .listLatestNarrationResultsByChapter(chapterId)
+      .listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE)
       .filter((r) => r.template)
       .sort((a, b) => a.panelIndex - b.panelIndex)
     const shown = (id: string) => {

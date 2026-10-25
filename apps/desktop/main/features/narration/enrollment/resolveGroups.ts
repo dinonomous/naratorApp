@@ -3,6 +3,7 @@ import { LLMService } from '~/shared/llm/llmService'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
@@ -34,7 +35,7 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
   const allGroups = faceGroupsRepo.listByChapter(chapterId)
   const labels = groupLabels(allGroups.map(({ group }) => group.id))
   const unresolved = allGroups.filter(({ group, faces }) => group.status === 'unresolved' && faces.length > 0)
-  const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId)
+  const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE)
   // The template is the evidence: `{#3|…}` says which person a line is about. Rendered text has lost that.
   const narrationByPanel = new Map(narrationRows.map((n) => [n.panelIndex, n.template ?? n.text]))
 

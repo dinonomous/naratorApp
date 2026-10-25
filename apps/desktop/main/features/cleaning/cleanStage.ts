@@ -1,4 +1,5 @@
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import type { StageRunContext } from '~/pipeline/types'
@@ -18,7 +19,7 @@ export async function cleanStage(ctx: StageRunContext): Promise<void> {
   // A panel with no narration is cut from the video, so there is nothing to clean it for.
   const narrated = new Set(
     narrationResultsRepo
-      .listLatestNarrationResultsByChapter(ctx.chapterId)
+      .listLatestNarrationResultsByChapter(ctx.chapterId, DEFAULT_LANGUAGE)
       .filter((n) => n.text?.trim())
       .map((n) => n.panelId),
   )

@@ -389,9 +389,21 @@ export const narrationResults = sqliteTable(
      * Null = nothing to render: no tags, or a person edited `text` by hand and their words win.
      */
     template: text('template'),
+    /** ISO 639-1 (shared/language). One panel may hold a row per language; existing rows are English. */
+    language: text('language').notNull().default('en'),
+    /**
+     * For a non-English row: the English row it was re-narrated from. Null for the English original.
+     * Deliberately NOT a foreign key: re-narrating English deletes the old English rows, and an FK would refuse
+     * that (or cascade the other language away). A source id that no longer is the panel's latest English row
+     * means this row is stale.
+     */
+    sourceNarrationId: integer('source_narration_id'),
     ...timestamps,
   },
-  (t) => [index('narration_results_panel_id_idx').on(t.panelId)],
+  (t) => [
+    index('narration_results_panel_id_idx').on(t.panelId),
+    index('narration_results_panel_language_idx').on(t.panelId, t.language, t.id),
+  ],
 )
 
 export type NarrationResult = typeof narrationResults.$inferSelect
@@ -421,6 +433,10 @@ export const audioResults = sqliteTable(
     // clip timing.
     appliedPause: real('applied_pause'),
     durationSeconds: real('duration_seconds'),
+    /** The forced aligner's per-word timings as JSON; null = not aligned. Replaced with the row, so never stale. */
+    wordTimings: text('word_timings'),
+    /** Model tag of the aligner that produced `wordTimings` (null = not aligned). */
+    aligner: text('aligner'),
     ...timestamps,
   },
   (t) => [index('audio_results_panel_id_idx').on(t.panelId)],

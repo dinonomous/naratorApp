@@ -18,11 +18,12 @@ const MAX_CHARS = 4000
 
 export const openrouterEngine: SpeechEngine = {
   id: 'openrouter',
-  async synthesize({ text, speed, profile }, signal) {
+  async synthesize({ text, speed, language, profile }, signal) {
     // Both set: synthesizeWaveform refuses a profile with a problem (profileProblem) before any engine runs.
     const { model, voice } = profile.openrouter
     return speakInChunks(
       text,
+      language,
       MAX_CHARS,
       async (piece) =>
         decodeSpeech(
