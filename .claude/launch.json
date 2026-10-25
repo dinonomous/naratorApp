@@ -2,6 +2,15 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "desktop",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "unset ELECTRON_RUN_AS_NODE ELECTRON_NO_ATTACH_CONSOLE; pnpm -C apps/desktop dev"
+      ],
+      "port": 8888
+    },
+    {
       "name": "renderer",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
@@ -23,6 +32,29 @@
         "tools/eval-out/cuts"
       ],
       "port": 8890
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "-C",
+        "apps/web",
+        "dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "web-preview",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "-C",
+        "apps/web",
+        "exec",
+        "next",
+        "dev"
+      ],
+      "port": 3010,
+      "autoPort": true
     }
   ]
 }
