@@ -26,6 +26,8 @@ export const metadata: Metadata = {
   authors: [{ name: SITE.author }],
   openGraph: { type: "website", siteName: SITE.name, locale: "en_US" },
   twitter: { card: "summary_large_image" },
+  // Search Console ownership (URL-prefix property). Removing it unverifies the site.
+  verification: { google: "9j3l9SuWeUmZiA2Ra192L7NC7NjvKMB4rWLrJS4iMLA" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
