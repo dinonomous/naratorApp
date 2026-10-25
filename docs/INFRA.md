@@ -200,6 +200,10 @@ below the app's own version. Older apps keep the version they have. Apps below `
   1. Publish it with `--min-app` set to the first app version that should get it.
   2. That's all. Those apps download it at their next launch. Until it finishes, only stages using that
      model wait: the old file can't be decrypted, because the server hands out the newest key only.
+- **Release gate:** `build.yml`'s first job, `models-online`, fails the build unless every model in
+  `ml/workerPool.ts` `MODEL_FILES` has an active version for the `package.json` version (prod D1, the Worker's
+  rule; external URLs get a HEAD). A new model in the app = publish it before tagging. Locally:
+  `bash -c 'set -a; . ./.env; set +a; export CLOUDFLARE_API_TOKEN="$CLOUDFLARE_DEPLOY_TOKEN"; node apps/desktop/tools/scripts/models-online.mjs'`
 - **Versions** are numbers only (`2026.10.1`). A `name@version` is published once; the unique index
   refuses a repeat, so bump the version instead.
 - **A bad model:** publish a fixed version. In an emergency, `--deactivate <name>@<version> --remote`

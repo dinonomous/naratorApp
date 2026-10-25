@@ -27,7 +27,30 @@ env:
   CHANNEL: ${{ github.event_name == 'push' && 'stable' || inputs.channel }}
 
 jobs:
+  # The installer ships no models, so a build loading a model nobody published installs fine and then
+  # waits for a download that doesn't exist. Fails here, before an hour of builds. Reads prod D1, hence
+  # the `production` environment (it holds the Cloudflare token; no branch rule, so tags may use it).
+  models-online:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter ./apps/api...
+      - run: node apps/desktop/tools/scripts/models-online.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
   build:
+    needs: models-online
     strategy:
       # Both platforms always run to completion — a Windows failure should not
       # throw away a good macOS artifact.
