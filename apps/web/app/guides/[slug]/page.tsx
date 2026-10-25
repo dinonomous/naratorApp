@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BetaCta, ContentPage, humanDate, prose } from "@/components/ContentPage";
@@ -15,15 +15,25 @@ const guideFor = async (params: Props["params"]) => {
   return GUIDES.find((g) => g.slug === slug);
 };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+// A page's openGraph replaces its parent's whole object, so the root share image and site name are carried over.
+export async function generateMetadata({ params }: Props, parent: ResolvingMetadata): Promise<Metadata> {
   const g = await guideFor(params);
   if (!g) return {};
+  const og = (await parent).openGraph;
   const path = `/guides/${g.slug}`;
   return {
     title: g.title,
     description: g.description,
     alternates: { canonical: path },
-    openGraph: { type: "article", url: path, title: g.title, description: g.description, modifiedTime: g.updated },
+    openGraph: {
+      type: "article",
+      url: path,
+      title: g.title,
+      description: g.description,
+      modifiedTime: g.updated,
+      siteName: og?.siteName,
+      images: og?.images,
+    },
   };
 }
 

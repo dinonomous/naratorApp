@@ -11,7 +11,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ...GUIDES.map((g) => page(`/guides/${g.slug}`, g.updated)),
     page("/changelog"),
     page("/about"),
-    page("/privacy", "2026-10-25"),
-    page("/terms", "2026-10-25"),
+    page("/privacy"),
+    page("/terms"),
   ];
 }

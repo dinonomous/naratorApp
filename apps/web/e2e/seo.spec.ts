@@ -4,7 +4,7 @@ import { GUIDES } from "../lib/guides";
 // Crawlers and agents read these files; a broken one fails silently in the browser.
 test("robots, sitemap and llms.txt list the public pages", async ({ request }) => {
   const robots = await (await request.get("/robots.txt")).text();
-  expect(robots).toContain("Disallow: /account");
+  expect(robots).not.toContain("Disallow");
   expect(robots).toContain("User-Agent: OAI-SearchBot");
   expect(robots).toContain("Sitemap: https://narrator.dineshwar.me/sitemap.xml");
 

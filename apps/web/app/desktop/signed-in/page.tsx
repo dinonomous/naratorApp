@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { AuthShell } from "@/components/auth/AuthShell";
+
+export const metadata: Metadata = { title: "Signed in", robots: { index: false, follow: false } };
 
 export default function DesktopSignedIn() {
   return (

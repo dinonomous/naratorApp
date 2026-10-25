@@ -215,10 +215,11 @@ export const CHANGELOG: Release[] = [
 
 const cell = (s: string) => s.replace(/\|/g, "\\|");
 
-export function guideMarkdown(g: Guide, url: string): string {
-  const out = [`# ${g.title}`, "", `Source: ${url} (updated ${g.updated})`, "", g.answer];
+export function guideMarkdown(g: Guide, url: string, depth = 1): string {
+  const h = "#".repeat(depth);
+  const out = [`${h} ${g.title}`, "", `Source: ${url} (updated ${g.updated})`, "", g.answer];
   for (const s of g.sections) {
-    out.push("", `## ${s.h}`);
+    out.push("", `${h}# ${s.h}`);
     for (const p of s.p ?? []) out.push("", p);
     if (s.list) out.push("", ...s.list.map((li) => `- ${li}`));
     if (s.table) {

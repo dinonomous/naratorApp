@@ -1,11 +1,8 @@
 import type { MetadataRoute } from "next";
 import { SITE } from "@/lib/site";
 
-// Account and sign-in flows have nothing to rank; the download page is unlisted during the closed beta.
-const PRIVATE = ["/account", "/admin", "/consent", "/desktop", "/sign-in", "/download"];
-
 // Search and answer bots are what get the site cited; the training bots let a model recommend it without
-// searching. A named bot ignores the `*` group, so each group repeats the private paths.
+// searching. Nothing is disallowed: private pages carry noindex, which a crawler only sees if it may fetch them.
 const AI_BOTS = [
   "OAI-SearchBot",
   "ChatGPT-User",
@@ -20,8 +17,8 @@ const AI_BOTS = [
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
-      { userAgent: "*", allow: "/", disallow: PRIVATE },
-      { userAgent: AI_BOTS, allow: "/", disallow: PRIVATE },
+      { userAgent: "*", allow: "/" },
+      { userAgent: AI_BOTS, allow: "/" },
     ],
     sitemap: `${SITE.url}/sitemap.xml`,
   };

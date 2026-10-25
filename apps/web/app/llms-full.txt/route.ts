@@ -9,12 +9,7 @@ export function GET() {
     `# ${SITE.name}`,
     "",
     `> ${SITE.description}`,
-    ...GUIDES.flatMap((g) => [
-      "",
-      "---",
-      "",
-      guideMarkdown(g, `${SITE.url}/guides/${g.slug}`).replace(/^# /, "## ").replace(/\n## /g, "\n### "),
-    ]),
+    ...GUIDES.flatMap((g) => ["", "---", "", guideMarkdown(g, `${SITE.url}/guides/${g.slug}`, 2)]),
     "",
     "---",
     "",

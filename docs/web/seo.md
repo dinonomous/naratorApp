@@ -10,7 +10,7 @@ SEO/GEO list; the person-side items (Search Console, signing, off-site mentions)
 | `lib/site.tsx` | `SITE`: name, descriptor ("Narrator: manhwa recap video maker"), the one-line description, URL, contact email, author. Every title, JSON-LD block, llms.txt and the share image read it, so the wording is identical everywhere. Also `JsonLd` (escapes `<`). |
 | `lib/guides.ts` | The question pages (`GUIDES`) and the changelog (`CHANGELOG`). One source for the HTML page and the Markdown in `llms-full.txt`. |
 | `app/layout.tsx` | `metadataBase`, title template `%s · Narrator`, default OG/Twitter, Vercel Web Analytics |
-| `app/robots.ts`, `app/sitemap.ts` | Private flows disallowed; AI search and training bots named and allowed; sitemap lists the public pages |
+| `app/robots.ts`, `app/sitemap.ts` | Everything crawlable; AI search and training bots named and allowed; sitemap lists the public pages |
 | `app/opengraph-image.tsx` | 1200×630 share image, built at build time (Figtree from `assets/`, hero poster, CC BY credit) |
 | `app/icon.svg`, `app/apple-icon.png`, `public/icon.png` | The seal. The PNGs are rasterised from the SVG; regenerate them if it changes |
 | `app/guides/`, `app/changelog/`, `app/about/`, `app/terms/` | Content pages, in `components/ContentPage.tsx` (homepage nav + footer) |
@@ -22,7 +22,8 @@ SEO/GEO list; the person-side items (Search Console, signing, off-site mentions)
 ## Rules
 
 - **Canonicals are per page.** One in the root layout would be inherited by every page and point them all at `/`.
-- **Private pages are `noindex`** (account, consent, sign-in, desktop hand-off, admin, download). The client-component pages carry it in a sibling `layout.tsx`.
+- **Private pages are `noindex`, not disallowed** (account, consent, sign-in, desktop hand-off, admin, download). A robots.txt Disallow would hide the noindex from crawlers, and a linked URL could then be indexed bare. The client-component pages carry it in a sibling `layout.tsx`.
+- **A page that sets `openGraph` replaces the parent's whole object**, so it must carry `images`/`siteName` over (guides do, via `parent`).
 - **A guide opens with the sentence that answers its title.** That is the sentence assistants quote; `e2e/seo.spec.ts` checks it is on the page.
 - **No ratings in JSON-LD** until real reviews exist.
 - **New page?** Add it to `sitemap.ts` and, if it's useful to an agent, to `llms.txt`.
