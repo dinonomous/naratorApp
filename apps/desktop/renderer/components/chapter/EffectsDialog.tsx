@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { reportError } from '@/lib/report'
-import { ArrowLeftRight, ArrowUpDown, Gauge, Loader2, Pause, Play, Square, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, ArrowUpDown, Gauge, Loader2, Square, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { MonitorClip } from '@/components/editor/ProgramMonitor'
 import { buildBackdrop, drawScene } from '@/components/editor/previewCompositor'
-import { usePlayback } from '@/components/editor/usePlayback'
-import { formatTime } from '@/components/editor/EditorTimeline'
 import { cn } from '@/lib/utils'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -33,18 +31,20 @@ const EFFECT_ICON: Record<PoolEffect, LucideIcon> = {
 
 const PREVIEW_SCALE = 0.3
 
-/** A minimal canvas preview — just the picture, no transport chrome. */
-function EffectPreviewCanvas({ clip, playhead }: { clip: MonitorClip | null; playhead: number }) {
+/**
+ * The effect played once on the first scene: just the picture, no sound, no transport. It starts when the image has
+ * loaded and again whenever the clip changes (another effect picked), then rests on its last frame.
+ */
+function EffectPreviewCanvas({ clip }: { clip: MonitorClip }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const bitmapRef = useRef<{ url: string; bitmap: ImageBitmap } | null>(null)
   const backdropRef = useRef<{ url: string; canvas: HTMLCanvasElement } | null>(null)
-  const [tick, setTick] = useState(0)
-  const [loading, setLoading] = useState(false)
+  const [ready, setReady] = useState(0)
+  const loading = clip.imageUrl !== null && bitmapRef.current?.url !== clip.imageUrl
 
   useEffect(() => {
-    if (!clip?.imageUrl || bitmapRef.current?.url === clip.imageUrl) return
+    if (!clip.imageUrl || bitmapRef.current?.url === clip.imageUrl) return
     let cancelled = false
-    setLoading(true)
     fetch(clip.imageUrl)
       .then((r) => r.blob())
       .then(createImageBitmap)
@@ -52,53 +52,53 @@ function EffectPreviewCanvas({ clip, playhead }: { clip: MonitorClip | null; pla
         if (cancelled) return bmp.close()
         bitmapRef.current?.bitmap.close()
         bitmapRef.current = { url: clip.imageUrl!, bitmap: bmp }
-        setLoading(false)
-        setTick((n) => n + 1)
+        setReady((n) => n + 1)
       })
-      .catch((err) => {
-        reportError('Could not load the panel image for the preview', err)
-        setLoading(false)
-      })
+      .catch((err) => reportError('Could not load the panel image for the preview', err))
     return () => {
       cancelled = true
     }
-  }, [clip?.imageUrl])
+  }, [clip.imageUrl])
 
+  // Close AND forget on unmount: a closed bitmap left in the ref (React re-runs effects on hot reload and in
+  // StrictMode) is skipped by the loader above as "already loaded" and then throws "image source is detached".
   useEffect(() => {
     const held = bitmapRef
-    return () => held.current?.bitmap.close()
+    const backdrop = backdropRef
+    return () => {
+      held.current?.bitmap.close()
+      held.current = null
+      backdrop.current = null
+    }
   }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    const w = Math.round(OUT_W * PREVIEW_SCALE)
-    const h = Math.round(OUT_H * PREVIEW_SCALE)
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w
-      canvas.height = h
-    }
+    const ctx = canvas?.getContext('2d')
     const bitmap = bitmapRef.current
-    if (!clip || !clip.panelWidth || !clip.panelHeight || !bitmap) {
+    if (!canvas || !ctx) return
+    canvas.width = Math.round(OUT_W * PREVIEW_SCALE)
+    canvas.height = Math.round(OUT_H * PREVIEW_SCALE)
+    if (!bitmap || bitmap.url !== clip.imageUrl || !clip.panelWidth || !clip.panelHeight) {
       ctx.fillStyle = '#000'
-      ctx.fillRect(0, 0, w, h)
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
       return
     }
     const scene = buildScene(clip.panelWidth, clip.panelHeight, clip)
     if (backdropRef.current?.url !== bitmap.url) {
       backdropRef.current = { url: bitmap.url, canvas: buildBackdrop(bitmap.bitmap, scene, PREVIEW_SCALE) }
     }
-    const t = Math.max(0, Math.min(clip.duration, playhead))
-    drawScene(ctx, {
-      scene,
-      frame: sampleScene(scene, t),
-      backdrop: backdropRef.current!.canvas,
-      source: bitmap.bitmap,
-      scale: PREVIEW_SCALE,
-    })
-  }, [clip, playhead, tick])
+    const backdrop = backdropRef.current.canvas
+    const started = performance.now()
+    let raf = 0
+    const draw = () => {
+      const t = Math.min(clip.duration, (performance.now() - started) / 1000)
+      drawScene(ctx, { scene, frame: sampleScene(scene, t), backdrop, source: bitmap.bitmap, scale: PREVIEW_SCALE })
+      if (t < clip.duration) raf = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => cancelAnimationFrame(raf)
+  }, [clip, ready])
 
   return (
     <div className="relative">
@@ -147,34 +147,16 @@ export function EffectsDialog({
         ...previewPlanned,
         start: 0,
         effect: previewEffect,
-        audioUrl: previewPanel.audioUrl,
-        imageUrl: previewPanel.framedImageUrl,
+        // Silent on purpose: the preview is about motion, and a panel's audio URL makes the media server voice it
+        // first (its wav is scratch, gone after a restart), so playing would wait on TTS.
+        audioUrl: null,
+        imageUrl: previewPanel.framedPlainUrl,
         narration: previewPanel.narration,
         panelWidth: previewPanel.framedWidth,
         panelHeight: previewPanel.framedHeight,
       },
     ]
   }, [previewPlanned, previewPanel, previewEffect])
-
-  const previewDuration = previewClips[0]?.duration ?? 0
-  const { playhead, playing, seek, toggle } = usePlayback(previewClips, previewDuration)
-
-  // usePlayback stops (correctly) once playhead reaches the end and never
-  // rewinds on its own — fine for the real timeline, but this preview is a
-  // single ~5s loop the user replays over and over while comparing effects.
-  // Without this, pressing play again at the end does nothing: the tick loop
-  // sees playhead already at the end and stops it right back.
-  const playOrReplay = () => {
-    if (!playing && playhead >= previewDuration - 0.01) seek(0)
-    toggle()
-  }
-
-  // Jump back to the head whenever what's being previewed changes, so
-  // switching cards always shows the effect from its start.
-  useEffect(() => {
-    seek(0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- seek is re-created whenever the clips change; depending on it would rewind a playing preview
-  }, [previewEffect, previewPlanned?.panelId])
 
   // Re-open clean each time, rather than remembering the last session's pool.
   useEffect(() => {
@@ -266,37 +248,12 @@ export function EffectsDialog({
           <div className="flex flex-col gap-3">
             <div className="overflow-hidden rounded-lg border bg-black">
               {previewClips.length > 0 ? (
-                <EffectPreviewCanvas clip={previewClips[0]} playhead={playhead} />
+                <EffectPreviewCanvas clip={previewClips[0]} />
               ) : (
                 <p className="flex h-56 items-center justify-center p-4 text-center text-xs text-muted-foreground">
                   No scenes to preview yet.
                 </p>
               )}
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Button
-                size="icon"
-                variant="secondary"
-                className="size-9 shrink-0"
-                onClick={playOrReplay}
-                disabled={previewClips.length === 0}
-              >
-                {playing ? <Pause /> : <Play />}
-              </Button>
-              <input
-                type="range"
-                min={0}
-                max={previewDuration}
-                step={0.01}
-                value={playhead}
-                onChange={(e) => seek(Number(e.target.value))}
-                disabled={previewClips.length === 0}
-                className="h-1 flex-1 accent-primary"
-              />
-              <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                {formatTime(playhead)} / {formatTime(previewDuration)}
-              </span>
             </div>
           </div>
         </div>

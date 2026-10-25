@@ -64,10 +64,10 @@ export function buildBackdrop(source: Source, scene: SceneSpec, scale: number): 
 
   switch (bg.kind) {
     case 'blur-fill': {
-      // Fill the frame's width and take the same window the export extracts.
-      // The blur happens at 1/downscale, as it does there: at full size the
-      // radius is ~170px, which is far too slow to build per clip.
-      const k = scale / bg.downscale
+      // Fill the frame's width and take the same window the export extracts, at
+      // the preview's own scale: the export blurs the full frame (sigma in frame
+      // pixels), so sigma x scale here is the same picture.
+      const k = scale
       const small = canvasOf(scene.frame.width * k, scene.frame.height * k)
       const sctx = small.getContext('2d')!
       sctx.imageSmoothingQuality = 'high'
@@ -80,9 +80,7 @@ export function buildBackdrop(source: Source, scene: SceneSpec, scale: number): 
       const padded = replicateEdges(small, pad)
       const blurred = canvasOf(padded.width, padded.height)
       const bctx = blurred.getContext('2d')!
-      // ctx.filter works in the DESTINATION space, so this must be applied at
-      // the small size — blurring on the way back up would apply a twelfth of
-      // the radius.
+      // ctx.filter works in the DESTINATION space: sigma is in this canvas's pixels.
       bctx.filter = `blur(${sigma}px)`
       bctx.drawImage(padded, 0, 0)
 

@@ -85,9 +85,10 @@ interface BlurFillBackground {
   cropTop: number
   /** Black bars added when the fill is shorter than the frame. */
   pad: { top: number; bottom: number }
-  /** Blur is applied at 1/downscale and enlarged back — the blur is huge, this makes it cheap. */
-  downscale: number
-  /** Gaussian sigma, at the downscaled size. */
+  /**
+   * Gaussian sigma in FRAME pixels (1920-wide). The export used to read as "blur at 1/12 size", but sharp keeps only
+   * the last resize in a pipeline, so it always blurred at full size; this is what every published video has.
+   */
   blurSigma: number
   /** Output multiplier, 0..1. */
   brightness: number
@@ -198,7 +199,6 @@ export function buildScene(imgW: number, imgH: number, clip: SceneClip): SceneSp
       fill: { width: geo.bgW, height: geo.bgH },
       cropTop: geo.bgCropTop,
       pad: { top: geo.bgPadTop, bottom: geo.bgPadBottom },
-      downscale: 12,
       blurSigma: 14,
       brightness: 0.45,
     },

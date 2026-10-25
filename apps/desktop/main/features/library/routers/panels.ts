@@ -75,6 +75,9 @@ export const panelsRouter = router({
         // it never disagrees with the export.
         // Text removal (features/cleaning) is video-only, so only the monitor's URL is the cleaned picture.
         framedImageUrl: panelUrl(panel, { framed: true, clean: cleanKey(panel, series) }),
+        // The same frame WITHOUT text removal: cached and instant, where the cleaned one may run LaMa on request
+        // (seconds per panel when its cache is stale). For previews that only show motion (EffectsDialog).
+        framedPlainUrl: panelUrl(panel, { framed: true }),
         keepText: panel.keepText,
         // Whether the series removes text at all (the editor shows the toggle only then), and whether THIS panel is cleaned.
         removeText: series?.removeText ?? 'off',

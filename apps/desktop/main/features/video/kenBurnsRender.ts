@@ -66,12 +66,7 @@ async function renderBackgroundLayer(source: RawImage, scene: SceneSpec, outPath
 
       await sharp(resized.data, rawInput(resized))
         .extract({ left: 0, top: cropTop, width: frameW, height: frameH })
-        .resize(Math.round(frameW / bg.downscale), Math.round(frameH / bg.downscale), {
-          kernel: 'cubic',
-          fit: 'fill',
-        })
         .blur(bg.blurSigma)
-        .resize(frameW, frameH, { kernel: 'cubic', fit: 'fill' })
         .linear(bg.brightness, 0) // darken: output = input * brightness
         .tiff(LAYER_FORMAT)
         .toFile(outPath)

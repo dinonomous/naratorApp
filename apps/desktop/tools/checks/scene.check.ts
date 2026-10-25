@@ -209,7 +209,6 @@ for (const [imgW, imgH, c, golden] of GOLDEN) {
 {
   const bg = buildScene(800, 1600, clip()).background
   assert.equal(bg.kind, 'blur-fill')
-  assert.equal(bg.downscale, 12)
   assert.equal(bg.blurSigma, 14)
   assert.equal(bg.brightness, 0.45)
   assert.equal(bg.fill.width, 1920, 'the backdrop fills the frame width')
