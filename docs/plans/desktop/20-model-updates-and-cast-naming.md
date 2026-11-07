@@ -7,7 +7,7 @@ smallest working change per stage, a check script for each piece of new logic, o
 2. CLIP cast naming goes wrong in predictable situations. Restrict naming there, and score the evidence.
 
 Related: [08](08-face-recognition.md) (per-member score scale), [16](16-face-encoder-finetune.md) and
-[17](17-arcface-app-test.md) (fine-tuned encoder), memory notes on reference selection and the CLIP identity band.
+17 ([results](17-arcface-app-test-results.md)) (fine-tuned encoder), memory notes on reference selection and the CLIP identity band.
 
 ---
 

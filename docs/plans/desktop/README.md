@@ -28,14 +28,14 @@ The API and web fixes from the audit (O-4, O-5, O-6 server side, A-3, A-4, S-1, 
 
 ## The plans
 
+Built plans are removed from this folder once done (2026-11-07: 01, 03, 05, 06, 17, 18, 21 ×2, 22, 23, 24, 25, 27, 30, 31,
+chapter-image-regions). Their text is in git history; how the built systems work is in `docs/desktop/`. Plan 27
+was never committed and is lost; plan 30 restates its rules.
+
 | # | Plan | Audit ids | Size | Blocks the first release? |
 |---|---|---|---|---|
-| 01 | [Cancellation reaches ffmpeg and model calls](01-cancellation.md) | D-1, D-2, D-3, part of D-5 | S-M | Yes (High) |
 | 02 | [Release channel: versioning, packaged smoke test, R2 feed, auto-update, download page](02-release-channel.md) | O-2, O-7, O-8, O-15, O-17, O-26, S-7 (build.yml) | L | Yes (Critical) |
-| 03 | [Electron upgrade and renderer hardening](03-electron-upgrade-and-hardening.md) | O-3, O-20, O-22, S-2, S-4 | M-L | Yes (High) |
 | 04 | [Retrain the panel and face detectors off Ultralytics](04-detector-retrain.md) | O-1 | L (mostly user and GPU time) | Yes (Critical, legal) |
-| 05 | [Crash and error visibility](05-error-visibility.md) | O-12, D-5, D-6 | M | No, but wanted before testers |
-| 06 | [Checks for the orchestration layer](06-orchestration-checks.md) | D-4 | M | No |
 | 07 | [Known bugs and maintainability](07-bugs-and-maintainability.md) | known-bug list, D-7..D-13 | S bugs, M refactors | Stage B1 before release |
 | 08 | [Face recognition: per-member score scale](08-face-recognition.md) | davina abstains / Yakovlevna over-fires | S fixes 1-5, M encoder trial | No — after gallery cleanup |
 | 09 | [Own the detector models: licence + retraining runbook](09-model-ownership.md) | O-1 (ownership side), NC-8 | L (labelling + counsel) | Yes, with 04 |
@@ -44,14 +44,12 @@ The API and web fixes from the audit (O-4, O-5, O-6 server side, A-3, A-4, S-1, 
 | 12 | [Manga panels (future, not planned)](12-manga-panels.md) | manga support | — | No |
 | 13 | [Panel detector integration: combine rule, refill, gate, swap](13-panel-detector-integration.md) | O-1 (panel model), chunk quality | M | Yes, after the gate |
 | 16 | [Fine-tune the cast face encoder](16-face-encoder-finetune.md) | wrong and missing cast names, split groups | L (dataset + Kaggle runs) | No |
-| 17 | [Test the fine-tuned face encoder in the app](17-arcface-app-test.md) (True Beauty, arc-1.0 vs stock CLIP on the same faces) | is the plan 16 gain real on an unseen series | M (agent run, free stages only) | No |
 | 19 | [Voice customization: user-controlled TTS profile in Settings and a chapter TTS pane](19-voice-customization.md) | hardcoded Kokoro voices, emotion pacing, speed; OpenRouter TTS later | L (5 stages) | No (stage 5 paid) |
 | 20 | [One layer for online providers: shared transport + per-capability ports/adapters](20-remote-provider-layer.md) | hand-rolled HTTP per integration (no retry/timeout/cost on Sarvam TTS); base for OpenRouter speech and future online capabilities | M–L (4 stages) | No (stage 4 paid) |
 | 20 | [Seamless model updates, and safer cast naming](20-model-updates-and-cast-naming.md) | derived data redone when a model changes; wrong CLIP names in crowded / featureless panels, one-person-per-panel | M (refresher) + M (naming rules, measured) | No |
-| 21 | [Video watermark: one app-wide image or text mark, burned into every video](21-video-watermark.md) | user request; placement research + corner-overlap measurement | M (3 stages) | No |
-| 22 | [Range intro: a cold-open hook cut from the range's own panels](22-range-intro.md) | user request; hook/retention research; reuses the thumbnail hook pick + clip renderer | M–L (4 stages + optional music) | No (one paid generate to verify) |
-| 23 | [Agent harness over MCP: Claude Code / Codex as the app's model](23-agent-harness-mcp.md) | user request; run model calls on the user's harness subscription, no API key | L (5 stages + spike) | Built, uncommitted |
-| 25 | [A language system, and subtitles timed by a speech model](25-language-and-subtitles.md) | English assumed in scattered code; one wall-of-text cue per panel; narration rows carry their language (other languages paused). Supersedes 21-subtitle-timing | L (8 stages, 0 is a measurement gate) | No |
+| 26 | [Speaker labelling by a harness](26-agent-speakers.md) | Hand-labelling speakers is slow; a harness proposes labels over MCP, measured against hand labels and the nearest-face guess before anything is stored | M (stage 1 = read tool + measurement, built) | Partly |
+| 28 | [Live updates: the window follows what an agent changes](28-live-updates.md) | MCP edits go through `createCaller` and announce nothing, so open pages go stale; an open chapter page never attaches to an agent-started run | S–M (4 stages) | No |
+| 32 | [Shorts mode: 9:16 recap reels made by the app, written by any model in a few thousand tokens](32-shorts.md) | user request; Short 01 prototype (`docs/shorts/`); a model writes a ≤2k-token script, the app voices, aligns, cuts on beats, captions and mixes | L (10 stages) | No |
 
 ## Order
 
