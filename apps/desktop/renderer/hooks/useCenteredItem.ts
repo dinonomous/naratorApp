@@ -1,29 +1,52 @@
 import { useEffect, useState, type RefObject } from 'react'
 
 /**
- * The item crossing a scroller's vertical middle: the current slide of a snap
+ * The item nearest a scroller's vertical middle: the current slide of a snap
  * carousel, the lit line of a lyrics-style reader. Items are the scroller's
- * descendants matching `selector`, named by their `data-id`. `items` is
- * whatever changes when the list does, so new items get observed.
+ * descendants matching `selector`, named by their `data-id`.
  *
- * Null until something crosses the middle; callers fall back to the first item.
+ * Measured from geometry on every scroll, not from IntersectionObserver
+ * events. React replaces an item's element whenever its component changes (the
+ * Frames tab renders the edited slide differently from the rest), and an
+ * observer left on the old element never fires again: scroll down, then back up
+ * without editing, and the selection stayed on the lower panel. Re-observing new
+ * elements still left the answer to the order observer events arrived in.
+ * Asking "which item is in the middle right now" has no such state; with a few
+ * hundred items it is well under a millisecond per scroll event.
+ *
+ * Null until there are items; callers fall back to the first item.
  */
-export function useCenteredItem(scrollerRef: RefObject<HTMLElement | null>, selector: string, items: unknown): string | null {
+export function useCenteredItem(scrollerRef: RefObject<HTMLElement | null>, selector: string): string | null {
   const [id, setId] = useState<string | null>(null)
 
   useEffect(() => {
     const root = scrollerRef.current
     if (!root) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) if (e.isIntersecting) setId((e.target as HTMLElement).dataset.id ?? null)
-      },
-      // A thin band across the middle, not the whole viewport.
-      { root, rootMargin: '-48% 0px -48% 0px' },
-    )
-    root.querySelectorAll(selector).forEach((el) => observer.observe(el))
-    return () => observer.disconnect()
-  }, [scrollerRef, selector, items])
+    const measure = () => {
+      const r = root.getBoundingClientRect()
+      const middle = r.top + r.height / 2
+      let best: HTMLElement | null = null
+      let bestDistance = Infinity
+      for (const el of root.querySelectorAll<HTMLElement>(selector)) {
+        const b = el.getBoundingClientRect()
+        const distance = b.top > middle ? b.top - middle : b.bottom < middle ? middle - b.bottom : 0
+        if (distance < bestDistance) [best, bestDistance] = [el, distance]
+      }
+      if (best) setId(best.dataset.id ?? null)
+    }
+    measure()
+    root.addEventListener('scroll', measure, { passive: true })
+    // Items that arrive after mount (a list still loading) and a resized pane move the middle without a scroll.
+    const added = new MutationObserver(measure)
+    added.observe(root, { childList: true, subtree: true })
+    const resized = new ResizeObserver(measure)
+    resized.observe(root)
+    return () => {
+      root.removeEventListener('scroll', measure)
+      added.disconnect()
+      resized.disconnect()
+    }
+  }, [scrollerRef, selector])
 
   return id
 }

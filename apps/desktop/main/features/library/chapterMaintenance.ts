@@ -13,7 +13,6 @@ import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
-import * as storyStateRepo from '~/shared/db/repository/storyState'
 import { deleteAsset } from '~/shared/storage'
 import { detachAsset } from '~/shared/storage/lifecycle'
 import type { Job } from '~/shared/db/schema'
@@ -49,7 +48,7 @@ export async function clearDownstreamOutputs(
   chapterId: number,
   // The pipeline's stage list, passed in: library must not import pipeline/.
   requeueStages: readonly Job['type'][],
-  options?: { clearSummary?: boolean; clearRecentChunks?: boolean },
+  options?: { clearSummary?: boolean },
 ): Promise<void> {
   const chapter = chaptersRepo.getChapter(chapterId)
   if (!chapter) throw new Error(`No such chapter: ${chapterId}`)
@@ -69,10 +68,6 @@ export async function clearDownstreamOutputs(
 
   if (options?.clearSummary) {
     chapterSummariesRepo.deleteByChapter(chapterId)
-  }
-  if (options?.clearRecentChunks) {
-    const state = storyStateRepo.getStoryState(chapter.seriesSlug)
-    storyStateRepo.putStoryState(chapter.seriesSlug, { ...state, recentChunks: [] })
   }
 
   for (const stage of requeueStages) {

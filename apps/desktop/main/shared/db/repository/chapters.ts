@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
+import { faceDataChanged } from './faceData'
 import { chapters, type Chapter, type NewChapter } from '../schema'
 
 export function insertChapter(values: NewChapter): Chapter {
@@ -62,5 +63,6 @@ export function updateChapter(id: number, values: Partial<NewChapter>): Chapter 
  * mutation, not this thin repository layer.
  */
 export function deleteChapter(id: number): void {
+  faceDataChanged()
   getDb().delete(chapters).where(eq(chapters.id, id)).run()
 }

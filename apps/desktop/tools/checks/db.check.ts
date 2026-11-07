@@ -24,7 +24,7 @@ import { adoptSquashedBaseline, carryFullRecaps, PRE_SQUASH_HEAD } from '../../m
 import * as castRepo from '../../main/shared/db/repository/castMembers'
 import * as summaryRepo from '../../main/shared/db/repository/chapterSummaries'
 import * as tagsRepo from '../../main/shared/db/repository/chapterTags'
-import * as stateRepo from '../../main/shared/db/repository/storyState'
+import * as notesRepo from '../../main/shared/db/repository/characterNotes'
 import * as visionRepo from '../../main/shared/db/repository/visionResults'
 import * as narrationRepo from '../../main/shared/db/repository/narrationResults'
 import * as audioRepo from '../../main/shared/db/repository/audioResults'
@@ -33,12 +33,14 @@ import * as chaptersRepo from '../../main/shared/db/repository/chapters'
 import * as panelsRepo from '../../main/shared/db/repository/panels'
 import * as scenesRepo from '../../main/shared/db/repository/scenes'
 import * as facesRepo from '../../main/shared/db/repository/panelFaces'
+import { faceDataVersion } from '../../main/shared/db/repository/faceData'
 import * as rangesRepo from '../../main/shared/db/repository/chapterRanges'
 import * as jobsRepo from '../../main/shared/db/repository/jobs'
 import * as audioLayersRepo from '../../main/shared/db/repository/audioLayers'
 import * as musicRepo from '../../main/shared/db/repository/musicTracks'
 import * as musicAnalysisRepo from '../../main/shared/db/repository/musicAnalysis'
 import * as bubblesRepo from '../../main/shared/db/repository/panelBubbles'
+import * as textLabelsRepo from '../../main/shared/db/repository/textLabels'
 import * as faceGroupsRepo from '../../main/shared/db/repository/faceGroups'
 import { listAssetUsage } from '../../main/shared/db/repository/assetUsage'
 import * as appSettingsRepo from '../../main/shared/db/repository/appSettings'
@@ -158,9 +160,8 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
 // in, and this database has `foreign_keys = ON` (line above), so a missed table
 // fails here exactly as it did in the app: "FOREIGN KEY constraint failed".
 //
-// The bug this was written for: `series.remove` called `clearStoryState`, which
-// goes through `putStoryState` — an UPSERT. It reset the row instead of
-// removing it, so story_state.series_slug still pointed at the series.
+// Written for a `series.remove` that reset a series-wide row (the old story_state blob) instead of deleting it.
+// That table is gone (plan 31); a member's character notes now go with the member, by cascade.
 {
   const seriesSlug = 'cascade-test'
   sqlite.exec(`
@@ -185,7 +186,7 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
       VALUES (900,900,'a-face','face',1);
     INSERT INTO chapter_ranges (id,series_slug,label,chapter_ids_json,video_asset_id)
       VALUES (900,'${seriesSlug}','R','[900]','a-range');
-    INSERT INTO story_state (series_slug,state_json,version) VALUES ('${seriesSlug}','{}',1);
+    INSERT INTO character_notes (id,cast_member_id,chapter_number,note) VALUES (900,900,1,'haunts the hall');
     INSERT INTO jobs (id,type,entity_type,entity_id,status) VALUES
       (900,'vision','chapter','900','done'),
       (901,'panel_narration_refresh','panel','900','done'),
@@ -209,7 +210,6 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
   rangesRepo.deleteChapterRange(900)
   castRepo.deleteRefsByCastMember(900)
   castRepo.deleteCastMember(900)
-  stateRepo.deleteStoryState(seriesSlug)
   jobsRepo.deleteByEntity('series', seriesSlug)
 
   // The row this whole block exists for. Throws on a missed table.
@@ -228,16 +228,12 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
     'chapter_tags',
     'cast_members',
     'cast_member_refs',
+    'character_notes',
     'chapter_ranges',
     'jobs',
   ])
     assert.equal(left(t), 0, `${t} still has rows after the series was deleted`)
 
-  assert.equal(
-    (sqlite.prepare(`SELECT count(*) n FROM story_state WHERE series_slug = ?`).get(seriesSlug) as { n: number }).n,
-    0,
-    'story_state row survived — clearStoryState resets, deleteStoryState removes',
-  )
   assert.equal(seriesRepo.getSeries(seriesSlug), undefined)
 }
 
@@ -279,15 +275,40 @@ assert.equal(summaryRepo.getLatestByChapterNumber('s', 4, 'story'), '', 'chapter
 assert.equal(summaryRepo.getLatestByChapterNumber('s', 99, 'story'), '', 'no such chapter')
 assert.equal(summaryRepo.getLatestByChapterNumber('other', 1, 'story'), 'otherseries', 'series-scoped')
 
-// ── story state read-modify-write ──────────────────────────────────────────
-// Every mutation rewrites the whole JSON blob, so composing must not clobber.
-stateRepo.updateStoryState('s', (x) => ({ ...x, totalSummary: 'A', openHooks: ['h1'] }))
-stateRepo.updateStoryState('s', (x) => ({ ...x, openHooks: [...x.openHooks, 'h2'] }))
-const state = stateRepo.getStoryState('s')
-assert.deepEqual(state.openHooks, ['h1', 'h2'], 'sequential updates compose')
-assert.equal(state.totalSummary, 'A', 'an unrelated field survives a later update')
-assert.equal(state.foldedThroughChapter, 0, 'fields added later backfill from DEFAULT_STATE')
-assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown series -> defaults')
+// ── character notes, as of a chapter (plan 31) ────────────────────────────
+// What the narrator knows about someone going into chapter N is the latest note from a chapter BEFORE N, so a
+// chapter narrated again never reads what later chapters wrote about them.
+{
+  sqlite.exec(`
+    INSERT INTO series (slug,title) VALUES ('notes','N');
+    INSERT INTO chapters (id,series_slug,chapter_number) VALUES (1950,'notes',1),(1951,'notes',4),(1952,'notes',9);
+    INSERT INTO scenes (id,chapter_id,scene_index) VALUES (1950,1950,0),(1951,1951,0),(1952,1952,0);
+    INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (1950,1950,1950,0),(1951,1951,1951,0),(1952,1952,1952,0);
+    INSERT INTO panel_faces (id,panel_id,x1,y1,x2,y2,name) VALUES (1950,1950,0,0,1,1,'Myaon'),(1951,1951,0,0,1,1,'myaon');
+    INSERT INTO cast_members (id,series_slug,name) VALUES (1950,'notes','Myaon'),(1951,'notes','Mya');
+  `)
+  notesRepo.setNote(1950, 1, 'archer; dislikes Alan')
+  notesRepo.setNote(1950, 4, 'archer; fell for Alan after he froze her')
+  assert.equal(notesRepo.notesAsOf([1950], 4).get(1950)?.note, 'archer; dislikes Alan', 'chapter 4 reads only what came before it')
+  assert.equal(notesRepo.notesAsOf([1950], 9).get(1950)?.note, 'archer; fell for Alan after he froze her')
+  assert.equal(notesRepo.notesAsOf([1950], 1).has(1950), false, 'nothing before the first note')
+
+  notesRepo.setNote(1950, 4, 'archer; flirts with Alan, who keeps refusing')
+  assert.equal(
+    (sqlite.prepare('SELECT count(*) n FROM character_notes WHERE cast_member_id = 1950 AND chapter_number = 4').get() as { n: number }).n,
+    1,
+    'a re-run of a chapter replaces its own note',
+  )
+
+  notesRepo.setNote(1951, 2, 'goes by Mya')
+  notesRepo.moveNotes(1951, 1950)
+  assert.equal(notesRepo.notesAsOf([1950], 3).get(1950)?.note, 'goes by Mya', "a merge keeps the loser's notes, in chapter order")
+
+  const seen = notesRepo.lastSeenBefore('notes', ['Myaon', 'Nobody'], 9)
+  assert.equal(seen.get('myaon'), 4, 'last named face before chapter 9, matched case-insensitively')
+  assert.equal(seen.has('nobody'), false)
+  assert.equal(notesRepo.lastSeenBefore('notes', ['Myaon'], 4).get('myaon'), 1, 'chapter 4 itself does not count')
+}
 
 // ── stage results REPLACE, they never accumulate versions ──────────────────
 // Re-running a stage on a chapter used to append a row per run and only the
@@ -618,6 +639,21 @@ assert.deepEqual(stateRepo.getStoryState('never-seen').openHooks, [], 'unknown s
   faceGroupsRepo.deleteForChapter(1)
   faceGroupsRepo.deleteForChapter(2)
   assert.deepEqual(faceGroupsRepo.listByChapter(1), [], 'chapter delete clears its groups')
+
+  // The face index (features/cast/faceIndex.ts) is rebuilt only when this version moves, so a write that forgot
+  // to bump it would leave castId and the tag picker matching against faces that are no longer named that way.
+  const moves = (what: string, write: () => unknown) => {
+    const before = faceDataVersion()
+    write()
+    assert.ok(faceDataVersion() > before, `${what} invalidates the face index`)
+  }
+  moves('naming a face', () => facesRepo.setName(1, 'Kaito'))
+  moves('a castId verdict', () => facesRepo.updateVerdicts([{ id: 1, name: null, best: 'Kaito', gap: 0.1 }]))
+  moves('regrouping a chapter', () => faceGroupsRepo.replaceForChapter(1, [[1]], meta))
+  moves('marking a group as scenery', () => faceGroupsRepo.markIgnored(faceGroupsRepo.listByChapter(1)[0].group.id, 'human'))
+  moves('editing a cast member', () => castRepo.updateCastMember(1, { description: 'changed' }))
+  moves('a new alias', () => castRepo.addAlias(1, 'Kai'))
+  faceGroupsRepo.deleteForChapter(1)
 }
 
 // ── re-identifying a chapter keeps what people decided ─────────────────────
@@ -914,6 +950,28 @@ assert.deepEqual(
   panelsRepo.deletePanel(7031)
   assert.equal((sqlite.prepare('SELECT count(*) n FROM panel_bubbles WHERE panel_id = 7031').get() as { n: number }).n, 0)
   panelsRepo.deletePanel(7030)
+}
+
+// ── hand-checked text (plan 29): a review is the whole panel, "no text" included ──────────
+{
+  sqlite.exec(`INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (7040,2,2,5),(7041,2,2,6)`)
+  const box = (x1: number) => ({ x1, y1: 0, x2: x1 + 10, y2: 10 })
+  textLabelsRepo.replaceForPanel(7040, false, [box(0), box(20)])
+  textLabelsRepo.replaceForPanel(7041, true, []) // checked: no free text, only lettering
+  textLabelsRepo.replaceForPanel(7040, true, [box(50)]) // a re-check replaces, never appends
+  const got = textLabelsRepo.listByPanelIds([7040, 7041, 10])
+  assert.deepEqual([...got.keys()].sort(), [7040, 7041], 'an unchecked panel is absent, a checked empty one is not')
+  assert.deepEqual(got.get(7040), { textOnly: true, boxes: [box(50)] })
+  assert.deepEqual(got.get(7041), { textOnly: true, boxes: [] })
+  assert.equal(textLabelsRepo.countReviewedPanels(), 2)
+
+  textLabelsRepo.clearForPanel(7040) // what updateBbox calls
+  assert.equal(textLabelsRepo.listByPanelIds([7040]).size, 0)
+  textLabelsRepo.replaceForPanel(7040, false, [box(0)])
+  panelsRepo.deletePanel(7040) // cascades
+  panelsRepo.deletePanel(7041)
+  assert.equal((sqlite.prepare('SELECT count(*) n FROM text_labels').get() as { n: number }).n, 0)
+  assert.equal(textLabelsRepo.countReviewedPanels(), 0)
 }
 
 // --- a range render cut off by a quit is reclaimed at startup --------------------------------

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, MessageCircle, ScanFace, Sparkles } from 'lucide-react'
+import { Loader2, ScanFace, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { reportError } from '@/lib/report'
 import { cn } from '@/lib/utils'
@@ -9,8 +9,7 @@ import { PanelCard } from './PanelCard'
 import { getTrpc } from '@/lib/trpc'
 import { FaceGroupCard } from './FaceGroupCard'
 import { StagePane } from '../StagePane'
-import { SPEAKER_LABELLING, readSpeakersPref, writeSpeakersPref } from './SpeakerOverlay'
-import { resolveLabels } from '~/features/cast/speakers'
+import { LabellingToolbar, useLabelledPanels } from '@/components/dev/LabellingToolbar'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type FaceGroup = RouterOutputs['characters']['groups']['list'][number]
@@ -65,15 +64,8 @@ export function FaceGroupsSection({
   const [busyId, setBusyId] = useState<number | null>(null)
   const [resolving, setResolving] = useState(false)
   const [tab, setTab] = useState<'groups' | 'panels'>('groups')
-  // "Label speakers": the All-panels tab as a labelling pass (docs/training/speaker-assignment.md). Large cards, since
-  // the bubble has to be READ to say who speaks it; only panels that have a bubble; every card's editor open.
-  const [labelling, setLabelling] = useState(readSpeakersPref)
-  // A panel whose only bubble was missed by the detector has none until one is drawn, so labels count too.
-  const withBubbles = panels.filter((p) => p.bubbles.length > 0 || p.speakerLabels.length > 0)
-  const labelled = withBubbles.filter((p) => {
-    const { saved } = resolveLabels(p.speakerLabels, p.bubbles, p.faces)
-    return saved.size > 0 && p.bubbles.every((b) => saved.has(b.id))
-  }).length
+  // Dev builds only: the All-panels tab as a labelling pass (speakers or free text); see components/dev.
+  const shownPanels = useLabelledPanels(panels)
 
   const refetch = useCallback(async () => {
     if (!chapterId) return
@@ -208,20 +200,7 @@ export function FaceGroupsSection({
               {showBackground ? 'Hide' : 'Show'} {hidden} more
             </Button>
           )}
-          {SPEAKER_LABELLING && tab === 'panels' && withBubbles.length > 0 && (
-            <Button
-              size="sm"
-              variant={labelling ? 'secondary' : 'ghost'}
-              onClick={() => {
-                writeSpeakersPref(!labelling)
-                setLabelling(!labelling)
-              }}
-              title="Say who speaks each bubble: click a bubble, then the face. Saved as training data for the speaker model"
-            >
-              <MessageCircle />
-              {labelling ? `Speakers · ${labelled}/${withBubbles.length} panels` : 'Label speakers'}
-            </Button>
-          )}
+          {tab === 'panels' && <LabellingToolbar panels={panels} />}
           {tab === 'panels' && ungrouped > 0 && (
             <Button size="sm" variant="ghost" onClick={regroup}>
               Regroup {ungrouped} stray face{ungrouped === 1 ? '' : 's'}
@@ -290,18 +269,11 @@ export function FaceGroupsSection({
               <div
                 className={cn(
                   'grid items-start gap-3',
-                  labelling ? 'grid-cols-[repeat(auto-fill,minmax(22rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]',
+                  shownPanels.large ? 'grid-cols-[repeat(auto-fill,minmax(22rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]',
                 )}
               >
-                {(labelling ? withBubbles : panels).map((panel) => (
-                  <PanelCard
-                    key={panel.id}
-                    panel={panel}
-                    characters={characters}
-                    onDeleted={onResolved}
-                    onFaceAssigned={onResolved}
-                    speakers={labelling}
-                  />
+                {shownPanels.list.map((panel) => (
+                  <PanelCard key={panel.id} panel={panel} characters={characters} onDeleted={onResolved} onFaceAssigned={onResolved} />
                 ))}
               </div>
             )}

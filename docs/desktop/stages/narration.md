@@ -13,8 +13,9 @@ Turns each chapter's vision facts into a spoken recap script: two model passes p
 | `apps/desktop/main/features/narration/prompts/common.ts` | `CHANNEL_DNA_CORE` (shared rules), `PROSE_OUTPUT`, `TAG_OUTPUT`, `FINAL_CHECK`, `CHAPTER_OPEN_BLOCK`, active-person blocks, `cleanNarrationText`. |
 | `apps/desktop/main/features/narration/prompts/personality/` | One file per narrator mode (`ghost`, `herald`, `witness`, `descent`, `riot`), `actionDna.ts`, and `index.ts` (mode validation, sampling, system assembly). |
 | `apps/desktop/main/features/narration/prompts/continuity.ts` | `formatPriorPanelsBlock` (5-panel lookback), `VisionPanelFacts` type. |
-| `apps/desktop/main/features/narration/prompts/compression.ts` | Prompt that folds an aged-out chapter summary into the running total. |
-| `apps/desktop/main/features/narration/storyMemory.ts` | Story memory: cards, tiered summaries, open hooks, recent chunks, `finalizeChapter`. |
+| `apps/desktop/main/features/narration/prompts/memory.ts` | The end-of-chapter memory call: prompt + schema for `{ summary, line, threads, characterNotes }`. |
+| `apps/desktop/main/features/narration/storyMemory.ts` | Story memory as of chapter N (plan 31): the memory section, threads, the previous chapter's last lines, character cards with notes and "returning", `finalizeChapter`, and the Narration tab's read/edit (`narration.memory.*`). |
+| `apps/desktop/main/features/narration/memoryContext.ts` | Import-free formatting of that memory (`tools/checks/storyMemory.check.ts`). |
 | `apps/desktop/main/features/narration/pacing.ts`, `pacing.config.ts` | Emotion + intensity -> voice speed, tension, pre-roll pause, scaled by the voice profile. Applied by tts at voicing time. `EMOTIONS` lives here. |
 | `apps/desktop/main/features/narration/narrationRefresh.ts` | Edit one panel's text and re-voice only that panel. |
 | `apps/desktop/main/features/narration/router.ts` | `narration.refreshPanel`. |
@@ -27,9 +28,9 @@ Turns each chapter's vision facts into a spoken recap script: two model passes p
 
 | | |
 |---|---|
-| Reads | `vision_results` (latest per panel), series row (`narratorMode`, `narrationPerson`, title, genre, tone, hints), `cast_members`, `story_state`, `chapter_summaries`. |
+| Reads | `vision_results` (latest per panel), series row (`narratorMode`, `narrationPerson`, title, genre, tone, hints), `cast_members`, `character_notes`, `chapter_summaries` (types `story`, `line`, `threads`; only chapters before this one), the previous chapter's `narration_results`. |
 | Models | `narrate` slot (prose; sampling from the mode), `general` slot (`label: 'tag'`, greedy, and story-memory summarization). See [llm-and-settings](../llm-and-settings.md). |
-| Writes | `narration_results` (one row per narrated panel: rendered `text`, the `template` with its name tags (null when it has none), emotion, intensity, openHook/resolvedHook; `voiceSpeed/Tension/Pause` are written null since tts derives pacing), `chapter_tags`, then after castResolve `chapter_summaries` (type `story`) and `story_state` (open hooks, recent chunks, total summary, fold cursor). |
+| Writes | `narration_results` (one row per narrated panel: rendered `text`, the `template` with its name tags (null when it has none), emotion, intensity, openHook/resolvedHook; `voiceSpeed/Tension/Pause` are written null since tts derives pacing), `chapter_tags`, then after castResolve this chapter's `chapter_summaries` (`story`, `line`, `threads`) and `character_notes` for members whose standing changed. |
 
 `narration_results.duration` is a dead column; the video reads `audio_results.durationSeconds`. `exaggeration`/`delivery` are also unused.
 
@@ -45,7 +46,7 @@ flowchart TD
   PP --> F[finalizeChunks: dedupe, blank repeats]
   F --> W[replaceChapterNarration: one write<br/>text rendered from templates]
   W --> R[castResolve decides the tags<br/>text re-rendered]
-  R --> M[finalizeNarrationMemory: rendered text<br/>summary + fold into totalSummary]
+  R --> M[finalizeNarrationMemory: rendered text<br/>summary, line, threads, character notes]
   N -. narrate N+1 runs while tag N is in flight .-> N
 ```
 
@@ -61,7 +62,9 @@ flowchart TD
 10. `finalizeChunks`: last write wins per panel, sorted; a panel whose text equals the previous non-empty text (case-insensitive) is **blanked but its row kept**. The row records that the panel was narrated; empty means "cut" to tts and video.
 11. **Name tags** (below): the chapter's tags are collected and written to `chapter_tags`; text is rendered from the templates.
 12. `replaceChapterNarration`: one transaction deleting the chapter's old narration **and audio** rows, then inserting the new. Per-panel replace was not enough: a run that assigns nothing to a panel wrote no row, so the previous run's line survived and a chapter became a mix of two tellings (one chapter ended 31 panels from one model and 31 from another, including a hallucinated line).
-13. castResolve runs (`pipeline/run.ts`), then **`finalizeNarrationMemory`** writes recent chunks (capped by `recentWindow` = 20) and open/resolved hooks from the rendered text, and `storyMemory.finalizeChapter` (`general` slot): a 3-5 sentence chapter summary stored in full, and a chapter falling out of the `narrationMemoryTierChapters` window is folded into `totalSummary` once (cursor `foldedThroughChapter`). Compressing every chapter immediately would destroy detail on contact. Non-fatal: failures never fail the stage.
+13. castResolve runs (`pipeline/run.ts`), then **`finalizeNarrationMemory`** → `storyMemory.finalizeChapter` (`general` slot): ONE structured call, given the rendered narration, the threads open at the chapter's start and the notes of the members whose faces are in it, returns the chapter's 3-5 sentence `summary`, its one-sentence `line`, the updated open `threads` (at most 8) and new `characterNotes`. All are keyed by this chapter, so a re-run (or a name-question answer) replaces only its own rows. Non-fatal: failures never fail the stage.
+
+**What the next chapter reads (plan 31).** Everything is "as of chapter N", from rows of chapters before N: one `[chX]` line per chapter older than the last `narrationMemoryTierChapters` (3), the full summary of those 3, the threads the latest earlier chapter left, and on each character card the member's latest note plus "Returning: last seen in chapter X" after a 5+ chapter gap (with a rule to re-introduce them and push their running bit one step further). The first batch continues from the previous chapter's last `recentWindow` (20) lines. A chapter summarized before lines existed shows its summary's first sentence. `cleanNarrationText` strips a `[chN]` tag the narrator copies, so it is never voiced. Nothing is series-wide: a reset loses nothing and a re-narrated old chapter never reads later ones (the old `story_state` blob did both; dropped in migration 0005).
 
 ## Name tags (plan 18)
 

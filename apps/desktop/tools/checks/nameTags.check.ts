@@ -1,5 +1,5 @@
 /**
- * Name tags (main/features/narration/tags.ts, docs/plans/desktop/18-chapter-name-tags.md).
+ * Name tags (main/features/narration/tags.ts, plan 18, in git history).
  *
  * Every failure here reaches the viewer's ears: a brace the TTS reads out, a tag cut in half across two
  * panels, a description where the name was already known.

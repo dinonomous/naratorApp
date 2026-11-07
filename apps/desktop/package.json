@@ -22,6 +22,7 @@
     "eval:cast-naming": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/cast-naming.js",
     "eval:panel-parity": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/panel-parity.js",
     "eval:chunk": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/chunk-eval.js",
+    "eval:speaker-agent": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/speaker-agent.js",
     "eval:identify": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/identify-eval.js",
     "eval:labels": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/export-labels.js",
     "bench:build": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/face-bench/build.js",

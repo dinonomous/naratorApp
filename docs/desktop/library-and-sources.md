@@ -41,7 +41,7 @@ Fields shaping a series: `title`, `genre`, `defaultTone`, `userHints`, `narrator
 
 ### Panels (`panels.*`)
 
-`listForChapter` joins each panel's latest vision, narration and audio row plus its face boxes, bubbles and (dev) speaker labels into the editor/gallery read model, including `framedImageUrl`/`framedWidth`/`framedHeight` (what the video actually frames, the cleaned frame when the series removes text), `keepText`, `removeText`, `textRemoved`, `textOnly` and `appliedPause`. `remove` clears results, deletes the panel, renumbers the rest, decrements `panelCount`. `add` inserts at the reading-order position (`countPanelsAbove(y1)+1`) and shifts later indexes. `updateBbox` drops `panel_faces` (stale boxes and vectors), the bubbles and speaker labels, re-anchors `trimBbox` (shifted by the crop's delta, clamped, dropped if it shrinks under 20 px), and re-runs the frame model on the panel. `setTrimBbox` stores `[x1,y1,x2,y2]` in panel-crop space; `null` clears it ("follow the auto frame"); minimum 20 px. `autoFrame({chapterId})` runs the frame model over every panel without a hand frame. `setKeepText({panelId, keepText})` opts one panel out of text removal. `saveSpeakers` stores a panel's speaker labels (dev builds only; refused when packaged).
+`listForChapter` joins each panel's latest vision, narration and audio row plus its face boxes, bubbles into the editor/gallery read model, including `framedImageUrl`/`framedWidth`/`framedHeight` (what the video actually frames, the cleaned frame when the series removes text), `keepText`, `removeText`, `textRemoved`, `textOnly` and `appliedPause`. `remove` clears results, deletes the panel, renumbers the rest, decrements `panelCount`. `add` inserts at the reading-order position (`countPanelsAbove(y1)+1`) and shifts later indexes. `updateBbox` drops `panel_faces` (stale boxes and vectors), the bubbles and speaker labels, re-anchors `trimBbox` (shifted by the crop's delta, clamped, dropped if it shrinks under 20 px), and re-runs the frame model on the panel. `setTrimBbox` stores `[x1,y1,x2,y2]` in panel-crop space; `null` clears it ("follow the auto frame"); minimum 20 px. `autoFrame({chapterId})` runs the frame model over every panel without a hand frame. `setKeepText({panelId, keepText})` opts one panel out of text removal. `saveSpeakers` stores a panel's speaker labels (dev builds only; refused when packaged).
 
 ### Files (`files.*`)
 
@@ -93,7 +93,13 @@ Browse (`/browse`, `/browse/series`): pick a source, browse or search, open a se
 
 ## Scraper config (`scraperConfig`)
 
-`imageItemsSelector`, `hostImageSelectors`, `viewport` 1280x900, desktop `userAgent`, `pageLoadWait` 3000, `scrollDelay` 80, `scrollStep` 600, `imageLoadWait` 60000, `downloadConcurrency` 3, `downloadTimeout` 15000, `downloadRetries` 3. Constants, not env-backed. (Nothing is stitched any more: the downloaded pages go to the strip importer.)
+`imageItemsSelector`, `hostImageSelectors`, `viewport` 1280x900, desktop `userAgent`, `pageLoadWait` 3000, `scrollDelay` 80, `scrollStep` 600, `imageLoadWait` 60000, `downloadConcurrency` 3, `downloadTimeout` 15000, `downloadRetries` 3. Constants, not env-backed.
+
+Every scraper GET goes through `sources/shared/http.ts` `httpGet`, which is polite per host and app-wide: at most 4
+requests to one host at once (so three chapters pulled together share them), the body read inside that slot (for an
+image the body is the transfer), and a 429 or 503 pausing every request to that host for its `Retry-After` (else 1 s,
+2 s, 4 s) before up to 3 retries. A `Retry-After` over 60 s is thrown at once rather than slept on.
+`tools/checks/sourcesHttp.check.ts` pins all of it against a local server. (Nothing is stitched any more: the downloaded pages go to the strip importer.)
 
 ## Gotchas
 

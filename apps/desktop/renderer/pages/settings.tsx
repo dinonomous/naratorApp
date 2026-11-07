@@ -14,6 +14,7 @@ import { AccountCard } from '@/components/settings/AccountCard'
 import { VoiceCard } from '@/components/voice/VoiceCard'
 import { WatermarkCard } from '@/components/settings/WatermarkCard'
 import { AgentsCard } from '@/components/settings/AgentsCard'
+import { PerformanceCard } from '@/components/settings/PerformanceCard'
 import { Segmented } from '@/components/ui/segmented'
 import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
@@ -109,6 +110,10 @@ export default function SettingsPage() {
           <div className="space-y-7">
             <Section title="Appearance" description="Follows your system unless you pick one.">
               <AppearanceControl />
+            </Section>
+
+            <Section title="Performance" description="How hard video rendering and panel and face detection push your computer.">
+              <PerformanceCard />
             </Section>
 
             <Section title="Account" description="Your Narator sign-in and the devices linked to it.">

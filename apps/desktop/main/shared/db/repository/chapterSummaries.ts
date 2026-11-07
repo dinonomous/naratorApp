@@ -8,6 +8,10 @@ import { chapters, chapterSummaries, type ChapterSummary, type NewChapterSummary
  * so a reader doesn't have to import that feature to name the row it wants.
  */
 export const STORY_SUMMARY = 'story'
+/** The chapter in one sentence: what the narrator reads for every chapter older than the last few (plan 31). */
+export const STORY_LINE = 'line'
+/** The story's open questions as this chapter left them, a JSON string array: the next chapter starts from it. */
+export const OPEN_THREADS = 'threads'
 
 /**
  * Replaces the summary of this (chapter, type) rather than appending — see

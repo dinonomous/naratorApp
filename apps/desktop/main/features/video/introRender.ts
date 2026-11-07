@@ -1,6 +1,6 @@
 import fsp from 'fs/promises'
 import { createHash } from 'node:crypto'
-import { videoConfig } from '~/core/config'
+import { performanceProfile } from '~/shared/settings/performance'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
@@ -101,9 +101,10 @@ export async function ensureIntroVideo(range: ChapterRange, allowed: AllowedPane
       clips[i] = tmpFile('.mp4')
     }
 
-    for (let start = 0; start < voiced.length; start += videoConfig.parallelRenders) {
+    const batch = performanceProfile().ffmpegSlots
+    for (let start = 0; start < voiced.length; start += batch) {
       await Promise.all(
-        voiced.slice(start, start + videoConfig.parallelRenders).map(async (v, k) => {
+        voiced.slice(start, start + batch).map(async (v, k) => {
           const i = start + k
           const panel = panelsRepo.getPanel(v.beat.panelId)
           const image = panel ? (await cleanedPanelRawWithStatus(panel)).image : null

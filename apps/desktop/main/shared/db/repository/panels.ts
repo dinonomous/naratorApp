@@ -1,5 +1,6 @@
 import { and, eq, gte, lt, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
+import { faceDataChanged } from './faceData'
 import { panels, type NewPanel, type Panel } from '../schema'
 
 export function insertPanel(values: NewPanel): Panel {
@@ -66,6 +67,7 @@ export function setPanelVideoEffects(
  * guessing at cascade behavior here.
  */
 export function deletePanel(id: number): void {
+  faceDataChanged()
   getDb().delete(panels).where(eq(panels.id, id)).run()
 }
 

@@ -311,7 +311,7 @@ Same shape and driver as the other kits ([README.md](README.md)); run from `trai
 Cast ID view -> **All panels** -> **Label speakers**. The tab becomes a labelling pass: large cards, only panels that
 have a bubble, and a count of panels done in the chapter.
 
-- Each bubble starts with a dashed guess: the nearest face (`features/cast/speakers.ts`, no model). The trained head is
+- Each bubble starts with a dashed guess: the nearest face (`features/labelling/speakers.ts`, no model). The trained head is
   not wired in: on manhwa it was no better than this rule.
 - Click a bubble, then the face that says it, or **Off-panel** / **Narration**. **Thought** marks an inner monologue:
   it still belongs to a character, so it keeps its link. **Confirm** saves every bubble on the panel, guesses

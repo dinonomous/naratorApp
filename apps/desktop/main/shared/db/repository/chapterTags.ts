@@ -3,7 +3,7 @@ import { getDb } from '../connection'
 import { chapterTags, type ChapterTag, type NewChapterTag } from '../schema'
 
 /**
- * One chapter's name tags (docs/plans/desktop/18-chapter-name-tags.md). The narration stage writes the set;
+ * One chapter's name tags (plan 18, in git history). The narration stage writes the set;
  * the resolver and the person decide each one.
  */
 

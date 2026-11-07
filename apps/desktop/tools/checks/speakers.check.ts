@@ -1,5 +1,16 @@
 import assert from 'assert'
-import { guess, iou, nearestFace, resolveLabels, type StoredLabel } from '../../main/features/cast/speakers'
+import {
+  baselineCorrect,
+  checkProposal,
+  guess,
+  iou,
+  nearestFace,
+  panelRefs,
+  resolveLabels,
+  scoreLabel,
+  toNorm,
+  type StoredLabel,
+} from '../../main/features/labelling/speakers'
 
 // The speaker label editor's geometry: the first guess, and stored labels finding their boxes again after a re-detection.
 const faces = [
@@ -82,5 +93,88 @@ assert.deepEqual(
 // The same labels after the detector learned to find that head: the drawn box gives way to the detection.
 const learned = resolveLabels([label(bubbles[0], 'face', head)], bubbles, [...faces, { id: 3, x1: 598, y1: 303, x2: 702, y2: 398 }])
 assert.deepEqual([learned.saved.get(10)?.faceId, learned.drawnFaces.length], [3, 0])
+
+// --- harness proposals: refs, the strict checks, and scoring against a person's labels ------------------
+// A 1000x1000 panel so 0-1000 boxes equal pixels. Refs are numbered in reading order whatever the row order.
+const refs = panelRefs(1000, 1000, [faces[1], faces[0]], [bubbles[1], bubbles[0]], [{ x1: 600, y1: 600, x2: 700, y2: 650 }])
+assert.deepEqual(
+  refs.faces.map((r) => [r.ref, r.box.x1]),
+  [
+    ['F1', 0],
+    ['F2', 400],
+  ],
+)
+assert.deepEqual(
+  refs.bubbles.map((r) => [r.ref, r.box.y1]),
+  [
+    ['B1', 0],
+    ['B2', 200],
+  ],
+)
+assert.deepEqual(toNorm({ x1: 50, y1: 100, x2: 150, y2: 200 }, 500, 1000), [100, 100, 300, 200])
+
+const ok = checkProposal(
+  {
+    drawn: [
+      { ref: 'NF1', kind: 'face', box: [800, 800, 900, 900] },
+      { ref: 'NB1', kind: 'bubble', box: [700, 700, 790, 760] },
+    ],
+    bubbles: [
+      { bubble: 'B1', speaker: 'F1', thought: true },
+      { bubble: 'B2', speaker: 'unsure' },
+      { bubble: 'NB1', speaker: 'NF1' },
+      { bubble: 'T1', speaker: 'narration' },
+    ],
+  },
+  refs,
+)
+assert.deepEqual(ok.errors, [])
+assert.equal(ok.labels.length, 3)
+assert.deepEqual([ok.labels[0].speaker, ok.labels[0].thought, ok.labels[0].fx1], ['face', true, 0])
+assert.deepEqual([ok.labels[1].fx1, ok.labels[2].speaker], [800, 'narration'], 'a drawn face is a real speaker; T# may be answered')
+assert.deepEqual(
+  ok.unsure,
+  [bubbles[1]].map(({ x1, y1, x2, y2 }) => ({ x1, y1, x2, y2 })),
+)
+
+const bad = checkProposal(
+  {
+    drawn: [
+      { ref: 'NB1', kind: 'bubble', box: [120, 0, 220, 80] }, // B1 again
+      { ref: 'X', kind: 'face', box: [0, 0, 50, 50] },
+      { ref: 'NF2', kind: 'face', box: [10, 10, 12, 12] },
+    ],
+    bubbles: [
+      { bubble: 'B1', speaker: 'narration', thought: true },
+      { bubble: 'B1', speaker: 'F9' },
+      { bubble: 'B7', speaker: 'offscreen' },
+    ],
+  },
+  refs,
+)
+assert.equal(bad.errors.length, 8, bad.errors.join('\n'))
+assert.ok(bad.errors.some((e) => e.includes('that is B1')))
+assert.ok(bad.errors.some((e) => e.startsWith('not answered: B2')))
+
+// Scoring. The person says B1 = F2's face; a proposal with F1 is wrong, F2 right, unsure is unsure, nothing = missed.
+const person = label(bubbles[0], 'face', faces[1])
+const said = (f: (typeof faces)[number]) =>
+  checkProposal(
+    {
+      bubbles: [
+        { bubble: 'B1', speaker: f === faces[0] ? 'F1' : 'F2' },
+        { bubble: 'B2', speaker: 'unsure' },
+      ],
+    },
+    refs,
+  )
+assert.equal(scoreLabel(person, said(faces[1]).labels, []).outcome, 'correct')
+assert.equal(scoreLabel(person, said(faces[0]).labels, []).outcome, 'wrong')
+assert.equal(scoreLabel(label(bubbles[1], 'offscreen'), said(faces[0]).labels, said(faces[0]).unsure).outcome, 'unsure')
+assert.equal(scoreLabel(person, [], []).outcome, 'missed')
+// The nearest-face baseline picks F1 for B1, so it fails this label and passes one that agrees with it.
+assert.equal(baselineCorrect(person, faces), false)
+assert.equal(baselineCorrect(label(bubbles[0], 'face', faces[0]), faces), true)
+assert.equal(baselineCorrect(label(bubbles[0], 'offscreen'), []), true)
 
 console.log('speakers.check.ts: all assertions passed')

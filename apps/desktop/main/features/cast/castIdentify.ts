@@ -15,12 +15,11 @@ import {
   operatingPoint,
   detectAndEmbedFaces,
   detectPanel,
-  loadGallery,
   nameFace,
   type DetectedFace,
   type FaceMatch,
-  type Gallery,
 } from './faceMatch'
+import { loadGallery, type Gallery } from './faceIndex'
 import { consensusName, fromBlob, meanVector, toBlob } from './faceVector'
 import type { RawImage } from '~/shared/media/rawImage'
 import type { Box } from '~/shared/media/panelGeometry'

@@ -2,7 +2,7 @@ import fsp from 'fs/promises'
 import { config } from '~/core/config'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
 import { LLMService, type ContentPart } from '~/shared/llm/llmService'
-import { PANEL_VISION_SYSTEM, PanelVisionBatchSchema, buildBatchParts, type PanelVisionOut } from './panelVision'
+import { PANEL_VISION_SYSTEM, PanelVisionBatchSchema, buildBatchParts, type PanelVisionOut, type TextLine } from './panelVision'
 import { createVisionGraph, placeholderFacts, planBatches, type EncodedPanel, type VisionFacts } from './graph'
 import { panelCropFile } from '~/shared/media/panelImage'
 import { readTextOnlyPanels } from './textOnly'
@@ -22,7 +22,7 @@ const MAX_FAILED_PANEL_SHARE = 0.25
 /**
  * Who a face is, as the vision model is told: its name, or — for an unnamed face castId put in a group nobody
  * has decided yet — the group's chapter-local label (`#3`). Vision writes that label as the speaker, and the
- * narrator turns it into a name tag (docs/plans/desktop/18-chapter-name-tags.md). Ignored groups are scenery: no tag.
+ * narrator turns it into a name tag (plan 18, in git history). Ignored groups are scenery: no tag.
  */
 function chapterFaceLabeller(chapterId: number): (face: { name: string | null; groupId: number | null }) => string | null {
   const groups = faceGroupsRepo.listByChapter(chapterId).map(({ group }) => group)
@@ -72,8 +72,12 @@ async function analyzeBatch(
   items: EncodedPanel[],
   context: EncodedPanel | null,
   isChapterOpen: boolean,
+  texts: TextLine[],
 ): Promise<VisionFacts[]> {
-  const contentParts: ContentPart[] = [{ type: 'text', text: PANEL_VISION_SYSTEM }, ...buildBatchParts(items, context, isChapterOpen)]
+  const contentParts: ContentPart[] = [
+    { type: 'text', text: PANEL_VISION_SYSTEM },
+    ...buildBatchParts(items, context, isChapterOpen, texts),
+  ]
 
   // Require every panel of the batch back BY ID. A count check is not enough
   // once a CONTEXT panel rides along: an entry for it plus a dropped real panel
@@ -110,7 +114,9 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     visionResultsRepo.insertVisionResult({ panelId: panelDbId, model: TEXT_ONLY_MODEL, ...row })
   }
 
-  const batches = planBatches(rest, config.panelVisionBatchSize)
+  // The OCR lines also go into the batches as text, in their place in the sequence: they explain the art around them.
+  const texts = read.map((pf) => ({ panelId: pf.panelId, text: pf.characterDialogue ?? '' }))
+  const batches = planBatches(rest, config.panelVisionBatchSize, texts)
   console.log(
     `[Vision Stage] ${panels.length} panels (${read.length} text-only, read by OCR), ${rest.length} in ${batches.length} batches, ${config.visionConcurrency} at a time`,
   )
@@ -119,7 +125,7 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
   const labelOf = chapterFaceLabeller(ctx.chapterId)
   const graph = createVisionGraph<Panel>({
     encode: (panel) => encodePanel(panel, labelOf),
-    analyze: (items, context, isChapterOpen) => analyzeBatch(llm, items, context, isChapterOpen),
+    analyze: (items, context, isChapterOpen, texts) => analyzeBatch(llm, items, context, isChapterOpen, texts),
     persist: (facts) => {
       for (const pf of facts) {
         visionResultsRepo.insertVisionResult({
@@ -166,7 +172,8 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     `[Vision Stage] Completed vision stage for ${ctx.seriesSlug} #${ctx.chapterNumber} ` +
       `(${failedPanels}/${panels.length} panels failed extraction, model ${llm.model})`,
   )
-  if (failedShare > MAX_FAILED_PANEL_SHARE) {
+  // `!(… <= …)` so an unknown count (NaN) fails too: ch22 (2026-10-28) passed with "undefined/88 failed".
+  if (!(failedShare <= MAX_FAILED_PANEL_SHARE)) {
     throw new Error(
       `Vision failed on ${failedPanels} of ${panels.length} panels (${Math.round(failedShare * 100)}%) ` +
         `using "${llm.model}". Narrating from that would produce invented text — ` +

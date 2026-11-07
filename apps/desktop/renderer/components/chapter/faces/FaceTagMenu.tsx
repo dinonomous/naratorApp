@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, Search, UserRoundPlus, UserRoundX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { LoadingState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { useQuery } from '@/hooks/useQuery'
+import { getTrpc } from '@/lib/trpc'
 import { cn } from '@/lib/utils'
 import { CropPreview } from './CropPreview'
 import type { Box, NatSize } from '../canvas/bboxGeometry'
@@ -14,6 +17,8 @@ type CastMember = RouterOutputs['characters']['list'][number]
 
 const MENU_W = 288 // px — must match the w-72 below; used for viewport clamping.
 const MENU_MAX_H = 420
+/** How many of the ranked characters sit under "Best matches" before everyone else. */
+const BEST = 5
 
 /**
  * Floating picker shown at the pointer when a face box is clicked: "who is
@@ -48,6 +53,7 @@ export function FaceTagMenu({
   subtitle = 'Pick who this is, or add someone new',
   highlightName = null,
   named = false,
+  rankFaceIds,
 }: {
   /** Viewport coordinates (clientX/clientY) of the pointer-up that finished the box. */
   anchor: { x: number; y: number }
@@ -74,6 +80,11 @@ export function FaceTagMenu({
   highlightName?: string | null
   /** Whether the face carries a name — there is nothing to unassign otherwise. */
   named?: boolean
+  /**
+   * The detected faces this menu names (one face, or a whole group). When given, the list is ordered best match
+   * first (characters.rankForFaces); a box the user just drew has no vector, so it keeps the plain order.
+   */
+  rankFaceIds?: number[]
 }) {
   const [view, setView] = useState<'pick' | 'create'>('pick')
   const [query, setQuery] = useState('')
@@ -105,7 +116,23 @@ export function FaceTagMenu({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
-  const filtered = characters.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const ranking = useQuery<number[]>(
+    rankFaceIds?.length ? () => getTrpc().characters.rankForFaces.query({ faceIds: rankFaceIds }) : null,
+    [rankFaceIds?.join(',')],
+    [],
+  )
+  // Held back until the ranking lands (a local query, milliseconds) so the cards never jump under the pointer.
+  const rankingPending = Boolean(rankFaceIds?.length) && ranking.loading
+  const order = new Map(ranking.data.map((id, i) => [id, i]))
+  // The model's own pick leads, so the card the subtitle names is the first one; then the ranking; then the rest
+  // in their usual order.
+  const position = (c: CastMember, i: number) => (c.name === highlightName ? -1 : (order.get(c.id) ?? order.size + i))
+  const sorted = characters
+    .map((c, i) => ({ c, at: position(c, i) }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ c }) => c)
+  const filtered = sorted.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const sectioned = order.size > 0 && !query.trim() && filtered.length > BEST
 
   // Clamp so the menu never renders partly off-screen — the click can land
   // anywhere, including the image's own right/bottom edge.
@@ -210,29 +237,36 @@ export function FaceTagMenu({
                 <span className="text-xs font-medium">New character…</span>
               </button>
 
-              {filtered.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onPickExisting(c)}
-                  className={cn(
-                    'flex w-full items-center gap-2.5 rounded-md border p-2 text-left transition-colors hover:border-primary/50 hover:bg-accent disabled:pointer-events-none disabled:opacity-50',
-                    c.name === highlightName && 'border-primary/60 bg-primary/5 ring-1 ring-primary/30',
-                  )}
-                >
-                  {c.referenceUrl ? (
-                    <img loading="lazy" src={c.referenceUrl} alt={c.name} className="size-9 shrink-0 rounded-full object-cover" />
-                  ) : (
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
-                      {c.name.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium">{c.name}</span>
-                </button>
-              ))}
+              {rankingPending && <LoadingState shape="rows" count={4} />}
+              {!rankingPending &&
+                filtered.map((c, i) => [
+                  sectioned && (i === 0 || i === BEST) && (
+                    <p key={`section-${i}`} className="px-1 pb-0.5 pt-1.5 text-[11px] font-medium text-muted-foreground">
+                      {i === 0 ? 'Best matches' : 'Everyone else'}
+                    </p>
+                  ),
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onPickExisting(c)}
+                    className={cn(
+                      'flex w-full items-center gap-2.5 rounded-md border p-2 text-left transition-colors hover:border-primary/50 hover:bg-accent disabled:pointer-events-none disabled:opacity-50',
+                      c.name === highlightName && 'border-primary/60 bg-primary/5 ring-1 ring-primary/30',
+                    )}
+                  >
+                    {c.referenceUrl ? (
+                      <img loading="lazy" src={c.referenceUrl} alt={c.name} className="size-9 shrink-0 rounded-full object-cover" />
+                    ) : (
+                      <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                        {c.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium">{c.name}</span>
+                  </button>,
+                ])}
 
-              {characters.length > 0 && filtered.length === 0 && (
+              {!rankingPending && characters.length > 0 && filtered.length === 0 && (
                 <p className="px-2 py-3 text-center text-[11px] text-muted-foreground">No character named “{query}”</p>
               )}
             </div>

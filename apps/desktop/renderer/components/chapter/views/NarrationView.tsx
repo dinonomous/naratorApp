@@ -46,7 +46,7 @@ export function NarrationView({
 }) {
   const textRef = useRef<HTMLDivElement>(null)
   const framesRef = useRef<HTMLDivElement>(null)
-  const centered = useCenteredItem(textRef, '[data-line]', panels)
+  const centered = useCenteredItem(textRef, '[data-line]')
   const activeId = centered ?? String(panels[0]?.id ?? '')
 
   // The page re-creates this callback on every render; a ref keeps the memoised

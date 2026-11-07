@@ -149,8 +149,11 @@ main/
       secrets.ts      # safeStorage wrap — the only electron import in here
       index.ts        # getModelChoice(slot) / getApiKey(provider) — both throw a message
                       # naming the Settings row to fix; settingsForUi() never returns a key
+      performance.ts  # Settings → Performance (quiet / balanced / fast): ffmpeg slots + OS priority, the GPU
+                      #   breath. Held in memory (main.ts applies the saved row at startup) so ffmpeg.ts stays DB-free
     media/
-      ffmpeg.ts       # spawn wrapper
+      ffmpeg.ts       # spawn wrapper; every ffmpeg takes one of the performance mode's app-wide slots and
+                      #   starts at its OS priority (two chapters rendering share the cap)
       wav.ts          # PCM16 WAV encoding
       panelImage.ts   # live panel crop from the chapter raw image (buffer or scratch file)
       panelGeometry.ts# pure geometry: letterbox/NMS/gap split + normalized-box mapping
@@ -181,7 +184,11 @@ main/
                       #   line (< 0.9) or a missing OCR model falls back to the vision model.
     narration/        # narration.ts, graph.ts, pacing.ts + pacing.config.ts, storyMemory.ts,
                       # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
-                      # compression}.ts, prompts/personality/ (ghost, herald, witness, descent, riot),
+                      # memory}.ts, prompts/personality/ (ghost, herald, witness, descent, riot),
+                      # storyMemory.ts + memoryContext.ts (pure) — story memory AS OF chapter N (plan 31): one
+                      #   `line` per older chapter, the last 3 summaries, the open `threads`, per-member
+                      #   `character_notes`; all keyed by chapter, read only from chapters before N. One end-of-chapter
+                      #   call writes them (prompts/memory.ts). Narration tab + MCP edit them via `narration.memory.*`.
                       # enrollment/ (castResolve's prompt, state and group resolution — castResolve runs as
                       # narration's side step in pipeline/run.ts, not as a stage; it toasts what it named)
                       # tags.ts — NAME TAGS (docs/plans/desktop/18): unnamed face groups are drawn as `#N` for
@@ -193,6 +200,10 @@ main/
                       #   text (finalizeNarrationMemory) — no tag ever leaves its chapter.
     cast/             # castIdentify.ts (castId stage), castResolve.ts, faceMatch/faceGroups/faceVector/
                       # faceEmbedding.ts (CLIP), castRegistry.ts, castMaintenance.ts, exportVectors.ts,
+                      # faceIndex.ts — THE in-memory face index every matcher reads (`loadGallery` with hub scores,
+                      #   `loadRankingGallery` without, for the tag picker). Rebuilt when shared/db/repository/faceData.ts's
+                      #   version moves; every write to panel_faces/face_groups/cast_members/refs bumps it (db.check pins it).
+                      #   A new write path to those tables must call faceDataChanged() or the index goes stale.
                       # prompts.ts. router.ts is thin (validate + shape); the logic is castFaces.ts
                       # (tag/untag a face, references, delete), castView.ts (UI row shape), groupsRouter.ts.
                       # Faces AND speech bubbles come from the facebubble model (faceMatch.ts detectPanel);
@@ -321,6 +332,11 @@ main/
                       #   jobs row, is skipped by resume, and is left out of every status sent to the renderer,
                       #   whose rule is "an optional stage is in play iff it has a status" (lib/stages.ts stagesInPlay).
     usage/            # router.ts — usage.* read side of the llm_calls ledger (Usage page)
+    labelling/        # DEV BUILDS ONLY (plan 29): hand labels for the next models. router.ts = labelling.* (chapter read,
+                      #   saveSpeakers, saveText), every route a `devProcedure` (dev.ts: FORBIDDEN when packaged; the MCP
+                      #   speaker tools call its assertDev). speakers.ts = pure bubble->speaker geometry. Tables:
+                      #   speaker_labels, text_reviews + text_labels (a checked panel's FULL free-text set + text-only verdict).
+                      #   Its UI is renderer/components/dev/ only; product files keep one `{labelling.x}` / provider line each.
     updates/          # app self-update (electron-updater) from the R2 feed baked in by electron-builder.yml.
                       #   status.ts is import-free (tools/checks/updates.check.ts). Windows downloads and
                       #   installs on restart (refused while a run is active: `isBusy` injected by main.ts,
@@ -355,7 +371,8 @@ main/
     library/          # chapterMaintenance.ts + routers/{series,chapters,panels,files}.ts
     sources/          # scraper adapters (webtoons, mangadex, asura — asura needs no puppeteer) +
                       # puppeteer/shared helpers + registry.ts + router.ts. shared/http.ts is their one GET (native
-                      #   fetch; throws HttpStatusError on non-2xx, as axios did — tools/checks/sourcesHttp.check.ts)
+                      #   fetch; throws HttpStatusError on non-2xx, as axios did — tools/checks/sourcesHttp.check.ts).
+                      #   Polite per host, app-wide: 4 at once, a 429/503 pauses the whole host for its Retry-After
   pipeline/           # orchestration ONLY — knows every feature, no feature knows it
     run.ts            # runChapterPipeline: binds the real stages/telemetry to runStages.ts
     runStages.ts      # the loop: STAGE_ORDER, resume, review stop, failure/cancel -> jobs rows. Dependencies
@@ -403,6 +420,9 @@ renderer/             # Next.js UI
                       # assets.tsx — the asset manager: every stored file, its size, and what
                       #   still points at it (usage from repository/assetUsage.ts).
   components/ui/      # shadcn/ui components, restyled to the design language below
+  components/dev/     # DEV BUILDS ONLY: the label editors (DEV_TOOLS = NODE_ENV !== 'production', compiled out when
+                      #   packaged). LabellingProvider (chapter.tsx, Cast ID) reads labelling.chapter once; PanelCard calls
+                      #   usePanelLabelling, FaceGroupsSection renders LabellingToolbar. New dev-only UI goes here.
   components/         # StageTile / ChapterStateBadge — how a stage and a chapter's status
                       # look everywhere (rail, table, overview, activity)
   lib/stages.ts       # THE stage table: labels, what each does, icon, checkpoints, and
@@ -462,7 +482,8 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   `faceMargin` choice; COPY path as argument), `eval:framing` (auto frame vs hand trims, TRAIN/TEST; COPY path
   as argument), `eval:panel-parity` (the panel model's TS path vs Python), `eval:chunk` (plan 13's gate,
   written for best.onnx vs v1's combineWindows: needs updating before it judges a new panel model; backs up the dev
-  DB to a temp copy itself). `eval:align-timing` (the aligner's word starts vs Kokoro's phoneme durations; needs
+  DB to a temp copy itself). `eval:speaker-agent` (plan 26: a harness's speaker proposals vs `speaker_labels` and the nearest-face guess;
+  `list N` picks the panels). `eval:align-timing` (the aligner's word starts vs Kokoro's phoneme durations; needs
   `KOKORO_DUR_MODEL`, loads only the shipped int8 model; never run two model evals at once, the 26 GB dev machine ran out of memory).
 
 ## IPC — tRPC (end-to-end typed)
@@ -522,9 +543,9 @@ Binary bytes never go over tRPC — media is served by the http server (see File
   the row stale. `audio_results.word_timings` / `aligner`: null = not aligned.
 - **`speaker_labels` is hand-made training data and carries its own boxes.** Who speaks each bubble, confirmed in the
   Cast ID view's "Label speakers" pass (docs/training/speaker-assignment.md), which exists in dev builds only
-  (`SPEAKER_LABELLING` in SpeakerOverlay.tsx; `panels.saveSpeakers` refuses in a packaged app). A row stores the bubble box and the face
+  (see `features/labelling/` below). A row stores the bubble box and the face
   box, never `panel_bubbles` / `panel_faces` ids: those rows are replaced on every re-detection, and a retrained
-  detector is when the labels matter most. `features/cast/speakers.ts` (pure) matches a label onto today's boxes;
+  detector is when the labels matter most. `features/labelling/speakers.ts` (pure) matches a label onto today's boxes;
   a box with no detection behind it is one the person DREW (missed bubble, head turned away) and exists only here.
   `panels.updateBbox` is the only thing that clears them.
 

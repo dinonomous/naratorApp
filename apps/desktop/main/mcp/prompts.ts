@@ -10,23 +10,26 @@ import { STAGE_ORDER } from '~/pipeline/types'
 
 export const INSTRUCTIONS = `Narrator turns manhwa/webtoon chapters into narrated recap videos. This server lets you read the app's state, change it the way its own editor does, and run its pipeline with YOU as the model.
 
-How a run works: an action (start_chapter_run, generate_intro, generate_outro, generate_thumbnail, answer_tags) starts the app's own pipeline and returns at once. Every model call in that work comes to you as a request: loop next_request → answer → submit_response until next_request says nothing is left and get_chapter_status / get_task show the work finished. The app checks every answer with the same schema and checks it uses for its own models; on REJECTED_OUTPUT fix the listed errors and submit the same id again.
+How a run works: an action (start_chapter_run, generate_intro, generate_outro, generate_thumbnail, answer_tags) starts the app's own pipeline, and its reply hands you the first model request. Answer it and call submit_response: the reply to an accepted answer hands you the NEXT request. Keep going, answer by answer, until a reply says done:true; then the app finishes the rest (voice, video) by itself and you report to the user. A reply with none:true means the app is still working towards the next request: call next_request, which waits for it. The app checks every answer with the same schema and checks it uses for its own models; on REJECTED_OUTPUT fix the listed errors and submit the same id again.
 
 Rules:
-- Check state before acting (get_app_status, get_chapter_status). Never start a run on a chapter that is running or paused for a person.
-- Answer each request in a fresh subagent when you can (it carries a full prompt and often images), and keep your own context for the user.
+- Check state before acting (get_app_status, get_chapter_status). Never start a run on a chapter that is running or has open name questions. A castId reviewStop is only where the last run ended: when the user asks for the run, start it.
+- Answer each request yourself, in this conversation, one at a time. Do not use subagents for runs: requests go to this conversation, and a handed-off request loses its images and schema.
+- Do not stop to report between requests: the app cannot wake you. Stop only on done:true.
+- A request waits until it is answered; nothing times out. If you stopped mid-run, or lost a request, call next_request: it hands back the oldest waiting request, including one you were given before. Never cancel and restart a run to get unstuck: that throws away every answer so far.
+- waitingOnYou (in get_app_status and get_chapter_status) lists requests the app is blocked on. Non-empty means the run is waiting for you, not running: call next_request.
+- stopHook (in get_app_status and start_chapter_run) is Narrator's optional Stop hook, a safety net that keeps your turn open while a run needs you. When its advice is not null, pass that advice to the user once; carry on either way.
 - Answer as the model the prompt addresses: follow its format, language and voice. Do not add commentary to the output.
-- A request nobody takes for 5 minutes fails its stage. Before a long conversation with the user mid-run, call hold_run.
 - If you cannot answer (refusal, out of usage), call fail_request with the reason; never leave it hanging.
 - You only change the app through these tools. Never edit its database or files.
 - merge_cast_members cannot be undone: ask the user first.
 - Tell the user when a step bills their OpenRouter key (the thumbnail picture).`
 
 const WORK_LOOP =
-  'Then loop: call next_request (waitSeconds 25). For each request, answer it in a fresh subagent (give the ' +
-  'subagent the whole request: header, prompt text and images) and submit_response with its answer; on ' +
-  'REJECTED_OUTPUT fix the errors and resubmit the same id. When next_request returns none, check the status ' +
-  'tool named above; stop when the work is done, failed, or paused for a person, and report to the user.'
+  'Its reply hands you the first request: answer it yourself and call submit_response with its id; the reply to an ' +
+  'accepted answer hands you the next one. On REJECTED_OUTPUT fix the errors and resubmit the same id; on none:true ' +
+  'call next_request. Do not stop between requests. Stop when a reply says done:true, then check the status tool ' +
+  'named above and report to the user.'
 
 const say = (text: string) => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text } }] })
 
@@ -40,7 +43,7 @@ export function registerPrompts(server: McpServer): void {
     },
     ({ labels }) =>
       say(
-        `Answer the Narrator app's waiting model requests${labels ? ` of kind ${labels}` : ''}. Start with list_requests and get_app_status. ` +
+        `Answer the Narrator app's waiting model requests${labels ? ` of kind ${labels}` : ''}. Start with get_app_status, then call next_request. ` +
           WORK_LOOP.replace('the status tool named above', 'get_app_status'),
       ),
   )
@@ -73,7 +76,8 @@ export function registerPrompts(server: McpServer): void {
     ({ slug, chapterNumber, fromStage }) =>
       say(
         `Run chapter ${chapterNumber} of ${slug} in the Narrator app. First call get_chapter_status: if it is running, or paused for ` +
-          'castId-review or name-questions, tell the user what it needs and stop. Otherwise call start_chapter_run' +
+          'name-questions, tell the user what it needs and stop. A castId reviewStop is not a block: the user asking for ' +
+          'the run is the sign-off. Otherwise call start_chapter_run' +
           `${fromStage ? ` with fromStage "${fromStage}"` : ''}. ` +
           WORK_LOOP.replace('the status tool named above', 'get_chapter_status'),
       ),

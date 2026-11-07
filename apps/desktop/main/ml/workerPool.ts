@@ -5,6 +5,7 @@ import Piscina from 'piscina'
 import { modelPath } from './onnx'
 import { runSerialized } from './inferenceQueue'
 import { config, castConfig } from '~/core/config'
+import { performanceProfile } from '~/shared/settings/performance'
 import type { ModelSource } from './modelSource'
 
 export type { ModelSource }
@@ -218,7 +219,7 @@ export function getAlignPool(): Piscina {
  * main/ml/inferenceQueue.ts). A pool that bypasses it crashes the app when its pass overlaps another's.
  */
 export function runGpuInference<T>(pool: Piscina, task: unknown): Promise<T> {
-  return runSerialized<T>(pool, task, castConfig.gpuBreathMs)
+  return runSerialized<T>(pool, task, performanceProfile().gpuBreathMs)
 }
 
 /** Call on app quit so no worker thread (and its loaded ONNX session) outlives the app. */

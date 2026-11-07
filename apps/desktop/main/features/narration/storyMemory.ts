@@ -1,104 +1,93 @@
 import { config } from '~/core/config'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
-import * as storyStateRepo from '~/shared/db/repository/storyState'
-import type { RecentChunk } from '~/shared/db/repository/storyState'
+import * as chaptersRepo from '~/shared/db/repository/chapters'
+import * as notesRepo from '~/shared/db/repository/characterNotes'
+import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import * as panelsRepo from '~/shared/db/repository/panels'
+import { DEFAULT_LANGUAGE } from '~/shared/language'
 import type { CastMember } from '~/shared/db/schema'
-import type { LLMService } from '~/shared/llm/llmService'
-import { buildCompressionPrompt } from './prompts/compression'
+import { LLMService } from '~/shared/llm/llmService'
+import { withUsageScope } from '~/shared/llm/usageTracker'
+import { firstSentence, formatCharacterCards, formatMemoryContext, parseThreads, RETURNING_AFTER } from './memoryContext'
+import { buildChapterMemoryPrompt, chapterMemorySchema, MAX_THREADS } from './prompts/memory'
 
 /**
- * The narrator's memory: character cards, total/chapter summaries, open hooks,
- * recent chunks. Formatting and policy only — all querying lives in the
- * storyState/chapterSummaries repositories.
+ * The narrator's memory, read per chapter (plan 31): every older chapter's one line, the last few chapters'
+ * summaries, the threads open at the chapter's start, and each character's note. All of it comes from rows of
+ * chapters BEFORE the one being narrated, so nothing series-wide can be lost to a reset or leak from the future.
+ * Formatting is memoryContext.ts; this file reads and writes the rows.
  */
 
-const CHAPTER_SUMMARY_TYPE = chapterSummariesRepo.STORY_SUMMARY
+const { STORY_SUMMARY, STORY_LINE, OPEN_THREADS } = chapterSummariesRepo
 
-/**
- * Formats character bios for the narration prompt's "## Known Characters"
- * block. Pure formatting over rows the caller already has — narration.ts
- * passes a per-batch-filtered subset (only characters actually named in
- * that batch's panels) rather than the full cast every time; a 15-character
- * series was paying for ~13 irrelevant bios on nearly every call otherwise.
- */
-export function formatCharacterCards(rows: CastMember[]): string {
-  const cards = rows.map((r) => {
-    const desc = (r.description || 'appearance not yet described').trim()
-    return `${r.name.toUpperCase()}: ${desc}`
-  })
-  return cards.join('\n\n')
-}
-
-export function getRecentChunks(seriesSlug: string): RecentChunk[] {
-  return storyStateRepo.getStoryState(seriesSlug).recentChunks
-}
-
-/** For graph.ts's `tag` node — the flat list, not the formatted prose block getNarrationContext builds. */
-export function getOpenHooks(seriesSlug: string): string[] {
-  return storyStateRepo.getStoryState(seriesSlug).openHooks
-}
-
-/**
- * Tiered memory: the last K chapters (`config.narrationMemoryTierChapters`) are
- * read in full detail here; anything older survives only as the compressed
- * `totalSummary`. `finalizeChapter` below is what folds a chapter out of this
- * window.
- */
+/** The memory section of chapter N's narration prompt. */
 export function getNarrationContext(seriesSlug: string, chapterNumber: number): string {
-  const state = storyStateRepo.getStoryState(seriesSlug)
-  const parts = ['## Memory Context', '', `### Total Story Summary\n${state.totalSummary || 'This is the beginning.'}`, '']
-
-  const from = Math.max(1, chapterNumber - config.narrationMemoryTierChapters)
-  const to = chapterNumber - 1
-  if (to >= from) {
-    const prior = chapterSummariesRepo
-      .listLatestBySeries(seriesSlug, CHAPTER_SUMMARY_TYPE, from, to)
-      .map((r) => `Chapter ${r.chapterNumber}: ${r.text}`)
-    if (prior.length > 0) {
-      parts.push('### Previous Chapter Summaries')
-      parts.push(...prior)
-      parts.push('')
-    }
-  }
-
-  if (state.openHooks.length > 0) {
-    parts.push('### Open Story Threads')
-    parts.push(...state.openHooks.map((h) => `- ${h}`))
-  }
-
-  return parts.join('\n')
+  const before = (type: string) => chapterSummariesRepo.listLatestBySeries(seriesSlug, type, 0, chapterNumber - 1)
+  return formatMemoryContext({
+    chapterNumber,
+    detailChapters: config.narrationMemoryTierChapters,
+    summaries: before(STORY_SUMMARY),
+    lines: before(STORY_LINE),
+    threads: threadsAsOf(seriesSlug, chapterNumber),
+  })
 }
 
-export function addOpenHook(seriesSlug: string, hook: string): void {
-  if (!hook) return
-  storyStateRepo.updateStoryState(seriesSlug, (s) => (s.openHooks.includes(hook) ? s : { ...s, openHooks: [...s.openHooks, hook] }))
+/** The open threads as the latest chapter before N left them. */
+export function threadsAsOf(seriesSlug: string, chapterNumber: number): string[] {
+  const rows = chapterSummariesRepo.listLatestBySeries(seriesSlug, OPEN_THREADS, 0, chapterNumber - 1)
+  return parseThreads(rows.at(-1)?.text)
 }
 
-export function resolveHook(seriesSlug: string, resolvedText: string): void {
-  if (!resolvedText) return
-  const needle = resolvedText.toLowerCase()
-  storyStateRepo.updateStoryState(seriesSlug, (s) => ({
-    ...s,
-    openHooks: s.openHooks.filter((h) => !h.toLowerCase().includes(needle)),
-  }))
-}
-
-export function appendRecentChunk(seriesSlug: string, chunk: RecentChunk): void {
-  storyStateRepo.updateStoryState(seriesSlug, (s) => ({
-    ...s,
-    recentChunks: [...s.recentChunks, chunk].slice(-config.recentWindow),
-  }))
+/** The last lines spoken in the chapter before N, so the first batch picks up where it left off. */
+export function lastLinesBefore(seriesSlug: string, chapterNumber: number): string[] {
+  const previous = chaptersRepo
+    .listChaptersBySeries(seriesSlug)
+    .filter((c) => c.chapterNumber < chapterNumber)
+    .sort((a, b) => b.chapterNumber - a.chapterNumber)[0]
+  if (!previous) return []
+  return narrationResultsRepo
+    .listLatestNarrationResultsByChapter(previous.id, DEFAULT_LANGUAGE)
+    .sort((a, b) => a.panelIndex - b.panelIndex)
+    .map((r) => r.text.trim())
+    .filter(Boolean)
+    .slice(-config.recentWindow)
 }
 
 /**
- * Stores this chapter's summary in FULL detail (getNarrationContext reads it
- * verbatim for the next K chapters), and folds only a chapter falling OUT of
- * that window into `totalSummary`, once, with `foldedThroughChapter` as the
- * cursor. Compressing every chapter on completion instead would destroy detail
- * on contact — chapter N+1 would only ever see 2-3 sentences of chapter N.
+ * The "## Known Characters" cards for the members castId found in one batch: appearance, their note as of chapter
+ * N, and whether they are returning after RETURNING_AFTER+ chapters away. Callers pass only the batch's members, so
+ * a 15-character series doesn't pay for 13 irrelevant cards on every call.
+ */
+export function characterCards(seriesSlug: string, members: CastMember[], chapterNumber: number): string {
+  const notes = notesRepo.notesAsOf(
+    members.map((m) => m.id),
+    chapterNumber,
+  )
+  const lastSeen = notesRepo.lastSeenBefore(
+    seriesSlug,
+    members.map((m) => m.name),
+    chapterNumber,
+  )
+  return formatCharacterCards(
+    members.map((m) => {
+      const seen = lastSeen.get(m.name.toLowerCase())
+      return {
+        name: m.name,
+        description: m.description,
+        note: notes.get(m.id)?.note,
+        returningFrom: seen !== undefined && chapterNumber - seen >= RETURNING_AFTER ? seen : null,
+      }
+    }),
+  )
+}
+
+/**
+ * The end-of-chapter memory: ONE structured call writes the chapter's summary, its line, the open threads and the
+ * cast notes that changed. Run after castResolve (pipeline/run.ts), so names it found are in the text, and again
+ * when a person answers a name question. Every row is keyed by this chapter, so a re-run replaces only its own.
  *
- * Non-fatal by design: a summarization failure must never fail the narration
- * stage after real narration was already written.
+ * Non-fatal by design: a failed summary must never fail the narration stage after real narration was written.
  */
 export async function finalizeChapter(
   llm: LLMService,
@@ -106,31 +95,174 @@ export async function finalizeChapter(
   chapterId: number,
   chapterNumber: number,
   narrations: { panelId: number; narration: string }[],
-): Promise<void> {
-  if (narrations.length === 0) return
-  const chapterText = narrations.map((c) => `Panel ${c.panelId}: ${c.narration || ''}`).join('\n')
+): Promise<boolean> {
+  if (narrations.length === 0) return false
   try {
-    const chapterSummary = (await llm.generate(`Summarize this manga chapter in 3-5 sentences. Plain text only.\n\n${chapterText}`)).trim()
-    if (!chapterSummary) return
+    const present = castRepo.listCastMembersOnPanels(
+      seriesSlug,
+      panelsRepo.listPanelsByChapter(chapterId).map((p) => p.id),
+    )
+    const notes = notesRepo.notesAsOf(
+      present.map((m) => m.id),
+      chapterNumber,
+    )
+    const memory = await llm.generateParsed(
+      buildChapterMemoryPrompt({
+        chapterNumber,
+        narration: narrations.map((n) => `Panel ${n.panelId}: ${n.narration || ''}`).join('\n'),
+        threads: threadsAsOf(seriesSlug, chapterNumber),
+        cast: present.map((m) => ({ name: m.name, note: notes.get(m.id)?.note ?? null })),
+      }),
+      chapterMemorySchema,
+    )
 
-    chapterSummariesRepo.insertChapterSummary({
-      chapterId,
-      type: CHAPTER_SUMMARY_TYPE,
-      text: chapterSummary,
-    })
+    chapterSummariesRepo.insertChapterSummary({ chapterId, type: STORY_SUMMARY, text: memory.summary.trim() })
+    chapterSummariesRepo.insertChapterSummary({ chapterId, type: STORY_LINE, text: memory.line.trim() })
+    const threads = memory.threads
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, MAX_THREADS)
+    chapterSummariesRepo.insertChapterSummary({ chapterId, type: OPEN_THREADS, text: JSON.stringify(threads) })
 
-    const state = storyStateRepo.getStoryState(seriesSlug)
-    const foldTarget = chapterNumber - config.narrationMemoryTierChapters
-    if (foldTarget < 1 || foldTarget <= state.foldedThroughChapter) return
-
-    const foldedText = chapterSummariesRepo.getLatestByChapterNumber(seriesSlug, foldTarget, CHAPTER_SUMMARY_TYPE)
-    if (!foldedText) return // that chapter was never summarized (gap in the run) — nothing to fold yet
-
-    const newTotal = (await llm.generate(buildCompressionPrompt(state.totalSummary, foldedText))).trim()
-    if (newTotal) {
-      storyStateRepo.putStoryState(seriesSlug, { ...state, totalSummary: newTotal, foldedThroughChapter: foldTarget })
+    // Only members who are in this chapter: the model is told so, and a name it invents must not grow a note.
+    const byName = new Map(present.flatMap((m) => [m.name, ...castRepo.aliasesOf(m)].map((n) => [n.trim().toLowerCase(), m] as const)))
+    let changed = 0
+    for (const { name, note } of memory.characterNotes) {
+      const member = byName.get(name.trim().toLowerCase())
+      const text = note.trim()
+      if (!member || !text || text === notes.get(member.id)?.note) continue
+      notesRepo.setNote(member.id, chapterNumber, text)
+      changed++
     }
+    console.log(`[narration] Chapter ${chapterNumber} memory: summary, line, ${threads.length} threads, ${changed} character notes`)
+    return true
   } catch (err) {
-    console.warn(`[narration] Chapter summary failed for chapter ${chapterNumber}:`, err)
+    console.warn(`[narration] Chapter memory failed for chapter ${chapterNumber}:`, err)
+    return false
   }
+}
+
+let rebuilding: { seriesSlug: string; done: number; total: number; failed: number[] } | null = null
+
+/** The rebuild in progress, if any: the Narration tab and the MCP tool poll this. */
+export function rebuildStatus() {
+  return rebuilding && { ...rebuilding, failed: [...rebuilding.failed] }
+}
+
+/**
+ * Replays the end-of-chapter memory call over every narrated chapter of the series, oldest first, from the
+ * narration already stored: each chapter's line, threads and notes are rebuilt as if it had just been narrated,
+ * so threads carry forward and notes build up the way a fresh run would. One `general`-slot call per chapter,
+ * strictly in order (a chapter reads what the one before it wrote). For series narrated before plan 31.
+ *
+ * ponytail: guarded only against itself; narrating this series while it runs would interleave the writes. A
+ * pipeline-level lock (pipeline/stageQueue) if it ever gets a button outside the Narration tab.
+ */
+export async function rebuildMemory(seriesSlug: string): Promise<{ chapters: number; failed: number[] }> {
+  if (rebuilding) throw new Error(`Already rebuilding the story memory of ${rebuilding.seriesSlug}`)
+  const chapters = chaptersRepo
+    .listChaptersBySeries(seriesSlug)
+    .sort((a, b) => a.chapterNumber - b.chapterNumber)
+    .map((c) => ({
+      chapter: c,
+      rows: narrationResultsRepo.listLatestNarrationResultsByChapter(c.id, DEFAULT_LANGUAGE).sort((a, b) => a.panelIndex - b.panelIndex),
+    }))
+    .filter((c) => c.rows.length > 0)
+  rebuilding = { seriesSlug, done: 0, total: chapters.length, failed: [] }
+  try {
+    const llm = new LLMService({ slot: 'general', label: 'summary' })
+    let inARow = 0
+    for (const { chapter, rows } of chapters) {
+      const ok = await withUsageScope({ seriesSlug, chapterNumber: chapter.chapterNumber, stage: 'narration' }, () =>
+        finalizeChapter(
+          llm,
+          seriesSlug,
+          chapter.id,
+          chapter.chapterNumber,
+          rows.map((r) => ({ panelId: r.panelIndex, narration: r.text })),
+        ),
+      )
+      if (!ok) rebuilding.failed.push(chapter.chapterNumber)
+      rebuilding.done++
+      // Two failures in a row is the provider refusing (no credits, a bad key), not the chapters: stop before
+      // spending the rest of the series on calls that cannot succeed. Re-running is safe; each row is a chapter's own.
+      inARow = ok ? 0 : inARow + 1
+      if (inARow === 2) {
+        console.warn(`[narration] Story memory rebuild stopped: two chapters in a row failed (see the warnings above)`)
+        break
+      }
+    }
+    console.log(
+      `[narration] Rebuilt story memory of ${seriesSlug}: ${chapters.length} chapters, failed ${rebuilding.failed.join(', ') || 'none'}`,
+    )
+    return { chapters: chapters.length, failed: [...rebuilding.failed] }
+  } finally {
+    rebuilding = null
+  }
+}
+
+const LATEST = Number.MAX_SAFE_INTEGER
+
+/**
+ * What the narrator will remember going into the next chapter, for the Narration tab and the MCP tools: every
+ * chapter's line (`standIn` when it is still the first sentence of an older summary), the open threads, and each
+ * cast member's current note.
+ */
+export function memoryForUi(seriesSlug: string) {
+  const all = (type: string) => chapterSummariesRepo.listLatestBySeries(seriesSlug, type, 0, LATEST)
+  const lines = new Map(all(STORY_LINE).map((l) => [l.chapterNumber, l.text]))
+  const summaries = all(STORY_SUMMARY)
+  const threadRows = all(OPEN_THREADS)
+  const members = castRepo.listCastMembersBySeries(seriesSlug)
+  const notes = notesRepo.notesAsOf(
+    members.map((m) => m.id),
+    LATEST,
+  )
+  return {
+    lines: summaries.map((s) => ({
+      chapterNumber: s.chapterNumber,
+      line: lines.get(s.chapterNumber) ?? firstSentence(s.text),
+      standIn: !lines.has(s.chapterNumber),
+    })),
+    threads: { chapterNumber: threadRows.at(-1)?.chapterNumber ?? null, items: parseThreads(threadRows.at(-1)?.text) },
+    notes: members
+      .filter((m) => notes.has(m.id))
+      .map((m) => ({ castMemberId: m.id, name: m.name, chapterNumber: notes.get(m.id)!.chapterNumber, note: notes.get(m.id)!.note })),
+  }
+}
+
+function requireChapter(seriesSlug: string, chapterNumber: number) {
+  const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
+  if (!chapter) throw new Error(`No chapter ${chapterNumber} in ${seriesSlug}`)
+  return chapter
+}
+
+/** The latest chapter with a summary: where a hand edit to the threads or a note takes effect from. */
+function latestSummarized(seriesSlug: string) {
+  const last = chapterSummariesRepo.listLatestBySeries(seriesSlug, STORY_SUMMARY, 0, LATEST).at(-1)
+  if (!last) throw new Error('Nothing to edit yet: narrate a chapter first')
+  return requireChapter(seriesSlug, last.chapterNumber)
+}
+
+/** A person's edit of a chapter's line. A re-narration of that chapter writes its own line over it. */
+export function editLine(seriesSlug: string, chapterNumber: number, line: string): void {
+  const text = line.trim()
+  if (!text) throw new Error('A chapter line cannot be empty')
+  chapterSummariesRepo.insertChapterSummary({ chapterId: requireChapter(seriesSlug, chapterNumber).id, type: STORY_LINE, text })
+}
+
+/** Replaces the open threads the next chapter starts from (stored on the latest summarized chapter). */
+export function editThreads(seriesSlug: string, threads: string[]): void {
+  const items = threads.map((t) => t.trim()).filter(Boolean)
+  if (items.length > MAX_THREADS) throw new Error(`At most ${MAX_THREADS} open threads`)
+  chapterSummariesRepo.insertChapterSummary({ chapterId: latestSummarized(seriesSlug).id, type: OPEN_THREADS, text: JSON.stringify(items) })
+}
+
+/** A person's edit of a member's note, in effect from the chapter after the latest summarized one. */
+export function editNote(seriesSlug: string, castMemberId: number, note: string): void {
+  const member = castRepo.getCastMember(castMemberId)
+  if (!member || member.seriesSlug !== seriesSlug) throw new Error(`No cast member ${castMemberId} in ${seriesSlug}`)
+  const text = note.trim()
+  if (!text) throw new Error('A character note cannot be empty')
+  notesRepo.setNote(castMemberId, latestSummarized(seriesSlug).chapterNumber, text)
 }

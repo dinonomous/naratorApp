@@ -27,7 +27,8 @@ export async function frameChapter(
   const only = options.panelIds && new Set(options.panelIds)
   const panels = panelsRepo
     .listPanelsByChapter(chapterId)
-    .filter((p) => p.trimBbox == null && p.bboxX1 != null && (!only || only.has(p.id)))
+    // A text-only panel never becomes a clip (castId gives it the full panel), so it is never framed.
+    .filter((p) => p.trimBbox == null && p.textOnly !== true && p.bboxX1 != null && (!only || only.has(p.id)))
   const source = await openChapterImage(chapterId)
   if (!source || panels.length === 0) return { framed: 0, skipped: panels.length }
   const { inputSize, conf, nmsIou } = chunkerConfig.frame

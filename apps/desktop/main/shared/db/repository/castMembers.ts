@@ -1,5 +1,6 @@
 import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
+import { faceDataChanged } from './faceData'
 import {
   castMemberRefs,
   castMembers,
@@ -16,6 +17,7 @@ import {
  */
 
 export function insertCastMember(values: NewCastMember): CastMember {
+  faceDataChanged()
   return getDb().insert(castMembers).values(values).returning().get()
 }
 
@@ -68,6 +70,7 @@ export function findByNameOrAlias(seriesSlug: string, name: string): CastMember 
  * the canonical name or a known alias. Returns true when something was added.
  */
 export function addAlias(memberId: number, name: string): boolean {
+  faceDataChanged()
   const clean = name.trim()
   if (!clean) return false
   const member = getCastMember(memberId)
@@ -103,6 +106,7 @@ export function listCastMembersOnPanels(seriesSlug: string, panelIds: number[]):
 }
 
 export function updateCastMember(id: number, values: Partial<Omit<NewCastMember, 'id' | 'seriesSlug'>>): CastMember | undefined {
+  faceDataChanged()
   return getDb().update(castMembers).set(values).where(eq(castMembers.id, id)).returning().get()
 }
 
@@ -113,6 +117,7 @@ export function updateCastMember(id: number, values: Partial<Omit<NewCastMember,
  * callers (`characters.remove`, `characters.removeAll`) so neither can forget.
  */
 export function deleteCastMember(id: number): void {
+  faceDataChanged()
   const db = getDb()
   db.transaction((tx) => {
     tx.update(faceGroups).set({ status: 'unresolved', castMemberId: null, resolvedBy: null }).where(eq(faceGroups.castMemberId, id)).run()
@@ -123,6 +128,7 @@ export function deleteCastMember(id: number): void {
 // --- references ---------------------------------------------------------------
 
 export function insertRef(values: NewCastMemberRef): CastMemberRef {
+  faceDataChanged()
   return getDb().insert(castMemberRefs).values(values).returning().get()
 }
 
@@ -151,6 +157,7 @@ export function listRefsBySeries(seriesSlug: string): (CastMemberRef & { seriesS
 }
 
 export function setRefEmbedding(id: number, embedding: Buffer | null): void {
+  faceDataChanged()
   getDb().update(castMemberRefs).set({ embedding }).where(eq(castMemberRefs.id, id)).run()
 }
 
@@ -182,6 +189,7 @@ export function findRefBySourceFace(sourceFaceId: number): CastMemberRef | undef
 
 /** Row delete only — delete each ref's `assetId` via storage first, this doesn't. */
 export function deleteRefsByCastMember(castMemberId: number): void {
+  faceDataChanged()
   getDb().delete(castMemberRefs).where(eq(castMemberRefs.castMemberId, castMemberId)).run()
 }
 
@@ -191,5 +199,6 @@ export function getRef(id: number): CastMemberRef | undefined {
 
 /** Row delete only — delete the ref's `assetId` via storage first, this doesn't. */
 export function deleteRef(id: number): void {
+  faceDataChanged()
   getDb().delete(castMemberRefs).where(eq(castMemberRefs.id, id)).run()
 }

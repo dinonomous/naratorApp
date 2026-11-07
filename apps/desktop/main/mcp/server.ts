@@ -12,10 +12,11 @@ import { INSTRUCTIONS, registerPrompts } from './prompts'
 import { register, type ToolDef } from './tool'
 import { actionTools } from './tools/actions'
 import { queueTools } from './tools/queue'
+import { speakerTools } from './tools/speakers'
 import { stateTools } from './tools/state'
 
 /**
- * The agent server (docs/plans/desktop/23-agent-harness-mcp.md): MCP over Streamable HTTP on
+ * The agent server (plan 23, in git history): MCP over Streamable HTTP on
  * 127.0.0.1, off until the user turns it on in Settings → Agents. Every request passes, in order:
  * the Host guard and the Origin guard (DNS rebinding), then the bearer token (constant-time, on every
  * request: sessions never authenticate), then the SDK. The SDK serves each request from a fresh
@@ -27,7 +28,7 @@ const MCP_PATH = '/mcp'
 const TOKEN_KEY = 'mcp.token'
 const ENABLED_KEY = 'mcp.enabled'
 
-const TOOLS = [...stateTools, ...queueTools, ...actionTools] as ToolDef[]
+const TOOLS = [...stateTools, ...queueTools, ...actionTools, ...speakerTools] as ToolDef[]
 
 let server: http.Server | null = null
 let port: number | null = null
@@ -119,7 +120,6 @@ export async function startAgentServer(): Promise<number> {
       return
     }
     lastSeen.set(harness, Date.now())
-    agentQueue.touch()
     void serve(req, res)
   })
 

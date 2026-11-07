@@ -17,7 +17,9 @@ import {
   Timer,
   type LucideIcon,
 } from 'lucide-react'
+import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
+import { Segmented } from '@/components/ui/segmented'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useQuery } from '@/hooks/useQuery'
 import { useClipPlayer, type ClipState } from '@/hooks/useClipPlayer'
@@ -41,6 +43,10 @@ import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
 import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '~/features/narration/pacing.config'
 
 const ENGINE_ICON: Record<ProfileEngine, LucideIcon> = { kokoro: Cpu, openrouter: Cloud }
+const MIX_OPTIONS = [
+  { id: 'on', label: 'On' },
+  { id: 'off', label: 'Off' },
+] as const
 
 /** Kokoro's voices under "American female", "American male", … in list order. */
 const VOICE_GROUPS = Object.entries(
@@ -65,7 +71,12 @@ export function VoiceProfileEditor({
   disabled?: boolean
 }) {
   const player = useClipPlayer()
-  const { blend } = ENGINE_META[value.engine]
+  const canBlend = ENGINE_META[value.engine].blend
+  const blend = canBlend && value.kokoro.mix
+  // A clip voiced with the old settings stops the moment one changes, so the next ▶ is always the current draft.
+  const draftKey = JSON.stringify(value)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => player.stop(), [draftKey])
   const set = (patch: Partial<VoiceProfile>) => onChange({ ...value, ...patch })
   const setKokoro = (patch: Partial<VoiceProfile['kokoro']>) => set({ kokoro: { ...value.kokoro, ...patch } })
   const setEmotion = (emotion: PacingEmotion, row: EmotionPacing) => set({ emotions: { ...value.emotions, [emotion]: row } })
@@ -137,7 +148,7 @@ export function VoiceProfileEditor({
         <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 py-2.5 outline-none select-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-details-marker]:hidden">
           <SlidersHorizontal className="size-4 text-muted-foreground" />
           <span className="text-[13px] font-medium text-primary">Fine-tune</span>
-          <span className="truncate text-[12px] text-muted-foreground">Pauses{blend && ', voice mix'} and each emotion&apos;s pace</span>
+          <span className="truncate text-[12px] text-muted-foreground">Pauses{canBlend && ', voice mix'} and each emotion&apos;s pace</span>
           <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
         </summary>
         <div className="space-y-4 border-t p-3">
@@ -151,9 +162,24 @@ export function VoiceProfileEditor({
               onChange={(pause) => set({ pause })}
             />
           </Field>
+          {canBlend && (
+            <Field
+              icon={Blend}
+              label="Voice mix"
+              hint={blend ? undefined : 'Every line in the main voice; emotion shapes only pace and pauses.'}
+            >
+              <Segmented
+                label="Voice mix"
+                value={value.kokoro.mix ? 'on' : 'off'}
+                options={MIX_OPTIONS}
+                onChange={(id) => setKokoro({ mix: id === 'on' })}
+                disabled={disabled}
+              />
+            </Field>
+          )}
           {blend && (
             <>
-              <Field icon={Blend} label="Emotion voice" hint="Charged lines lean toward this voice.">
+              <Field icon={Mic} label="Emotion voice" hint="Charged lines lean toward this voice.">
                 <VoiceSelect
                   label="Emotion voice"
                   value={value.kokoro.emotionVoice}

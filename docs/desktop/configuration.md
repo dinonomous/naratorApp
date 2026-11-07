@@ -105,13 +105,22 @@ Voices, blend and per-emotion pacing used to be `TTS_VOICE_*` variables; they ar
 | `CAST_PANEL_CONCURRENCY` | `2` | Panels whose crop+encode may overlap a detector pass |
 | `CAST_EXECUTION_PROVIDERS` | empty | Empty = default cascade `cuda,webgpu,cpu`; `cpu` skips the GPU attempt |
 | `CAST_ONNX_THREADS` | `max(1, floor(cpus/2))` | ORT intra-op threads on the CPU path, for cast and the text models (half the logical CPUs = the physical cores on an SMT machine) |
-| `CAST_GPU_BREATH_MS` | `150` | Idle gap after each GPU inference (every pool, `runGpuInference`); `0` runs flat out |
 
 ## Video and thumbnail
 
+How many ffmpeg processes run at once, their OS priority, and the idle gap after each GPU inference are not env
+knobs: they are **Settings → Performance** (`main/shared/settings/performance.ts`, stored in `app_settings` as
+`app.performance`), one app-wide choice that applies from the next process. It replaced `VIDEO_PARALLEL_WORKERS` and
+`CAST_GPU_BREATH_MS`.
+
+| Mode | ffmpeg at once (shared by every render) | Priority | GPU gap |
+|---|---|---|---|
+| Quiet | `cpus/4`, at most 4 | lowest (nice 19 / idle) | 400 ms |
+| Balanced (default) | `cpus/2`, at most 8 | below normal (nice 10) | 150 ms |
+| Fast | `cpus`, at most 8 (throughput is flat above 8) | normal | 0 |
+
 | Variable | Default | Effect |
 |---|---|---|
-| `VIDEO_PARALLEL_WORKERS` | `min(8, max(1, cpus))` | Concurrent ffmpeg clip renders per chapter (throughput is flat above 8) |
 | `VIDEO_QUALITY` | unset | `preview` = `ultrafast`/crf 26; otherwise `veryfast`/crf 22 |
 | `THUMBNAIL_REF_PANELS` | `3` | Panel crops sent to the prompt writer |
 | `THUMBNAIL_SEND_REFERENCES` | `true` | Also send those crops to the image model (closer faces, more derivative art) |

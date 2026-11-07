@@ -31,7 +31,7 @@ type DragState =
  */
 export function FramingEditor({ panels, onSaved }: { panels: Panel[]; onSaved: () => void | Promise<void> }) {
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const centered = useCenteredItem(scrollerRef, '[data-slide]', panels)
+  const centered = useCenteredItem(scrollerRef, '[data-slide]')
   const index = Math.max(
     0,
     panels.findIndex((p) => String(p.id) === centered),

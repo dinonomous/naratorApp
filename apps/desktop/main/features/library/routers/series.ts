@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as seriesRepo from '~/shared/db/repository/series'
-import * as storyStateRepo from '~/shared/db/repository/storyState'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { mediaUrlOrNull } from '~/shared/storage/server'
 import { getSource } from '~/features/sources/registry'
@@ -189,9 +188,6 @@ export const seriesRouter = router({
       for (const assetId of assetIds) await deleteAsset(assetId)
     }
 
-    // deleteStoryState, NOT clearStoryState: the latter is an upsert that
-    // leaves a live row whose series_slug still FKs into the series below.
-    storyStateRepo.deleteStoryState(input.slug)
     jobsRepo.deleteByEntity('series', input.slug)
 
     seriesRepo.deleteSeries(input.slug)
@@ -221,43 +217,5 @@ export const seriesRouter = router({
       registered.push(ch.number)
     }
     return { registered, alreadyPresent: sourceChapters.length - registered.length }
-  }),
-
-  // Story memory keeps its own sub-router rather than being flattened onto series.*.
-  story: router({
-    get: publicProcedure.input(z.string()).query(({ input }) => storyStateRepo.getStoryState(input)),
-
-    put: publicProcedure
-      .input(
-        z.object({
-          slug: z.string(),
-          totalSummary: z.string(),
-          openHooks: z.array(z.string()),
-          // Matches StoryStateData['recentChunks'] (repository/storyState.ts).
-          // The UI only ever sends [] here — saving an empty array is how the
-          // "drop the tail" button works — but this is a trust boundary, so the
-          // real shape is stated rather than accepting any object.
-          recentChunks: z.array(
-            z.object({
-              panelId: z.number(),
-              narration: z.string(),
-              emotion: z.string(),
-              intensity: z.number(),
-              openHook: z.string().nullable(),
-              resolvedHook: z.string().nullable(),
-            }),
-          ),
-        }),
-      )
-      .mutation(({ input: { slug, ...data } }) => {
-        // Merge onto the current state rather than replacing it outright —
-        // this input predates `foldedThroughChapter` (the tiered-memory fold
-        // cursor) and a manual story-memory edit shouldn't reset it back to 0.
-        const current = storyStateRepo.getStoryState(slug)
-        storyStateRepo.putStoryState(slug, { ...current, ...data })
-        return storyStateRepo.getStoryState(slug)
-      }),
-
-    clear: publicProcedure.input(z.string()).mutation(({ input }) => storyStateRepo.clearStoryState(input)),
   }),
 })

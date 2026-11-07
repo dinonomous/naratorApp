@@ -1,5 +1,5 @@
 /**
- * Name tags in narration (docs/plans/desktop/18-chapter-name-tags.md): the narrator writes `{#3|the scarred man}`
+ * Name tags in narration (plan 18, in git history): the narrator writes `{#3|the scarred man}`
  * where a name would go, and this turns the stored template into the text everything downstream reads.
  *
  * Pure: its only import is shared/language, and tools/checks/nameTags.check.ts runs it under plain node.

@@ -26,6 +26,13 @@ export type Stage = (typeof STAGE_ORDER)[number]
  * working out where a run resumes, and is absent from every status the renderer is sent, which
  * is the renderer's whole rule for showing it: an optional stage is in play iff it has a status.
  */
+/**
+ * The stages that call a chat model (castResolve and the story summaries run inside narration). The rest are local
+ * work, so a harness answering a run's model calls is free to stop once the run is past the last of these
+ * (mcp/tools/queue.ts).
+ */
+export const MODEL_STAGES: ReadonlySet<Stage> = new Set<Stage>(['vision', 'narration'])
+
 export const OPTIONAL_STAGES: ReadonlySet<string> = new Set<Stage>(['clean'])
 
 /** `clean` runs only while the series removes text (series.remove_text, the Settings toggle). */

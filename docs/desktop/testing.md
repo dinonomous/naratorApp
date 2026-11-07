@@ -49,15 +49,15 @@ Scripts live in `apps/desktop/tools/checks/`, not beside the code they test. The
 | `callTrace` | `NARATOR_TRACE_LLM` lines: images shrink to a size, a line lands in its chapter's file |
 | `cancel` | A user Stop is recognised as a cancel by type, a timeout or a plain `Error('cancelled')` is not |
 | `castBox` | Normalized box to panel-box mapping for auto cast enrollment |
-| `castScoring` | Identity triage constants, CSLS hub correction, the chapter check, consensus naming |
+| `castScoring` | Identity triage constants, CSLS hub correction, the chapter check, consensus naming, the tag picker's ranking (`rankMembers`) |
 | `chapterImage` | Strip seams, resize fidelity, the 64 MiB budget, the bounded decode cache, legacy band reads |
 | `chapterImageImport` | Atomic imports: a bad, cancelled or refused replacement never loses the old source or its work |
 | `chapterReaders` | Offline tools read segmented chapters, not only legacy single-image ones |
 | `cooldown` | Shared 429 window; a shorter later hint never shortens it |
-| `db` | Real repository SQL on an in-memory DB with real migrations; asset-usage vs sweep parity; tag deletes; encoder-swap staleness |
+| `db` | Real repository SQL on an in-memory DB with real migrations; asset-usage vs sweep parity; tag deletes; encoder-swap staleness; every kind of face-data write moves the face index's version |
 | `faceGroups` | Average-linkage face grouping (order independence, no chaining, the same-panel cannot-link) |
 | `faceVector` | Blob round-trip and count-neutral centroid math |
-| `ffmpeg` | Stop kills the child, a hang is bounded, quit kills stragglers |
+| `ffmpeg` | Stop kills the child, a hang is bounded, quit kills stragglers; Settings → Performance: the app-wide slot cap, a Stop while queued for a slot, each mode's OS priority, the mode table |
 | `framePick` | The frame model's answer: most confident box, clamped and rounded; nothing usable = null |
 | `framing` | castId's auto-frame rule on synthetic panels: margins, frame lines, faces, bubbles, preset ratios |
 | `graph` | Narration graph wiring with a stubbed LLM (narrate/tag phases), segment coverage, repeated openings |
@@ -95,6 +95,7 @@ Scripts live in `apps/desktop/tools/checks/`, not beside the code they test. The
 | `sarvamTts` | Sarvam WAV decode and text splitting (not the HTTP call) |
 | `scene` | The two clip renderers (ffmpeg expressions vs sampler) agree frame for frame |
 | `sourceFactory` | Source routing: a new adapter cannot fall through to Puppeteer; MangaDex chapter UUIDs |
+| `sourcesHttp` | The scrapers' GET: MangaDex params, statuses vs dead sockets; 4 requests per host at once, a 429 pausing the whole host for its `Retry-After`, an absurd `Retry-After` thrown at once, a 503 retried 3 times |
 | `speakers` | Speaker labels finding their boxes again after a re-detection (dev-only tool) |
 | `srt` | The SubRip format: timestamps, offsets, the .srt text |
 | `cues` | Subtitle cues: line limits, none crossing a panel, monotonic times, estimated fallback |

@@ -2,7 +2,7 @@
  * Every tuning number for a range's cold-open intro (plan 22), in one reviewed file like music.config.ts.
  * Import-free: introScript.ts and its check read it under plain node.
  *
- * The shape follows a reference recap channel's cold open the user picked (docs/plans/desktop/22-range-intro.md):
+ * The shape follows a reference recap channel's cold open the user picked (plan 22, in git history):
  * one scene from inside the video told as story for ~50 s, then a line naming the question and rewinding into
  * chapter one. One panel per line, so a line's word cap is also the longest a panel stays on screen (~9 s).
  */

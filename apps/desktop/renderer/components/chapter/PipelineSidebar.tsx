@@ -26,9 +26,7 @@ type PipelineSidebarProps = {
   panelsCount: number
   pipeline: ReturnType<typeof usePipelineRun>
   clearSummary: boolean
-  clearRecentChunks: boolean
   onClearSummaryChange: (v: boolean) => void
-  onClearRecentChunksChange: (v: boolean) => void
   onRunStage: (stage: ChapterStage) => void
   onRunFullPipeline: () => void
   onResetPipeline: () => void
@@ -101,9 +99,7 @@ export function PipelineSidebar({
   panelsCount,
   pipeline,
   clearSummary,
-  clearRecentChunks,
   onClearSummaryChange,
-  onClearRecentChunksChange,
   onRunStage,
   onRunFullPipeline,
   onResetPipeline,
@@ -200,10 +196,6 @@ export function PipelineSidebar({
             <label className="flex items-center gap-2">
               <Checkbox checked={clearSummary} onCheckedChange={(v) => onClearSummaryChange(v === true)} />
               Clear chapter summary
-            </label>
-            <label className="flex items-center gap-2">
-              <Checkbox checked={clearRecentChunks} onCheckedChange={(v) => onClearRecentChunksChange(v === true)} />
-              Clear series narration tail
             </label>
             <AlertDialog>
               <AlertDialogTrigger asChild>

@@ -229,6 +229,34 @@ export function EditorInspector({
           </Button>
         </Field>
 
+        <Field label="Text-only panel">
+          <label className="flex items-center gap-2 text-xs">
+            <Checkbox
+              checked={panel.textOnly}
+              onCheckedChange={(checked) =>
+                getTrpc()
+                  .narration.setTextOnly.mutate({
+                    seriesSlug,
+                    chapterNumber,
+                    panelIndex: panel.panelIndex,
+                    textOnly: checked === true,
+                  })
+                  .then(
+                    () => {
+                      onNarrationSaved()
+                      if (checked === true)
+                        toast.success(`Panel ${panel.panelIndex} marked text-only`, {
+                          description: 'Its line is cleared and it gets no clip. Re-run the video stage to drop it.',
+                        })
+                    },
+                    (err) => reportError('Mark text-only', err),
+                  )
+              }
+            />
+            Only lettering, no clip
+          </label>
+        </Field>
+
         {panel.removeText !== 'off' && (
           <Field label="Text removal">
             <label className="flex items-center gap-2 text-xs">

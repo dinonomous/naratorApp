@@ -66,6 +66,9 @@ assert.deepEqual(normalizeProfile(JSON.parse(JSON.stringify(DEFAULT_VOICE_PROFIL
   assert.equal(normalizeProfile({ emotions: { neutral: { pause: null } } }).emotions.neutral.pause, null, 'no pause is a choice, kept')
 }
 
+/** The default profile's key before `kokoro.mix` existed: audio voiced then must stay current. */
+const KEY_BEFORE_MIX_SWITCH = 'cded3223'
+
 // The key changes with anything audible and is stable otherwise.
 assert.equal(profileKey(DEFAULT_VOICE_PROFILE), profileKey(normalizeProfile({})))
 assert.notEqual(profileKey(DEFAULT_VOICE_PROFILE), profileKey(normalizeProfile({ kokoro: { baseVoice: 'bf_emma' } })))
@@ -79,6 +82,9 @@ assert.equal(
   profileKey(normalizeProfile({ openrouter: { model: 'elevenlabs/eleven-v3', voice: 'george' } })),
   "the unused engine's block is not audible",
 )
+assert.equal(normalizeProfile({ kokoro: { mix: 'no' } }).kokoro.mix, true, 'a non-boolean mix falls back to on')
+assert.notEqual(profileKey(DEFAULT_VOICE_PROFILE), profileKey(normalizeProfile({ kokoro: { mix: false } })), 'mix off is audible')
+assert.equal(profileKey(DEFAULT_VOICE_PROFILE), KEY_BEFORE_MIX_SWITCH, 'adding the mix switch must not mark existing audio stale')
 
 // The engine is one of the offered ones; OpenRouter's block is trimmed text, defaults filling the gaps.
 {

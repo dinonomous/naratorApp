@@ -1,5 +1,6 @@
 import * as settingsRepo from '../db/repository/appSettings'
 import { openSecret, sealSecret, type StoredSecret } from './secrets'
+import { DEFAULT_PERFORMANCE_MODE, isPerformanceMode, setPerformanceMode, type PerformanceMode } from './performance'
 import {
   MODEL_SLOTS,
   PROVIDER_LABELS,
@@ -115,4 +116,22 @@ export function settingsForUi() {
   }
   const models = Object.fromEntries(SLOT_IDS.map((slot) => [slot, readChoice(slot)])) as Record<ModelSlot, ModelChoice | null>
   return { keys, models }
+}
+
+const PERFORMANCE_KEY = 'app.performance'
+
+/**
+ * Settings → Performance (./performance.ts). Unlike the rows above it is also held in memory, because the
+ * ffmpeg runner reads it per process and must stay DB-free: main.ts applies the saved mode at startup, and
+ * saving updates both.
+ */
+export function savedPerformanceMode(): PerformanceMode {
+  const raw = settingsRepo.getSetting(PERFORMANCE_KEY)
+  const parsed: unknown = raw ? JSON.parse(raw) : null
+  return isPerformanceMode(parsed) ? parsed : DEFAULT_PERFORMANCE_MODE
+}
+
+export function savePerformanceMode(mode: PerformanceMode): void {
+  settingsRepo.setSetting(PERFORMANCE_KEY, JSON.stringify(mode))
+  setPerformanceMode(mode)
 }

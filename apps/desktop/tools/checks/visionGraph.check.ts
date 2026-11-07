@@ -18,6 +18,7 @@ import {
   type VisionFacts,
   type VisionGraphDeps,
 } from '../../main/features/vision/graph'
+import { buildBatchParts } from '../../main/features/vision/panelVision'
 
 const panels: PanelRef[] = Array.from({ length: 20 }, (_, i) => ({ id: 100 + i + 1, panelIndex: i + 1 }))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -38,6 +39,36 @@ assert.deepEqual(
   [null, 6, 12, 18],
   'batch k gets batch k-1 last panel; the chapter opening gets none',
 )
+
+// A text-only panel goes to every batch whose span holds it: from its CONTEXT panel to the NEXT batch's first image.
+{
+  const imgs: PanelRef[] = [1, 2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23].map((n) => ({
+    id: 100 + n,
+    panelIndex: n,
+  }))
+  const text = (n: number) => ({ panelId: n, text: `Off-panel: "line ${n}"` })
+  const withText = planBatches(imgs, 6, [text(25), text(10), text(7), text(21), text(24), text(0)])
+  assert.deepEqual(
+    withText.map((b) => b.texts.map((t) => t.panelId)),
+    [[0, 7], [7, 10], [21], [21, 24, 25]],
+    '0 leads batch 1; 7 trails batch 1 and leads batch 2; 10 sits inside batch 2; 21 trails 3 and leads 4; 24, 25 = the tail',
+  )
+  const parts = buildBatchParts(
+    [
+      { panelId: 6, sentWidth: 1, sentHeight: 1, dataUrl: 'a' },
+      { panelId: 8, sentWidth: 1, sentHeight: 1, dataUrl: 'b' },
+    ],
+    null,
+    false,
+    [text(7), text(9)],
+  )
+  const order = parts.map((p) => (p.type === 'image_url' ? `img:${p.image_url.url}` : (p.text.match(/^--- Panel (\d+)/)?.[1] ?? 'txt')))
+  assert.deepEqual(
+    order,
+    ['txt', '6', 'img:a', '7', '8', 'img:b', '9', 'txt'],
+    'text lines sit in their place; images are only the real panels',
+  )
+}
 
 interface Call {
   batchStart: number
@@ -66,7 +97,7 @@ function harness(opts: {
 
   const deps: VisionGraphDeps<PanelRef> = {
     encode,
-    analyze: async (items, context, isChapterOpen) => {
+    analyze: async (items, context, isChapterOpen, _texts) => {
       const batchStart = items[0].panelId
       const attempt = (attempts.get(batchStart) ?? 0) + 1
       attempts.set(batchStart, attempt)
@@ -109,6 +140,15 @@ async function main() {
       [1, 7, 13, 19].map((s) => byStart.get(s)?.isChapterOpen),
       [true, false, false, false],
     )
+  }
+
+  // 1b. concurrency 1 (VISION_CONCURRENCY=1) with the FIRST batch declined: every other batch still runs, then the
+  // tail retry. Raising Villains ch22 (2026-10-28) ended vision after batch 1 with "undefined/88 failed".
+  {
+    const h = harness({ concurrency: 1, failWith: (s, attempt) => (s === 1 && attempt === 1 ? new Error('declined') : undefined) })
+    const { failedPanels } = await h.graph.run(plans)
+    assert.equal(failedPanels, 0, 'the graph reached finalize')
+    assert.equal(h.persisted.length, 20, 'every batch ran (LangGraph runs only the first at maxConcurrency 1)')
   }
 
   // 2. A burst failure on one batch: retried once after the fan-out, no placeholder left behind.

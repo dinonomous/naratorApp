@@ -39,7 +39,10 @@ export function ChunkView({
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('canvas')
   const [framing, setFraming] = useState(false)
-  const current = panels.length === 0 ? 'canvas' : tab
+  // A text-only panel is read by OCR and never becomes a clip, so it has no frame to set.
+  const framable = panels.filter((p) => !p.textOnly)
+  const textOnlyCount = panels.length - framable.length
+  const current = framable.length === 0 ? 'canvas' : tab
 
   // The frame model over every panel without a hand frame: chapters chunked before it existed, or a new model.
   const autoFrame = async () => {
@@ -47,7 +50,7 @@ export function ChunkView({
     setFraming(true)
     try {
       const { framed } = await getTrpc().panels.autoFrame.mutate({ chapterId: chapter.id })
-      toast.success(framed ? `Framed ${framed} panels` : 'Nothing to frame: every panel has a hand frame')
+      toast.success(framed ? `Framed ${framed} panels` : 'Nothing to frame: every panel has a hand frame or is text only')
       await onPanelsChanged()
     } catch (err) {
       reportError('Auto-frame', err)
@@ -70,20 +73,31 @@ export function ChunkView({
                 variant={current === t.id ? 'secondary' : 'ghost'}
                 aria-pressed={current === t.id}
                 onClick={() => setTab(t.id)}
-                disabled={t.id === 'frames' && panels.length === 0}
-                title={t.id === 'frames' && panels.length === 0 ? 'Detect panels first' : undefined}
+                disabled={t.id === 'frames' && framable.length === 0}
+                title={
+                  t.id === 'frames' && framable.length === 0
+                    ? panels.length === 0
+                      ? 'Detect panels first'
+                      : 'Every panel is text only, so none has a video frame'
+                    : undefined
+                }
               >
                 <t.icon />
                 {t.label}
               </Button>
             ))}
+            {current === 'frames' && textOnlyCount > 0 && (
+              <span className="text-[12px] text-muted-foreground" title="Text-only panels are read by OCR and never framed">
+                {textOnlyCount} text-only hidden
+              </span>
+            )}
             {current === 'frames' && (
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={autoFrame}
                 disabled={framing}
-                title="Run the frame model on every panel without a hand frame"
+                title="Run the frame model on every panel without a hand frame (text-only panels are skipped)"
               >
                 <Sparkles />
                 {framing ? 'Framing…' : 'Auto-frame'}
@@ -114,7 +128,7 @@ export function ChunkView({
           side
         />
       ) : (
-        <FramingEditor panels={panels} onSaved={onPanelsChanged} />
+        <FramingEditor panels={framable} onSaved={onPanelsChanged} />
       )}
     </StagePane>
   )

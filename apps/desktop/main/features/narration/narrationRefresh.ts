@@ -86,3 +86,44 @@ export async function refreshPanelNarration(
 
   return { panelId: panel.id, narrationResultId: narrationResult.id }
 }
+
+/**
+ * A person's correction of castId's text-only verdict. Turning it ON also stores an empty narration
+ * row, because the video skips a panel only when its narration is empty: the flag alone keeps the clip.
+ * The old line stays as the previous row, and turning it OFF leaves the panel silent until its
+ * narration is edited (or the chapter re-narrated), since an old line would no longer fit.
+ */
+export function setPanelTextOnly(
+  seriesSlug: string,
+  chapterNumber: number,
+  panelIndex: number,
+  textOnly: boolean,
+): { panelId: number; textOnly: boolean } {
+  const chapter = chaptersRepo.getChapterByNumber(seriesSlug, chapterNumber)
+  if (!chapter) throw new Error(`Chapter ${chapterNumber} of '${seriesSlug}' not found`)
+  editGate(chapter)
+
+  const panel = panelsRepo.listPanelsByChapter(chapter.id).find((p) => p.panelIndex === panelIndex)
+  if (!panel) throw new Error(`Panel ${panelIndex} not found`)
+
+  panelsRepo.updatePanelTextOnly(panel.id, textOnly)
+  const previous = narrationResultsRepo.getLatestNarrationResult(panel.id, DEFAULT_LANGUAGE)
+  if (textOnly && previous?.text.trim()) {
+    narrationResultsRepo.insertNarrationResult({
+      panelId: panel.id,
+      text: '',
+      emotion: previous.emotion,
+      intensity: previous.intensity,
+      duration: null,
+      voiceSpeed: null,
+      voiceTension: null,
+      voicePause: null,
+      exaggeration: null,
+      delivery: null,
+      openHook: null,
+      resolvedHook: null,
+    })
+    jobsRepo.createJob({ type: 'video', entityType: 'chapter', entityId: String(chapter.id) })
+  }
+  return { panelId: panel.id, textOnly }
+}

@@ -6,12 +6,16 @@ import { describeSchemaViolation, extractJson } from './jsonExtract'
 
 /**
  * Model calls answered by a connected agent harness (Claude Code, Codex, …) instead of an API
- * (docs/plans/desktop/23-agent-harness-mcp.md).
+ * (plan 23, in git history).
  *
  * Work the harness starts over MCP runs inside `withAgentScope`. An LLMService built inside that
  * scope enqueues each call here and awaits it like a network call; the harness pulls requests
- * (`lease`), its model answers, and `submit` runs the same schema + accept check the API path runs.
+ * (`next`), its model answers, and `submit` runs the same schema + accept check the API path runs.
  * Outside the scope nothing comes here. Electron-free: tools/checks/agentQueue.check.ts drives it.
+ *
+ * A request waits until it is answered, declined, cancelled with its run, or the app quits: no lease, no hold, no
+ * idle timeout (plan 30, in git history). `next` always hands out the OLDEST waiting request, so a
+ * harness that lost one (its turn ended, it restarted) gets the same one back by asking again.
  */
 
 export interface AgentOwner {
@@ -85,29 +89,21 @@ interface Entry {
   parts: AgentPart[]
   validate: (raw: unknown) => Verdict
   attemptsLeft: number
-  leasedUntil: number | null
-  /** When the request last became free to take (created, or its lease ran out): the idle clock's floor. */
-  freeSince: number
   resolve: (answer: Answer) => void
   reject: (err: unknown) => void
 }
 
+/** Workers on two chapters at once must not answer each other's requests (plan 27; plan 30 in git history carries its rules). */
+export type ChapterFilter = { seriesSlug: string; chapterNumber: number }
+
 export interface AgentQueueOptions {
   now?: () => number
-  /** No contact from any harness this long while a request waits untaken → that call fails. */
-  idleMs?: number
-  /** A taken request returns to the queue when unanswered this long. */
-  leaseMs?: number
 }
 
 export function createAgentQueue(options: AgentQueueOptions = {}) {
   const now = options.now ?? Date.now
-  const idleMs = options.idleMs ?? 5 * 60_000
-  const leaseMs = options.leaseMs ?? 10 * 60_000
   const entries = new Map<string, Entry>()
   const waiters = new Set<() => void>()
-  let lastContact = 0
-  let holdUntil = 0
 
   function wake(): void {
     for (const waiter of [...waiters]) waiter()
@@ -119,29 +115,18 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
     return entry
   }
 
-  function take(labels?: string[]): { request: AgentRequest; parts: AgentPart[] } | null {
-    const t = now()
+  /** The oldest waiting request that matches. Answered one at a time, in the order the pipeline asked. */
+  function take(labels?: string[], chapter?: ChapterFilter): { request: AgentRequest; parts: AgentPart[] } | null {
     for (const entry of entries.values()) {
-      if (entry.leasedUntil !== null && entry.leasedUntil > t) continue
       if (labels?.length && !labels.includes(entry.request.label)) continue
-      entry.leasedUntil = t + leaseMs
+      const { seriesSlug, chapterNumber } = entry.request.scope
+      if (chapter && (seriesSlug !== chapter.seriesSlug || chapterNumber !== chapter.chapterNumber)) continue
       return { request: { ...entry.request }, parts: entry.parts }
     }
     return null
   }
 
   return {
-    /** Any call from a harness. The idle clock counts from the last one. */
-    touch(): void {
-      lastContact = now()
-    },
-
-    /** Stops the idle clock while the user and the harness talk. */
-    hold(minutes: number): number {
-      holdUntil = now() + minutes * 60_000
-      return holdUntil
-    },
-
     enqueue(input: EnqueueInput): Promise<Answer> {
       return new Promise<Answer>((resolve, reject) => {
         if (input.signal?.aborted) return reject(input.signal.reason)
@@ -166,8 +151,6 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
           parts: input.parts,
           validate: input.validate,
           attemptsLeft: Math.max(1, input.attempts),
-          leasedUntil: null,
-          freeSince: createdAt,
           resolve: (answer) => (done(), resolve(answer)),
           reject: (err) => (done(), reject(err)),
         })
@@ -175,11 +158,11 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
       })
     },
 
-    /** The next request, leased to the caller. Waits up to `waitMs` for one to arrive. */
-    async lease(labels?: string[], waitMs = 0): Promise<{ request: AgentRequest; parts: AgentPart[] } | null> {
+    /** The oldest waiting request (the same one until it is answered). Waits up to `waitMs` for one. `chapter` = only that chapter's. */
+    async next(labels?: string[], waitMs = 0, chapter?: ChapterFilter): Promise<{ request: AgentRequest; parts: AgentPart[] } | null> {
       const end = Date.now() + waitMs
       for (;;) {
-        const got = take(labels)
+        const got = take(labels, chapter)
         if (got) return got
         const remaining = end - Date.now()
         if (remaining <= 0) return null
@@ -197,12 +180,15 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
 
     /**
      * Checks an answer. Accepted → the awaiting call resolves. Rejected → the harness gets the errors and
-     * keeps the lease to try again, until the attempts run out and the awaiting call fails.
+     * tries the same request again, until the attempts run out and the awaiting call fails.
      */
     submit(id: string, raw: unknown, model?: string): SubmitResult {
       const entry = entries.get(id)
       if (!entry)
-        throw new AgentQueueError('NOT_FOUND', `No pending request ${id}: it was answered, cancelled, timed out, or the app restarted`)
+        throw new AgentQueueError(
+          'NOT_FOUND',
+          `No pending request ${id}: it was already answered, its run was cancelled, or the app restarted. Call next_request for what is waiting now`,
+        )
       const verdict = entry.validate(raw)
       if (verdict.ok) {
         settle(id)
@@ -216,7 +202,6 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
         return { accepted: false, errors: verdict.errors, attemptsLeft: 0 }
       }
       entry.request.attempt += 1
-      entry.leasedUntil = now() + leaseMs
       return { accepted: false, errors: verdict.errors, attemptsLeft: entry.attemptsLeft }
     },
 
@@ -227,23 +212,6 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
       entry.reject(new Error(`The agent declined ${entry.request.label}: ${reason}`))
     },
 
-    /** Returns expired leases to the queue and fails requests nobody has come for. */
-    sweep(): void {
-      const t = now()
-      for (const [id, entry] of entries) {
-        if (entry.leasedUntil !== null) {
-          if (entry.leasedUntil > t) continue
-          entry.leasedUntil = null
-          entry.freeSince = t
-          wake()
-        }
-        if (t < holdUntil) continue
-        if (t - Math.max(lastContact, entry.freeSince) < idleMs) continue
-        settle(id)
-        entry.reject(new Error(`The agent stopped answering (no contact for ${Math.round(idleMs / 60_000)} min)`))
-      }
-    },
-
     /** Fails everything waiting: the server was switched off or the app is quitting. */
     rejectAll(reason: string): void {
       for (const id of [...entries.keys()]) settle(id)?.reject(new Error(reason))
@@ -251,19 +219,14 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
 
     list() {
       const t = now()
-      return [...entries.values()].map(({ request, leasedUntil }) => ({
+      return [...entries.values()].map(({ request }) => ({
         id: request.id,
         label: request.label,
         slot: request.slot,
         scope: request.scope,
         attempt: request.attempt,
-        leased: leasedUntil !== null && leasedUntil > t,
-        ageSeconds: Math.round((t - request.createdAt) / 1000),
+        waitingSeconds: Math.round((t - request.createdAt) / 1000),
       }))
-    },
-
-    get lastContact(): number {
-      return lastContact
     },
   }
 }
@@ -304,7 +267,5 @@ export function jsonSchemaOf(schema: InteropZodType): unknown {
   return toJsonSchema(schema)
 }
 
-/** The app's one queue. Checks build their own with a fake clock and call `sweep` by hand. */
+/** The app's one queue. Checks build their own with a fake clock. */
 export const agentQueue = createAgentQueue()
-const sweeper = setInterval(() => agentQueue.sweep(), 5_000)
-sweeper.unref?.()

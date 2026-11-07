@@ -1,15 +1,19 @@
 import { z } from 'zod'
+import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { getApiKey } from '~/shared/settings'
 import { withAgentScope } from '~/shared/llm/agentQueue'
 import { EMOTIONS } from '~/features/narration/pacing.config'
+import { rebuildMemory } from '~/features/narration/storyMemory'
 import { INTRO_PARTS } from '~/features/video/introScript'
 import { findActiveRunForChapter } from '~/pipeline/jobRunner'
 import { STAGE_ORDER } from '~/pipeline/types'
 import { McpToolError } from '../errors'
+import { stopHookFor } from '../stopHook'
 import { caller, defineTool, startTask, type ToolContext } from '../tool'
+import { nextTask } from './queue'
 import { requireChapter } from './state'
 
 /**
@@ -62,9 +66,9 @@ export const actionTools = [
     title: 'Run a chapter',
     description:
       "Starts the chapter's pipeline (castId → vision → narration → tts → clean → video) from where it stopped, " +
-      'or from fromStage to redo a stage and everything after it. Its model calls come to you: drain them with ' +
-      'next_request. Returns at once with a runId. Check get_chapter_status first; refused while the chapter ' +
-      'already runs. Never re-detects panels.',
+      'or from fromStage to redo a stage and everything after it. Its model calls come to you: the reply carries ' +
+      'the first request, and each accepted submit_response the next, until a reply says done:true. Check ' +
+      'get_chapter_status first; refused while the chapter already runs. Never re-detects panels.',
     input: z.object({
       slug,
       chapterNumber,
@@ -77,7 +81,8 @@ export const actionTools = [
       const account = await caller().account.status()
       if (account.authRequired && account.state !== 'signed_in')
         throw new McpToolError('NOT_READY', 'The user must sign in to Narrator in the app first')
-      return asAgent(ctx, () => caller().pipeline.run({ seriesSlug: slug, chapterNumber, fromStage }))
+      const started = await asAgent(ctx, () => caller().pipeline.run({ seriesSlug: slug, chapterNumber, fromStage }))
+      return nextTask({ seriesSlug: slug, chapterNumber }, { ...started, stopHook: stopHookFor(ctx.harness) })
     },
   }),
 
@@ -97,7 +102,7 @@ export const actionTools = [
     description:
       'Answers name tags (see list_chapter_tags): a name, or null for "the story never names them". Re-renders ' +
       "the chapter's text and rewrites its summary (a model call that comes to you), and re-queues voicing if it " +
-      'was voiced. Returns a taskId. Refused while the chapter runs.',
+      'was voiced. The reply carries the first model request (a taskId alongside). Refused while the chapter runs.',
     input: z.object({
       slug,
       chapterNumber,
@@ -106,7 +111,10 @@ export const actionTools = [
     kind: 'write',
     run: ({ slug, chapterNumber, answers }, ctx) => {
       const chapter = requireChapter(slug, chapterNumber)
-      return startTask(`tags:${chapter.id}`, () => asAgent(ctx, () => caller().chapterTags.answer({ chapterId: chapter.id, answers })))
+      return nextTask(
+        undefined,
+        startTask(`tags:${chapter.id}`, () => asAgent(ctx, () => caller().chapterTags.answer({ chapterId: chapter.id, answers }))),
+      )
     },
   }),
 
@@ -185,24 +193,31 @@ export const actionTools = [
     name: 'edit_story_memory',
     title: 'Edit story memory',
     description:
-      'Edits what the narrator remembers about the series: the summary so far and the open threads. Read by every ' +
-      "narration batch, so a change takes effect from the next batch. dropRecentLines clears the last chapter's carried-over lines.",
+      "Edits what the narrator remembers about the series (see get_series story): a chapter's one line, the open " +
+      "threads the next chapter starts from, or a character's note. Read by every narration batch from the next one on.",
     input: z.object({
       slug,
-      totalSummary: z.string().optional(),
-      openHooks: z.array(z.string()).optional().describe('Replaces the open-thread list'),
-      dropRecentLines: z.boolean().default(false),
+      lines: z
+        .array(z.object({ chapterNumber, line: z.string().min(1) }))
+        .optional()
+        .describe("Replaces these chapters' one-line memories"),
+      threads: z.array(z.string()).optional().describe('Replaces the open-thread list (at most 8)'),
+      notes: z
+        .array(z.object({ name: z.string(), note: z.string().min(1) }))
+        .optional()
+        .describe("Replaces these characters' notes (cast member name or alias)"),
     }),
     kind: 'write',
-    run: async ({ slug, totalSummary, openHooks, dropRecentLines }) => {
-      const current = await caller().series.story.get(slug)
-      const saved = await caller().series.story.put({
-        slug,
-        totalSummary: totalSummary ?? current.totalSummary,
-        openHooks: openHooks ?? current.openHooks,
-        recentChunks: dropRecentLines ? [] : current.recentChunks,
-      })
-      return { totalSummary: saved.totalSummary, openHooks: saved.openHooks, recentLines: saved.recentChunks.length }
+    run: async ({ slug, lines, threads, notes }) => {
+      const memory = caller().narration.memory
+      for (const { chapterNumber, line } of lines ?? []) await memory.setLine({ seriesSlug: slug, chapterNumber, line })
+      if (threads) await memory.setThreads({ seriesSlug: slug, threads })
+      for (const { name, note } of notes ?? []) {
+        const member = castRepo.findByNameOrAlias(slug, name)
+        if (!member) throw new Error(`No cast member named "${name}" in ${slug}`)
+        await memory.setNote({ seriesSlug: slug, castMemberId: member.id, note })
+      }
+      return memory.get({ seriesSlug: slug })
     },
   }),
 
@@ -232,6 +247,20 @@ export const actionTools = [
       await caller().narration.refreshPanel({ seriesSlug: slug, chapterNumber, panelIndex, narration: text })
       return { ok: true }
     },
+  }),
+
+  defineTool({
+    name: 'set_panel_text_only',
+    title: 'Mark a panel text-only',
+    description:
+      'Marks one panel as only lettering (a caption card, a lone bubble): it gets no clip, and its narration is cleared ' +
+      '(the old line stays in history; move it onto a neighbouring panel with edit_panel_narration if it carries the story). ' +
+      'textOnly false takes the mark back; the panel stays silent until its narration is edited. Marks the video for ' +
+      're-render. Refused while the chapter runs.',
+    input: z.object({ slug, chapterNumber, panelIndex: z.number().int().min(0), textOnly: z.boolean() }),
+    kind: 'write',
+    run: async ({ slug, chapterNumber, panelIndex, textOnly }) =>
+      caller().narration.setTextOnly({ seriesSlug: slug, chapterNumber, panelIndex, textOnly }),
   }),
 
   defineTool({
@@ -298,15 +327,33 @@ export const actionTools = [
   }),
 
   defineTool({
+    name: 'rebuild_story_memory',
+    title: 'Rebuild story memory',
+    description:
+      "Rebuilds a series' story memory (each chapter's one line, the open threads, every character's note) from the " +
+      'narration it already has, oldest chapter first: one request per chapter, chained, each answered from the ' +
+      "previous chapter's threads and notes. For a series narrated before memory was kept per chapter. get_task has the result.",
+    input: z.object({ slug }),
+    kind: 'write',
+    run: ({ slug }, ctx) =>
+      nextTask(
+        undefined,
+        startTask(`memory:${slug}`, () => asAgent(ctx, () => rebuildMemory(slug))),
+      ),
+  }),
+
+  defineTool({
     name: 'generate_outro',
     title: 'Write the outro',
-    description:
-      "Writes the range's end-credits line. Its model call comes to you (next_request). Returns a taskId; get_task has the text.",
+    description: "Writes the range's end-credits line. The reply carries its model request (a taskId alongside); get_task has the text.",
     input: z.object({ rangeId, direction: z.string().max(500).optional().describe('What the line should do; saved on the range') }),
     kind: 'write',
     run: ({ rangeId, direction }, ctx) =>
-      startTask(`outro:${rangeId}`, () =>
-        asAgent(ctx, async () => ({ outroText: (await caller().chapterRanges.generateOutro({ id: rangeId, direction })).outroText })),
+      nextTask(
+        undefined,
+        startTask(`outro:${rangeId}`, () =>
+          asAgent(ctx, async () => ({ outroText: (await caller().chapterRanges.generateOutro({ id: rangeId, direction })).outroText })),
+        ),
       ),
   }),
 
@@ -315,7 +362,7 @@ export const actionTools = [
     title: 'Write the intro',
     description:
       "Writes the range's cold-open intro script (scene pick → write → check → revise; each a request that comes " +
-      'to you). Returns a taskId; get_task has the beats. Edit them with update_range.',
+      'to you, chained: each answer returns the next). get_task has the beats. Edit them with update_range.',
     input: z.object({
       rangeId,
       style: z.enum(['hook', 'hook_recap']).optional(),
@@ -325,11 +372,14 @@ export const actionTools = [
     kind: 'write',
     perMinute: 6,
     run: ({ rangeId, style, ask, direction }, ctx) =>
-      startTask(`intro:${rangeId}`, () =>
-        asAgent(ctx, async () => {
-          const range = await caller().chapterRanges.generateIntro({ id: rangeId, style, ask, direction })
-          return { introBeats: range.introBeats.map(({ panelUrl: _, ...beat }) => beat) }
-        }),
+      nextTask(
+        undefined,
+        startTask(`intro:${rangeId}`, () =>
+          asAgent(ctx, async () => {
+            const range = await caller().chapterRanges.generateIntro({ id: rangeId, style, ask, direction })
+            return { introBeats: range.introBeats.map(({ panelUrl: _, ...beat }) => beat) }
+          }),
+        ),
       ),
   }),
 
@@ -339,7 +389,7 @@ export const actionTools = [
     description:
       'Makes a thumbnail for a range (rangeId) or the series cover (slug). Picking the hook, writing the image ' +
       "prompt and reviewing the picture come to you; the picture itself is drawn by the app's OpenRouter image " +
-      'model and is billed there. Returns a taskId.',
+      'model and is billed there. The reply carries the first request (a taskId alongside).',
     input: z.object({
       rangeId: z.number().optional().describe('A range; or give slug for the series cover'),
       slug: z.string().optional(),
@@ -352,18 +402,24 @@ export const actionTools = [
       if ((rangeId === undefined) === (slug === undefined)) throw new McpToolError('BAD_INPUT', 'Give exactly one of rangeId or slug')
       getApiKey('openrouter') // the image model has no harness path: fail now, not after three answered requests
       if (rangeId !== undefined) {
-        return startTask(`thumbnail:range:${rangeId}`, () =>
-          asAgent(ctx, async () => {
-            await caller().chapterRanges.generateThumbnail({ id: rangeId, label, userPrompt })
-            return { ok: true }
-          }),
+        return nextTask(
+          undefined,
+          startTask(`thumbnail:range:${rangeId}`, () =>
+            asAgent(ctx, async () => {
+              await caller().chapterRanges.generateThumbnail({ id: rangeId, label, userPrompt })
+              return { ok: true }
+            }),
+          ),
         )
       }
-      return startTask(`thumbnail:series:${slug}`, () =>
-        asAgent(ctx, async () => {
-          const { hook, prompt } = await caller().thumbnail.generate({ seriesSlug: slug!, titleText: label, userPrompt })
-          return { hook, prompt }
-        }),
+      return nextTask(
+        undefined,
+        startTask(`thumbnail:series:${slug}`, () =>
+          asAgent(ctx, async () => {
+            const { hook, prompt } = await caller().thumbnail.generate({ seriesSlug: slug!, titleText: label, userPrompt })
+            return { hook, prompt }
+          }),
+        ),
       )
     },
   }),

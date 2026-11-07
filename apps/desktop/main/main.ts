@@ -23,7 +23,8 @@ import { flush as flushTelemetry, track } from '~/features/account/telemetry'
 import { initModelStore, resolveModelSource } from '~/features/models/store'
 import { initUpdater } from '~/features/updates/updater'
 import { findActiveRunForChapter, listActiveRuns } from '~/pipeline/jobRunner'
-import { setAccountGate } from '~/shared/settings'
+import { savedPerformanceMode, setAccountGate } from '~/shared/settings'
+import { setPerformanceMode } from '~/shared/settings/performance'
 import { setChapterImageImportGate } from '~/shared/media/chapterImageImport'
 import { setNarrationEditGate } from '~/features/narration/narrationRefresh'
 import { TRPCError } from '@trpc/server'
@@ -90,6 +91,8 @@ let startupError: unknown = null
 
   try {
     initDatabase()
+    // Before any render or inference can start: ffmpeg and the GPU queue read it per process.
+    setPerformanceMode(savedPerformanceMode())
     // Must run before anything reads stage status: rows left `running` by a
     // previous process can never finish, and would otherwise show as live work
     // forever. Ordered after migrate() so the column set is current.

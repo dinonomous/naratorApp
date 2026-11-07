@@ -5,10 +5,10 @@
  * default chapter 27's vision runs while chapter 26's is still going. Two
  * stages cannot survive that:
  *
- * - `narration` builds its prompt from story memory (`story_state`: the running
- *   summary, open hooks, recent chunks) and WRITES it back at the end. Two
- *   chapters narrating at once both read the pre-26 memory, and the later write
- *   wins — chapter 27 narrates as if 26 never happened.
+ * - `narration` builds its prompt from story memory as of its chapter (the earlier
+ *   chapters' lines, summaries, threads and character notes) and writes its own at
+ *   the end. Chapter 27 narrating alongside 26 would read memory without 26 in it
+ *   and narrate as if 26 never happened.
  * - `vision` feeds narration, and its face tags come from the cast gallery that
  *   the earlier chapter's enrolment grows.
  *

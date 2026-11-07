@@ -1,6 +1,7 @@
 import fsp from 'fs/promises'
 import { isCancelled } from '~/shared/cancel'
-import { config, videoConfig } from '~/core/config'
+import { config } from '~/core/config'
+import { performanceProfile } from '~/shared/settings/performance'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
@@ -197,7 +198,9 @@ async function renderChapterVideo(
   let completed = 0
   let restoredClean = 0
   try {
-    await runWithConcurrencyLimit(valid, videoConfig.parallelRenders, async (vp, i) => {
+    // As many in flight as there are ffmpeg slots, so a clip's crop and layers aren't prepared far ahead of
+    // its encode. The slots themselves are app-wide (shared/media/ffmpeg.ts): two chapters share them.
+    await runWithConcurrencyLimit(valid, performanceProfile().ffmpegSlots, async (vp, i) => {
       const clipPath = tmpFile('.mp4')
       clipPaths[i] = clipPath
 

@@ -187,19 +187,15 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     batches.push(panelFacts.slice(i, i + batchSize))
   }
 
-  // Seeded from story memory so the first batch still sees where the previous
-  // chapter left off; every batch after that appends its own prose (see
-  // continuityHint).
-  const spokenSoFar = storyMemory
-    .getRecentChunks(ctx.seriesSlug)
-    .map((c) => (c.narration ?? '').trim())
-    .filter(Boolean)
+  // Seeded from the previous chapter's last lines so the first batch still sees where it left off; every batch
+  // after that appends its own prose (see continuityHint).
+  const spokenSoFar = storyMemory.lastLinesBefore(ctx.seriesSlug, ctx.chapterNumber)
 
   // Progress: `tagged` is the only count that means a panel is FINISHED.
   // Narrated-but-not-yet-attributed panels get half credit so the bar still
   // moves during the long narrate call instead of sitting still for minutes.
   // Both counters only ever increase, so the bar cannot run backwards.
-  let openHooks = storyMemory.getOpenHooks(ctx.seriesSlug)
+  let openHooks = storyMemory.threadsAsOf(ctx.seriesSlug, ctx.chapterNumber)
 
   let narrated = 0
   let tagged = 0
@@ -253,7 +249,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
       // Only the characters castId actually detected on THIS batch's panels — a
       // 15-character series was otherwise paying for ~13 irrelevant bios per call.
       const batchCharacters = castRepo.listCastMembersOnPanels(ctx.seriesSlug, batchPanelDbIds)
-      const characterCards = storyMemory.formatCharacterCards(batchCharacters)
+      const characterCards = storyMemory.characterCards(ctx.seriesSlug, batchCharacters, ctx.chapterNumber)
       const characterContext = characterCards ? `## Known Characters\n${characterCards}` : ''
 
       const prompt = buildNarrationPrompt(memoryContext, characterContext, meaningful, {
@@ -400,41 +396,17 @@ export function renderChapterNarration(chapterId: number): number {
 }
 
 /**
- * Writes what leaves the chapter — recent lines, open threads, the chapter summary — from RENDERED text.
- * Runs after castResolve (pipeline/run.ts), so a name the resolver found is in the summary, and again with
- * `summaryOnly` when a person answers a name question: the summary is replaced (latest row wins), while the
- * recent lines and threads keep the description — they only seed the next chapter's opening batch.
+ * Writes what later chapters remember of this one (storyMemory.finalizeChapter), from RENDERED text. Runs after
+ * castResolve (pipeline/run.ts), so a name the resolver found is in it, and again when a person answers a name
+ * question: every row is this chapter's own, so the re-run simply replaces them.
  */
 export async function finalizeNarrationMemory(
   ctx: Pick<StageRunContext, 'chapterId' | 'seriesSlug' | 'chapterNumber' | 'signal'>,
-  options: { summaryOnly?: boolean } = {},
 ): Promise<void> {
   const rows = narrationResultsRepo
     .listLatestNarrationResultsByChapter(ctx.chapterId, DEFAULT_LANGUAGE)
     .sort((a, b) => a.panelIndex - b.panelIndex)
   if (rows.length === 0) return
-  const lookup = chapterTagLookup(ctx.chapterId)
-  const render = (s: string | null) => (s ? renderTags(s, lookup) : null)
-
-  if (!options.summaryOnly) {
-    for (const row of rows) {
-      const openHook = render(row.openHook)
-      const resolvedHook = render(row.resolvedHook)
-      if (row.text.trim()) {
-        storyMemory.appendRecentChunk(ctx.seriesSlug, {
-          panelId: row.panelIndex,
-          narration: row.text,
-          emotion: row.emotion,
-          intensity: row.intensity,
-          openHook,
-          resolvedHook,
-        })
-      }
-      if (openHook) storyMemory.addOpenHook(ctx.seriesSlug, openHook)
-      if (resolvedHook) storyMemory.resolveHook(ctx.seriesSlug, resolvedHook)
-    }
-  }
-
   console.log(`[Narration Stage] Finalizing chapter story memory...`)
   // The schema-capable general slot, as before: summarising needs no creative sampling.
   const llm = new LLMService({ slot: 'general', signal: ctx.signal, label: 'summary' })

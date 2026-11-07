@@ -328,14 +328,46 @@ const HUB_SAMPLE = 1000
 export function withHubScores(pool: PoolFace[]): PoolFace[] {
   const step = Math.max(1, Math.floor(pool.length / HUB_SAMPLE))
   const sample = pool.filter((_, i) => i % step === 0)
+  // The hot loop of the whole cast stage (pool × sample dot products), so it allocates nothing per face: a plain
+  // dot, since pool vectors are unit length (centreVector), and the top HUB_K kept sorted by insertion instead of
+  // sorting every sample. Measured on Raising Villains (5,195 faces): 4.9 s -> 1.7 s, scores within 4e-9 of
+  // cosine + sort, and the same naming decision on all 803 faces replayed. A matrix multiply (onnxruntime) is
+  // the next step if it is ever too slow; it runs once per change to the face data (faceIndex.ts), not per call.
+  const top = new Float64Array(HUB_K)
   return pool.map((p) => {
-    const sims = sample
-      .filter((s) => s !== p && (p.chapter === undefined || s.chapter !== p.chapter))
-      .map((s) => cosineSim(p.v, s.v))
-      .sort((a, b) => b - a)
-      .slice(0, HUB_K)
-    return { ...p, hub: sims.length ? sims.reduce((a, b) => a + b, 0) / sims.length : 0 }
+    let n = 0
+    for (const s of sample) {
+      if (s === p || (p.chapter !== undefined && s.chapter === p.chapter)) continue
+      const sim = dot(p.v, s.v)
+      if (n === HUB_K && sim <= top[HUB_K - 1]) continue
+      let i = n < HUB_K ? n++ : HUB_K - 1
+      for (; i > 0 && top[i - 1] < sim; i--) top[i] = top[i - 1]
+      top[i] = sim
+    }
+    let sum = 0
+    for (let i = 0; i < n; i++) sum += top[i]
+    return { ...p, hub: n ? sum / n : 0 }
   })
+}
+
+/**
+ * Dot product of two equal-length vectors: the cosine, for the unit vectors the pool holds. Four running sums
+ * instead of one let the multiplies overlap rather than wait on each other.
+ */
+function dot(a: Float32Array, b: Float32Array): number {
+  let s0 = 0
+  let s1 = 0
+  let s2 = 0
+  let s3 = 0
+  let i = 0
+  for (const n = a.length - 3; i < n; i += 4) {
+    s0 += a[i] * b[i]
+    s1 += a[i + 1] * b[i + 1]
+    s2 += a[i + 2] * b[i + 2]
+    s3 += a[i + 3] * b[i + 3]
+  }
+  for (; i < a.length; i++) s0 += a[i] * b[i]
+  return s0 + s1 + s2 + s3
 }
 
 /**
@@ -430,6 +462,21 @@ export const KNN_MIN_SHARE = 0.9
  * name. Returns null when the pool is empty — a new series has nothing to vote
  * with yet and must fall back to the centroid.
  */
+/**
+ * The `k` pool faces nearest `q`, ranked by CSLS when hub scores are present (see withHubScores); `sim` stays the
+ * raw similarity, which is what a vote weighs. Partial selection would be faster; a series pool is a few thousand
+ * vectors, so a full sort per face is still well under a millisecond.
+ */
+function nearest(q: Float32Array, pool: PoolFace[], k: number): { label: string | null; sim: number }[] {
+  return pool
+    .map((p) => {
+      const sim = cosineSim(q, p.v)
+      return { label: p.label, sim, rank: p.hub === undefined ? sim : 2 * sim - p.hub }
+    })
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, k)
+}
+
 export function knnVote(
   q: Float32Array,
   pool: PoolFace[],
@@ -437,17 +484,7 @@ export function knnVote(
   minShare: number = KNN_MIN_SHARE,
 ): { name: string | null; best: string | null; share: number } | null {
   if (pool.length === 0) return null
-
-  // Partial selection would be faster; a series pool is a few thousand
-  // vectors, so a full sort per face is still well under a millisecond.
-  // Ranked by CSLS when hub scores are present (see withHubScores); the votes still weigh the raw similarity.
-  const top = pool
-    .map((p) => {
-      const sim = cosineSim(q, p.v)
-      return { label: p.label, sim, rank: p.hub === undefined ? sim : 2 * sim - p.hub }
-    })
-    .sort((a, b) => b.rank - a.rank)
-    .slice(0, k)
+  const top = nearest(q, pool, k)
 
   const weights = new Map<string | null, number>()
   let total = 0
@@ -494,6 +531,23 @@ export function decideName(q: Float32Array, entries: GalleryEntry[], pool: PoolF
   const vote = knnVote(q, pool, opts.k, opts.minShare)
   const name = vote?.name ?? m.name
   return { ...m, name, best: name ?? vote?.best ?? m.best }
+}
+
+/**
+ * Every member in the order the naming decision favours them, for the tag picker: by kNN vote weight first, since
+ * that is what `decideName` trusts first, then by calibrated centroid score for the members the nearest faces
+ * never mention. A member with neither a vote nor a centroid is not in the list; the caller lists those after.
+ */
+export function rankMembers(q: Float32Array, entries: GalleryEntry[], pool: PoolFace[], k: number = KNN_K): string[] {
+  const votes = new Map<string, number>()
+  for (const n of nearest(q, pool, k)) if (n.label !== null) votes.set(n.label, (votes.get(n.label) ?? 0) + Math.max(n.sim, 0))
+  const centroid = new Map(entries.map((e) => [e.name, cosineSim(q, e.centroid) / (e.scale || 1)]))
+  const key = (name: string): [number, number] => [votes.get(name) ?? 0, centroid.get(name) ?? Number.NEGATIVE_INFINITY]
+  return [...new Set([...votes.keys(), ...centroid.keys()])].sort((a, b) => {
+    const [va, ca] = key(a)
+    const [vb, cb] = key(b)
+    return vb !== va ? vb - va : cb > ca ? 1 : cb < ca ? -1 : 0
+  })
 }
 
 /** One stored reference that resembles somebody else more than its own member. */

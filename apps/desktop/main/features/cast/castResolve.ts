@@ -12,7 +12,7 @@ import { hasChapterImage } from '~/shared/media/chapterImageSource'
 import { resolveChapterGroups } from '~/features/narration/enrollment/resolveGroups'
 import type { StageNotice, StageRunContext } from '~/pipeline/types'
 import { upsertCharacterFace } from './castRegistry'
-import { loadGallery } from './faceMatch'
+import { loadGallery } from './faceIndex'
 import { admissibleRefs, centroidOf, fromBlob, meanVector, pickReferenceFaces, REFS_PER_IDENTITY } from './faceVector'
 import { isDescriptor } from './prompts'
 

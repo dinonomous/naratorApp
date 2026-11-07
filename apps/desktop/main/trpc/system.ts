@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { app, shell } from 'electron'
 import log from 'electron-log/main'
 import { router, publicProcedure } from './trpc'
-import { config, videoConfig, chunkerConfig } from '~/core/config'
+import { config, chunkerConfig } from '~/core/config'
+import { performanceProfile } from '~/shared/settings/performance'
 import { getStorageRoot, storageDirs } from '~/shared/storage/paths'
 import { listAssets } from '~/shared/storage'
 import { cacheSummary, clearDerivedCache, DERIVED_CACHE_MAX_BYTES } from '~/shared/storage/cache'
@@ -50,7 +51,7 @@ export const systemRouter = router({
         panelMaxPx: config.panelMaxPx,
         narrationBatchSize: config.narrationBatchSize,
         ttsWorkers: config.ttsParallelWorkers,
-        videoWorkers: videoConfig.parallelRenders,
+        videoWorkers: performanceProfile().ffmpegSlots,
         yoloConf: chunkerConfig.yoloConf,
         recentWindow: config.recentWindow,
       },

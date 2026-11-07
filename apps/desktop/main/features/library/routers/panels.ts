@@ -1,4 +1,3 @@
-import { app } from 'electron'
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
@@ -6,6 +5,7 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as speakerLabelsRepo from '~/shared/db/repository/speakerLabels'
+import * as textLabelsRepo from '~/shared/db/repository/textLabels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as scenesRepo from '~/shared/db/repository/scenes'
@@ -52,7 +52,6 @@ export const panelsRouter = router({
     // One query for the whole chapter's boxes rather than one per panel.
     const facesByPanel = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
     const bubblesByPanel = panelBubblesRepo.listByPanelIds(panels.map((p) => p.id))
-    const speakersByPanel = speakerLabelsRepo.listByPanelIds(panels.map((p) => p.id))
     const slug = chaptersRepo.getChapter(input.chapterId)?.seriesSlug
     const series = slug ? seriesRepo.getSeries(slug) : undefined
 
@@ -119,19 +118,6 @@ export const panelsRouter = router({
         bubbles: (bubblesByPanel.get(panel.id) ?? [])
           .filter((b) => b.kind === 'bubble')
           .map((b) => ({ id: b.id, x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })),
-        // Hand-confirmed bubble -> speaker labels, with their own geometry; the card matches them onto the boxes above (cast/speakers.ts).
-        speakerLabels: (speakersByPanel.get(panel.id) ?? []).map(({ bx1, by1, bx2, by2, speaker, thought, fx1, fy1, fx2, fy2 }) => ({
-          bx1,
-          by1,
-          bx2,
-          by2,
-          speaker,
-          thought,
-          fx1,
-          fy1,
-          fx2,
-          fy2,
-        })),
         faces: (facesByPanel.get(panel.id) ?? []).map((f) => ({
           id: f.id,
           x1: f.x1,
@@ -190,48 +176,6 @@ export const panelsRouter = router({
     return { panelIndex: panel.panelIndex, panelId: panel.id }
   }),
 
-  // The panel card's speaker editor: who speaks each bubble, confirmed by a person. The whole panel is saved at once,
-  // boxes included (see `speaker_labels`: the labels must outlive the detection rows they were drawn on).
-  // Developer data collection: dev builds only (the renderer hides it behind SPEAKER_LABELLING).
-  saveSpeakers: publicProcedure
-    .input(
-      z.object({
-        panelId: z.number(),
-        labels: z.array(
-          z.object({
-            bubble: bboxSchema,
-            speaker: z.enum(['face', 'offscreen', 'narration']),
-            face: bboxSchema.nullable(),
-            thought: z.boolean().default(false),
-          }),
-        ),
-      }),
-    )
-    .mutation(({ input }) => {
-      if (app.isPackaged) throw new TRPCError({ code: 'FORBIDDEN', message: 'Speaker labelling is a development tool' })
-      if (!panelsRepo.getPanel(input.panelId)) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${input.panelId}` })
-      const bad = input.labels.find((l) => (l.speaker === 'face') !== (l.face !== null))
-      if (bad)
-        throw new TRPCError({ code: 'BAD_REQUEST', message: `A '${bad.speaker}' label ${bad.face ? 'must not' : 'must'} carry a face box` })
-      const r = Math.round
-      speakerLabelsRepo.replaceForPanel(
-        input.panelId,
-        input.labels.map(({ bubble: b, speaker, face: f, thought }) => ({
-          bx1: r(b.x1),
-          by1: r(b.y1),
-          bx2: r(b.x2),
-          by2: r(b.y2),
-          speaker,
-          thought: speaker !== 'narration' && thought,
-          fx1: f && r(f.x1),
-          fy1: f && r(f.y1),
-          fx2: f && r(f.x2),
-          fy2: f && r(f.y2),
-        })),
-      )
-      return { labelledPanels: speakerLabelsRepo.countLabelledPanels() }
-    }),
-
   // Moves/resizes an existing panel's bbox. Nothing to re-crop: the bbox *is*
   // the panel, so every consumer (gallery, vision, video) sees the new framing
   // on its next read. No stored crop to invalidate.
@@ -254,6 +198,7 @@ export const panelsRouter = router({
     // Before the bbox write, so `updated` (returned below) already carries the cleared markers.
     panelBubblesRepo.clearForPanel(input.panelId)
     speakerLabelsRepo.clearForPanel(input.panelId)
+    textLabelsRepo.clearForPanel(input.panelId)
     const updated = panelsRepo.updatePanelBbox(input.panelId, {
       bboxX1: newX1,
       bboxY1: newY1,

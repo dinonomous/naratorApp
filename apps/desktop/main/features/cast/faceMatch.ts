@@ -9,16 +9,8 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import { embeddingModel, embedFaces } from './faceEmbedding'
-import {
-  centreVector,
-  fromBlob,
-  decideName,
-  type PoolFace,
-  passesChapterCheck,
-  withHubScores,
-  type GalleryEntry,
-  type Match,
-} from './faceVector'
+import { centreVector, centroidOf, fromBlob, decideName, rankMembers, passesChapterCheck, type Match } from './faceVector'
+import { loadGallery, loadRankingGallery, type Gallery } from './faceIndex'
 
 /**
  * Reads the vectors faceEmbedding.ts writes: finds faces in a panel and names
@@ -111,95 +103,6 @@ export type FaceMatch = Partial<Match> & {
   detectConf: number
 }
 
-/** Gallery centroids plus the corpus mean they were centred against — the two are only meaningful together. */
-export interface Gallery {
-  entries: GalleryEntry[]
-  mean: Float32Array
-  /**
-   * Every face in the series that already says who it is — named faces,
-   * reference crops, and ignored faces voting "nobody" — centred against
-   * `mean`. What `knnVote` names from. Empty on a series with no names yet,
-   * where the centroids in `entries` are all there is.
-   */
-  pool: PoolFace[]
-}
-
-/**
- * The cast gallery in the space matching happens in.
- *
- * Returns null when there is nothing usable to match against, rather than
- * matching badly: fewer than two members (a gap needs a runner-up), a stale
- * `embeddingModel`, or members whose centroids were centred against different
- * means. That last one is the subtle failure — mixing centroids from different
- * corpus means compares vectors from different spaces and produces confident
- * nonsense, so it's checked rather than assumed.
- */
-export function loadGallery(seriesSlug: string): Gallery | null {
-  const members = castRepo.listCastMembersBySeries(seriesSlug)
-  const tag = embeddingModel()
-  // centroidScale is required, not optional: mixing calibrated and uncalibrated
-  // entries compares scores measured in different units, which is the exact
-  // failure this column exists to remove. `refreshSeriesEmbeddings` backfills it
-  // for every member of the series, and castId runs that before it matches.
-  const usable = members.filter((m) => m.centroid && m.centroidMean && m.centroidScale && m.embeddingModel === tag)
-  if (usable.length < 2) return null
-
-  const mean = fromBlob(usable[0].centroidMean as Buffer)
-  const meanKey = (usable[0].centroidMean as Buffer).toString('base64')
-  if (usable.some((m) => (m.centroidMean as Buffer).toString('base64') !== meanKey)) return null
-
-  return {
-    entries: usable.map((m) => ({
-      name: m.name,
-      centroid: fromBlob(m.centroid as Buffer),
-      scale: m.centroidScale as number,
-    })),
-    mean,
-    pool: hubScored(seriesSlug, loadFacePool(seriesSlug, members, mean)),
-  }
-}
-
-// ponytail: one series' last scores, keyed by what the pool holds; a second open series just recomputes.
-let hubCache: { key: string; pool: PoolFace[] } | null = null
-
-/**
- * `withHubScores` once per pool, not once per `loadGallery`: castId, grouping, castResolve and every
- * single-panel identify load the gallery, and the scores only change when the pool does.
- */
-function hubScored(seriesSlug: string, pool: PoolFace[]): PoolFace[] {
-  const key = `${seriesSlug}|${embeddingModel()}|${pool.length}|${pool.reduce((s, p) => s + (p.label?.length ?? 0) + p.v[0], 0)}`
-  if (hubCache?.key !== key) hubCache = { key, pool: withHubScores(pool) }
-  return hubCache.pool
-}
-
-/**
- * The examples `knnVote` names from, labelled with CANONICAL member names.
- *
- * A face's stored name is resolved through the registry (name or alias,
- * case-insensitive) rather than trusted as-is: old rows carry aliases and
- * stray capitalization, and a name that no longer resolves — a purged
- * descriptor like `NPC`, a deleted member — must not get a vote, or it would
- * name new faces after someone who is not in the cast.
- */
-function loadFacePool(seriesSlug: string, members: ReturnType<typeof castRepo.listCastMembersBySeries>, mean: Float32Array): PoolFace[] {
-  const canonical = new Map<string, string>()
-  for (const m of members) {
-    for (const n of [m.name, ...castRepo.aliasesOf(m)]) canonical.set(n.trim().toLowerCase(), m.name)
-  }
-  const pool: PoolFace[] = []
-  for (const ref of castRepo.listRefsBySeries(seriesSlug)) {
-    const label = members.find((m) => m.id === ref.castMemberId)?.name
-    if (label && ref.embedding) pool.push({ label, v: centreVector(fromBlob(ref.embedding as Buffer), mean) })
-  }
-  for (const face of panelFacesRepo.listPoolFaces(seriesSlug, embeddingModel())) {
-    const label = face.name ? canonical.get(face.name.trim().toLowerCase()) : null
-    if (label === undefined) continue // named, but not anyone in the cast now
-    if (label === null && !face.ignored) continue
-    pool.push({ label, v: centreVector(fromBlob(face.embedding), mean), chapter: face.chapterNumber })
-  }
-  return pool
-}
-
 /**
  * `passesChapterCheck` for one chapter, in the gallery's space: the chapter's faces are centred once, and the
  * returned test asks whether face `id` may be called `name`, judged against every OTHER face of the chapter.
@@ -212,6 +115,30 @@ export function chapterCheck(gallery: Gallery, chapter: number, faces: { id: num
     const mates = centred.filter((f) => f.id !== id).map((f) => f.v)
     return passesChapterCheck(self.v, name, gallery.pool, chapter, mates)
   }
+}
+
+/**
+ * Cast member ids for these faces, best match first (`rankMembers`): one face, or a face group, matched by the
+ * mean of its centred vectors as the group path does. For the tag picker. Empty, never a throw, when no face has
+ * a vector from the current encoder or the series has no usable gallery: the picker then keeps its own order.
+ */
+export function rankCastForFaces(faceIds: number[]): number[] {
+  const tag = embeddingModel()
+  const vectors = faceIds
+    .map((id) => panelFacesRepo.getById(id))
+    .filter((f) => f?.embedding && f.embeddingModel === tag)
+    .map((f) => ({ panelId: f!.panelId, v: fromBlob(f!.embedding as Buffer) }))
+  if (vectors.length === 0) return []
+  const chapterId = panelsRepo.getPanel(vectors[0].panelId)?.chapterId
+  const seriesSlug = chapterId === undefined ? undefined : chaptersRepo.getChapter(chapterId)?.seriesSlug
+  const gallery = seriesSlug ? loadRankingGallery(seriesSlug) : null
+  if (!seriesSlug || !gallery) return []
+  const q = centroidOf(
+    vectors.map((f) => f.v),
+    gallery.mean,
+  )
+  const ids = new Map(castRepo.listCastMembersBySeries(seriesSlug).map((m) => [m.name, m.id]))
+  return rankMembers(q, gallery.entries, gallery.pool).flatMap((name) => ids.get(name) ?? [])
 }
 
 /** The naming decision (`faceVector.decideName`) at the shipped operating point. */

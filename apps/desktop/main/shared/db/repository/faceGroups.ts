@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
+import { faceDataChanged } from './faceData'
 import { faceGroups, panelFaces, panels, type FaceGroup, type PanelFace } from '../schema'
 
 /**
@@ -22,6 +23,7 @@ import { faceGroups, panelFaces, panels, type FaceGroup, type PanelFace } from '
  * and there.
  */
 export function replaceForChapter(chapterId: number, groups: number[][], meta: { simThreshold: number; embeddingModel: string }): void {
+  faceDataChanged()
   const db = getDb()
   db.transaction((tx) => {
     clearChapter(tx, chapterId, { keepDecided: true })
@@ -43,6 +45,7 @@ export function replaceForChapter(chapterId: number, groups: number[][], meta: {
  * needs on the other side of the table.
  */
 export function deleteForChapter(chapterId: number): void {
+  faceDataChanged()
   const db = getDb()
   db.transaction((tx) => clearChapter(tx, chapterId))
 }
@@ -103,6 +106,7 @@ export function listFaces(groupId: number): PanelFace[] {
 }
 
 export function resolveAsNamed(id: number, castMemberId: number, by: 'human' | 'model'): void {
+  faceDataChanged()
   getDb().update(faceGroups).set({ status: 'named', castMemberId, resolvedBy: by }).where(eq(faceGroups.id, id)).run()
 }
 
@@ -115,6 +119,7 @@ export function resolveAsNamed(id: number, castMemberId: number, by: 'human' | '
  * nobody can review is a decision nobody can trust.
  */
 export function reopen(id: number): void {
+  faceDataChanged()
   getDb()
     .update(faceGroups)
     .set({ status: 'unresolved', castMemberId: null, resolvedBy: null })
@@ -123,6 +128,7 @@ export function reopen(id: number): void {
 }
 
 export function markIgnored(id: number, by: 'human' | 'model'): void {
+  faceDataChanged()
   getDb().update(faceGroups).set({ status: 'ignored', castMemberId: null, resolvedBy: by }).where(eq(faceGroups.id, id)).run()
 }
 

@@ -14,7 +14,7 @@ import * as chapterImagesRepo from '../../main/shared/db/repository/chapterImage
 import * as scenesRepo from '../../main/shared/db/repository/scenes'
 import * as panelsRepo from '../../main/shared/db/repository/panels'
 import * as jobsRepo from '../../main/shared/db/repository/jobs'
-import * as storyStateRepo from '../../main/shared/db/repository/storyState'
+import * as summariesRepo from '../../main/shared/db/repository/chapterSummaries'
 import { importChapterImages, setChapterImageImportGate } from '../../main/shared/media/chapterImageImport'
 import { chapterImageIdentity, openChapterImage } from '../../main/shared/media/chapterImageSource'
 
@@ -88,22 +88,22 @@ async function main() {
   })
   await assert.rejects(importChapterImages({ seriesSlug: 's', chapterNumber: 1 }, [second]), /active pipeline fixture/)
   setChapterImageImportGate(() => {})
-  storyStateRepo.putStoryState('s', {
-    totalSummary: 'the old chapter said the sky was red',
-    openHooks: ['the old hook'],
-    recentChunks: [{ panelId: panel.id, narration: 'old narration', emotion: 'calm', intensity: 0, openHook: null, resolvedHook: null }],
-    foldedThroughChapter: 1,
+  // Story memory is per chapter now (plan 31): the old chapter's line must go with its pages, so later
+  // chapters never remember a sky that is no longer red.
+  summariesRepo.insertChapterSummary({
+    chapterId: chapter.id,
+    type: summariesRepo.STORY_LINE,
+    text: 'the old chapter said the sky was red',
   })
   const replacement = await importChapterImages({ seriesSlug: 's', chapterNumber: 1, sourceUrl: 'https://two' }, [second])
   assert.notEqual(replacement.rawImageRevision, initial.rawImageRevision)
   assert.equal(panelsRepo.listPanelsByChapter(chapter.id).length, 0, 'a committed replacement clears geometry-dependent rows')
   assert.equal(chaptersRepo.getChapter(chapter.id)!.sourceUrl, 'https://two')
-  assert.deepEqual(storyStateRepo.getStoryState('s'), {
-    totalSummary: '',
-    openHooks: [],
-    recentChunks: [],
-    foldedThroughChapter: 0,
-  })
+  assert.equal(
+    summariesRepo.getLatestChapterSummary(chapter.id, summariesRepo.STORY_LINE),
+    undefined,
+    "the old chapter's memory is cleared",
+  )
   assert.ok(
     firstStrips.every((strip) => !getAsset(strip.assetId)),
     'old generated strips are detached only after the commit',

@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
+import { faceDataChanged } from './faceData'
 import { chapters, faceGroups, panelFaces, panels, type NewPanelFace, type PanelFace } from '../schema'
 
 /**
@@ -19,6 +20,7 @@ import { chapters, faceGroups, panelFaces, panels, type NewPanelFace, type Panel
 
 /** Replaces every face row for `panelId`. Atomic, so a failed re-run can't leave a half-updated panel. */
 export function replaceForPanel(panelId: number, faces: Omit<NewPanelFace, 'panelId'>[]): void {
+  faceDataChanged()
   const db = getDb()
   db.transaction((tx) => {
     tx.delete(panelFaces).where(eq(panelFaces.panelId, panelId)).run()
@@ -47,6 +49,7 @@ export function getById(id: number): PanelFace | undefined {
  * diagnosable later.
  */
 export function setName(id: number, name: string | null): void {
+  faceDataChanged()
   getDb().update(panelFaces).set({ name }).where(eq(panelFaces.id, id)).run()
 }
 
@@ -55,6 +58,7 @@ export function setName(id: number, name: string | null): void {
  * name, so no automated pass puts it back (see `panel_faces.rejectedName`).
  */
 export function rejectName(id: number, name: string): void {
+  faceDataChanged()
   getDb().update(panelFaces).set({ name: null, rejectedName: name }).where(eq(panelFaces.id, id)).run()
 }
 
@@ -75,6 +79,7 @@ export function isRejected(face: Pick<PanelFace, 'rejectedName'>, name: string):
  * remove it), and any rejection a person had made.
  */
 export function updateVerdicts(rows: { id: number; name: string | null; best: string; gap: number }[]): void {
+  faceDataChanged()
   if (rows.length === 0) return
   const db = getDb()
   db.transaction((tx) => {
@@ -115,6 +120,7 @@ export function listStaleFaces(
 
 /** A new vector for an existing face: box, name, group and rejection are untouched. */
 export function setEmbeddings(rows: { id: number; embedding: Buffer }[], embeddingModel: string): void {
+  faceDataChanged()
   if (rows.length === 0) return
   getDb().transaction((tx) => {
     for (const { id, embedding } of rows) tx.update(panelFaces).set({ embedding, embeddingModel }).where(eq(panelFaces.id, id)).run()
@@ -134,6 +140,7 @@ export function listByPanelIds(panelIds: number[]): Map<number, PanelFace[]> {
 }
 
 export function deleteByPanel(panelId: number): void {
+  faceDataChanged()
   getDb().delete(panelFaces).where(eq(panelFaces.panelId, panelId)).run()
 }
 
@@ -147,6 +154,7 @@ export function deleteByPanel(panelId: number): void {
  * faces. Returns the number of rows changed.
  */
 export function renameAcrossSeries(seriesSlug: string, from: string, to: string | null): number {
+  faceDataChanged()
   const result = getDb()
     .update(panelFaces)
     .set({ name: to })

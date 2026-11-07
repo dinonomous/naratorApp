@@ -12,8 +12,10 @@ import {
   setApiKey,
   setModelChoice,
   settingsForUi,
+  savePerformanceMode,
   type ModelSlot,
 } from '~/shared/settings'
+import { PERFORMANCE_LABELS, PERFORMANCE_MODES, performanceMode, performanceProfile } from '~/shared/settings/performance'
 import { forgetCatalog, listModels } from './modelCatalog'
 
 const provider = z.enum(PROVIDERS)
@@ -62,4 +64,16 @@ export const settingsRouter = router({
   models: publicProcedure
     .input(z.object({ provider, refresh: z.boolean().optional() }))
     .query(({ input }) => listModels(input.provider, input.refresh)),
+
+  /** Settings → Performance: the mode, and what each mode means on THIS machine (its slot count follows the cores). */
+  performance: publicProcedure.query(() => ({
+    mode: performanceMode(),
+    modes: PERFORMANCE_MODES.map((id) => ({ id, ...PERFORMANCE_LABELS[id], ffmpegSlots: performanceProfile(id).ffmpegSlots })),
+  })),
+
+  /** Applies from the next ffmpeg process and the next GPU inference, including inside a render already running. */
+  setPerformance: publicProcedure.input(z.object({ mode: z.enum(PERFORMANCE_MODES) })).mutation(({ input }) => {
+    savePerformanceMode(input.mode)
+    return performanceMode()
+  }),
 })

@@ -1,5 +1,6 @@
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
+import { faceDataChanged } from './faceData'
 import {
   chapters,
   chapterImageStrips,
@@ -20,7 +21,6 @@ import {
   type Chapter,
   type NewChapter,
 } from '../schema'
-import { clearStoryState } from './storyState'
 
 export interface PublishedChapterImage {
   width: number
@@ -147,6 +147,7 @@ export function commitChapterImageImport(
         throw new Error('Cannot replace chapter images while a containing range is rendering')
       const detachedAssetIds: string[] = []
       if (old) {
+        faceDataChanged() // the old panels' faces and groups go below
         if (old.videoAssetId) detachedAssetIds.push(old.videoAssetId)
         if (panelIds.length) {
           db.delete(audioResults).where(inArray(audioResults.panelId, panelIds)).run()
@@ -170,11 +171,6 @@ export function commitChapterImageImport(
             .all()
             .map((r) => r.id),
         )
-        // `totalSummary` and open hooks have no chapter provenance. Keeping them
-        // would let a replacement chapter leak old plot facts into later runs.
-        // Resetting this derived cache is the only correct choice until it can
-        // be rebuilt incrementally from versioned chapter summaries.
-        clearStoryState(chapter.seriesSlug)
         const oldJobs = db
           .select({ type: jobs.type })
           .from(jobs)

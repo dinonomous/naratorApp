@@ -139,7 +139,7 @@ One model means one release: a round ships only when every gate passes.
 - **App side:**
   - `ml/rfdetrDecode.ts` and its thresholds; parity fixtures re-made (0.00 px);
   - `panel_bubbles` gets `tail` and `system` kinds;
-  - `features/cast/speakers.ts` reads the model's pick;
+  - `features/labelling/speakers.ts` reads the model's pick;
   - the editor's dashed guess becomes the model's pick instead of nearest-face.
   - Showing the model's guess while labelling nudges answers toward it. The held-out chapters are labelled with
     guesses hidden.

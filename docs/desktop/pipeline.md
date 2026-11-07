@@ -62,7 +62,7 @@ flowchart TD
   H -->|cast_members, refs<br/>panel_faces.name| I((next chapter's castId))
   H -->|chapter_tags| Q{{pause while a name question is open}}
   Q -->|answered in the Narration view| F[tts]
-  E -->|narration_results<br/>chapter_summaries, story_state| F
+  E -->|narration_results<br/>chapter_summaries, character_notes| F
   F -->|audio_results + tmp wav| K[clean<br/>optional]
   K -->|cleaned frames, cache| G[video]
   G -.editor.-> M[music.score<br/>audio_layers]

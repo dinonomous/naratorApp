@@ -71,7 +71,7 @@ In a dev checkout these are `apps/desktop/resources/models/*` (LFS objects, exce
 
 ## GPU inference queue (`inferenceQueue.ts`)
 
-`runGpuInference(pool, task)` chains every inference of every pool that may run on the GPU (panel and frame detection, facebubble, CLIP, the cleaning worker) on one promise. A pool that bypasses it crashes the app when its pass overlaps another's (a chunk run beside another chapter's OCR segfaulted onnxruntime). So: never two ONNX devices encoding at once (that is where Dawn failed), plus an idle gap of `CAST_GPU_BREATH_MS` (default 150 ms) after each run so a laptop GPU that also draws the desktop is not starved. The chain survives a failed run and does not hold results. The module is import-free (the gap is passed in) so `apps/desktop/tools/checks/inferenceQueue.check.ts` can run it. The gap is a fixed pause, not a scheduler; onnxruntime-node exposes no GPU priority knob.
+`runGpuInference(pool, task)` chains every inference of every pool that may run on the GPU (panel and frame detection, facebubble, CLIP, the cleaning worker) on one promise. A pool that bypasses it crashes the app when its pass overlaps another's (a chunk run beside another chapter's OCR segfaulted onnxruntime). So: never two ONNX devices encoding at once (that is where Dawn failed), plus an idle gap after each run (Settings → Performance: 400 / 150 / 0 ms for Quiet / Balanced / Fast) so a laptop GPU that also draws the desktop is not starved. The chain survives a failed run and does not hold results. The module is import-free (the gap is passed in) so `apps/desktop/tools/checks/inferenceQueue.check.ts` can run it. The gap is a fixed pause, not a scheduler; onnxruntime-node exposes no GPU priority knob.
 
 ## Model delivery
 

@@ -184,12 +184,10 @@ export const config = {
     .map((s) => s.trim())
     .filter(Boolean),
 
-  // Story memory
+  // Story memory (features/narration/storyMemory.ts, plan 31)
+  // The previous chapter's last lines the first batch continues from.
   recentWindow: 20,
-  // Chapters kept as full detailed summaries before being folded/compressed
-  // into the rolling series totalSummary (storyMemory.ts finalizeChapter).
-  // Was hardcoded to 2 detailed prior chapters with immediate compression of
-  // everything older; K widens the detailed window and delays compression.
+  // Chapters before this one read as their full summary; every older chapter is one line.
   narrationMemoryTierChapters: num('NARRATION_MEMORY_TIER_CHAPTERS', 3),
 
   // Pacing & batching
@@ -315,16 +313,7 @@ export const castConfig = {
   // ponytail: cpus/2 assumes SMT; a non-SMT CPU gets half its cores. Read real core
   // counts if that ever shows up in a measurement.
   onnxThreads: num('CAST_ONNX_THREADS', Math.max(1, Math.floor((os.cpus().length || 4) / 2))),
-  // Idle gap left after each cast inference (ml/inferenceQueue.ts). On a laptop the GPU
-  // running the 1280² face pass is also the one drawing the desktop, and
-  // back-to-back Dawn compute submissions starve the compositor — the machine
-  // stops responding for the whole stage, not for one inference. This hands the
-  // GPU back between panels: a few frames get drawn, the desktop stays usable,
-  // and the stage pays ~10% wall time. Raise it if the UI still stutters, set 0
-  // to run flat out.
-  // ponytail: fixed pause, not a scheduler. A real fix would be GPU priority /
-  // preemption, which onnxruntime-node exposes no knob for.
-  gpuBreathMs: num('CAST_GPU_BREATH_MS', 150),
+  // The idle gap after each GPU inference is Settings → Performance's (shared/settings/performance.ts).
 } as const
 
 /** YOLO panel-detection tuning. */
@@ -366,21 +355,9 @@ export const scraperConfig = {
   downloadRetries: 3,
 } as const
 
-/**
- * Video stitching. FPS and output resolution are deliberately NOT here —
- * kenBurnsGeometry.ts hardcodes them to stay pure and Electron-free, the same
- * reason panelGeometry.ts takes its thresholds as parameters.
- */
-export const videoConfig = {
-  // Panel clips rendered concurrently per chapter, each its own ffmpeg process.
-  //
-  // Capped at 8 rather than one per core: measured over 16 clips, throughput is
-  // flat from 8 concurrent upward (8: 15.39s, 12: 15.30s, 16: 15.31s) once each
-  // ffmpeg is held to one filter thread, so the extra processes buy nothing and
-  // each one holds decoded 1080p frames. The thread pinning is the half that
-  // actually matters — see CONCURRENT_FFMPEG_FLAGS.
-  parallelRenders: num('VIDEO_PARALLEL_WORKERS', Math.min(8, Math.max(1, os.cpus().length || 4))),
-} as const
+// How many panel clips render at once is Settings → Performance's `ffmpegSlots` (shared/settings/performance.ts),
+// shared by every render in the app. FPS and output resolution are deliberately not config at all:
+// kenBurnsGeometry.ts hardcodes them to stay pure and Electron-free.
 
 /** `_encode_settings()` — VIDEO_QUALITY=preview trades quality for render speed. */
 export function videoEncodeSettings(): { preset: string; crf: number } {

@@ -64,6 +64,8 @@ export interface KokoroVoiceSettings {
   emotionVoice: string
   /** Mix weight = tension ** blendPower. Above 1 keeps the base voice longer; below 1 reaches the emotion voice sooner. */
   blendPower: number
+  /** false = every line in the base voice alone; emotion then shapes only pace and pauses. */
+  mix: boolean
 }
 
 /** An OpenRouter speech model can't mix voices; emotion reaches it as pace and pauses (engines/audio.ts). */
@@ -91,7 +93,7 @@ export const DEFAULT_VOICE_PROFILE: VoiceProfile = {
   speed: 1,
   pause: 1,
   emotions: structuredClone(PACING.emotion),
-  kokoro: { baseVoice: 'am_adam', emotionVoice: 'am_michael', blendPower: 1 },
+  kokoro: { baseVoice: 'am_adam', emotionVoice: 'am_michael', blendPower: 1, mix: true },
   openrouter: { model: '', voice: '' },
 }
 
@@ -145,6 +147,7 @@ export function normalizeProfile(raw: unknown): VoiceProfile {
       baseVoice: voice(kokoro.baseVoice, d.kokoro.baseVoice),
       emotionVoice: voice(kokoro.emotionVoice, d.kokoro.emotionVoice),
       blendPower: num(kokoro.blendPower, d.kokoro.blendPower, VOICE_LIMITS.blendPower),
+      mix: typeof kokoro.mix === 'boolean' ? kokoro.mix : d.kokoro.mix,
     },
     openrouter: {
       model: text(openrouter.model, d.openrouter.model, 200),
@@ -159,7 +162,10 @@ export function normalizeProfile(raw: unknown): VoiceProfile {
  */
 export function profileKey(profile: VoiceProfile): string {
   const { engine, speed, pause, emotions, ...voices } = normalizeProfile(profile)
-  const text = JSON.stringify({ engine, speed, pause, emotions, voice: voices[engine] })
+  // `mix: true` is left out so audio voiced before the switch existed keeps its key (it was mixed).
+  const { mix, ...kokoro } = voices.kokoro
+  const voice = engine === 'kokoro' ? (mix ? kokoro : voices.kokoro) : voices[engine]
+  const text = JSON.stringify({ engine, speed, pause, emotions, voice })
   let hash = 0x811c9dc5
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
   return (hash >>> 0).toString(16).padStart(8, '0')

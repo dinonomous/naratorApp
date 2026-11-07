@@ -8,12 +8,13 @@ import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { effectiveTrim, panelCropRaw } from '~/shared/media/panelImage'
 import { chapterImageCacheIdentity } from '~/shared/media/chapterImageSource'
-import { decodeImage, rawInput, type RawImage } from '~/shared/media/rawImage'
+import { rawInput, type RawImage } from '~/shared/media/rawImage'
 import { storageDirs } from '~/shared/storage/paths'
 import { noteCacheFile } from '~/shared/storage/cache'
 import type { Panel, Series } from '~/shared/db/schema'
 import { CLEANING } from './cleaning.config'
 import { getCleaningPool, runGpuInference } from '~/ml/workerPool'
+import { readCleanCache } from './cleanCache'
 
 /**
  * The panel's video FRAME with its lettering removed. For the video only: vision, castId and the
@@ -99,10 +100,12 @@ async function cleanedFrame(panel: Panel): Promise<{ image: RawImage; restored: 
   const revision = chapterImageCacheIdentity(panel.chapterId)
   const pngPath = cachePath(panel, key, '.png', revision)
   if (fs.existsSync(pngPath)) {
-    void noteCacheFile(pngPath, 'clean-panel')
-    const image = await decodeImage(pngPath)
-    assertUnchanged(panel, revision)
-    return { image, restored: false }
+    const image = await readCleanCache(pngPath)
+    if (image) {
+      void noteCacheFile(pngPath, 'clean-panel')
+      assertUnchanged(panel, revision)
+      return { image, restored: false }
+    }
   }
 
   const img = await panelCropRaw(panel, { framed: true })

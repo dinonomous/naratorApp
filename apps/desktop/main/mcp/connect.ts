@@ -5,6 +5,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import log from '~/core/logger'
 import { CLIENT_HEADER } from './server'
+import { SERVER_NAME, codexHome, installStopHook, removeStopHook, stopHookState, type Harness, type StopHookState } from './stopHook'
 
 /**
  * Registers this app with a harness by running the harness's OWN command (`claude mcp add`, `codex mcp
@@ -14,9 +15,7 @@ import { CLIENT_HEADER } from './server'
  */
 
 const run = promisify(execFile)
-const SERVER_NAME = 'narrator'
-
-export type Harness = 'claude-code' | 'codex'
+export type { Harness }
 
 const BIN: Record<Harness, string> = { 'claude-code': 'claude', codex: 'codex' }
 
@@ -69,12 +68,14 @@ async function exec(bin: string, args: string[]): Promise<string> {
   return stdout
 }
 
-const codexConfig = () => path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml')
+const codexConfig = () => path.join(codexHome(), 'config.toml')
 const claudeSettings = () => path.join(os.homedir(), '.claude', 'settings.json')
 
-/** Whether each harness is installed and has this server registered. */
-export async function harnessStatus(): Promise<Record<Harness, { installed: boolean; connected: boolean }>> {
-  const out = {} as Record<Harness, { installed: boolean; connected: boolean }>
+type HarnessState = { installed: boolean; connected: boolean; stopHook: StopHookState }
+
+/** Whether each harness is installed, has this server registered, and has the Stop hook (stopHook.ts). */
+export async function harnessStatus(): Promise<Record<Harness, HarnessState>> {
+  const out = {} as Record<Harness, HarnessState>
   for (const harness of Object.keys(BIN) as Harness[]) {
     const bin = findBin(harness)
     let connected = false
@@ -86,7 +87,7 @@ export async function harnessStatus(): Promise<Record<Harness, { installed: bool
         // `mcp get` exits non-zero when the server isn't registered
       }
     }
-    out[harness] = { installed: Boolean(bin), connected }
+    out[harness] = { installed: Boolean(bin), connected, stopHook: stopHookState(harness) }
   }
   return out
 }
@@ -98,7 +99,12 @@ export function connectCommand(harness: Harness, url: string): string {
     : `codex mcp add ${SERVER_NAME} --url ${url}   (+ the token as http_headers in ~/.codex/config.toml)`
 }
 
-export async function connect(harness: Harness, url: string, token: string, opts: { allowTools?: boolean } = {}): Promise<void> {
+export async function connect(
+  harness: Harness,
+  url: string,
+  token: string,
+  opts: { allowTools?: boolean; stopHook?: boolean } = {},
+): Promise<void> {
   const bin = findBin(harness)
   if (!bin) throw new Error(`${BIN[harness]} was not found on this computer`)
   // Re-registering replaces a stale entry (old port, rotated token).
@@ -123,13 +129,20 @@ export async function connect(harness: Harness, url: string, token: string, opts
     await exec(bin, ['mcp', 'add', SERVER_NAME, '--url', url])
     addCodexHeader(token)
   }
-  log.info(`[mcp] connected ${harness} → ${url}`)
+  if (opts.stopHook) installStopHook(harness)
+  log.info(`[mcp] connected ${harness} → ${url}${opts.stopHook ? ' (+ Stop hook)' : ''}`)
 }
 
 export async function disconnect(harness: Harness): Promise<void> {
   const bin = findBin(harness)
   if (!bin) return
   await exec(bin, ['mcp', 'remove', ...(harness === 'claude-code' ? ['--scope', 'user'] : []), SERVER_NAME])
+  // The hook calls a server that is no longer registered; the harness would only log an error on every stop.
+  try {
+    removeStopHook(harness)
+  } catch (err) {
+    log.warn(`[mcp] could not remove ${harness}'s Stop hook:`, err)
+  }
   log.info(`[mcp] disconnected ${harness}`)
 }
 
@@ -153,7 +166,7 @@ function addCodexHeader(token: string): void {
 /**
  * Lets Claude Code call this server's tools without asking each time (`mcp__narrator` in its user
  * permissions). Only on the user's explicit opt-in in the Connect dialog: it changes the harness's own
- * settings. Without it, an approval prompt nobody answers runs out the 5-minute idle timeout.
+ * settings. Without it, a run waits on every approval prompt nobody answers.
  */
 function allowClaudeTools(): void {
   const file = claudeSettings()

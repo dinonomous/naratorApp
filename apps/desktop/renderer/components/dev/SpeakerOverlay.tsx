@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import type { Box, Speaker } from '~/features/cast/speakers'
+import type { Box, Speaker } from '~/features/labelling/speakers'
 
 type Bubble = Box & { id: number }
 type FaceBox = Box & { id: number }
@@ -7,7 +7,7 @@ type FaceBox = Box & { id: number }
 /**
  * The speaker editor's drawing: every bubble outlined, and a line from each bubble to the face that speaks it.
  * A dashed line is a guess nobody has confirmed; a solid one is a saved label. Click a bubble to make it the one
- * being edited; the card then routes the next face click to it (see PanelCard).
+ * being edited; the card then routes the next face click to it (see SpeakerEditor).
  *
  * One SVG in the panel crop's own pixel space, stretched over the image, so the boxes need no measuring. Strokes are
  * `non-scaling-stroke`: the panel is drawn anywhere from 14rem to 30rem wide and a scaled 2px line would vanish.
@@ -109,34 +109,10 @@ export function SpeakerOverlay({
   )
 }
 
-/** One bubble's answer in words: the tooltip here, the chip row in PanelCard. */
+/** One bubble's answer in words: the tooltip here, the footer in SpeakerEditor. */
 export function describe(answer: Speaker | undefined): string {
   if (!answer) return 'No speaker yet'
   if (answer.kind === 'narration') return 'Narration (nobody speaks it)'
   const how = answer.thought ? 'Thought' : 'Spoken'
   return answer.kind === 'offscreen' ? `${how} by someone off-panel` : `${how} by the linked face`
-}
-
-/**
- * Speaker labelling is the developer's training-data collection, not a product feature: it exists in `pnpm dev`
- * and is compiled out of the packaged renderer (Next inlines NODE_ENV). main refuses the save in a packaged app too.
- */
-export const SPEAKER_LABELLING = process.env.NODE_ENV !== 'production'
-
-// A per-viewer convenience: someone labelling a chapter wants the editor open on every card, not one click each.
-const SPEAKERS_KEY = 'narator.showSpeakers'
-export function readSpeakersPref(): boolean {
-  if (!SPEAKER_LABELLING) return false
-  try {
-    return window.localStorage.getItem(SPEAKERS_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-export function writeSpeakersPref(on: boolean): void {
-  try {
-    window.localStorage.setItem(SPEAKERS_KEY, on ? '1' : '0')
-  } catch {
-    // private window / blocked storage: the toggle still works for this session
-  }
 }

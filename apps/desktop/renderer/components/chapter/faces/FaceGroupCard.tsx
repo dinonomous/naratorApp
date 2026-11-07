@@ -170,6 +170,7 @@ export function FaceGroupCard({
           characters={characters}
           busy={busy}
           subtitle={`Names all ${group.faceCount} face${group.faceCount === 1 ? '' : 's'} in this group`}
+          rankFaceIds={group.appearances.map((a) => a.faceId)}
           onPickExisting={(c) => {
             setMenuAt(null)
             onName({ castMemberId: c.id })

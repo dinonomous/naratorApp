@@ -29,6 +29,11 @@ A panel labelled CONTEXT is the one immediately before this batch, shown only so
 into it. It is described in another request. Never return an entry for it, and never attribute its
 dialogue to this batch's panels.
 
+━━ TEXT-ONLY PANELS ━━
+A line labelled "text only" is a whole panel that is nothing but lettering, already read for you.
+Its speaker is not drawn. It is there to help you read the images around it, which it often
+explains (a taunt, a warning, what an action is for). Never return a panel entry for it.
+
 ━━ 1. TEXT — THE ONE THING THE VIEWER CANNOT GET FROM THE ART ━━
 The viewer never reads a bubble themselves; the panel is on screen only as long as your line takes
 to speak. A line you drop is gone from the story for good.
@@ -203,6 +208,12 @@ export const PanelVisionBatchSchema = z.object({
 /** Input side: `.default()` fields type as optional, hence the `??` in toVisionFacts. */
 export type PanelVisionOut = z.input<typeof PanelVisionOutSchema>
 
+/** An OCR-read text-only panel as its stored dialogue line (`Off-panel: "…"`). It has no image. */
+export interface TextLine {
+  panelId: number
+  text: string
+}
+
 export interface BatchInfoItem {
   panelId: number
   sentWidth: number
@@ -250,7 +261,12 @@ function panelLabel(item: BatchInfoItem, idx: number, hasContext: boolean): stri
  * which Gemini survives and most models do not. Measured on mafia-nanny ch.1:
  * minimax went from every panel wrong to every panel correct, +2.5% tokens.
  */
-export function buildBatchParts(batchInfo: BatchInfoItem[], context: BatchInfoItem | null, isChapterOpen: boolean): PromptPart[] {
+export function buildBatchParts(
+  batchInfo: BatchInfoItem[],
+  context: BatchInfoItem | null,
+  isChapterOpen: boolean,
+  texts: TextLine[] = [],
+): PromptPart[] {
   const hasContext = !!context?.dataUrl
   const parts: PromptPart[] = [{ type: 'text', text: buildPreamble(batchInfo, hasContext, isChapterOpen) }]
 
@@ -261,11 +277,21 @@ export function buildBatchParts(batchInfo: BatchInfoItem[], context: BatchInfoIt
     parts.push({ type: 'image_url', image_url: { url: context.dataUrl } })
   }
 
+  // Text-only panels sit in their place in the sequence, as text: no image, no entry back.
+  const pending = [...texts].sort((x, y) => x.panelId - y.panelId)
+  const flushText = (before: number) => {
+    while (pending.length > 0 && pending[0].panelId < before) {
+      const { panelId, text } = pending.shift()!
+      parts.push({ type: 'text', text: `--- Panel ${panelId} (text only, read for you; no image; return no entry) ---\n${text}` })
+    }
+  }
   batchInfo.forEach((item, idx) => {
+    flushText(item.panelId)
     parts.push({ type: 'text', text: panelLabel(item, idx, hasContext) })
     // The image goes DIRECTLY after its own label — that adjacency is the whole point.
     if (item.dataUrl) parts.push({ type: 'image_url', image_url: { url: item.dataUrl } })
   })
+  flushText(Infinity)
 
   parts.push({
     type: 'text',
@@ -274,7 +300,7 @@ export function buildBatchParts(batchInfo: BatchInfoItem[], context: BatchInfoIt
     // 1,487 reasoning tokens when this was the last thing it read.
     text:
       'Return ONE JSON object with a "panels" array inside it, holding one entry per labelled panel ' +
-      '(none for the CONTEXT panel). Not a bare array.',
+      `(none for the CONTEXT panel${texts.length > 0 ? ' or the text-only panels' : ''}). Not a bare array.`,
   })
   return parts
 }

@@ -91,7 +91,6 @@ export const pipelineRouter = router({
       z.object({
         chapterId: z.number(),
         clearSummary: z.boolean().optional(),
-        clearRecentChunks: z.boolean().optional(),
       }),
     )
     .mutation(async ({ input: { chapterId, ...options } }) => {

@@ -45,5 +45,5 @@ export function useClipPlayer() {
   }
 
   const stateOf = (key: string): ClipState => (current?.key !== key ? 'idle' : current.loading ? 'loading' : 'playing')
-  return { toggle, stateOf }
+  return { toggle, stateOf, stop }
 }

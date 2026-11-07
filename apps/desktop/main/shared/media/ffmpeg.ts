@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from 'child_process'
+import os from 'os'
 import path from 'path'
 import { CancelledError } from '../cancel'
+import { performanceProfile } from '../settings/performance'
 
 /**
  * System ffmpeg, same call as relying on system Chrome for puppeteer. No
@@ -49,12 +51,68 @@ interface Finished {
   stderr: string
 }
 
+let priorityWarned = false
+
+/**
+ * Starts the child at the performance mode's OS priority (Settings → Performance). A low-priority ffmpeg
+ * still gets every idle core, so it only gives way when the user's own apps want the CPU. Best effort:
+ * a priority the OS refuses (raising one back above the app's own needs privileges) leaves it as is.
+ */
+function lowerPriority(proc: ChildProcess): void {
+  const priority = performanceProfile().ffmpegPriority
+  if (!proc.pid || priority === os.constants.priority.PRIORITY_NORMAL) return
+  try {
+    os.setPriority(proc.pid, priority)
+  } catch (err) {
+    if (!priorityWarned) console.warn(`[ffmpeg] could not lower process priority: ${(err as Error).message}`)
+    priorityWarned = true
+  }
+}
+
+let running = 0
+let waiting: Array<() => void> = []
+
+/**
+ * One of the performance mode's ffmpeg slots, shared by every render in the app: two chapters rendering at once
+ * split the cap instead of each taking it. Read per acquire, so a mode change applies to the next process. A
+ * Stop while waiting rejects with the signal's reason and never spawns. Every release wakes every waiter to
+ * re-check, which is what keeps an aborted waiter from swallowing a wake-up meant for a live one.
+ */
+async function acquireSlot(signal?: AbortSignal): Promise<() => void> {
+  const stopped = () => signal?.aborted && (signal.reason ?? new CancelledError())
+  while (running >= performanceProfile().ffmpegSlots) {
+    const reason = stopped()
+    if (reason) throw reason
+    await new Promise<void>((resolve) => {
+      const wake = () => {
+        signal?.removeEventListener('abort', wake)
+        resolve()
+      }
+      waiting.push(wake)
+      signal?.addEventListener('abort', wake, { once: true })
+    })
+  }
+  const reason = stopped()
+  if (reason) throw reason
+  running++
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    running--
+    const woken = waiting
+    waiting = []
+    for (const wake of woken) wake()
+  }
+}
+
 /** Spawns, tracks and collects one child. Rejects on spawn failure, abort or timeout; resolves on any exit. */
 function exec(bin: string, args: string[], { signal, timeoutMs }: RunOptions, limitMs: number): Promise<Finished> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason ?? new CancelledError())
     const proc = spawn(bin, args)
     live.add(proc)
+    lowerPriority(proc)
     const started = Date.now()
     // The output file (last arg) is what identifies the job; the filter graphs would drown the log.
     const what = `${path.basename(bin)} ${args.length} args -> ${path.basename(args[args.length - 1] ?? '')}`
@@ -150,8 +208,8 @@ export async function probeDuration(filePath: string, signal?: AbortSignal): Pro
 }
 
 /**
- * Global flags for an ffmpeg invocation that runs alongside `parallelRenders`
- * others. Must be placed before the first `-i`.
+ * Global flags for an ffmpeg invocation that runs alongside others (up to the
+ * performance mode's `ffmpegSlots`). Must be placed before the first `-i`.
  *
  * Each ffmpeg otherwise sizes its filter and codec thread pools to the whole
  * machine, so N of them oversubscribe it N-fold. Measured over 16 panel clips:
@@ -169,9 +227,14 @@ export const CONCURRENT_FFMPEG_FLAGS = ['-threads', '1', '-filter_threads', '1',
  * `runFfmpeg` throws stderr away on success; here it IS the result.
  */
 export async function runFfmpegCapture(args: string[], opts: RunOptions = {}): Promise<string> {
-  const { code, stderr } = await exec(resolveFfmpegPath(), args, opts, FFMPEG_TIMEOUT_MS)
-  if (code !== 0) throw new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-4000)}`)
-  return stderr
+  const release = await acquireSlot(opts.signal)
+  try {
+    const { code, stderr } = await exec(resolveFfmpegPath(), args, opts, FFMPEG_TIMEOUT_MS)
+    if (code !== 0) throw new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-4000)}`)
+    return stderr
+  } finally {
+    release()
+  }
 }
 
 /** Runs ffmpeg with the given args; resolves on exit 0, rejects with captured stderr otherwise. */

@@ -1,7 +1,7 @@
 import { Annotation, END, Send, START, StateGraph } from '@langchain/langgraph'
 import { isCancelled } from '../../shared/cancel'
 import type { VisionPanelFacts } from '../narration/prompts/continuity'
-import type { BatchInfoItem } from './panelVision'
+import type { BatchInfoItem, TextLine } from './panelVision'
 
 /**
  * A chapter's vision batches, run concurrently:
@@ -38,12 +38,15 @@ export interface BatchPlan {
   panels: PanelRef[]
   /** Last panel of the previous batch; null for the first batch. */
   context: PanelRef | null
+  /** OCR-read text-only panels in this batch's span, shown to the model as text only (no image, no entry back). */
+  texts: TextLine[]
 }
 
 interface PendingBatch {
   batchNo: number
   items: EncodedPanel[]
   context: EncodedPanel | null
+  texts: TextLine[]
   error: string
 }
 
@@ -57,7 +60,7 @@ interface BatchOutcome {
 export interface VisionGraphDeps<P extends PanelRef> {
   encode(panel: P): Promise<EncodedPanel | null>
   /** One vision call. Throws when the whole batch fails; omitted panels come back as placeholders. */
-  analyze(items: EncodedPanel[], context: EncodedPanel | null, isChapterOpen: boolean): Promise<VisionFacts[]>
+  analyze(items: EncodedPanel[], context: EncodedPanel | null, isChapterOpen: boolean, texts: TextLine[]): Promise<VisionFacts[]>
   persist(facts: VisionFacts[]): void
   onBatchDone(panelCount: number): void
   onRetry(batchCount: number): void
@@ -108,9 +111,13 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
   }
 
   /** Writes the facts on success and returns how many are placeholders; null on whole-batch failure. */
-  async function tryAnalyze(items: EncodedPanel[], context: EncodedPanel | null): Promise<{ failedPanels: number } | { error: string }> {
+  async function tryAnalyze(
+    items: EncodedPanel[],
+    context: EncodedPanel | null,
+    texts: TextLine[],
+  ): Promise<{ failedPanels: number } | { error: string }> {
     try {
-      const facts = await deps.analyze(items, context, items[0].panelId === 1)
+      const facts = await deps.analyze(items, context, items[0].panelId === 1, texts)
       deps.persist(facts)
       return { failedPanels: facts.filter((f) => f.extractionFailed).length }
     } catch (err) {
@@ -144,10 +151,10 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
         `[Vision Stage] Batch ${plan.batchNo}: panels ${items[0].panelId}-${items[items.length - 1].panelId}` +
           (context ? ` (context: panel ${context.panelId})` : ''),
       )
-      const result = await tryAnalyze(items, context)
+      const result = await tryAnalyze(items, context, plan.texts)
       if ('error' in result) {
         logger.warn(`[Vision Stage] Batch ${plan.batchNo} failed, held for the tail retry: ${result.error}`)
-        outcome = { ...outcome, pending: { batchNo: plan.batchNo, items, context, error: result.error } }
+        outcome = { ...outcome, pending: { batchNo: plan.batchNo, items, context, texts: plan.texts, error: result.error } }
       } else {
         outcome = { ...outcome, failedPanels: outcome.failedPanels + result.failedPanels }
       }
@@ -171,7 +178,7 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
         continue
       }
       logger.log(`[Vision Stage] Tail retry of batch ${batch.batchNo}`)
-      const result = await tryAnalyze(batch.items, batch.context)
+      const result = await tryAnalyze(batch.items, batch.context, batch.texts)
       if ('error' in result) {
         stillFailed.push({ ...batch, error: result.error })
         // Still rate limited after the cooldown: the quota is gone, not bursting.
@@ -208,20 +215,31 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
     /** Runs every batch; resolves with how many panels ended as placeholders. */
     async run(batches: BatchPlan[]): Promise<{ failedPanels: number }> {
       // No retryPolicy: LLMService already retries, and stacking them multiplies cost.
-      const result = await graph.invoke({ batches }, { maxConcurrency: deps.concurrency, signal })
+      // LangGraph 1.4.12: maxConcurrency 1 runs the FIRST Send task only and ends the graph with no result (ch22 vision,
+      // 2026-10-28: 1 of 13 batches ran, "undefined/88 failed"). So never 1; an MCP harness is already served the oldest
+      // request first by agentQueue. tools/checks/visionGraph.check.ts pins this.
+      const result = await graph.invoke({ batches }, { maxConcurrency: Math.max(2, deps.concurrency), signal })
       return { failedPanels: result.failedPanels }
     },
   }
 }
 
-/** Batches of `size`, each carrying the previous batch's last panel as context. */
-export function planBatches<P extends PanelRef>(panels: P[], size: number): BatchPlan[] {
+/**
+ * Batches of `size`, each carrying the previous batch's last panel as context. A text-only panel goes to every batch
+ * whose span holds it: from the batch's CONTEXT panel to the NEXT batch's first image panel, so a line between two
+ * batches is the first one's trailing line and the next one's lead-in. Batch 1 starts at the chapter's start and the
+ * last batch runs to its end.
+ */
+export function planBatches<P extends PanelRef>(panels: P[], size: number, texts: TextLine[] = []): BatchPlan[] {
   const batches: BatchPlan[] = []
   for (let i = 0; i < panels.length; i += size) {
+    const from = i > 0 ? panels[i - 1].panelIndex : -Infinity
+    const to = i + size < panels.length ? panels[i + size].panelIndex : Infinity
     batches.push({
       batchNo: batches.length + 1,
       panels: panels.slice(i, i + size),
       context: i > 0 ? panels[i - 1] : null,
+      texts: texts.filter((t) => t.panelId > from && t.panelId < to).sort((a, b) => a.panelId - b.panelId),
     })
   }
   return batches

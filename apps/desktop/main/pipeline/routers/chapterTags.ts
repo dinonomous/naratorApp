@@ -17,7 +17,7 @@ import { MARK_CLOSE, MARK_OPEN, parseTags, renderTags } from '~/features/narrati
 import { findActiveRunForChapter } from '../jobRunner'
 
 /**
- * A chapter's name tags and the questions the resolver left for a person (docs/plans/desktop/18-chapter-name-tags.md).
+ * A chapter's name tags and the questions the resolver left for a person (plan 18, in git history).
  *
  * Here, not in a feature: answering touches cast (a face group is named), narration (text re-rendered, the
  * summary rewritten) and the run (voicing has to be redone) — orchestration, like chapterRanges.
@@ -129,15 +129,12 @@ export const chapterTagsRouter = router({
       const changed = renderChapterNarration(chapter.id)
       if (changed > 0) {
         await withUsageScope({ seriesSlug: chapter.seriesSlug, chapterNumber: chapter.chapterNumber, stage: 'narration' }, () =>
-          finalizeNarrationMemory(
-            {
-              chapterId: chapter.id,
-              seriesSlug: chapter.seriesSlug,
-              chapterNumber: chapter.chapterNumber,
-              signal: new AbortController().signal,
-            },
-            { summaryOnly: true },
-          ),
+          finalizeNarrationMemory({
+            chapterId: chapter.id,
+            seriesSlug: chapter.seriesSlug,
+            chapterNumber: chapter.chapterNumber,
+            signal: new AbortController().signal,
+          }),
         )
         // Already voiced: the audio says the old words. A pending tts job makes the next run resume there.
         const tts = jobsRepo.listLatestJobsForEntity('chapter', String(chapter.id), ['tts'])[0]

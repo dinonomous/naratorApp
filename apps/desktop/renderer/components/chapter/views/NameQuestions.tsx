@@ -14,7 +14,7 @@ type Tag = RouterOutputs['chapterTags']['list'][number]
 type Choice = string | null | undefined
 
 /**
- * Who's who in this chapter (docs/plans/desktop/18-chapter-name-tags.md): the narrator wrote `{#3|…}` where it
+ * Who's who in this chapter (plan 18, in git history): the narrator wrote `{#3|…}` where it
  * had no name, and the resolver decided what it could. What it could not decide arrives here as a question:
  * its candidate names, "No name", and a field for any other name. Every other tag is listed under it and can
  * be changed the same way. One Save answers them all, so the summary is rewritten once.

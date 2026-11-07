@@ -297,7 +297,7 @@ export type NewPanelBubble = typeof panelBubbles.$inferInsert
  * Who speaks each bubble, as a PERSON confirmed it in the panel card (docs/training/speaker-assignment.md). This is
  * training data, so a row carries its own geometry (crop px, same space as panel_bubbles) instead of pointing at
  * panel_bubbles / panel_faces ids: those rows are replaced whenever the detector is re-run or retrained, which is
- * exactly when these labels are needed. The renderer matches a label back onto today's boxes (cast/speakers.ts).
+ * exactly when these labels are needed. The renderer matches a label back onto today's boxes (labelling/speakers.ts).
  * For the same reason a box here may have NO detection behind it: a bubble the detector missed, or a speaker's head
  * that is turned away, drawn by hand in the editor. Those live only in this table.
  * Only a moved crop invalidates them (`panels.updateBbox` clears the panel's rows).
@@ -329,6 +329,41 @@ export const speakerLabels = sqliteTable(
 
 export type SpeakerLabel = typeof speakerLabels.$inferSelect
 export type NewSpeakerLabel = typeof speakerLabels.$inferInsert
+
+// --- Hand labels for the next facebubble model (dev builds only, plan 29) -------
+//
+// A row in text_reviews means a person checked every piece of free text on the panel: text_labels then holds the
+// panel's FULL text set (detected boxes kept, false ones dropped, missed ones drawn), not only the additions, so
+// "no other text here" is a label too. A reviewed panel with no text has a review row and no boxes. Like
+// speaker_labels the boxes are stored, never panel_bubbles ids: those rows are replaced on every re-detection.
+// `text_only` is the person's verdict, kept apart from panels.text_only (castId's rule writes that one too).
+// panels.updateBbox clears both: the boxes describe pixels that moved.
+export const textReviews = sqliteTable('text_reviews', {
+  panelId: integer('panel_id')
+    .primaryKey()
+    .references(() => panels.id, { onDelete: 'cascade' }),
+  textOnly: integer('text_only', { mode: 'boolean' }).notNull(),
+  ...timestamps,
+})
+
+export const textLabels = sqliteTable(
+  'text_labels',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    panelId: integer('panel_id')
+      .notNull()
+      .references(() => panels.id, { onDelete: 'cascade' }),
+    x1: integer('x1').notNull(),
+    y1: integer('y1').notNull(),
+    x2: integer('x2').notNull(),
+    y2: integer('y2').notNull(),
+    ...timestamps,
+  },
+  (t) => [index('text_labels_panel_id_idx').on(t.panelId)],
+)
+
+export type TextReview = typeof textReviews.$inferSelect
+export type TextLabel = typeof textLabels.$inferSelect
 
 // --- Pipeline outputs: one versioned table per stage -------------------------
 
@@ -765,26 +800,32 @@ export type PanelFace = typeof panelFaces.$inferSelect
 export type NewPanelFace = typeof panelFaces.$inferInsert
 
 // --- Story memory & chapter summaries -----------------------------------------
+//
+// Story memory is read per chapter (features/narration/storyMemory.ts, plan 31): `chapter_summaries` keeps a
+// chapter's `story` summary, its one-sentence `line` and its open `threads`; `character_notes` keeps who each
+// cast member is to the story, as of the chapter that last changed it. Nothing is a series-wide blob, so a chapter
+// narrated again never reads what later chapters wrote.
 
 /**
- * `stateJson` holds totalSummary, openHooks and recentChunks as one JSON blob
- * — one row instead of N key/value rows.
+ * Who a cast member is to the story — what they want, how they stand with the others, their running bit — as of
+ * `chapterNumber`. One row per chapter in which the note changed; the note as of chapter N is the latest row
+ * before N. Deleted with the member; a merge moves the rows (castRegistry.mergeCastMembers).
  */
-export const storyState = sqliteTable('story_state', {
-  seriesSlug: text('series_slug')
-    .primaryKey()
-    .references(() => series.slug),
-  stateJson: text('state_json')
-    .notNull()
-    .default(sql`'{"totalSummary":"","openHooks":[],"recentChunks":[]}'`),
-  version: integer('version').notNull().default(1),
-  updatedAt: text('updated_at')
-    .notNull()
-    .default(sql`(current_timestamp)`),
-})
+export const characterNotes = sqliteTable(
+  'character_notes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    castMemberId: integer('cast_member_id')
+      .notNull()
+      .references(() => castMembers.id, { onDelete: 'cascade' }),
+    chapterNumber: integer('chapter_number').notNull(),
+    note: text('note').notNull(),
+    ...timestamps,
+  },
+  (t) => [index('character_notes_member_chapter_idx').on(t.castMemberId, t.chapterNumber)],
+)
 
-export type StoryState = typeof storyState.$inferSelect
-export type NewStoryState = typeof storyState.$inferInsert
+export type CharacterNote = typeof characterNotes.$inferSelect
 
 /** Replaces the single `Chapter.summary` column with versioned, typed summaries. */
 export const chapterSummaries = sqliteTable(
@@ -806,7 +847,7 @@ export type ChapterSummary = typeof chapterSummaries.$inferSelect
 export type NewChapterSummary = typeof chapterSummaries.$inferInsert
 
 /**
- * The name tags of one chapter's narration (docs/plans/desktop/18-chapter-name-tags.md): who `{#3}` or `{n1}` is.
+ * The name tags of one chapter's narration (plan 18, in git history): who `{#3}` or `{n1}` is.
  * Rewritten by every narration run; the resolver and the person fill in `name`.
  *
  * `faceGroupId` is a plain integer, not an FK: castId replaces a chapter's undecided groups on every run, and

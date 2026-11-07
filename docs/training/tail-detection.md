@@ -102,7 +102,7 @@ bad, step 4 learns them as "no tail"; the decision then is whether to raise the 
 
 ### 6. The tail rule (local, pure TS + a check script)
 
-In `features/cast/speakers.ts`, beside `nearestFace`:
+In `features/labelling/speakers.ts`, beside `nearestFace`:
 
 1. **Bubble to tail:** the tail that touches or overlaps the bubble's edge. Only one tail per bubble; the closest
    wins.

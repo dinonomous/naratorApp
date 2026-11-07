@@ -18,7 +18,7 @@ import {
   unassignDetectedFace,
 } from './castFaces'
 import { requireCharacter, toView, withUrl } from './castView'
-import { identifyPanel } from './faceMatch'
+import { identifyPanel, rankCastForFaces } from './faceMatch'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { groupsRouter } from './groupsRouter'
 import { isDescriptor } from './prompts'
@@ -73,6 +73,12 @@ export const charactersRouter = router({
   identifyPanel: publicProcedure.input(z.number()).query(({ input: panelId }) => identifyPanel(panelId)),
 
   identifyChapter: publicProcedure.input(z.number()).mutation(({ input: chapterId }) => identifyChapter(chapterId)),
+
+  // The tag picker's order: cast member ids, best match first, for one face or a face group's faces. Empty when
+  // there is nothing to rank against, so the picker falls back to its own order rather than erroring.
+  rankForFaces: publicProcedure
+    .input(z.object({ faceIds: z.array(z.number().int()).min(1).max(1000) }))
+    .query(({ input }) => rankCastForFaces(input.faceIds)),
 
   reidentifySeries: publicProcedure.input(z.string()).mutation(({ input: seriesSlug }) => reidentifySeries(seriesSlug)),
 

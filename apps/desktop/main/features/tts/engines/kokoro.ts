@@ -5,11 +5,11 @@ import type { SpeechEngine } from './types'
 export const kokoroEngine: SpeechEngine = {
   id: 'kokoro',
   async synthesize({ text, speed, tension, profile }) {
-    const { baseVoice, emotionVoice, blendPower } = profile.kokoro
+    const { baseVoice, emotionVoice, blendPower, mix } = profile.kokoro
     const result = (await getKokoroPool().run({
       text,
       baseVoice,
-      tensionVoice: emotionVoice,
+      tensionVoice: mix ? emotionVoice : baseVoice,
       voiceTension: tension,
       blendPower,
       speed,

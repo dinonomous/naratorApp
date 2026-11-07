@@ -15,6 +15,7 @@ import { findActiveRunForChapter, listActiveRuns } from '~/pipeline/jobRunner'
 import { OPTIONAL_STAGES, STAGE_ORDER, type ChapterStage } from '~/pipeline/types'
 import type { McpBlock } from '../content'
 import { McpToolError } from '../errors'
+import { stopHookFor } from '../stopHook'
 import { blocks, caller, defineTool, getTask } from '../tool'
 
 /** Read-only views of the app's state, compact on purpose: no media URLs, paths or keys. */
@@ -50,6 +51,20 @@ async function panelImages(panels: { id: number; panelIndex: number }[]): Promis
   return out
 }
 
+/**
+ * Model requests the app is blocked on, oldest first. A run whose request nobody answers just waits (plan 30), so
+ * the status tools say so instead of a run that only looks busy.
+ */
+function waitingOnYou(chapter?: { slug: string; chapterNumber: number }) {
+  const waiting = agentQueue
+    .list()
+    .filter((r) => !chapter || (r.scope.seriesSlug === chapter.slug && r.scope.chapterNumber === chapter.chapterNumber))
+    .map(({ label, scope, waitingSeconds }) => ({ label, chapter: scope.chapterNumber, waitingSeconds }))
+  return waiting.length
+    ? { waitingOnYou: waiting, next: 'The run is waiting for your answer: call next_request and answer what it hands you.' }
+    : { waitingOnYou: [] }
+}
+
 export const stateTools = [
   defineTool({
     name: 'get_app_status',
@@ -58,16 +73,17 @@ export const stateTools = [
       'Whether the app is ready to run (signed in, local models downloaded), what is running now, and how many model requests wait on you. Call this first.',
     input: z.object({}),
     kind: 'read',
-    run: async () => {
+    run: async (_, ctx) => {
       const account = await caller().account.status()
       const models = await caller().models.status()
       const activeRuns = listActiveRuns()
       return {
+        stopHook: stopHookFor(ctx.harness),
         appVersion: app.getVersion(),
         account: account.state,
         localModels: models.state,
         activeRuns,
-        pendingRequests: agentQueue.list().length,
+        ...waitingOnYou(),
         busy: activeRuns.length > 0,
       }
     },
@@ -109,12 +125,14 @@ export const stateTools = [
   defineTool({
     name: 'get_series',
     title: 'Get a series',
-    description: "One series' settings, its story memory (summary so far, open threads) and voice profile.",
+    description:
+      "One series' settings, its story memory (one line per chapter, the open threads, each character's note: what " +
+      'the narrator remembers going into the next chapter) and voice profile.',
     input: z.object({ slug }),
     kind: 'read',
     run: async ({ slug }) => {
       const s = await caller().series.get(slug)
-      const story = await caller().series.story.get(slug)
+      const story = await caller().narration.memory.get({ seriesSlug: slug })
       const voice = await caller().tts.profile({ seriesSlug: slug })
       return {
         slug: s.slug,
@@ -126,12 +144,7 @@ export const stateTools = [
         narrationPerson: s.narrationPerson,
         removeText: s.removeText,
         thumbnailPrompt: s.thumbnailPrompt,
-        story: {
-          totalSummary: story.totalSummary,
-          openHooks: story.openHooks,
-          foldedThroughChapter: story.foldedThroughChapter,
-          recentLines: story.recentChunks.length,
-        },
+        story,
         voiceProfile: voice.series ?? { followsAppDefault: true, ...voice.app },
       }
     },
@@ -170,7 +183,8 @@ export const stateTools = [
     title: 'Chapter status',
     description:
       "One chapter's stages (status, times, error), the stage a run would start at, what it is paused for " +
-      '(castId-review: name the faces; name-questions: answer_tags), and its active run. Check before start_chapter_run.',
+      '(name-questions: answer_tags), and its active run. reviewStop "castId" means the last run stopped for a ' +
+      'face review; when the user asks for the run, start it (that is the sign-off). Check before start_chapter_run.',
     input: z.object({ slug, chapterNumber }),
     kind: 'read',
     run: async ({ slug, chapterNumber }) => {
@@ -180,8 +194,19 @@ export const stateTools = [
       const next = nextStage(stages)
       const questions = chapterTagsRepo.countQuestions(chapter.id)
       const castIdDone = stages.find((s) => s.stage === 'castId')?.status === 'done'
-      const pausedFor = activeRun ? null : questions > 0 ? 'name-questions' : castIdDone && next === 'vision' ? 'castId-review' : null
-      return { stages, nextStage: next, pausedFor, openQuestions: questions, activeRun }
+      // Only open name questions block a run. The castId stop has no "reviewed" flag to clear: like the
+      // app's own Run button, starting the next run IS the sign-off, so it is reported, never a pause.
+      const pausedFor = activeRun ? null : questions > 0 ? 'name-questions' : null
+      const reviewStop = !activeRun && castIdDone && next === 'vision' ? 'castId' : null
+      return {
+        stages,
+        nextStage: next,
+        pausedFor,
+        reviewStop,
+        openQuestions: questions,
+        activeRun,
+        ...waitingOnYou({ slug, chapterNumber }),
+      }
     },
   }),
 

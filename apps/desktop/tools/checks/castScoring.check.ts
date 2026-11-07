@@ -20,6 +20,7 @@ import {
   centroidWithScale,
   leaningRefs,
   knnVote,
+  rankMembers,
   KNN_MIN_SHARE,
   passesChapterCheck,
   withHubScores,
@@ -436,6 +437,21 @@ console.log('castScoring.check.ts OK')
   // A new series has no named faces: no vote at all, so the caller falls back
   // to the centroid instead of treating "no evidence" as "nobody".
   assert.equal(knnVote(at(0), []), null)
+
+  // rankMembers, the tag picker's order: the nearest faces' votes first (mikey's three close faces outweigh
+  // davina's seven far ones, as above), then members the neighbours never mention by calibrated centroid score,
+  // whatever their name sorts as. "Nobody" faces never rank anyone.
+  const entries: GalleryEntry[] = [
+    { name: 'aaron', centroid: at(6), scale: 1 },
+    { name: 'zed', centroid: at(0, 6, 0.5), scale: 1 },
+    { name: 'mikey', centroid: at(3), scale: 1 },
+  ]
+  assert.deepEqual(
+    rankMembers(at(0), entries, [...close, ...far, ...many(null, 4, 0)], 10),
+    ['mikey', 'davina', 'zed', 'aaron'],
+    'votes first, then the centroid; davina has no centroid but is still ranked by her vote',
+  )
+  assert.deepEqual(rankMembers(at(0), entries, []), ['zed', 'aaron', 'mikey'], 'a new series ranks by centroid alone')
 
   // Hub correction (CSLS): a face that sits close to everything stops winning on that alone. With cos 0.60
   // to a hub (hub 0.9) and 0.55 to a face that resembles nobody else (hub 0.1), the plain vote picks the hub.

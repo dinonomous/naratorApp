@@ -2,7 +2,7 @@
  * The video watermark (plan 21): one app-wide setting, burned into every panel clip. Import-free, so the
  * renderer value-imports it and the Settings preview places the mark with the same `markBox` the export uses.
  *
- * Defaults come from the placement research in docs/plans/desktop/21-video-watermark.md: top-right (clear of
+ * Defaults come from the placement research in plan 21, in git history: top-right (clear of
  * YouTube's own bottom-right watermark, the captions and the player controls), 60% opacity, EBU 5% margin.
  */
 import { OUT_H, OUT_W } from './kenBurnsGeometry'

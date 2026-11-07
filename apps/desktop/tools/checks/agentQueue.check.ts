@@ -1,7 +1,7 @@
-// Plan 23: model calls answered by an agent harness over MCP. Pins the queue (lease, reject-then-fix, lease
-// expiry, idle timeout, hold, Stop), that only work inside the agent scope reaches it, and the MCP error and
-// content mapping. What a regression here costs: a run that hangs forever on a closed chat, a bad answer
-// written as narration, or vision images arriving out of order.
+// Plans 23 + 30: model calls answered by an agent harness over MCP. Pins the queue (oldest first, the same request
+// until answered, reject-then-fix, no timeout, Stop), that only work inside the agent scope reaches it, and the MCP
+// error and content mapping. What a regression here costs: a harness that cannot get back a request it lost (the
+// 2026-11-01 Codex stall), a bad answer written as narration, or vision images arriving out of order.
 import assert from 'node:assert/strict'
 import { z } from 'zod'
 import { CancelledError } from '../../main/shared/cancel'
@@ -12,9 +12,19 @@ import { McpToolError, toToolError } from '../../main/mcp/errors'
 async function main() {
   let clock = 1_000_000
   const now = () => clock
-  const q = createAgentQueue({ now, idleMs: 5 * 60_000, leaseMs: 10 * 60_000 })
+  const q = createAgentQueue({ now })
   const Tag = z.object({ chunks: z.array(z.object({ panel_id: z.number(), from: z.number() })) })
   const nonEmpty = (v: z.infer<typeof Tag>) => v.chunks.length > 0
+  const text = (label: string, extra: { attempts?: number; signal?: AbortSignal } = {}) =>
+    q.enqueue({
+      label,
+      slot: 'general',
+      output: { kind: 'text' },
+      parts: [],
+      validate: checkText,
+      attempts: extra.attempts ?? 1,
+      signal: extra.signal,
+    })
 
   // Scope: set inside, gone outside, kept across awaits.
   assert.equal(currentAgent(), undefined)
@@ -25,7 +35,6 @@ async function main() {
   assert.equal(currentAgent(), undefined)
 
   // A structured call: wrong shape → rejected with the reason, empty → rejected by accept, fixed → resolves.
-  q.touch()
   const pending = q.enqueue({
     label: 'tag',
     slot: 'general',
@@ -35,87 +44,75 @@ async function main() {
     validate: (raw) => checkJson(Tag, raw, nonEmpty),
     attempts: 3,
   })
-  assert.equal(await q.lease(['narrate'], 0), null, 'labels filter')
-  const got = await q.lease(undefined, 0)
+  assert.equal(await q.next(['narrate'], 0), null, 'labels filter')
+  assert.equal(await q.next(undefined, 0, { seriesSlug: 's', chapterNumber: 4 }), null, 'another chapter’s filter skips it')
+  const got = await q.next(undefined, 0, { seriesSlug: 's', chapterNumber: 3 })
   assert.ok(got)
   assert.equal(got.request.label, 'tag')
   assert.equal(got.request.attempt, 1)
-  assert.equal(await q.lease(undefined, 0), null, 'a leased request is not handed out twice')
+  // The 2026-11-01 stall: Codex lost the request it was handed and asking again returned nothing.
+  assert.equal((await q.next(undefined, 0))?.request.id, got.request.id, 'asking again hands back the same request')
 
   const bad = q.submit(got.request.id, { chunks: [{ panel_id: 'x' }] })
   assert.equal(bad.accepted, false)
   assert.ok(!bad.accepted && bad.attemptsLeft === 2 && /panel_id/.test(bad.errors[0]))
+  assert.equal((await q.next(undefined, 0))?.request.attempt, 2, 'a rejected request is still the one waiting, next attempt')
   const empty = q.submit(got.request.id, '{"chunks": []}')
   assert.ok(!empty.accepted && empty.attemptsLeft === 1 && /own check/.test(empty.errors[0]))
   assert.deepEqual(q.submit(got.request.id, '```json\n{"chunks":[{"panel_id":4,"from":0}]}\n```', 'opus'), { accepted: true })
   assert.deepEqual(await pending, { value: { chunks: [{ panel_id: 4, from: 0 }] }, model: 'opus' })
-  assert.throws(() => q.submit(got.request.id, 'late'), /No pending request/)
+  assert.throws(() => q.submit(got.request.id, 'late'), /already answered.*next_request/, 'a second answer is told where to go')
 
   // Out of attempts: the awaiting call fails like a model that never matched its schema.
-  const doomed = q.enqueue({ label: 'narrate', slot: 'narrate', output: { kind: 'text' }, parts: [], validate: checkText, attempts: 1 })
-  const doomedReq = (await q.lease(undefined, 0))!
+  const doomed = text('narrate')
+  const doomedReq = (await q.next(undefined, 0))!
   const last = q.submit(doomedReq.request.id, { not: 'text' })
   assert.ok(!last.accepted && last.attemptsLeft === 0 && /plain text/.test(last.errors[0]))
   await assert.rejects(doomed, /never matched/)
 
   // fail_request: the call fails with the harness's reason.
-  const declined = q.enqueue({ label: 'vision', slot: 'vision', output: { kind: 'text' }, parts: [], validate: checkText, attempts: 2 })
-  q.fail((await q.lease(undefined, 0))!.request.id, 'usage limit reached')
+  const declined = text('vision', { attempts: 2 })
+  q.fail((await q.next(undefined, 0))!.request.id, 'usage limit reached')
   await assert.rejects(declined, /declined vision: usage limit reached/)
 
-  // Long poll: a waiting lease wakes when a request arrives.
-  const waiting = q.lease(undefined, 2_000)
-  const arrived = q.enqueue({ label: 'summary', slot: 'general', output: { kind: 'text' }, parts: [], validate: checkText, attempts: 1 })
+  // Long poll: a waiting next() wakes when a request arrives.
+  const waiting = q.next(undefined, 2_000)
+  const arrived = text('summary')
   const woke = await waiting
   assert.equal(woke?.request.label, 'summary')
   q.submit(woke!.request.id, 'A summary.')
   assert.deepEqual(await arrived, { value: 'A summary.', model: undefined })
 
-  // Lease expiry: back on the queue, and the idle clock restarts from then rather than failing it at once.
-  const slow = q.enqueue({ label: 'vision', slot: 'vision', output: { kind: 'text' }, parts: [], validate: checkText, attempts: 1 })
-  const slowReq = (await q.lease(undefined, 0))!
-  clock += 9 * 60_000
-  q.sweep()
-  assert.equal(await q.lease(undefined, 0), null, 'still leased at 9 min')
-  clock += 2 * 60_000
-  q.sweep()
-  const retaken = await q.lease(undefined, 0)
-  assert.equal(retaken?.request.id, slowReq.request.id, 'lease ran out → taken again')
-  q.submit(retaken!.request.id, 'ok')
-  await slow
-
-  // Idle timeout: untaken for 5 minutes with no contact → fails. hold() and touch() both stop that.
-  q.touch()
-  const idle = q.enqueue({ label: 'narrate', slot: 'narrate', output: { kind: 'text' }, parts: [], validate: checkText, attempts: 1 })
-  clock += 4 * 60_000
-  q.touch() // any tool call from the harness counts as contact
-  clock += 4 * 60_000
-  q.sweep()
-  assert.equal(q.list().length, 1, 'contact 4 min ago: still waiting')
-  q.hold(30)
-  clock += 20 * 60_000
-  q.sweep()
-  assert.equal(q.list().length, 1, 'held')
-  clock += 11 * 60_000
-  q.sweep()
-  await assert.rejects(idle, /stopped answering/)
-  assert.equal(q.list().length, 0)
+  // Nothing times out: a request nobody answers for hours is still waiting, and says how long.
+  const patient = text('narrate')
+  clock += 3 * 60 * 60_000
+  assert.deepEqual(
+    q.list().map((r) => [r.label, r.waitingSeconds]),
+    [['narrate', 3 * 60 * 60]],
+  )
+  q.submit((await q.next(undefined, 0))!.request.id, 'still here')
+  await patient
 
   // Stop: the pipeline's signal rejects the waiting call with CancelledError, and its id is gone.
   const controller = new AbortController()
-  const stopped = q.enqueue({
-    label: 'vision',
-    slot: 'vision',
-    output: { kind: 'text' },
-    parts: [],
-    validate: checkText,
-    attempts: 1,
-    signal: controller.signal,
-  })
-  const stoppedReq = (await q.lease(undefined, 0))!
+  const stopped = text('vision', { signal: controller.signal })
+  const stoppedReq = (await q.next(undefined, 0))!
   controller.abort(new CancelledError())
   await assert.rejects(stopped, CancelledError)
   assert.throws(() => q.submit(stoppedReq.request.id, 'too late'), /No pending request/)
+  assert.equal(q.list().length, 0)
+
+  // Oldest first (vision fans out 4 batches at once; they come back in the order asked).
+  const first = text('tag')
+  const second = text('narrate')
+  assert.equal((await q.next(undefined, 0))!.request.label, 'tag')
+  assert.equal((await q.next(undefined, 0))!.request.label, 'tag', 'still the oldest until it is answered')
+  q.submit((await q.next(undefined, 0))!.request.id, 'tagged')
+  await first
+  const secondReq = (await q.next(undefined, 0))!
+  assert.equal(secondReq.request.label, 'narrate')
+  q.submit(secondReq.request.id, 'narrated')
+  await second
 
   // Server switched off: everything waiting fails.
   const orphan = q.enqueue({ label: 'outro', slot: 'general', output: { kind: 'text' }, parts: [], validate: checkText, attempts: 1 })

@@ -14,6 +14,7 @@ import { StagePane } from '@/components/chapter/StagePane'
 import { TtsView } from '@/components/chapter/views/TtsView'
 import { ChunkView } from '@/components/chapter/views/ChunkView'
 import { FaceGroupsSection } from '@/components/chapter/faces/FaceGroupsSection'
+import { LabellingProvider } from '@/components/dev/LabellingContext'
 import { NarrationView } from '@/components/chapter/views/NarrationView'
 import { EffectsDialog } from '@/components/chapter/EffectsDialog'
 import { useChapter } from '@/hooks/useChapter'
@@ -58,7 +59,6 @@ export default function ChapterWorkspacePage() {
   // so what the narrator was told about this chapter is now out of date.
   const [castStale, setCastStale] = useState(false)
   const [clearSummary, setClearSummary] = useState(true)
-  const [clearRecentChunks, setClearRecentChunks] = useState(false)
   const [pulling, setPulling] = useState(false)
   /** The panel a face group's link points at, shown beside the groups. */
   const [previewPanelId, setPreviewPanelId] = useState<number | null>(null)
@@ -127,7 +127,6 @@ export default function ChapterWorkspacePage() {
       await getTrpc().pipeline.reset.mutate({
         chapterId: chapter.id,
         clearSummary,
-        clearRecentChunks,
       })
       await Promise.all([refetchChapter(), pipeline.refreshStatus(), refetchPanels()])
       toast.success('Reset — narration, audio and video will run again')
@@ -199,51 +198,61 @@ export default function ChapterWorkspacePage() {
     switch (stage) {
       case 'chunk':
         return <ChunkView chapter={chapter} panels={panels} characters={characters} onPanelsChanged={refetchPanels} onClose={close} />
-      case 'castId':
+      case 'castId': {
+        // castId writes the groups (and the boxes the dev label editors start from); narration's side step names them.
+        const castKey = ['castId', 'narration'].map((st) => pipeline.stages.find((s) => s.stage === st)?.status).join('|')
         return (
-          <FaceGroupsSection
-            chapterId={chapter?.id}
-            // castId writes the groups; narration's side step (castResolve) names them.
-            reloadKey={['castId', 'narration'].map((st) => pipeline.stages.find((s) => s.stage === st)?.status).join('|')}
-            characters={characters}
-            panels={panels}
-            onResolved={async () => {
-              setCastStale(true)
-              await Promise.all([refetchPanels(), refetchCharacters()])
-            }}
-            onPanelClick={setPreviewPanelId}
-            activePanelId={previewPanelId}
-            onClose={close}
-            aside={
-              previewPanel && (
-                <aside
-                  key={previewPanel.id}
-                  className="custom-scrollbar w-[clamp(18rem,34%,30rem)] shrink-0 overflow-y-auto border-l p-3 animate-in fade-in duration-200"
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <h3 className="section-label">Panel {previewPanel.panelIndex}</h3>
-                    <Button variant="ghost" size="icon" className="size-7" onClick={() => setPreviewPanelId(null)} aria-label="Close panel">
-                      <X />
-                    </Button>
-                  </div>
-                  <PanelCard
+          <LabellingProvider chapterId={chapter?.id} reloadKey={castKey}>
+            <FaceGroupsSection
+              chapterId={chapter?.id}
+              reloadKey={castKey}
+              characters={characters}
+              panels={panels}
+              onResolved={async () => {
+                setCastStale(true)
+                await Promise.all([refetchPanels(), refetchCharacters()])
+              }}
+              onPanelClick={setPreviewPanelId}
+              activePanelId={previewPanelId}
+              onClose={close}
+              aside={
+                previewPanel && (
+                  <aside
                     key={previewPanel.id}
-                    panel={previewPanel}
-                    characters={characters}
-                    onDeleted={() => {
-                      setPreviewPanelId(null)
-                      refetchPanels()
-                    }}
-                    onFaceAssigned={async () => {
-                      setCastStale(true)
-                      await Promise.all([refetchPanels(), refetchCharacters()])
-                    }}
-                  />
-                </aside>
-              )
-            }
-          />
+                    className="custom-scrollbar w-[clamp(18rem,34%,30rem)] shrink-0 overflow-y-auto border-l p-3 animate-in fade-in duration-200"
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <h3 className="section-label">Panel {previewPanel.panelIndex}</h3>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        onClick={() => setPreviewPanelId(null)}
+                        aria-label="Close panel"
+                      >
+                        <X />
+                      </Button>
+                    </div>
+                    <PanelCard
+                      key={previewPanel.id}
+                      panel={previewPanel}
+                      characters={characters}
+                      onDeleted={() => {
+                        setPreviewPanelId(null)
+                        refetchPanels()
+                      }}
+                      onFaceAssigned={async () => {
+                        setCastStale(true)
+                        await Promise.all([refetchPanels(), refetchCharacters()])
+                      }}
+                    />
+                  </aside>
+                )
+              }
+            />
+          </LabellingProvider>
         )
+      }
       case 'narration':
         return (
           <NarrationView
@@ -339,9 +348,7 @@ export default function ChapterWorkspacePage() {
           panelsCount={panels.length}
           pipeline={pipeline}
           clearSummary={clearSummary}
-          clearRecentChunks={clearRecentChunks}
           onClearSummaryChange={setClearSummary}
-          onClearRecentChunksChange={setClearRecentChunks}
           onRunStage={runFromStage}
           onRunFullPipeline={() => pipeline.start()}
           onResetPipeline={resetPipeline}

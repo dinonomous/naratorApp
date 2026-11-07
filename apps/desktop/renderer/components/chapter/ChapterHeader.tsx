@@ -42,7 +42,10 @@ export function ChapterHeader({
     setSavingSrt(true)
     try {
       const result = await getTrpc().video.saveChapterSrt.mutate({ chapterId: chapter.id })
-      if (result.saved) toast.success('Subtitles saved', { description: `${result.cues} captions${result.estimated ? ` · ${result.estimated} panels estimated` : ''} · ${result.path}` })
+      if (result.saved)
+        toast.success('Subtitles saved', {
+          description: `${result.cues} captions${result.estimated ? ` · ${result.estimated} panels estimated` : ''} · ${result.path}`,
+        })
     } catch (err) {
       reportError('Failed to save subtitles', err)
     } finally {

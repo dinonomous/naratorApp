@@ -27,7 +27,7 @@ const handlers: Record<Stage, StageHandler> = {
   // stage — see castResolveStage. Composed here because pipeline/ is the only
   // layer allowed to know both features.
   // Then story memory, written from the RENDERED text: after castResolve, so a name it found is in the
-  // summary and no `{#3}` tag leaves the chapter (docs/plans/desktop/18-chapter-name-tags.md).
+  // summary and no `{#3}` tag leaves the chapter (plan 18, in git history).
   narration: async (ctx) => {
     await narrationStage(ctx)
     await castResolveStage(ctx)

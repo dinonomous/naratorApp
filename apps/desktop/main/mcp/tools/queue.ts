@@ -1,50 +1,118 @@
 import { z } from 'zod'
-import { agentQueue } from '~/shared/llm/agentQueue'
+import { agentQueue, type AgentPart, type AgentRequest, type ChapterFilter } from '~/shared/llm/agentQueue'
 import { listActiveRuns } from '~/pipeline/jobRunner'
+import { MODEL_STAGES, STAGE_ORDER, type Stage } from '~/pipeline/types'
 import { toMcpContent } from '../content'
 import { McpToolError } from '../errors'
-import { blocks, defineTool } from '../tool'
+import { blocks, defineTool, runningTaskCount, type ToolOutput } from '../tool'
+import { requireChapter } from './state'
 
 /** The model surface: the app's pipeline asks, the harness answers (shared/llm/agentQueue.ts). */
 
 const HOW_TO_ANSWER =
   'Do what the prompt below asks, exactly as a model answering it directly would, then call submit_response ' +
   'with this id. output.kind "text": pass your answer as a string. output.kind "json": pass an object matching ' +
-  'output.schema. Answer in a fresh subagent when you can, so your own context stays small. If you cannot ' +
-  'answer, call fail_request with the reason. Never write to the app any other way.'
+  'output.schema. Answer it yourself: never hand a request to a subagent, which loses its images and schema. ' +
+  'If you cannot answer, call fail_request with the reason. Never write to the app any other way.'
 
 const agentRuns = () => listActiveRuns().filter((run) => run.startedBy)
+
+/**
+ * CHAINED TASKS (plan 27; plan 30 in git history carries its rules). The app can only talk to a harness inside a tool result,
+ * and a harness told "nothing yet, call again" tends to end its turn instead (Codex, 2026-10-27: one vision batch,
+ * then it stopped and every later batch timed out). So the result of every step carries the NEXT task:
+ * start_chapter_run returns the first request, each accepted submit_response returns the next one. The harness
+ * never polls, and is told it is done as soon as the run is past its last model stage: tts, clean and video are
+ * the app's own work and need nobody.
+ */
+const CHAIN_WAIT_MS = 50_000 // under Codex's default 60 s MCP tool timeout
+const LAST_MODEL_STAGE = Math.max(...[...MODEL_STAGES].map((stage) => STAGE_ORDER.indexOf(stage)))
+
+/** Whether a model request can still come for this chapter (all agent work when omitted). */
+function modelWorkAhead(chapter?: ChapterFilter): boolean {
+  const mine = (r: { seriesSlug?: string; chapterNumber?: number }) =>
+    !chapter || (r.seriesSlug === chapter.seriesSlug && r.chapterNumber === chapter.chapterNumber)
+  if (agentQueue.list().some((r) => mine(r.scope))) return true
+  if (!chapter && runningTaskCount() > 0) return true
+  return agentRuns().some((run) => mine(run) && (!run.lastStage || STAGE_ORDER.indexOf(run.lastStage as Stage) <= LAST_MODEL_STAGE))
+}
+
+const DONE = {
+  done: true,
+  next:
+    'No more model work: the app finishes the rest (voice, cleaning, video) by itself. You can stop. ' +
+    'Read the outcome with get_chapter_status (it may be paused for the user, e.g. name questions) or get_task.',
+}
+
+const asTask = (got: { request: AgentRequest; parts: AgentPart[] }, extra: Record<string, unknown> = {}) =>
+  blocks([
+    { type: 'text', text: JSON.stringify({ ...extra, request: got.request, howToAnswer: HOW_TO_ANSWER }) },
+    ...toMcpContent(got.parts),
+  ])
+
+/**
+ * The next task for this chapter: a request as soon as one is ready (up to CHAIN_WAIT_MS), `done` once no model
+ * work can come, or `none` when the run is still busy in a model stage after the wait (rare: call next_request).
+ */
+export async function nextTask(chapter?: ChapterFilter, extra: Record<string, unknown> = {}): Promise<ToolOutput> {
+  const end = Date.now() + CHAIN_WAIT_MS
+  for (;;) {
+    const got = await agentQueue.next(undefined, Math.min(5_000, Math.max(0, end - Date.now())), chapter)
+    if (got) return asTask(got, extra)
+    if (!modelWorkAhead(chapter)) return { ...extra, ...DONE }
+    if (Date.now() >= end)
+      return {
+        ...extra,
+        none: true,
+        activeRuns: agentRuns(),
+        next: 'The run is still working towards its next model call. Call next_request to wait for it.',
+      }
+  }
+}
+
+// The harness's optional Stop hook (mcp_tool → stop_check) blocks the end of a turn while model work is ahead. A
+// harness that keeps stopping with no accepted answer in between cannot make progress (out of usage, a request it
+// can't answer): let it stop after this many blocks. The run then waits, visibly (waitingOnYou), until the user says
+// continue or stops it.
+const MAX_BLOCKS_WITHOUT_PROGRESS = 3
+let blocksWithoutProgress = 0
+
+const chapterOf = (scope: AgentRequest['scope']): ChapterFilter | undefined =>
+  scope.seriesSlug !== undefined && scope.chapterNumber !== undefined
+    ? { seriesSlug: scope.seriesSlug, chapterNumber: scope.chapterNumber }
+    : undefined
 
 export const queueTools = [
   defineTool({
     name: 'next_request',
     title: 'Take the next model request',
     description:
-      'Takes the next model call the app is waiting on (from a run you started) and returns its prompt: a ' +
-      'JSON header with id, label, the expected output, then the prompt itself as text and image blocks in ' +
-      'order. Waits up to waitSeconds for one to arrive. Returns {none:true} when nothing is waiting. The ' +
-      'request is yours for 10 minutes; answer with submit_response.',
+      'Returns the oldest model call the app is waiting on: a JSON header with id, label, the expected output, ' +
+      'then the prompt itself as text and image blocks in order. It returns the same request until it is answered, ' +
+      'so this is also how you get back a request you were handed before (your turn ended, you lost it). Usually ' +
+      'not needed mid-run: start_chapter_run and submit_response already hand you the next request. Returns ' +
+      'done:true when no model work is left. Answer with submit_response.',
     input: z.object({
       waitSeconds: z.number().int().min(0).max(50).default(25).describe('How long to wait for a request to arrive'),
       labels: z.array(z.string()).optional().describe('Only take these kinds (e.g. ["narrate"]); all kinds when omitted'),
+      chapter: z
+        .object({ slug: z.string(), chapterNumber: z.number() })
+        .optional()
+        .describe("Only take this chapter's requests (a worker dedicated to one run)"),
     }),
     kind: 'write',
-    run: async ({ waitSeconds, labels }) => {
-      const got = await agentQueue.lease(labels, waitSeconds * 1000)
-      if (!got) {
-        const runs = agentRuns()
-        return {
-          none: true,
-          activeRuns: runs,
-          hint: runs.length
-            ? 'Nothing waiting right now: the run is between model calls or in a stage that needs no model (tts, video). Call again, or check get_chapter_status.'
-            : 'No run you started is active. Start one with start_chapter_run or a generate_* tool. If a run was lost to an app restart, check get_chapter_status.',
-        }
+    run: async ({ waitSeconds, labels, chapter }) => {
+      // A typo'd slug would match nothing and read as "no work left": the 2026-10-28 Codex run stopped on exactly that.
+      if (chapter) requireChapter(chapter.slug, chapter.chapterNumber)
+      const only = chapter && { seriesSlug: chapter.slug, chapterNumber: chapter.chapterNumber }
+      const got = await agentQueue.next(labels, waitSeconds * 1000, only)
+      if (got) return asTask(got)
+      if (!modelWorkAhead(only)) return DONE
+      return {
+        none: true,
+        activeRuns: agentRuns(),
+        next: 'The run is working towards its next model call. Call next_request again; it waits for it.',
       }
-      return blocks([
-        { type: 'text', text: JSON.stringify({ request: got.request, howToAnswer: HOW_TO_ANSWER }) },
-        ...toMcpContent(got.parts),
-      ])
     },
   }),
 
@@ -52,9 +120,9 @@ export const queueTools = [
     name: 'submit_response',
     title: 'Answer a model request',
     description:
-      'Hands your answer to a request from next_request. The app checks it with the same schema and checks it ' +
-      'uses for its own models. Rejected answers come back as REJECTED_OUTPUT with the errors and attempts left: ' +
-      'fix them and submit again with the same id.',
+      'Hands in your answer to a request. The app checks it with the same schema and checks it uses for its own ' +
+      'models. Accepted: the reply carries the NEXT request of the same run to answer (or done:true when no model ' +
+      'work is left). Rejected: REJECTED_OUTPUT with the errors and attempts left; fix them and submit the same id.',
     input: z.object({
       id: z.string().describe('The request id from next_request'),
       output: z
@@ -63,7 +131,8 @@ export const queueTools = [
       model: z.string().max(80).optional().describe('The model that wrote the answer, for the usage ledger'),
     }),
     kind: 'write',
-    run: ({ id, output, model }) => {
+    run: async ({ id, output, model }) => {
+      const scope = agentQueue.list().find((r) => r.id === id)?.scope
       const result = agentQueue.submit(id, output, model)
       if (!result.accepted) {
         throw new McpToolError('REJECTED_OUTPUT', 'The answer did not pass the app’s checks', {
@@ -71,7 +140,8 @@ export const queueTools = [
           attemptsLeft: result.attemptsLeft,
         })
       }
-      return result
+      blocksWithoutProgress = 0
+      return nextTask(scope && chapterOf(scope), { accepted: true })
     },
   }),
 
@@ -96,13 +166,24 @@ export const queueTools = [
   }),
 
   defineTool({
-    name: 'hold_run',
-    title: 'Pause the idle timeout',
+    name: 'stop_check',
+    title: 'May the harness stop?',
     description:
-      'A request nobody takes for 5 minutes fails its stage. Call this before a long talk with the user ' +
-      'mid-run to stop that clock for up to 60 minutes.',
-    input: z.object({ minutes: z.number().int().min(1).max(60).describe('Minutes to hold') }),
-    kind: 'write',
-    run: ({ minutes }) => ({ heldUntil: new Date(agentQueue.hold(minutes)).toISOString() }),
+      'For the harness’s Stop hook (type mcp_tool), not for calling yourself. Answers {"decision":"block"} with ' +
+      'the reason while a run you started still has model work ahead, and {} once it has none.',
+    input: z.object({}),
+    kind: 'read',
+    run: () => {
+      if (!modelWorkAhead() || ++blocksWithoutProgress > MAX_BLOCKS_WITHOUT_PROGRESS) return {}
+      const runs = agentRuns()
+        .map((r) => `${r.seriesSlug} #${r.chapterNumber} (${r.lastStage ?? 'starting'})`)
+        .join(', ')
+      return {
+        decision: 'block',
+        reason:
+          `Narrator still needs you${runs ? `: ${runs}` : ''}. Call next_request and answer what it hands you until a ` +
+          'reply says done:true. If you cannot answer, call fail_request.',
+      }
+    },
   }),
 ]

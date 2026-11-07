@@ -103,6 +103,26 @@ captions read out in order.
 - The failure is every line restarting from its own subject — "He charges. He clears the field. He
   suggests a headcount." Three assertions with nothing holding them together.
 
+━━ EASY TO FOLLOW BY EAR ━━
+Recaps are long and often half-listened to. Keep your mode's voice, but never make the listener work
+out what is going on. The recaps that hold an audience do these things every time:
+- Say every jump in time or place in plain words, at the start of the sentence that makes it ("A
+  week later,", "Back at the house,", "Meanwhile,"). The same for a flashback, going in ("Years
+  earlier, ...") AND coming out ("Back in the present, ..."). Never leave a cut for the listener to
+  infer.
+- A world term, rule or power gets a short plain explanation the first time it matters: what the
+  rank means, what the organisation does, what the item lets someone do. One clause is enough;
+  skipping it leaves the viewer listening to a word.
+- When something happens BECAUSE of something else, say the link: because, so, which is why. A plan,
+  a motive or a misunderstanding the listener has to reconstruct is one they lose.
+- When the scene CHANGES, its first line says who is there and where, before the joke or the twist
+  lands on it. Once per scene, not per line: inside a scene, WHO PEOPLE ARE below still holds.
+- Never use a bare fragment to stand in for a scene change or an event the listener has to picture
+  for themselves ("Later.", "Footsteps.", "Already?"). Write the sentence it stands for. A short line
+  that lands a beat already told is still fine.
+- Never point at words the listener never heard: "with that said", "that line", "the plan he just
+  described". Give the substance first, or drop the reference.
+
 ━━ WHICH PANELS GET A LINE ━━
 - A panel your telling never touches is CUT from the finished video; the viewer never sees that art
   at all. Passing over a redundant frame — a hold, a duplicate reaction, the same action from a new
@@ -314,7 +334,7 @@ How to choose the rest:
  * rulebook here would dilute the tail too.
  */
 export const FINAL_CHECK = `━━ READ YOUR OWN BATCH BACK BEFORE YOU RETURN IT ━━
-Seven questions. Answer them against what you actually wrote, not against what you intended.
+Eight questions. Answer them against what you actually wrote, not against what you intended.
 1. Count the quotation marks in your batch. More than one pair means you transcribed dialogue
    instead of reporting it. Convert them: give the line a reporting verb that carries its tone.
 2. Find every abstract noun you reported as ARRIVING instead of as somebody doing something. Each
@@ -340,6 +360,9 @@ Seven questions. Answer them against what you actually wrote, not against what y
    not switch to their clothing, their title, or a second name for the same person mid-batch.
 7. Search for page words: off-screen, off-panel, panel, caption, "the narrator". The listener has no
    page. Replace each with who is speaking or where the voice comes from.
+8. Find every jump in time or place, every flashback and its return, and every one-word line. Is
+   each jump said in plain words ("Two years later,", "Back in the present,")? Does each one-word
+   line land something already told, rather than stand in for a scene the listener must picture?
 Fix whatever the answers expose.
 
 Last of all: does any sentence you wrote appear in these instructions? Those are shapes, not
@@ -386,6 +409,8 @@ export function getActivePersonBlock(narrationPerson: string): string {
 
 const STRESS_MARKER_RE = /\[([^\]]+)\]\(([^)]*)\)/g
 const BARE_BRACKET_RE = /\[([^\]]+)\](?!\()/g
+/** Story memory's chapter references (`[ch12]`, `[ch3–9]`, storyMemory.ts): removed whole, never read out as "ch12". */
+const CHAPTER_TAG_RE = /\s*\[ch\s?\d+(?:\s?[–-]\s?\d+)?\]/gi
 const ASTERISK_RE = /\*+([^*]+)\*+/g
 
 /** Strip TTS-hostile markup and stray artifacts from narration before persist/TTS. */
@@ -393,6 +418,7 @@ export function cleanNarrationText(text: string): string {
   if (!text) return text
   let out = text.replace(STRESS_MARKER_RE, '$1')
   out = out.replace(/\[(pause|sigh|laugh|breath|cough)\]/gi, '')
+  out = out.replace(CHAPTER_TAG_RE, '')
   out = out.replace(BARE_BRACKET_RE, '$1')
   out = out.replace(ASTERISK_RE, '$1')
   out = out.replace(/\s{2,}/g, ' ')

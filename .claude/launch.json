@@ -36,23 +36,13 @@
     {
       "name": "web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": [
-        "-C",
-        "apps/web",
-        "dev"
-      ],
+      "runtimeArgs": ["-C", "apps/web", "dev"],
       "port": 3000
     },
     {
       "name": "web-preview",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": [
-        "-C",
-        "apps/web",
-        "exec",
-        "next",
-        "dev"
-      ],
+      "runtimeArgs": ["-C", "apps/web", "exec", "next", "dev"],
       "port": 3010,
       "autoPort": true
     }

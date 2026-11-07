@@ -51,6 +51,7 @@ export function AgentsCard() {
   const [busy, setBusy] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<Harness | null>(null)
   const [allowTools, setAllowTools] = useState(true)
+  const [stopHook, setStopHook] = useState(true)
 
   const run = async (key: string, action: () => Promise<unknown>, success?: string) => {
     setBusy(key)
@@ -110,6 +111,16 @@ export function AgentsCard() {
               ) : (
                 <Badge variant="secondary">not connected</Badge>
               )}
+              {h.installed && h.connected && h.stopHook === 'needs-approval' && (
+                <Badge variant="warning" title="Codex runs a hook only after you approve it">
+                  <TriangleAlert className="size-3" /> approve the Stop hook: type /hooks in Codex
+                </Badge>
+              )}
+              {h.installed && h.connected && h.stopHook === 'off' && (
+                <Badge variant="secondary" title="Without it the agent may stop mid-run. Reconnect to add it.">
+                  Stop hook off
+                </Badge>
+              )}
               <div className="ml-auto flex items-center gap-2">
                 {h.installed && h.connected && (
                   <Button
@@ -157,12 +168,22 @@ export function AgentsCard() {
             <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-fill p-3 font-mono text-[11px] text-foreground">
               {data.harnesses[confirming].command}
             </pre>
+            <label className="flex items-start gap-2 text-xs text-muted-foreground">
+              <Checkbox checked={stopHook} onCheckedChange={(v) => setStopHook(v === true)} className="mt-0.5" />
+              <span>
+                Keep working until the run is done. Adds a Stop hook to {label(confirming)}&apos;s settings, so it can&apos;t end its turn
+                while a run still needs it.
+                {confirming === 'codex'
+                  ? ' Codex then asks you to approve it once: type /hooks in Codex.'
+                  : ' It applies to new Claude Code sessions.'}
+              </span>
+            </label>
             {confirming === 'claude-code' && (
               <label className="flex items-start gap-2 text-xs text-muted-foreground">
                 <Checkbox checked={allowTools} onCheckedChange={(v) => setAllowTools(v === true)} className="mt-0.5" />
                 <span>
-                  Let Claude Code use Narrator&apos;s tools without asking each time. Otherwise it asks before every step, and a run waiting
-                  on an unanswered prompt for 5 minutes stops.
+                  Let Claude Code use Narrator&apos;s tools without asking each time. Otherwise it asks before every step, and a run waits
+                  while a prompt goes unanswered.
                 </span>
               </label>
             )}
@@ -173,7 +194,7 @@ export function AgentsCard() {
                   const harness = confirming
                   void run(
                     harness,
-                    () => getTrpc().mcp.connect.mutate({ harness, allowTools: harness === 'claude-code' && allowTools }),
+                    () => getTrpc().mcp.connect.mutate({ harness, allowTools: harness === 'claude-code' && allowTools, stopHook }),
                     `${label(harness)} connected`,
                   )
                 }}
