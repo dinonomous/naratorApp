@@ -36,6 +36,8 @@ type PipelineSidebarProps = {
   onSelect: { canSelect: (stage: ChapterStage) => boolean; select: (stage: ChapterStage) => void }
   /** Something the user changed has made a later stage's output stale. */
   notices: { message: string; action: string; onAction: () => void }[]
+  /** A warning on a stage that ran but is out of date, shown on its row (StageTimeline). */
+  stageNotes?: Partial<Record<ChapterStage, string>>
   /** Alone on the page: it has the room to breathe, so it takes more of it. */
   wide: boolean
 }
@@ -108,6 +110,7 @@ export function PipelineSidebar({
   selected,
   onSelect,
   notices,
+  stageNotes,
   wide,
 }: PipelineSidebarProps) {
   const [confirmRechunk, setConfirmRechunk] = useState(false)
@@ -142,6 +145,7 @@ export function PipelineSidebar({
           onRunStage={chapter?.hasRawImage ? runStage : undefined}
           selected={selected}
           onSelect={onSelect}
+          notes={stageNotes}
         />
 
         {/* Above the primary button: each is a re-run, and this column is the

@@ -2,8 +2,6 @@ import { devModelHash, getFaceEmbedPool, modelVersion, runGpuInference } from '~
 import { resolvePath } from '~/shared/storage'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
-import { openChapter } from '~/shared/media/panelImage'
-import { cropRaw } from '~/shared/media/rawImage'
 import { centroidWithScale, fromBlob, l2Normalize, meanVector, toBlob } from './faceVector'
 import type { EmbedSource } from '~/ml/workers/clip.worker'
 
@@ -62,22 +60,41 @@ export async function embedFacesRaw(sources: EmbedSource[]): Promise<Float32Arra
   return runGpuInference<Float32Array[]>(getFaceEmbedPool(), sources)
 }
 
+/** What a refresh did. `encoderChanged`: the references were re-encoded because the face model changed. */
+export interface RefreshResult {
+  embedded: number
+  centroids: number
+  skipped: number
+  encoderChanged: boolean
+}
+
 /**
- * Brings a series' stored vectors up to date and returns what changed.
+ * Brings a series' REFERENCE vectors and centroids up to date and returns what changed.
  *
  * Idempotent, and safe to call after any enrolment: it embeds only references
  * that are missing a vector, but always recomputes every centroid. That
  * asymmetry is deliberate — the centring mean is a property of the whole
  * corpus, so adding one reference shifts it and invalidates every member's
  * centroid, not just the one that changed.
+ *
+ * Panel faces are deliberately NOT touched. After a face-model change a chapter keeps the faces and names it
+ * has; its vectors are from the old model, so matching leaves them out (the pool is filtered by tag), and the
+ * chapter shows as "old face model" (`faceModelStatus`) until the user re-runs its Cast ID, which re-detects it.
  */
-export async function refreshSeriesEmbeddings(
-  seriesSlug: string,
-): Promise<{ embedded: number; centroids: number; skipped: number; faces: number }> {
+export function refreshSeriesEmbeddings(seriesSlug: string): Promise<RefreshResult> {
+  // One at a time per series, so concurrent edits don't each redo the same work. A queued call still runs: its
+  // own edit may have changed the references.
+  const run = (refreshing.get(seriesSlug) ?? Promise.resolve()).catch(() => {}).then(() => refreshRefs(seriesSlug))
+  refreshing.set(seriesSlug, run)
+  void run.finally(() => refreshing.get(seriesSlug) === run && refreshing.delete(seriesSlug)).catch(() => {})
+  return run
+}
+const refreshing = new Map<string, Promise<unknown>>()
+
+async function refreshRefs(seriesSlug: string): Promise<RefreshResult> {
   const tag = embeddingModel()
-  const faces = await reembedStaleFaces(seriesSlug, tag)
   const refs = castRepo.listRefsBySeries(seriesSlug)
-  if (refs.length === 0) return { embedded: 0, centroids: 0, skipped: 0, faces }
+  if (refs.length === 0) return { embedded: 0, centroids: 0, skipped: 0, encoderChanged: false }
 
   // References carry no tag of their own; a centroid made by another encoder means theirs are stale too.
   const encoderChanged = castRepo.listCastMembersBySeries(seriesSlug).some((m) => m.centroid && m.embeddingModel !== tag)
@@ -101,14 +118,17 @@ export async function refreshSeriesEmbeddings(
     pending.push({ id: ref.id, path })
   }
 
-  const fresh = await embedFaces(pending.map((p) => p.path))
-  pending.forEach(({ id }, i) => {
-    castRepo.setRefEmbedding(id, toBlob(fresh[i]))
-    vectors.set(id, fresh[i])
-  })
+  for (let i = 0; i < pending.length; i += EMBED_BATCH) {
+    const part = pending.slice(i, i + EMBED_BATCH)
+    const fresh = await embedFaces(part.map((p) => p.path))
+    part.forEach(({ id }, j) => {
+      castRepo.setRefEmbedding(id, toBlob(fresh[j]))
+      vectors.set(id, fresh[j])
+    })
+  }
 
   const all = [...vectors.values()]
-  if (all.length === 0) return { embedded: pending.length, centroids: 0, skipped, faces }
+  if (all.length === 0) return { embedded: pending.length, centroids: 0, skipped, encoderChanged }
 
   const mean = meanVector(all)
   const meanBlob = toBlob(mean)
@@ -134,52 +154,44 @@ export async function refreshSeriesEmbeddings(
     })
   }
 
-  return { embedded: pending.length, centroids: byMember.size, skipped, faces }
+  return { embedded: pending.length, centroids: byMember.size, skipped, encoderChanged }
 }
 
-/**
- * After an encoder swap, re-encodes a series' stored panel faces IN PLACE: the same stored box (already
- * expanded by castId's margin) cut from the same panel crop castId used, so boxes, names, groups and
- * rejections all survive. Re-running castId instead would re-detect and replace the rows. Returns how many
- * faces got a new vector; one that can no longer be cut keeps its old tag and stays out of matching.
- */
-async function reembedStaleFaces(seriesSlug: string, tag: string): Promise<number> {
-  const stale = panelFacesRepo.listStaleFaces(seriesSlug, tag)
-  if (stale.length === 0) return 0
-  console.log(`[Cast Embedding] ${seriesSlug}: re-encoding ${stale.length} faces for ${tag}`)
-  const byChapter = new Map<number, Map<number, typeof stale>>()
-  for (const face of stale) {
-    const panels = byChapter.get(face.chapterId) ?? new Map<number, typeof stale>()
-    panels.set(face.panelId, [...(panels.get(face.panelId) ?? []), face])
-    byChapter.set(face.chapterId, panels)
+/** Faces per forward pass; one pass over 8 costs 85 ms against 8x32 ms singly, and 32 crops stay small. */
+const EMBED_BATCH = 32
+
+/** A series' vectors against the current face model: what the Cast tab and the chapter page say after a swap. */
+export interface FaceModelStatus {
+  /** Null while the face model can't be resolved (still downloading), with `error` saying so. */
+  model: string | null
+  modelLabel: string | null
+  /** Members whose centroid another model made: the references a refresh re-encodes. */
+  staleMembers: number
+  /** Chapters with faces from another model, and which model: re-running their Cast ID moves them over. */
+  oldChapters: { chapterId: number; chapterNumber: number; faces: number; modelLabel: string }[]
+  error: string | null
+}
+
+/** A tag in words. The dev tags are file hashes, so they read as "local", with the hash for telling two apart. */
+export function modelLabel(tag: string | null): string {
+  if (tag === null) return 'an older face model'
+  if (tag === 'clip-vit-base-patch32/vision') return 'Stock CLIP'
+  const dev = tag.match(/^face-embed@dev-(\w+)$/)
+  if (dev) return `Local face model (${dev[1].slice(0, 6)})`
+  return tag.replace(/^face-embed@/, 'Face model ')
+}
+
+export function faceModelStatus(seriesSlug: string): FaceModelStatus {
+  let tag: string
+  try {
+    tag = embeddingModel()
+  } catch (err) {
+    return { model: null, modelLabel: null, staleMembers: 0, oldChapters: [], error: (err as Error).message }
   }
-  let done = 0
-  for (const [chapterId, facesByPanel] of byChapter) {
-    const chapter = await openChapter(chapterId)
-    if (!chapter) {
-      console.warn(`[Cast Embedding] chapter ${chapterId}: no readable image, ${facesByPanel.size} panels left stale`)
-      continue
-    }
-    try {
-      for (const panel of chapter.panels) {
-        const faces = facesByPanel.get(panel.id)
-        if (!faces) continue
-        const image = await chapter.crop(panel)
-        if (!image) continue
-        const cut = faces
-          .map((f) => ({ id: f.id, crop: cropRaw(image, { left: f.x1, top: f.y1, width: f.x2 - f.x1, height: f.y2 - f.y1 }) }))
-          .filter((c): c is { id: number; crop: NonNullable<typeof c.crop> } => c.crop !== null)
-        const vectors = await embedFaces(cut.map((c) => c.crop))
-        panelFacesRepo.setEmbeddings(
-          cut.map((c, i) => ({ id: c.id, embedding: toBlob(vectors[i]) })),
-          tag,
-        )
-        done += cut.length
-      }
-    } finally {
-      chapter.close()
-    }
-  }
-  console.log(`[Cast Embedding] ${seriesSlug}: ${done}/${stale.length} faces re-encoded`)
-  return done
+  const withRefs = new Set(castRepo.listRefsBySeries(seriesSlug).map((r) => r.castMemberId))
+  const staleMembers = castRepo.listCastMembersBySeries(seriesSlug).filter((m) => withRefs.has(m.id) && m.embeddingModel !== tag).length
+  const oldChapters = panelFacesRepo
+    .listOldModelChapters(seriesSlug, tag)
+    .map((c) => ({ chapterId: c.chapterId, chapterNumber: c.chapterNumber, faces: c.faces, modelLabel: modelLabel(c.model) }))
+  return { model: tag, modelLabel: modelLabel(tag), staleMembers, oldChapters, error: null }
 }

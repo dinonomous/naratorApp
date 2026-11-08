@@ -88,22 +88,20 @@ export function updateVerdicts(rows: { id: number; name: string | null; best: st
 }
 
 /**
- * A series' encoded faces whose vector another encoder made: what `reembedStaleFaces` re-encodes after a model
- * swap. A null tag predates the column and counts as another encoder.
+ * A series' chapters holding faces whose vector another encoder made (a null tag predates the column and counts
+ * as another encoder), with how many and one of those encoders: the chapters a face-model change left on the old
+ * model. Matching already leaves such faces out (`listPoolFaces`); re-running the chapter's Cast ID moves it over.
  */
-export function listStaleFaces(
+export function listOldModelChapters(
   seriesSlug: string,
   embeddingModel: string,
-): { id: number; panelId: number; chapterId: number; x1: number; y1: number; x2: number; y2: number }[] {
+): { chapterId: number; chapterNumber: number; faces: number; model: string | null }[] {
   return getDb()
     .select({
-      id: panelFaces.id,
-      panelId: panelFaces.panelId,
-      chapterId: panels.chapterId,
-      x1: panelFaces.x1,
-      y1: panelFaces.y1,
-      x2: panelFaces.x2,
-      y2: panelFaces.y2,
+      chapterId: chapters.id,
+      chapterNumber: chapters.chapterNumber,
+      faces: sql<number>`count(*)`,
+      model: sql<string | null>`min(${panelFaces.embeddingModel})`,
     })
     .from(panelFaces)
     .innerJoin(panels, eq(panels.id, panelFaces.panelId))
@@ -115,16 +113,9 @@ export function listStaleFaces(
         or(isNull(panelFaces.embeddingModel), ne(panelFaces.embeddingModel, embeddingModel)),
       ),
     )
+    .groupBy(chapters.id)
+    .orderBy(chapters.chapterNumber)
     .all()
-}
-
-/** A new vector for an existing face: box, name, group and rejection are untouched. */
-export function setEmbeddings(rows: { id: number; embedding: Buffer }[], embeddingModel: string): void {
-  faceDataChanged()
-  if (rows.length === 0) return
-  getDb().transaction((tx) => {
-    for (const { id, embedding } of rows) tx.update(panelFaces).set({ embedding, embeddingModel }).where(eq(panelFaces.id, id)).run()
-  })
 }
 
 /** All faces for many panels in one query — the chapter view needs every panel's boxes at once. */

@@ -1,4 +1,4 @@
-import { Check, Loader2, Minus, Play, RotateCw, X } from 'lucide-react'
+import { AlertTriangle, Check, Loader2, Minus, Play, RotateCw, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { StageTile } from '@/components/StageTile'
 import { STAGE_INFO, reviewAfter, type ChapterStage } from '@/lib/stages'
@@ -16,6 +16,7 @@ export function StageTimeline({
   onRunStage,
   selected,
   onSelect,
+  notes,
 }: {
   stages: StageState[]
   running: boolean
@@ -24,6 +25,8 @@ export function StageTimeline({
   selected?: ChapterStage | null
   /** Only stages with a view are selectable; absent means "none". */
   onSelect?: { canSelect: (stage: ChapterStage) => boolean; select: (stage: ChapterStage) => void }
+  /** A finished stage that is out of date: a warning mark on its tile and this text under its name. */
+  notes?: Partial<Record<ChapterStage, string>>
 }) {
   return (
     <ol>
@@ -64,7 +67,7 @@ export function StageTimeline({
                   className={cn('relative self-start transition-transform duration-200 ease-out', selectable && 'group-hover:scale-[1.06]')}
                 >
                   <StageTile stage={s.stage} muted={s.status === 'pending' || s.status === 'cancelled'} />
-                  <StatusMark status={s.status} />
+                  <StatusMark status={s.status === 'done' && notes?.[s.stage] ? 'outdated' : s.status} />
                 </span>
 
                 <span className="block min-w-0 flex-1">
@@ -76,7 +79,7 @@ export function StageTimeline({
                   >
                     {info.label}
                   </span>
-                  <StepDetail state={s} does={info.does} />
+                  <StepDetail state={s} does={info.does} note={notes?.[s.stage]} />
                 </span>
               </Row>
 
@@ -102,7 +105,8 @@ export function StageTimeline({
   )
 }
 
-const STATUS_MARKS: Partial<Record<StageStatus, { tone: string; icon: React.ReactNode }>> = {
+const STATUS_MARKS: Partial<Record<StageStatus | 'outdated', { tone: string; icon: React.ReactNode }>> = {
+  outdated: { tone: 'bg-warning text-white dark:text-background', icon: <AlertTriangle className="size-2" strokeWidth={3} /> },
   done: { tone: 'bg-success text-white dark:text-background', icon: <Check className="size-2.5" strokeWidth={3} /> },
   running: { tone: 'bg-card text-brand', icon: <Loader2 className="size-3.5 animate-spin" strokeWidth={2.5} /> },
   failed: { tone: 'bg-destructive text-white dark:text-background', icon: <X className="size-2.5" strokeWidth={3} /> },
@@ -110,7 +114,7 @@ const STATUS_MARKS: Partial<Record<StageStatus, { tone: string; icon: React.Reac
 }
 
 /** A small badge on the tile's corner: the stage's status without a second column. */
-function StatusMark({ status }: { status: StageStatus }) {
+function StatusMark({ status }: { status: StageStatus | 'outdated' }) {
   const mark = STATUS_MARKS[status]
   if (!mark) return null
   return (
@@ -120,7 +124,7 @@ function StatusMark({ status }: { status: StageStatus }) {
   )
 }
 
-function StepDetail({ state, does }: { state: StageState; does: string }) {
+function StepDetail({ state, does, note }: { state: StageState; does: string; note?: string }) {
   if (state.status === 'running') {
     const hasCount = state.total !== undefined && state.total > 0
     const percent = hasCount ? Math.min(100, Math.round(((state.current ?? 0) / state.total!) * 100)) : 0
@@ -146,6 +150,7 @@ function StepDetail({ state, does }: { state: StageState; does: string }) {
       </span>
     )
   }
+  if (note && state.status === 'done') return <span className="block text-[12px] font-medium text-warning">{note}</span>
   return <span className="block text-[12px] text-muted-foreground">{does}</span>
 }
 

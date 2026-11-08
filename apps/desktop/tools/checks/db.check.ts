@@ -716,31 +716,22 @@ assert.equal(summaryRepo.getLatestByChapterNumber('other', 1, 'story'), 'otherse
   assert.ok(!facesRepo.isRejected(rejected, 'Kaito'), 'other names are still open')
   assert.ok(!facesRepo.isRejected(facesRepo.getById(30)!, 'Rose'), 'a face nobody corrected rejects nothing')
 
-  // An encoder swap: other encoders' vectors are listed for re-encoding and kept out of the matching pool,
-  // and re-encoding writes onto the same row.
+  // An encoder swap: a chapter holding other encoders' vectors is listed as on the old model, and those vectors
+  // are kept out of the matching pool. A face from the current encoder (a re-detection) takes it off the list.
   const slug = (sqlite.prepare('SELECT series_slug AS s FROM chapters WHERE id = 3').get() as { s: string }).s
   const vec = Buffer.from(new Float32Array([1, 0]).buffer)
   sqlite.prepare(`UPDATE panel_faces SET embedding = ?, embedding_model = 'old', name = 'Kaito' WHERE id IN (30, 31)`).run(vec)
   sqlite.prepare(`UPDATE panel_faces SET embedding = ?, embedding_model = NULL WHERE id = 33`).run(vec)
-  const staleIds = () =>
-    facesRepo
-      .listStaleFaces(slug, 'new')
-      .map((f) => f.id)
-      .sort()
-  assert.deepEqual(staleIds(), [30, 31, 33], 'another tag and no tag are both stale')
+  const oldChapters = () => facesRepo.listOldModelChapters(slug, 'new').map((c) => [c.chapterId, c.faces, c.model])
+  assert.deepEqual(oldChapters(), [[3, 3, 'old']], 'another tag and no tag both count, one row per chapter')
   assert.deepEqual(facesRepo.listPoolFaces(slug, 'new'), [], "another encoder's vectors never reach the pool")
-  const group30 = groupOf(30)
-  facesRepo.setEmbeddings([{ id: 30, embedding: vec }], 'new')
-  const reencoded = facesRepo.getById(30)!
-  assert.equal(reencoded.embeddingModel, 'new')
-  assert.equal(reencoded.name, 'Kaito', 're-encoding keeps the name')
-  assert.equal(reencoded.groupId, group30, 'and the group')
+  sqlite.prepare(`UPDATE panel_faces SET embedding_model = 'new' WHERE id = 30`).run()
   assert.deepEqual(
     facesRepo.listPoolFaces(slug, 'new').map((f) => f.id),
     [30],
-    'a re-encoded named face is back in the pool',
+    'a named face from the current encoder is in the pool',
   )
-  assert.deepEqual(staleIds(), [31, 33])
+  assert.deepEqual(oldChapters(), [[3, 2, 'old']], 'and no longer counts as old')
 
   faceGroupsRepo.deleteForChapter(3)
   assert.deepEqual(faceGroupsRepo.listByChapter(3), [], 'chapter delete still clears DECIDED groups too')

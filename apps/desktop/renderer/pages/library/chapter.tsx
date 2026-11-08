@@ -14,6 +14,7 @@ import { StagePane } from '@/components/chapter/StagePane'
 import { TtsView } from '@/components/chapter/views/TtsView'
 import { ChunkView } from '@/components/chapter/views/ChunkView'
 import { FaceGroupsSection } from '@/components/chapter/faces/FaceGroupsSection'
+import { useFaceModel } from '@/hooks/useFaceModel'
 import { LabellingProvider } from '@/components/dev/LabellingContext'
 import { NarrationView } from '@/components/chapter/views/NarrationView'
 import { EffectsDialog } from '@/components/chapter/EffectsDialog'
@@ -97,6 +98,10 @@ export default function ChapterWorkspacePage() {
       if (stage === 'vision') setCastStale(false)
     },
   })
+  // A face-model change leaves this chapter's faces on the old model until its Cast ID is re-run.
+  const castStatus = pipeline.stages.find((s) => s.stage === 'castId')?.status
+  const { status: faceModel } = useFaceModel(slug, castStatus)
+  const oldFaces = chapter ? faceModel?.oldChapters.find((c) => c.chapterId === chapter.id) : undefined
 
   // Chunk is a background run of its own (it is not in STAGE_ORDER — a re-chunk
   // deletes every panel), so it can't go through pipeline.start().
@@ -183,6 +188,13 @@ export default function ChapterWorkspacePage() {
     notices.push({
       message: 'Character names changed — vision and narration still hold the old names.',
       action: 'Re-run from Cast ID',
+      onAction: () => runFromStage('castId'),
+    })
+  }
+  if (oldFaces) {
+    notices.push({
+      message: `Faces here are from ${oldFaces.modelLabel}, so matching leaves them out. Re-run Cast ID to re-detect them with ${faceModel?.modelLabel}: this chapter's face names and groups are redone. Cast references and narration text stay.`,
+      action: 'Re-run Cast ID',
       onAction: () => runFromStage('castId'),
     })
   }
@@ -360,6 +372,7 @@ export default function ChapterWorkspacePage() {
             select: (stage) => setView(stage === view ? null : stage),
           }}
           notices={notices}
+          stageNotes={oldFaces ? { castId: 'Old face model' } : undefined}
           wide={!view}
         />
 

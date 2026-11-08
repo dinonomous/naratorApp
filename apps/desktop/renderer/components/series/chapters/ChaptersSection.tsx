@@ -23,6 +23,8 @@ import { ChapterStateBadge } from '@/components/ChapterStateBadge'
 import { getTrpc } from '@/lib/trpc'
 import { chapterState, type StageStatuses } from '@/lib/stages'
 import { usePending } from '@/hooks/usePending'
+import { useFaceModel } from '@/hooks/useFaceModel'
+import { Badge } from '@/components/ui/badge'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Chapter = RouterOutputs['chapters']['list'][number]
@@ -50,6 +52,14 @@ export function ChaptersSection({
   const router = useRouter()
   const pulling = usePending<number>()
   const [page, setPage] = useState(0)
+  // Chapters a face-model change left on the old model: their Cast ID needs a re-run.
+  const { status: faceModel } = useFaceModel(
+    seriesSlug,
+    Object.values(stages)
+      .map((s) => s.castId)
+      .join(),
+  )
+  const oldFaces = new Map(faceModel?.oldChapters.map((c) => [c.chapterId, c]))
 
   // Open on the page holding the latest chapter pulled — where work continues —
   // once, when the list first arrives; after that the user drives the pager.
@@ -146,7 +156,17 @@ export function ChaptersSection({
                   </TableCell>
 
                   <TableCell>
-                    <ChapterStateBadge state={state} />
+                    <div className="flex flex-wrap items-center gap-1">
+                      <ChapterStateBadge state={state} />
+                      {oldFaces.has(c.id) && (
+                        <Badge
+                          variant="warning"
+                          title={`Faces from ${oldFaces.get(c.id)!.modelLabel}: re-run Cast ID to move this chapter over`}
+                        >
+                          Old face model
+                        </Badge>
+                      )}
+                    </div>
                   </TableCell>
 
                   <TableCell>

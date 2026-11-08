@@ -1,6 +1,7 @@
 import { PageBody } from '@/components/layout/Page'
 import { SeriesLayout } from '@/components/series/SeriesLayout'
 import { CharactersSection } from '@/components/series/cast/CharactersSection'
+import { FaceModelNotice } from '@/components/series/cast/FaceModelNotice'
 import { RegistryHealthCard } from '@/components/series/cast/RegistryHealthCard'
 import { useCharacters } from '@/hooks/useCharacters'
 import { useRunRefresh } from '@/hooks/useRunRefresh'
@@ -18,6 +19,7 @@ function Cast({ slug }: { slug: string }) {
   return (
     <PageBody width="wide">
       <div className="space-y-4">
+        <FaceModelNotice seriesSlug={slug} />
         <RegistryHealthCard seriesSlug={slug} onChanged={refetch} />
         <CharactersSection seriesSlug={slug} characters={characters} loading={loading} onChanged={refetch} />
       </div>

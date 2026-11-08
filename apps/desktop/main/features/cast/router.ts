@@ -19,7 +19,7 @@ import {
 } from './castFaces'
 import { requireCharacter, toView, withUrl } from './castView'
 import { identifyPanel, rankCastForFaces } from './faceMatch'
-import { refreshSeriesEmbeddings } from './faceEmbedding'
+import { faceModelStatus, refreshSeriesEmbeddings } from './faceEmbedding'
 import { groupsRouter } from './groupsRouter'
 import { isDescriptor } from './prompts'
 
@@ -67,6 +67,9 @@ export const charactersRouter = router({
   // Backfills vectors for references enrolled before embeddings existed, and re-derives every centroid.
   // Idempotent; safe to hit repeatedly.
   refreshEmbeddings: publicProcedure.input(z.string()).mutation(({ input: seriesSlug }) => refreshSeriesEmbeddings(seriesSlug)),
+
+  // The face model the series' vectors are from: members to re-encode, and chapters left on an older model.
+  faceModel: publicProcedure.input(z.string()).query(({ input: seriesSlug }) => faceModelStatus(seriesSlug)),
 
   // Detect + identify every face in one panel. Throws rather than returning an empty list when the gallery
   // isn't usable, so "no faces here" can't be confused with "nothing to match against".
