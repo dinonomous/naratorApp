@@ -45,7 +45,12 @@ const VOCAB_CHARS = new Set(Object.keys(VOCAB))
 
 const SILENCE_AMPLITUDE_THRESHOLD = 0.001
 const SILENCE_EDGE_PAD_SAMPLES = Math.round(0.02 * SAMPLE_RATE) // 20ms — don't clip onset/offset
-const CHUNK_GAP_SAMPLES = Math.round(0.2 * SAMPLE_RATE) // 200ms between long-text split segments
+/**
+ * The pause between long-text split segments (one per sentence). Each segment is trimmed of Kokoro's own lead and
+ * tail silence first, so this IS the pause: untrimmed, a boundary measured ~0.85-0.9 s (lead + tail + gap), which in
+ * a short reads as a stall at every cut. ~0.25 s + the 20 ms pads is a natural sentence break.
+ */
+const CHUNK_GAP_SAMPLES = Math.round(0.25 * SAMPLE_RATE)
 
 let sessionPromise: Promise<InferenceSession> | undefined
 function getSession(): Promise<InferenceSession> {
@@ -198,7 +203,7 @@ export default async function synthesize(input: KokoroSynthInput): Promise<Kokor
   for (const phonemes of phonemeSegments) {
     if (!phonemes) continue
     const waveform = await synthesizeSegment(session, v1, v2, phonemes, input)
-    if (waveform) waveforms.push(waveform)
+    if (waveform) waveforms.push(trimSilence(waveform))
   }
 
   let combined: Float32Array

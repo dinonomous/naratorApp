@@ -42,6 +42,9 @@ async function main() {
     recap: await asset('generated', '.mp4'),
     rangeVid: await asset('generated', '.mp4'),
     rangeThumb: await asset('generated'),
+    shortVid: await asset('generated', '.mp4'),
+    shortVoice: await asset('generated', '.wav'),
+    shortMusic: await asset('import', '.mp3'),
   }
   const orphanGenerated = await asset('generated')
   const orphanImported = await asset('import', '.wav')
@@ -59,6 +62,10 @@ async function main() {
   assert.ok(rangeCols.some((c) => c.name === 'video_asset_id') && rangeCols.some((c) => c.name === 'thumbnail_asset_id'))
   sqlite.exec(
     `INSERT INTO chapter_ranges (series_slug,chapter_ids_json,video_asset_id,thumbnail_asset_id) VALUES ('s','[1]','${held.rangeVid}','${held.rangeThumb}')`,
+  )
+
+  sqlite.exec(
+    `INSERT INTO shorts (series_slug,video_asset_id,voice_only_asset_id,music_asset_id) VALUES ('s','${held.shortVid}','${held.shortVoice}','${held.shortMusic}')`,
   )
 
   const result = await sweepOrphanedAssets()

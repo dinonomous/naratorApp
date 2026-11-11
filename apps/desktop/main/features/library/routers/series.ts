@@ -10,6 +10,7 @@ import { deleteAsset } from '~/shared/storage'
 import { deleteChapterCascade } from '~/features/library/chapterMaintenance'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
+import * as shortsRepo from '~/shared/db/repository/shorts'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { detachAsset, replaceAsset } from '~/shared/storage/lifecycle'
 import type { Series } from '~/shared/db/schema'
@@ -179,6 +180,12 @@ export const seriesRouter = router({
       chapterRangesRepo.deleteChapterRange(range.id)
       if (range.videoAssetId) await deleteAsset(range.videoAssetId)
       if (range.thumbnailAssetId) await deleteAsset(range.thumbnailAssetId)
+    }
+
+    for (const short of shortsRepo.listShortsBySeries(input.slug)) {
+      shortsRepo.deleteShort(short.id)
+      if (short.videoAssetId) await deleteAsset(short.videoAssetId)
+      if (short.voiceOnlyAssetId) await deleteAsset(short.voiceOnlyAssetId)
     }
 
     for (const member of castRepo.listCastMembersBySeries(input.slug)) {

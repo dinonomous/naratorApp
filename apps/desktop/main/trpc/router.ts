@@ -1,9 +1,11 @@
-import { router } from './trpc'
+import { mergeRouters, router } from './trpc'
 import { systemRouter } from './system'
 import { filesRouter } from '~/features/library/routers/files'
 import { seriesRouter } from '~/features/library/routers/series'
 import { chaptersRouter } from '~/features/library/routers/chapters'
 import { chapterRangesRouter } from '~/pipeline/routers/chapterRanges'
+import { shortsRouter } from '~/pipeline/routers/shorts'
+import { shortsWriterRouter } from '~/features/shorts/router'
 import { charactersRouter } from '~/features/cast/router'
 import { panelsRouter } from '~/features/library/routers/panels'
 import { narrationRouter } from '~/features/narration/router'
@@ -33,6 +35,7 @@ export const appRouter = router({
   series: seriesRouter,
   chapters: chaptersRouter,
   chapterRanges: chapterRangesRouter,
+  shorts: mergeRouters(shortsRouter, shortsWriterRouter),
   characters: charactersRouter,
   panels: panelsRouter,
   narration: narrationRouter,

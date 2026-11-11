@@ -5,7 +5,7 @@
  * Defaults come from the placement research in plan 21, in git history: top-right (clear of
  * YouTube's own bottom-right watermark, the captions and the player controls), 60% opacity, EBU 5% margin.
  */
-import { OUT_H, OUT_W } from './kenBurnsGeometry'
+import { LANDSCAPE, type VideoFrame } from './kenBurnsGeometry'
 
 export const WATERMARK_POSITIONS = [
   'top-left',
@@ -98,24 +98,31 @@ export function watermarkProblem(s: WatermarkSettings): string | null {
 const even = (n: number) => 2 * Math.round(n / 2)
 
 /**
- * Where the mark sits in the 1920×1080 output, given its natural pixel size. Height from `size`, width from the
- * aspect ratio (capped), position from the anchor + margin. Even x/y/w/h: yuv420 chroma is 2×2.
+ * Where the mark sits in the output frame, given its natural pixel size. Height from `size` (a share of the frame's
+ * SHORT side, so a mark is the same size in a long video and a short), width from the aspect ratio (capped), position
+ * from the anchor + margin. Even x/y/w/h: yuv420 chroma is 2×2.
  */
-export function markBox(s: WatermarkSettings, naturalW: number, naturalH: number): { x: number; y: number; w: number; h: number } {
-  let h = (s.size / 100) * OUT_H
+export function markBox(
+  s: WatermarkSettings,
+  naturalW: number,
+  naturalH: number,
+  frame: VideoFrame = LANDSCAPE,
+): { x: number; y: number; w: number; h: number } {
+  const { width: frameW, height: frameH } = frame
+  let h = (s.size / 100) * Math.min(frameW, frameH)
   let w = (naturalW / Math.max(1, naturalH)) * h
-  const maxW = MAX_WIDTH_SHARE * OUT_W
+  const maxW = MAX_WIDTH_SHARE * frameW
   if (w > maxW) {
     h *= maxW / w
     w = maxW
   }
   w = Math.max(2, even(w))
   h = Math.max(2, even(h))
-  const mx = (s.margin / 100) * OUT_W
-  const my = (s.margin / 100) * OUT_H
+  const mx = (s.margin / 100) * frameW
+  const my = (s.margin / 100) * frameH
   const [row, col] = s.position === 'center' ? ['middle', 'center'] : s.position.split('-')
-  const x = col === 'left' ? mx : col === 'right' ? OUT_W - mx - w : (OUT_W - w) / 2
-  const y = row === 'top' ? my : row === 'bottom' ? OUT_H - my - h : (OUT_H - h) / 2
+  const x = col === 'left' ? mx : col === 'right' ? frameW - mx - w : (frameW - w) / 2
+  const y = row === 'top' ? my : row === 'bottom' ? frameH - my - h : (frameH - h) / 2
   return { x: even(x), y: even(y), w, h }
 }
 

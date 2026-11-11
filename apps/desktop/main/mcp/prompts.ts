@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { STAGE_ORDER } from '~/pipeline/types'
+import { SHORT_RULES } from '~/features/shorts/edit'
 
 /**
  * What the harness is told about this server on connect (server instructions), and the MCP prompts a
@@ -106,4 +107,24 @@ export function registerPrompts(server: McpServer): void {
         ),
     )
   }
+
+  server.registerPrompt(
+    'write_short',
+    {
+      title: 'Write a short',
+      description: 'Write, save and render a 9:16 recap short for a series, with this harness as the writer (no paid model call)',
+      argsSchema: z.object({
+        slug: z.string().describe('Series slug'),
+        direction: z.string().optional().describe('What it should be about or feel like'),
+      }),
+    },
+    ({ slug, direction }) =>
+      say(
+        `Make a short for ${slug} in the Narrator app${direction ? `, steered by: ${direction}` : ''}. ` +
+          `Call get_short_brief with series ${slug}${direction ? ` and that direction` : ''}, pick the chapters, then call it again with chapters for the panel list. ` +
+          'Write the short yourself, call create_short, then update_short with the script. If update_short answers REJECTED_OUTPUT, fix every listed problem and send the whole script again. ' +
+          'When it saves, call render_short and poll get_short until status is rendered or failed; then tell the user the file paths and the postCopy. Do not start a render before the script saves.\n\n' +
+          SHORT_RULES,
+      ),
+  )
 }

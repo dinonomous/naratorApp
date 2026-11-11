@@ -555,6 +555,48 @@ export const chapterRanges = sqliteTable(
 export type ChapterRange = typeof chapterRanges.$inferSelect
 export type NewChapterRange = typeof chapterRanges.$inferInsert
 
+/**
+ * A short (plan 32): one vertical reel written from a series' chapters, voiced once, cut to the music's drop.
+ * Rendered to two files (with music, voice only). The script is features/shorts/script.ts's ShortScript JSON.
+ */
+export const shorts = sqliteTable(
+  'shorts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    seriesSlug: text('series_slug')
+      .notNull()
+      .references(() => series.slug),
+    title: text('title').notNull().default(''),
+    status: text('status', { enum: ['draft', 'rendering', 'rendered', 'failed'] })
+      .notNull()
+      .default('draft'),
+    // The creator's steer for the writer ("comedy, the misunderstandings"); saved so "Generate another" reuses it.
+    direction: text('direction').notNull().default(''),
+    // ShortScript JSON. The default is an empty script; parseShortScript fills in the default call to action.
+    script: text('script').notNull().default('{"version":1,"chapters":[],"sentences":[],"cta":"","postCopy":""}'),
+    musicAssetId: text('music_asset_id').references(() => assets.id),
+    // The chosen drop's time in the track. A time, not an index into the detected drops, so re-analysis cannot repoint it.
+    dropSeconds: real('drop_seconds'),
+    // The user's offset (dB) from the levelled music bed.
+    musicLevelDb: real('music_level_db').notNull().default(0),
+    // The user's knob on top of the series voice profile's speed.
+    voiceSpeed: real('voice_speed').notNull().default(1),
+    videoAssetId: text('video_asset_id').references(() => assets.id),
+    voiceOnlyAssetId: text('voice_only_asset_id').references(() => assets.id),
+    // Script + knobs + voice profile the files were rendered from; an unchanged short is not re-rendered.
+    renderKey: text('render_key').notNull().default(''),
+    error: text('error'),
+    ...timestamps,
+    updatedAt: text('updated_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+  },
+  (t) => [index('shorts_series_slug_idx').on(t.seriesSlug)],
+)
+
+export type Short = typeof shorts.$inferSelect
+export type NewShort = typeof shorts.$inferInsert
+
 // --- Characters ---------------------------------------------------------------
 
 // --- Cast ---------------------------------------------------------------------
@@ -1057,6 +1099,12 @@ export const musicAnalysis = sqliteTable('music_analysis', {
   tailSeconds: real('tail_seconds').notNull().default(0),
   /** 0-1, derived — see features/music/music.config.ts. */
   energy: real('energy'),
+  /** From the bass (features/music/beats.ts). null = no steady pulse. */
+  bpm: real('bpm'),
+  /** JSON number[]: bass onsets in seconds, where a cut lands on the beat. null = not measured. */
+  beats: text('beats'),
+  /** JSON `Drop[]` ({at, riseDb}), strongest first. null = not measured. */
+  drops: text('drops'),
   analyzerVersion: integer('analyzer_version').notNull().default(1),
   ...timestamps,
 })

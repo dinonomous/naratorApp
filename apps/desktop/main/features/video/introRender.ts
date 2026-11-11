@@ -18,7 +18,7 @@ import { isCompleteIntro, introEffect, normalizeScript, parseIntroScript, type A
 import { buildScene } from './scene'
 import type { SubtitleCue } from './srt'
 import { ffmpegConcat } from './videoConcat'
-import { renderPanelClip } from './videoRender'
+import { masterVideoAudio, renderPanelClip } from './videoRender'
 import { watermarkKey } from './watermark'
 import { appWatermark, prepareWatermark } from './watermarkRender'
 
@@ -134,6 +134,7 @@ export async function ensureIntroVideo(range: ChapterRange, allowed: AllowedPane
     }
 
     await ffmpegConcat(clips, out, signal)
+    await masterVideoAudio(out, signal)
     let assetId = ''
     await replaceAsset(range.introAssetId, out, (newAssetId) => {
       assetId = newAssetId

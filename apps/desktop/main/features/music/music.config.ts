@@ -12,13 +12,9 @@ export const MUSIC = {
   fadeSeconds: 1.5,
 
   /**
-   * Where a bed sits, in LUFS — the whole point of measuring. Every track is
-   * scaled to hit this from its OWN loudness: the first real track measured
-   * -7.5 LUFS and needs gain 0.075, where a quiet piece might need 0.6.
-   * (-16 LUFS is the assumed narration level; measure a render before trusting it.)
+   * A bed's level is not here: it is `MIX_LEVELS.below.music` LU under the narration (shared/media/loudness.ts),
+   * reached from each track's OWN measured loudness. These clamp the gain that produces.
    */
-  targetLufs: -30,
-
   gain: {
     min: 0.02,
     max: 1,
@@ -45,7 +41,45 @@ export const MUSIC = {
 
   /** Never loop a shorter region — it reads as a stutter, not a bed. */
   loop: { minRegionSeconds: 8 },
+
+  /** Beats and drops (beats.ts), from the bass alone. Tuned on Montagem Alquimia (shorts prototype v2). */
+  beats: {
+    /** The bass is decoded at this rate (it has nothing above 150 Hz), low-passed here. */
+    sampleRate: 11025,
+    lowpassHz: 150,
+    /** Envelope hop. Every other time below is in seconds and converted with this. */
+    frameSeconds: 0.01,
+    tempo: {
+      minBpm: 60,
+      maxBpm: 200,
+      /** Best-lag autocorrelation over zero-lag below this = no steady pulse, bpm null. */
+      minPeriodicity: 0.1,
+    },
+    onset: {
+      /** A beat must rise at least `thresholdShare` of the rise at this percentile (the track's strong hits). */
+      referencePercentile: 0.01,
+      thresholdShare: 0.5,
+      /**
+       * A beat is the biggest rise within this share of a beat period either side, so a kick's own off-beat
+       * ripples don't count twice (Alquimia: 84 % of gaps then land on whole beats, against 3 % at ±2 frames).
+       */
+      neighbourBeatShare: 0.25,
+      /** When there is no tempo to take a share of. */
+      neighbourFallbackSeconds: 0.08,
+    },
+    drop: {
+      afterSeconds: 0.5,
+      beforeSeconds: 1,
+      /** After/before bass ratio. 2 = +6 dB. */
+      minRatio: 2,
+      /** The section after must reach this share of the track's loudest half-second (not a tick in the intro). */
+      minLoudShare: 0.5,
+      minGapSeconds: 4,
+      /** Enough for the picker to offer every section start: Alquimia has seven drops within 1.5 dB of each other. */
+      max: 8,
+    },
+  },
 } as const
 
-/** Bump when the measurements change meaning; older rows re-measure on next use. */
-export const MUSIC_ANALYZER_VERSION = 1
+/** Bump when the measurements change meaning; older rows re-measure on next use. 2: beats, drops, bpm. */
+export const MUSIC_ANALYZER_VERSION = 2

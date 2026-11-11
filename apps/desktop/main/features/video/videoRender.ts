@@ -1,7 +1,8 @@
 import fsp from 'fs/promises'
 import { videoEncodeSettings } from '~/core/config'
 import { tmpFile } from '~/shared/storage'
-import { CONCURRENT_FFMPEG_FLAGS, runFfmpeg } from '~/shared/media/ffmpeg'
+import { CONCURRENT_FFMPEG_FLAGS, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
+import { correctedGainDb, limiterFilter, limiterGainDb, masterFilter, measureLoudness, MIX_LEVELS } from '~/shared/media/loudness'
 import type { RawImage } from '~/shared/media/rawImage'
 import { FPS, OUT_H, OUT_W } from './kenBurnsGeometry'
 import { sceneExpr, transitionFilter, type SceneSpec } from './scene'
@@ -37,11 +38,12 @@ export interface PanelClipSpec {
   image: RawImage
   /** What this clip looks like — see scene.ts. The editor's monitor draws from the same spec. */
   scene: SceneSpec
-  audioPath: string
-  audioDurationSeconds: number
-  pause: number
-  audioFadeInS: number
-  audioFadeOutS: number
+  /** Omitted = a video-only clip (a short's picture; its voice and music are mixed over the concat). */
+  audioPath?: string
+  audioDurationSeconds?: number
+  pause?: number
+  audioFadeInS?: number
+  audioFadeOutS?: number
   outputPath: string
   /** The prepared watermark PNG (watermarkRender.ts), overlaid last so it holds steady through the fade. */
   watermark?: { path: string; x: number; y: number } | null
@@ -64,17 +66,17 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
       `[0:v][fgscaled]overlay=x='${expr.x}':y='${expr.y}':eval=frame`
     const fade = transitionFilter(spec.scene)
     if (fade) filterComplex += `,${fade}`
-    // Input 3, after the audio, so `-map 2:a` stays put.
-    if (spec.watermark) filterComplex += `[base];[base][3:v]overlay=x=${spec.watermark.x}:y=${spec.watermark.y}`
+    // Input 3, after the audio, so `-map 2:a` stays put (input 2 on a video-only clip).
+    if (spec.watermark) filterComplex += `[base];[base][${spec.audioPath ? 3 : 2}:v]overlay=x=${spec.watermark.x}:y=${spec.watermark.y}`
     filterComplex += '[outv]'
 
     const afParts: string[] = []
-    if (spec.audioFadeInS > 0) afParts.push(`afade=t=in:st=0:d=${spec.audioFadeInS}`)
-    if (spec.audioFadeOutS > 0) {
-      const fadeOutStart = Math.max(0, spec.audioDurationSeconds - spec.audioFadeOutS)
+    if ((spec.audioFadeInS ?? 0) > 0) afParts.push(`afade=t=in:st=0:d=${spec.audioFadeInS}`)
+    if ((spec.audioFadeOutS ?? 0) > 0) {
+      const fadeOutStart = Math.max(0, (spec.audioDurationSeconds ?? 0) - spec.audioFadeOutS!)
       afParts.push(`afade=t=out:st=${fadeOutStart}:d=${spec.audioFadeOutS}`)
     }
-    if (spec.pause > 0) afParts.push(`adelay=${Math.round(spec.pause * 1000)}:all=1`)
+    if ((spec.pause ?? 0) > 0) afParts.push(`adelay=${Math.round(spec.pause! * 1000)}:all=1`)
 
     const { preset, crf } = videoEncodeSettings()
     const args = [
@@ -92,22 +94,20 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
       String(duration),
       '-i',
       fgPath,
-      '-i',
-      spec.audioPath,
+      ...(spec.audioPath ? ['-i', spec.audioPath] : []),
       ...(spec.watermark ? ['-loop', '1', '-t', String(duration), '-i', spec.watermark.path] : []),
       '-filter_complex',
       filterComplex,
     ]
-    if (afParts.length > 0) args.push('-af', afParts.join(','))
+    if (spec.audioPath && afParts.length > 0) args.push('-af', afParts.join(','))
     args.push(
       '-map',
       '[outv]',
-      '-map',
-      '2:a',
+      ...(spec.audioPath ? ['-map', '2:a'] : []),
       '-t',
       String(duration),
       '-r',
-      String(FPS),
+      String(spec.scene.frame.fps),
       '-c:v',
       'libx264',
       '-preset',
@@ -116,9 +116,7 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
       String(crf),
       '-pix_fmt',
       'yuv420p',
-      '-c:a',
-      'aac',
-      '-shortest',
+      ...(spec.audioPath ? ['-c:a', 'aac', '-shortest'] : ['-an']),
       spec.outputPath,
     )
 
@@ -178,6 +176,70 @@ export async function mixAudioLayers(
 }
 
 /**
+ * Masters a finished video's audio to the platform loudness (MIX_LEVELS.master)  IN PLACE: a quiet video is not
+ * turned up by the platform, so ours would play ~7 dB under everything else.
+ *
+ * Two passes: measure, then one fixed linear gain (loudnorm's own dynamic mode pumps). The video stream is
+ * COPIED, never re-encoded, same as `mixAudioLayers`. loudnorm resamples to 192 kHz unless told otherwise, so
+ * the file's own rate and layout are pinned back: the concat demuxer's audio-match check (alignAudioForConcat)
+ * then sees what it saw before mastering.
+ */
+export async function masterVideoAudio(videoPath: string, signal?: AbortSignal): Promise<void> {
+  const measured = await measureLoudness(videoPath, signal)
+  const info = await probeStreams(videoPath, signal)
+  const mastered = tmpFile('.mp4')
+  // Always from the ORIGINAL file: a correction pass must not re-encode a re-encode.
+  const write = (filter: string) =>
+    runFfmpeg(
+      [
+        '-y',
+        '-hide_banner',
+        '-v',
+        'error',
+        '-i',
+        videoPath,
+        '-map',
+        '0:v',
+        '-map',
+        '0:a',
+        '-c:v',
+        'copy',
+        '-af',
+        filter,
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-ar',
+        info?.sampleRate ?? '44100',
+        '-movflags',
+        '+faststart',
+        mastered,
+      ],
+      { signal },
+    )
+  try {
+    await write(masterFilter(measured, MIX_LEVELS.master))
+    // The limiter branch loses loudness to the peaks it shaves; one correction pass puts it back on target.
+    const firstGainDb = limiterGainDb(measured, MIX_LEVELS.master)
+    if (firstGainDb !== null) {
+      const after = await measureLoudness(mastered, signal)
+      const corrected = correctedGainDb(firstGainDb, after, MIX_LEVELS.master.lufs)
+      console.info(
+        `[video] limiter master measured ${after.integratedLufs ?? '?'} LUFS` +
+          (corrected === null ? '' : `, correcting gain ${firstGainDb.toFixed(2)} -> ${corrected.toFixed(2)} dB`),
+      )
+      if (corrected !== null) await write(limiterFilter(corrected))
+    }
+    await fsp.rename(mastered, videoPath)
+    console.info(`[video] mastered audio ${measured.integratedLufs ?? '?'} -> ${MIX_LEVELS.master.lufs} LUFS`)
+  } catch (err) {
+    await fsp.rm(mastered, { force: true }).catch(() => {})
+    throw err
+  }
+}
+
+/**
  * End-credits clip for a chapter range: the user's uploaded loop video as
  * picture, `narrationAudioPath` (the outro line, see main/features/video/outro.ts) as
  * the only audio — the background's own audio track, if it has one, is
@@ -225,4 +287,5 @@ export async function renderEndCredits(backgroundVideoPath: string, narrationAud
     'aac',
     outputPath,
   ])
+  await masterVideoAudio(outputPath)
 }

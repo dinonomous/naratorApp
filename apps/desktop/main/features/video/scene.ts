@@ -11,18 +11,23 @@
  * evaluates both sides and compares. Video generation stays independent — swap
  * ffmpeg and the monitor is unaffected.
  *
- * Extending it (no alternatives are implemented yet): `BackgroundSpec` and
- * `TransitionSpec` are unions with one member each. Add a variant, add its case
+ * Extending it: `BackgroundSpec` and `TransitionSpec` are unions. Add a variant, add its case
  * to `sampleScene`/`sceneExpr` if it animates, and to each backend's
  * `switch (background.kind)`. Animated properties are `Track`s, which work in
  * both backends for free — that is the point of the primitive.
  */
-import { FPS, OUT_H, OUT_W, ZOOM_RANGES, computeKenBurnsGeometry } from './kenBurnsGeometry'
+import { LANDSCAPE, ZOOM_RANGES, computeKenBurnsGeometry, type VideoFrame } from './kenBurnsGeometry'
 import type { VideoEffect } from './effects'
 
 // ── The animation primitive ────────────────────────────────────────────────
 
-type Easing = 'ease-in-out' | 'linear' | 'ease-out'
+type Easing = 'ease-in-out' | 'linear' | 'ease-out' | 'snap'
+
+/**
+ * `snap`: most of the move lands fast and early, the rest drifts across the clip (a short's hit on a beat). The
+ * attack is in SECONDS, not a share of the clip, so a snap feels the same on a 1 s shot and a 4 s one.
+ */
+const SNAP = { attackSeconds: 0.35, share: 0.8 }
 
 /** One scalar moving across a clip's whole duration. */
 export interface Track {
@@ -45,14 +50,18 @@ function progressAt(duration: number, t: number): number {
   return duration <= 0 ? 0 : t / duration
 }
 
-function easeAt(ease: Easing, p: number): number {
+function easeAt(ease: Easing, p: number, duration: number): number {
   if (ease === 'linear') return p
   if (ease === 'ease-out') return 1 - (1 - p) * (1 - p)
+  if (ease === 'snap') {
+    const q = Math.min((p * duration) / SNAP.attackSeconds, 1)
+    return SNAP.share * (1 - (1 - q) * (1 - q)) + (1 - SNAP.share) * p
+  }
   return p * p * (3 - 2 * p)
 }
 
 export function sampleTrack(tr: Track, duration: number, t: number): number {
-  return tr.from + (tr.to - tr.from) * easeAt(tr.ease, progressAt(duration, t))
+  return tr.from + (tr.to - tr.from) * easeAt(tr.ease, progressAt(duration, t), duration)
 }
 
 /**
@@ -64,6 +73,10 @@ function easeExpr(ease: Easing, duration: number): string {
   const p = `(t/${duration})`
   if (ease === 'linear') return p
   if (ease === 'ease-out') return `(1-(1-${p})*(1-${p}))`
+  if (ease === 'snap') {
+    const q = `min(t/${SNAP.attackSeconds},1)`
+    return `(${SNAP.share}*(1-(1-${q})*(1-${q}))+${1 - SNAP.share}*${p})`
+  }
   return `((${p})*(${p})*(3-2*(${p})))`
 }
 
@@ -83,10 +96,12 @@ interface BlurFillBackground {
   fill: { width: number; height: number }
   /** Rows trimmed off the top when the fill is taller than the frame. */
   cropTop: number
+  /** Columns trimmed off the left when the fill is wider than the frame (full-bleed only; card fills the width). */
+  cropLeft: number
   /** Black bars added when the fill is shorter than the frame. */
   pad: { top: number; bottom: number }
   /**
-   * Gaussian sigma in FRAME pixels (1920-wide). The export used to read as "blur at 1/12 size", but sharp keeps only
+   * Gaussian sigma in FRAME pixels. The export used to read as "blur at 1/12 size", but sharp keeps only
    * the last resize in a pipeline, so it always blurred at full size; this is what every published video has.
    */
   blurSigma: number
@@ -122,10 +137,18 @@ interface FadeFromBlackTransition {
   duration: number
 }
 
-type TransitionSpec = FadeFromBlackTransition
+/** A white flash that clears at the head of the clip: a short's cut on a hit. */
+interface FlashTransition {
+  kind: 'flash'
+  duration: number
+}
+
+type TransitionSpec = FadeFromBlackTransition | FlashTransition
+
+const FLASH_SECONDS = 0.22
 
 export interface SceneSpec {
-  frame: { width: number; height: number; fps: number }
+  frame: VideoFrame
   duration: number
   background: BackgroundSpec
   panel: PanelSpec
@@ -140,7 +163,20 @@ export interface SceneClip {
   zoomDirection: 'in' | 'out'
   crossfadeDur: number
   effect: VideoEffect
+  /** Opens on a white flash instead of the crossfade. */
+  flash?: boolean
+  /** Defaults to the long video's LANDSCAPE. */
+  frame?: VideoFrame
 }
+
+/** How each layout's backdrop looks. A full-bleed panel covers most of the frame, so its backdrop recedes more. */
+const BACKDROP: Record<VideoFrame['layout'], { blurSigma: number; brightness: number }> = {
+  card: { blurSigma: 14, brightness: 0.45 },
+  'full-bleed': { blurSigma: 40, brightness: 0.42 },
+}
+
+/** Snap's whole move: +12 % on the attack, +3 % drift after (SNAP.share of it lands in the attack). */
+const SNAP_ZOOM_END = 1.15
 
 /** Emotion-independent zoom magnitude the explicit effects reuse — already tuned. */
 const [, EFFECT_ZOOM_END] = ZOOM_RANGES.neutral
@@ -150,10 +186,11 @@ function effectTracks(
   effect: Exclude<VideoEffect, 'auto'>,
   geo: ReturnType<typeof computeKenBurnsGeometry>,
   direction: SceneClip['direction'],
+  frame: VideoFrame,
 ): { zoom: Track; x: Track; y: Track } {
   const half = geo.panRange / 2
   const sweepX = direction === 'right-left' ? track(geo.baseX + half, geo.baseX - half) : track(geo.baseX - half, geo.baseX + half)
-  const verticalY = geo.useVerticalPan ? track(0, OUT_H - geo.fgH) : still(geo.baseY)
+  const verticalY = geo.useVerticalPan ? track(0, frame.height - geo.fgH) : still(geo.baseY)
 
   switch (effect) {
     case 'none':
@@ -162,6 +199,8 @@ function effectTracks(
       return { zoom: track(1, EFFECT_ZOOM_END), x: still(geo.baseX), y: still(geo.baseY) }
     case 'pull-back':
       return { zoom: track(EFFECT_ZOOM_END, 1), x: still(geo.baseX), y: still(geo.baseY) }
+    case 'snap':
+      return { zoom: track(1, SNAP_ZOOM_END, 'snap'), x: still(geo.baseX), y: still(geo.baseY) }
     case 'fast-slow-pullback':
       return { zoom: track(EFFECT_ZOOM_END, 1, 'ease-out'), x: still(geo.baseX), y: still(geo.baseY) }
     case 'sweep':
@@ -176,7 +215,8 @@ function effectTracks(
  * here; neither reads the emotion tables or the layout maths itself.
  */
 export function buildScene(imgW: number, imgH: number, clip: SceneClip): SceneSpec {
-  const geo = computeKenBurnsGeometry(imgW, imgH, clip.emotion, clip.zoomDirection)
+  const frame = clip.frame ?? LANDSCAPE
+  const geo = computeKenBurnsGeometry(imgW, imgH, clip.emotion, clip.zoomDirection, frame)
 
   let zoom: Track
   let x: Track
@@ -185,22 +225,22 @@ export function buildScene(imgW: number, imgH: number, clip: SceneClip): SceneSp
     const half = geo.panRange / 2
     x = clip.direction === 'right-left' ? track(geo.baseX + half, geo.baseX - half) : track(geo.baseX - half, geo.baseX + half)
     // A panel too tall for the frame rides down it; anything else is centred.
-    y = geo.useVerticalPan ? track(0, OUT_H - geo.fgH) : still(geo.baseY)
+    y = geo.useVerticalPan ? track(0, frame.height - geo.fgH) : still(geo.baseY)
     zoom = track(geo.zoomStart, geo.zoomEnd)
   } else {
-    ;({ zoom, x, y } = effectTracks(clip.effect, geo, clip.direction))
+    ;({ zoom, x, y } = effectTracks(clip.effect, geo, clip.direction, frame))
   }
 
   return {
-    frame: { width: OUT_W, height: OUT_H, fps: FPS },
+    frame,
     duration: clip.duration,
     background: {
       kind: 'blur-fill',
       fill: { width: geo.bgW, height: geo.bgH },
       cropTop: geo.bgCropTop,
+      cropLeft: geo.bgCropLeft,
       pad: { top: geo.bgPadTop, bottom: geo.bgPadBottom },
-      blurSigma: 14,
-      brightness: 0.45,
+      ...BACKDROP[frame.layout],
     },
     panel: {
       content: { width: geo.targetW, height: geo.targetH },
@@ -216,7 +256,11 @@ export function buildScene(imgW: number, imgH: number, clip: SceneClip): SceneSp
       x,
       y,
     },
-    transition: clip.crossfadeDur > 0 ? { kind: 'fade-from-black', duration: clip.crossfadeDur } : null,
+    transition: clip.flash
+      ? { kind: 'flash', duration: FLASH_SECONDS }
+      : clip.crossfadeDur > 0
+        ? { kind: 'fade-from-black', duration: clip.crossfadeDur }
+        : null,
   }
 }
 
@@ -233,8 +277,9 @@ export interface SceneFrame {
   /** The panel image itself, inset by the shadow padding at this zoom. */
   content: { x: number; y: number; width: number; height: number }
   zoom: number
-  /** Black to composite over the frame: 1 at a fade's start, 0 once it's done. */
+  /** `fadeColor` to composite over the frame: 1 at a fade's start, 0 once it's done. */
   fade: number
+  fadeColor: '#000' | '#fff'
 }
 
 export function sampleScene(spec: SceneSpec, t: number): SceneFrame {
@@ -259,6 +304,7 @@ export function sampleScene(spec: SceneSpec, t: number): SceneFrame {
     },
     zoom,
     fade: sceneFade(spec, t),
+    fadeColor: spec.transition?.kind === 'flash' ? '#fff' : '#000',
   }
 }
 
@@ -267,6 +313,7 @@ export function sceneFade(spec: SceneSpec, t: number): number {
   if (!tr || tr.duration <= 0) return 0
   switch (tr.kind) {
     case 'fade-from-black':
+    case 'flash':
       return t < tr.duration ? 1 - t / tr.duration : 0
   }
 }
@@ -301,5 +348,7 @@ export function transitionFilter(spec: SceneSpec): string | null {
   switch (tr.kind) {
     case 'fade-from-black':
       return `fade=t=in:st=0:d=${tr.duration}`
+    case 'flash':
+      return `fade=t=in:st=0:d=${tr.duration}:color=white`
   }
 }

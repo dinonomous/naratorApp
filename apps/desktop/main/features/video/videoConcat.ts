@@ -2,7 +2,8 @@ import fsp from 'fs/promises'
 import path from 'path'
 import { videoEncodeSettings } from '~/core/config'
 import { tmpFile } from '~/shared/storage'
-import { probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
+import { probeDuration, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
+import { MASTER_LIMITER, MIX_LEVELS, measureLoudness, needsMastering, segmentGainExpr } from '~/shared/media/loudness'
 
 /**
  * Stitching finished videos together: the chapter's clips into one video, and chapter videos into a recap or a
@@ -170,12 +171,69 @@ export async function ffmpegConcat(tempPaths: string[], outputPath: string, sign
  * so a future clip that genuinely doesn't match (different resolution,
  * codec) still produces a correct file, just not the fast way.
  */
-export async function rebuildFullRecapVideo(chapterVideoPaths: string[], outputPath: string, signal?: AbortSignal): Promise<void> {
-  if (chapterVideoPaths.length === 1) {
-    await fsp.copyFile(chapterVideoPaths[0], outputPath)
+export async function rebuildFullRecapVideo(storedPaths: string[], outputPath: string, signal?: AbortSignal): Promise<void> {
+  // Stored videos made before mastering sit ~7 dB low, and a copy-concat keeps levels, so a range would jump at each
+  // old/new boundary. Stored assets are never rewritten and never copied: ONE audio pass over the joined file
+  // gives each piece its own gain. All pieces on target = the plain concat, no extra pass.
+  const measured = []
+  for (const p of storedPaths) measured.push(await measureLoudness(p, signal))
+  const outliers = measured.filter(needsMastering).length
+  console.info(`[videoRender] ${outliers}/${storedPaths.length} input(s) need mastering for the concat`)
+  if (outliers === 0) return concatPlain(storedPaths, outputPath, signal)
+
+  const joined = storedPaths.length === 1 ? null : tmpFile('.mp4')
+  try {
+    if (joined) await concatAligned(storedPaths, joined, signal)
+    const source = joined ?? storedPaths[0]
+    const segments: { seconds: number; gainDb: number }[] = []
+    for (const [i, p] of storedPaths.entries()) {
+      const seconds = (await probeDuration(p, signal)) ?? 0
+      const gainDb = needsMastering(measured[i]) ? MIX_LEVELS.master.lufs - measured[i].integratedLufs! : 0
+      segments.push({ seconds, gainDb })
+    }
+    const info = await probeStreams(source, signal)
+    await runFfmpeg(
+      [
+        '-y',
+        '-hide_banner',
+        '-v',
+        'error',
+        '-i',
+        source,
+        '-map',
+        '0:v',
+        '-map',
+        '0:a',
+        '-c:v',
+        'copy',
+        '-af',
+        `volume='${segmentGainExpr(segments)}':eval=frame,${MASTER_LIMITER}`,
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-ar',
+        info?.sampleRate ?? '44100',
+        '-movflags',
+        '+faststart',
+        outputPath,
+      ],
+      { signal },
+    )
+  } finally {
+    if (joined) await fsp.rm(joined, { force: true }).catch(() => {})
+  }
+}
+
+async function concatPlain(storedPaths: string[], outputPath: string, signal?: AbortSignal): Promise<void> {
+  if (storedPaths.length === 1) {
+    await fsp.copyFile(storedPaths[0], outputPath)
     return
   }
+  await concatAligned(storedPaths, outputPath, signal)
+}
 
+async function concatAligned(chapterVideoPaths: string[], outputPath: string, signal?: AbortSignal): Promise<void> {
   // Get the inputs into a state the demuxer can actually read, instead of
   // discovering it can't and re-encoding everything (see alignAudioForConcat).
   const { paths: concatPaths, temps } = await alignAudioForConcat(chapterVideoPaths, signal)

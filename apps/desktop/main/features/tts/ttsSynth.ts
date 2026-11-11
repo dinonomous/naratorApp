@@ -209,8 +209,19 @@ async function alignSpoken(
   text: string,
   language: LanguageSpec,
 ): Promise<{ wordTimings: string | null; aligner: string | null }> {
+  const aligned = await alignWords(samples, sampleRate, text, language)
+  return aligned ? { wordTimings: JSON.stringify(aligned.words), aligner: aligned.aligner } : { wordTimings: null, aligner: null }
+}
+
+/** The aligner's word times for what was spoken, or null (see alignSpoken). `text` is the SPOKEN text. */
+async function alignWords(
+  samples: Float32Array,
+  sampleRate: number,
+  text: string,
+  language: LanguageSpec,
+): Promise<{ words: WordTiming[]; aligner: string } | null> {
   const aligner = alignerFor(language)
-  if (!aligner || !text.trim()) return { wordTimings: null, aligner: null }
+  if (!aligner || !text.trim()) return null
   const result = await aligner.align({ samples, sampleRate }, text, language)
   if (!result.ok) {
     if (result.reason === 'failed') console.warn(`[tts] word alignment failed: ${result.message}`)
@@ -218,12 +229,37 @@ async function alignSpoken(
       warnedUnavailable = true
       console.warn(`[tts] subtitle aligner unavailable, subtitles will be estimated: ${result.message}`)
     }
-    return { wordTimings: null, aligner: null }
+    return null
   }
   // ms precision is plenty (the model's frames are 80 ms). A word with no token has score -Infinity, stored as null.
   const r = (x: number) => Math.round(x * 1000) / 1000
   const words: WordTiming[] = result.words.map((w) => ({ ...w, start: r(w.start), end: r(w.end), score: r(w.score) }))
-  return { wordTimings: JSON.stringify(words), aligner: aligner.id }
+  return { words, aligner: aligner.id }
+}
+
+/**
+ * A whole script voiced in ONE synthesis call, then aligned (plan 32, decisions 1-4). The engine splits long text at
+ * sentence ends itself (kokoro.worker: over 510 phonemes, 200 ms between parts), so it reads as one narration.
+ * Pacing is the profile's NEUTRAL line at intensity 0 (default profile: speed 0.96, tension 0.28), times `speed`,
+ * the short's own knob; no per-emotion pacing. `words` times `splitWords(spokenText(text))`, or is null when
+ * there is no aligner/model; a word the model could not spell has score -Infinity (features/shorts/timeline.ts maps them).
+ */
+export async function synthesizeAligned(
+  text: string,
+  opts: { profile: VoiceProfile; speed: number; signal?: AbortSignal; language?: string },
+): Promise<{ samples: Float32Array; sampleRate: number; words: WordTiming[] | null }> {
+  const language = getLanguage(opts.language ?? DEFAULT_LANGUAGE)
+  const pacing = applyChunkPacing('neutral', 0, 'x', opts.profile)
+  const { samples, sampleRate } = await synthesizeWaveform(
+    text,
+    pacing.voiceSpeed * opts.speed,
+    pacing.voiceTension,
+    opts.profile,
+    language,
+    opts.signal,
+  )
+  const aligned = await alignWords(samples, sampleRate, spokenText(text, language), language)
+  return { samples, sampleRate, words: aligned?.words ?? null }
 }
 
 /**

@@ -193,9 +193,9 @@ assert.equal(joined[0].length, 80)
   const quiet = planMusic(clips([['tension', 60]]), [track({ assetId: 'quiet', emotion: 'tension', loudnessLufs: -26 })])
   assert.ok(loud[0].gain < quiet[0].gain, 'the louder master is turned down further')
   assert.equal(loud[0].gain, bedGain(-8))
-  // 22 dB above bed level is a factor of ~12.6 — nowhere near the 0.18 that one
+  // 27 dB above bed level is a factor of ~22 — nowhere near the 0.18 that one
   // hardcoded number used to give every track.
-  assert.ok(Math.abs(loud[0].gain - 0.079) < 0.001, `expected ~0.079, got ${loud[0].gain}`)
+  assert.ok(Math.abs(loud[0].gain - 0.0447) < 0.001, `expected ~0.045, got ${loud[0].gain}`)
 
   const unmeasured = planMusic(clips([['tension', 60]]), [track({ assetId: 'u', emotion: 'tension', loudnessLufs: null })])
   assert.equal(unmeasured[0].gain, MUSIC.gain.fallback, 'an unmeasured track falls back, audibly not measured')

@@ -63,9 +63,10 @@ async function renderBackgroundLayer(source: RawImage, scene: SceneSpec, outPath
       const { data, info } = await pipeline.raw().toBuffer({ resolveWithObject: true })
       const resized: RawImage = { data, width: info.width, height: info.height, channels: info.channels }
       const cropTop = Math.min(Math.max(0, bg.cropTop), Math.max(0, resized.height - frameH))
+      const cropLeft = Math.min(Math.max(0, bg.cropLeft), Math.max(0, resized.width - frameW))
 
       await sharp(resized.data, rawInput(resized))
-        .extract({ left: 0, top: cropTop, width: frameW, height: frameH })
+        .extract({ left: cropLeft, top: cropTop, width: frameW, height: frameH })
         .blur(bg.blurSigma)
         .linear(bg.brightness, 0) // darken: output = input * brightness
         .tiff(LAYER_FORMAT)
@@ -74,13 +75,15 @@ async function renderBackgroundLayer(source: RawImage, scene: SceneSpec, outPath
   }
 }
 
-/** Resize the panel, then composite it over a blurred drop-shadow on a transparent canvas. */
+/** Resize the panel, then composite it over a blurred drop-shadow on a transparent canvas (none when full-bleed). */
 async function renderForegroundLayer(source: RawImage, panel: PanelSpec, outPath: string): Promise<void> {
-  const panelResized = await sharp(source.data, rawInput(source))
-    .resize(panel.content.width, panel.content.height, { fit: 'fill' })
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true })
+  const resize = sharp(source.data, rawInput(source)).resize(panel.content.width, panel.content.height, { fit: 'fill' })
+  // No shadow (a full-bleed panel) means no padding either: the layer IS the resized panel.
+  if (panel.shadow.alpha === 0 && panel.shadow.pad === 0) {
+    await resize.ensureAlpha().tiff(LAYER_FORMAT).toFile(outPath)
+    return
+  }
+  const panelResized = await resize.ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const panelRaw = {
     input: panelResized.data,
     raw: { width: panelResized.info.width, height: panelResized.info.height, channels: 4 as const },

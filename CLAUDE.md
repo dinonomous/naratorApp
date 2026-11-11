@@ -466,7 +466,10 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   library → chunking (`frameChapter`: a resized panel box is re-framed by the frame model);
   tts → subtitles (`alignerFor`, `WordTiming`: timing a panel's words as it is voiced); video → subtitles (`panelCues`:
   the cues of the SRT export);
-  chunking → library (`clearPanelResults`); models → account (`apiFetch`, `onAccountChange` — the
+  chunking → library (`clearPanelResults`);
+  shorts → video (`cleanLine`, `resolveEffect`, `chapterClipPlan`, `renderTextPng`: a short's script, panels and captions
+  use the long video's helpers); shorts → narration (`clampToDisjointRanges`, `coverAllSegments`, `threadsAsOf`,
+  `firstSentence`, `renderBareTags`, `chapterTagLookup`: the writer's tag step and brief); models → account (`apiFetch`, `onAccountChange` — the
   model download store needs a signed-in session the same way telemetry does). Add to this list
   deliberately or not at all. When a
   helper gains its THIRD feature consumer, move it into `shared/`.

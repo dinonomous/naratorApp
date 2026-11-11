@@ -10,13 +10,14 @@ import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import { resolvePath, tmpFile } from '~/shared/storage'
+import { measureLoudness, voiceCorrection } from '~/shared/media/loudness'
 import { replaceAsset } from '~/shared/storage/lifecycle'
 import { planClips, type PlannedClip } from './clipPlan'
 import { buildScene } from './scene'
 import { cleanedPanelRawWithStatus } from '~/features/cleaning/clean'
 import { ensurePanelAudioWithStatus } from '~/features/tts/ttsSynth'
 import { reconcileDerivedCache } from '~/shared/storage/cache'
-import { mixAudioLayers, renderPanelClip } from './videoRender'
+import { masterVideoAudio, mixAudioLayers, renderPanelClip } from './videoRender'
 import { ffmpegConcat, rebuildFullRecapVideo } from './videoConcat'
 import { appWatermark, prepareWatermark } from './watermarkRender'
 import { watermarkKey } from './watermark'
@@ -30,7 +31,7 @@ import type { Panel } from '~/shared/db/schema'
  */
 
 /** Runs `worker` over `items` with at most `limit` concurrent in flight. */
-async function runWithConcurrencyLimit<T>(items: T[], limit: number, worker: (item: T, index: number) => Promise<void>): Promise<void> {
+export async function runWithConcurrencyLimit<T>(items: T[], limit: number, worker: (item: T, index: number) => Promise<void>): Promise<void> {
   let next = 0
   async function runner(): Promise<void> {
     while (next < items.length) {
@@ -143,6 +144,10 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
  * positioned in absolute chapter time and may sound across a cut — which the
  * per-clip renders, each its own ffmpeg invocation, cannot express. A layer
  * whose asset has gone missing is skipped rather than failing the render.
+ *
+ * A scored bed's gain was set against the REFERENCE narration level (music/measure.ts `bedGain`); here the
+ * chapter's real narration is measured (the video holds only narration until this mix) and the beds are corrected
+ * to it. A hand-placed sound keeps its gain: the person set it by ear against this very voice.
  */
 async function applyAudioLayers(chapterId: number, videoPath: string, signal?: AbortSignal): Promise<void> {
   const rows = audioLayersRepo.listByChapter(chapterId)
@@ -166,6 +171,14 @@ async function applyAudioLayers(chapterId: number, videoPath: string, signal?: A
     track: row.track,
     label: row.label,
   }))
+  if (rows.some((row) => row.musicEmotion !== null)) {
+    const voice = await measureLoudness(videoPath, signal)
+    const correction = voiceCorrection(voice)
+    resolved.forEach(({ row }, i) => {
+      if (row.musicEmotion !== null) layers[i].gain *= correction
+    })
+    console.info(`[video] narration measured ${voice.integratedLufs ?? '?'} LUFS; scored beds x${correction.toFixed(2)}`)
+  }
   const graph = mixFilterGraph(layers)
   if (!graph) return
 
@@ -232,6 +245,7 @@ async function renderChapterVideo(
 
     await ffmpegConcat(clipPaths, outputPath, signal)
     await applyAudioLayers(chapterId, outputPath, signal)
+    await masterVideoAudio(outputPath, signal)
   } finally {
     for (const p of clipPaths) {
       if (p) await fsp.rm(p, { force: true }).catch(() => {})

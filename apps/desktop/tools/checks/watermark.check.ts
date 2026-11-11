@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { OUT_H, OUT_W } from '../../main/features/video/kenBurnsGeometry'
+import { OUT_H, OUT_W, VERTICAL } from '../../main/features/video/kenBurnsGeometry'
 import {
   DEFAULT_WATERMARK,
   WATERMARK_POSITIONS,
@@ -61,6 +61,13 @@ for (const position of WATERMARK_POSITIONS) {
 }
 // The default logo: 7% of 1080 = 76 px (rounded to even), 96 px in from the right, 54 down.
 assert.deepEqual(markBox(DEFAULT_WATERMARK, 150, 150), { x: 1748, y: 54, w: 76, h: 76 })
+// A short's frame: the mark keeps its size (a share of the short side) and its corner.
+{
+  const b = markBox(DEFAULT_WATERMARK, 150, 150, VERTICAL)
+  assert.equal(b.w, 76, 'same size as in the long video')
+  assert.ok(b.x + b.w <= 1080 && b.y + b.h <= 1920, 'inside the vertical frame')
+  assert.ok(b.x > 1080 / 2 && b.y < 1920 / 2, 'still top-right')
+}
 
 // The key: '' when off or unrenderable, stable, and changed by any field.
 assert.equal(watermarkKey(DEFAULT_WATERMARK), '')

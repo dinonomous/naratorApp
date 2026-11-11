@@ -5,6 +5,7 @@
  * without running ffmpeg.
  */
 import { MUSIC } from './music.config'
+import { levelGain, parseLoudnorm } from '../../shared/media/loudness'
 
 export interface MusicMeasurements {
   durationSeconds: number | null
@@ -59,11 +60,7 @@ const EDGE_TOLERANCE = 0.35
 
 /** `durationSeconds` comes from ffprobe: it decides whether a silence reaches the file's end. */
 export function parseMusicAnalysis(stderr: string, durationSeconds: number | null): MusicMeasurements {
-  // loudnorm prints ONE json blob; ebur128 measures the same thing but logs a
-  // line every 100ms — thousands of lines to find four numbers in.
-  const loudnessLufs = firstMatch(stderr, /"input_i"\s*:\s*"(-?[\d.a-z-]+)"/)
-  const loudnessRange = firstMatch(stderr, /"input_lra"\s*:\s*"(-?[\d.a-z-]+)"/)
-  const truePeakDb = firstMatch(stderr, /"input_tp"\s*:\s*"(-?[\d.a-z-]+)"/)
+  const { integratedLufs: loudnessLufs, rangeLu: loudnessRange, truePeakDb } = parseLoudnorm(stderr)
 
   // `RMS level dB` must be anchored: `RMS peak dB` sits on the next line.
   const rmsDb = firstMatch(stderr, /RMS level dB: *(-?[\d.]+|-?inf|nan)/)
@@ -125,11 +122,12 @@ export function computeEnergy(m: Pick<MusicMeasurements, 'loudnessLufs' | 'peakD
 }
 
 /**
- * The gain that puts this track at bed level. dB to linear amplitude: 20 dB over
- * the target plays at a tenth. Unmeasured falls back to a guess.
+ * The gain that puts this track at bed level: `MIX_LEVELS.below.music` LU under the REFERENCE narration
+ * (shared/media/loudness.ts). The render corrects it against the chapter's measured voice. Unmeasured falls back
+ * to a guess.
  */
 export function bedGain(loudnessLufs: number | null): number {
-  if (loudnessLufs === null) return MUSIC.gain.fallback
-  const gain = 10 ** ((MUSIC.targetLufs - loudnessLufs) / 20)
+  const gain = levelGain({ integratedLufs: loudnessLufs, truePeakDb: null }, 'music')
+  if (gain === null) return MUSIC.gain.fallback
   return Math.min(MUSIC.gain.max, Math.max(MUSIC.gain.min, gain))
 }

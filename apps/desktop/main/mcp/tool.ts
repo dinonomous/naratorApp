@@ -148,6 +148,9 @@ export function startTask(key: string, work: () => Promise<unknown>): { taskId: 
   return { taskId }
 }
 
+/** Whether a task with this key is running now (a short's render, whose status the row only shows once it is under way). */
+export const isTaskRunning = (key: string): boolean => [...tasks.values()].some((t) => t.key === key && t.status === 'running')
+
 export const runningTaskCount = (): number => [...tasks.values()].filter((t) => t.status === 'running').length
 
 export function getTask(taskId: string): Omit<Task, 'finishedAt'> {

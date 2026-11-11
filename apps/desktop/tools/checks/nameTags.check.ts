@@ -5,7 +5,7 @@
  * panels, a description where the name was already known.
  */
 import assert from 'node:assert/strict'
-import { braceSpans, collectTags, groupLabels, parseTags, renderTags } from '../../main/features/narration/tags'
+import { braceSpans, collectTags, groupLabels, parseTags, renderBareTags, renderTags } from '../../main/features/narration/tags'
 import { splitIntoSegments, joinSegments, tagFacts } from '../../main/features/narration/prompts/narration'
 
 const template = '{#3|the scarred man} slams the door. Later, {#3} and {n1|the cloaked figure} argue; { #3 } leaves.'
@@ -85,5 +85,11 @@ assert.equal(
 assert.equal(renderTags('Alan, {#1|the boy} Pallatio waves.', lookup({ '#1': 'Alan' })), 'Alan Pallatio waves.')
 assert.equal(renderTags('{#1|the mage}, Viankel, nods.', lookup({})), 'The mage, Viankel, nods.', 'undecided: the appositive stays')
 assert.equal(renderTags('{#1} met Viankelson.', lookup({ '#1': 'Viankel' })), 'Viankel met Viankelson.', 'whole words only')
+
+// Vision's bare #N (the Shorts brief): the decided name, else the description (capitalised at a sentence start)
+const byTag = (id: string) =>
+  ({ '#8': { name: null, description: 'the scarred man' }, '#2': { name: 'Alan', description: 'a boy' } })[id as '#8']
+assert.equal(renderBareTags('#8 sits alone at a desk. He nods at #2.', byTag), 'The scarred man sits alone at a desk. He nods at Alan.')
+assert.equal(renderBareTags('A hand reaches out.', byTag), 'A hand reaches out.')
 
 console.log('nameTags.check.ts OK')

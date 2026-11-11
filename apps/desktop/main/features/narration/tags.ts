@@ -84,6 +84,11 @@ export function renderTags(template: string, lookup: (id: string) => TagValue | 
   return out.replace(STRAY_BRACES_RE, '$1')
 }
 
+/** Vision writes an unnamed face as a bare `#3`; this renders those the way narration does (name, else description). */
+export function renderBareTags(text: string, lookup: (id: string) => TagValue | undefined): string {
+  return renderTags(text.replace(/#\d+/g, '{$&}'), lookup)
+}
+
 /** [start, end) of every `{…}` span, so a sentence splitter can refuse to cut inside one. */
 export function braceSpans(text: string): [number, number][] {
   return [...text.matchAll(/\{[^{}]*\}/g)].map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length])

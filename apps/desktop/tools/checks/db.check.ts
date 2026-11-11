@@ -35,6 +35,8 @@ import * as scenesRepo from '../../main/shared/db/repository/scenes'
 import * as facesRepo from '../../main/shared/db/repository/panelFaces'
 import { faceDataVersion } from '../../main/shared/db/repository/faceData'
 import * as rangesRepo from '../../main/shared/db/repository/chapterRanges'
+import * as shortsRepo from '../../main/shared/db/repository/shorts'
+import { parseShortScript } from '../../main/features/shorts/script'
 import * as jobsRepo from '../../main/shared/db/repository/jobs'
 import * as audioLayersRepo from '../../main/shared/db/repository/audioLayers'
 import * as musicRepo from '../../main/shared/db/repository/musicTracks'
@@ -452,6 +454,9 @@ assert.equal(summaryRepo.getLatestByChapterNumber('other', 1, 'story'), 'otherse
       ('u-music','audio','audio/wav',1,'um','import'),
       ('u-recap','video','video/mp4',1,'up','generated'),
       ('u-intro','video','video/mp4',1,'ui','generated'),
+      ('u-sv','video','video/mp4',1,'usv','generated'),
+      ('u-svv','audio','audio/wav',1,'usvv','generated'),
+      ('u-svm','audio','audio/mp3',1,'usvm','import'),
       ('u-loose','video','video/mp4',1,'ul','generated');
     INSERT INTO series (slug,title,thumbnail_asset_id,end_credits_asset_id,full_recap_asset_id)
       VALUES ('usage','U','u-thumb','u-outro','u-recap');
@@ -464,6 +469,8 @@ assert.equal(summaryRepo.getLatestByChapterNumber('other', 1, 'story'), 'otherse
       VALUES (950,950,'u-music',3.5,1,0);
     INSERT INTO chapter_ranges (id,series_slug,label,chapter_ids_json,intro_asset_id)
       VALUES (950,'usage','Part 1','[950]','u-intro');
+    INSERT INTO shorts (id,series_slug,title,music_asset_id,video_asset_id,voice_only_asset_id)
+      VALUES (950,'usage','Reel','u-svm','u-sv','u-svv');
   `)
 
   const usage = listAssetUsage()
@@ -477,6 +484,9 @@ assert.equal(summaryRepo.getLatestByChapterNumber('other', 1, 'story'), 'otherse
   assert.deepEqual(labels('u-music'), ['Sound on chapter 7'])
   assert.deepEqual(labels('u-recap'), ['Full recap'], "the series' full recap column")
   assert.deepEqual(labels('u-intro'), ['Part 1 intro'], "a range's rendered intro is held by the range")
+  assert.deepEqual(labels('u-sv'), ['Reel video'], "a short's rendered video")
+  assert.deepEqual(labels('u-svv'), ['Reel voice only'])
+  assert.deepEqual(labels('u-svm'), ['Reel music'], "a short's chosen track")
   assert.deepEqual(labels('u-loose'), [], 'nothing points at this one')
 
   // Chapter/series context has to come through, or the manager cannot link
@@ -484,6 +494,37 @@ assert.equal(summaryRepo.getLatestByChapterNumber('other', 1, 'story'), 'otherse
   const [musicUse] = usage.get('u-music')!
   assert.equal(musicUse.chapterNumber, 7)
   assert.equal(musicUse.seriesSlug, 'usage')
+}
+
+// ── shorts repository (plan 32) ─────────────────────────────────────────────
+{
+  const a = shortsRepo.createShort({ seriesSlug: 'usage', title: 'A' })
+  const b = shortsRepo.createShort({ seriesSlug: 'usage', title: 'B' })
+  assert.equal(a.status, 'draft')
+  assert.equal(a.musicLevelDb, 0)
+  assert.equal(a.voiceSpeed, 1)
+  assert.deepEqual(parseShortScript(a.script).sentences, [], 'the column default is an empty script')
+  assert.ok(shortsRepo.listShortsBySeries('usage')[0].id > shortsRepo.listShortsBySeries('usage')[1].id, 'newest first')
+
+  const upd = shortsRepo.updateShort(a.id, { status: 'rendering', dropSeconds: 26.02, direction: 'comedy' })!
+  assert.equal(upd.dropSeconds, 26.02)
+  assert.equal(shortsRepo.getShort(a.id)!.direction, 'comedy')
+  shortsRepo.updateShort(b.id, { status: 'rendered' })
+
+  assert.equal(shortsRepo.reclaimInterruptedShortRenders(), 1, 'only the rendering row')
+  const reclaimed = shortsRepo.getShort(a.id)!
+  assert.equal(reclaimed.status, 'failed')
+  assert.match(reclaimed.error ?? '', /closed/)
+  assert.equal(shortsRepo.getShort(b.id)!.status, 'rendered', 'a finished render is untouched')
+
+  shortsRepo.deleteShort(a.id)
+  shortsRepo.deleteShort(b.id)
+  assert.equal(shortsRepo.getShort(a.id), undefined)
+  assert.deepEqual(
+    shortsRepo.listShortsBySeries('usage').map((s) => s.id),
+    [950],
+    'other rows survive',
+  )
 }
 
 // ── The music library and re-scoring ──────────────────────────────────────

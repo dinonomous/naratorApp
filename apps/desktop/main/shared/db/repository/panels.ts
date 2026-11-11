@@ -1,7 +1,7 @@
-import { and, eq, gte, lt, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { faceDataChanged } from './faceData'
-import { panels, type NewPanel, type Panel } from '../schema'
+import { chapters, panels, type NewPanel, type Panel } from '../schema'
 
 export function insertPanel(values: NewPanel): Panel {
   return getDb().insert(panels).values(values).returning().get()
@@ -19,6 +19,18 @@ export function getPanel(id: number): Panel | undefined {
 
 export function listPanelsByChapter(chapterId: number): Panel[] {
   return getDb().select().from(panels).where(eq(panels.chapterId, chapterId)).orderBy(panels.panelIndex).all()
+}
+
+/** What a short's script is validated against: every panel of these chapters, with its chapter number and text-only verdict. One query. */
+export function listPanelContext(seriesSlug: string, chapterNumbers: number[]): Map<number, { chapterNumber: number; textOnly: boolean }> {
+  if (chapterNumbers.length === 0) return new Map()
+  const rows = getDb()
+    .select({ id: panels.id, chapterNumber: chapters.chapterNumber, textOnly: panels.textOnly })
+    .from(panels)
+    .innerJoin(chapters, eq(chapters.id, panels.chapterId))
+    .where(and(eq(chapters.seriesSlug, seriesSlug), inArray(chapters.chapterNumber, chapterNumbers)))
+    .all()
+  return new Map(rows.map((r) => [r.id, { chapterNumber: r.chapterNumber, textOnly: !!r.textOnly }]))
 }
 
 export function updatePanelBbox(id: number, bbox: { bboxX1: number; bboxY1: number; bboxX2: number; bboxY2: number }): Panel | undefined {

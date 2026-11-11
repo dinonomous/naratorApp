@@ -255,4 +255,31 @@ assert.ok(mixFilterGraph([layer({ id: 1, start: -5 })])!.includes('adelay=0:all=
   assert.equal(sourceTimeAt(layer({ id: 1, start: 1.5 }), 2), 0.5, 'an unshifted sound reads straight through')
 }
 
+// ── Ducking and the gain step (shorts, plan 32 S5) ─────────────────────────
+{
+  const duck = { threshold: 0.05, ratio: 4, attackMs: 20, releaseMs: 350 }
+  const one = layer({ id: 1, start: 1, gain: 0.5 })
+  const plain = mixFilterGraph([one])
+  assert.equal(mixFilterGraph([one], {}), plain, 'empty options are the plain graph')
+
+  assert.equal(
+    mixFilterGraph([one], { duck }),
+    '[1:a]adelay=1000:all=1,volume=0.5[l0];' +
+      '[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voice][key];' +
+      '[l0][key]sidechaincompress=threshold=0.05:ratio=4:attack=20:release=350[ducked];' +
+      '[voice][ducked]amix=inputs=2:normalize=0:dropout_transition=0[aout]',
+  )
+  assert.equal(
+    mixFilterGraph([one], { gainStep: { atSeconds: 12.5, db: 2.5 } }),
+    '[1:a]adelay=1000:all=1,volume=0.5[l0];' +
+      "[l0]volume='if(lt(t,12.5),1,1.3335)':eval=frame[stepped];" +
+      '[0:a][stepped]amix=inputs=2:normalize=0:dropout_transition=0[aout]',
+  )
+  const both = mixFilterGraph([layer({ id: 1 }), layer({ id: 2 })], { duck, gainStep: { atSeconds: 3, db: 2.5 } })!
+  assert.ok(both.includes('[l0][l1]amix=inputs=2:normalize=0:dropout_transition=0[bed];'), 'several layers are summed into one bed first')
+  assert.ok(both.includes("[bed]volume='if(lt(t,3),1,1.3335)':eval=frame[stepped];"), 'the step is on the bed, before the duck')
+  assert.ok(both.includes('[stepped][key]sidechaincompress='), 'the duck reads the stepped bed')
+  assert.ok(both.endsWith('[voice][ducked]amix=inputs=2:normalize=0:dropout_transition=0[aout]'))
+}
+
 console.log('audioMix.check.ts: all assertions passed')

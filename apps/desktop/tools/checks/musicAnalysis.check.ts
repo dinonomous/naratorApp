@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict'
 import { bedGain, computeEnergy, parseMusicAnalysis } from '../../main/features/music/measure'
 import { MUSIC } from '../../main/features/music/music.config'
+import { MIX_LEVELS } from '../../main/shared/media/loudness'
 
 const SAMPLE = `Input #0, mp3, from 'padded.mp3':
   Metadata:
@@ -160,8 +161,10 @@ assert.equal(parseMusicAnalysis('', null).energy, null, 'empty output measures n
 // ── Bed gain ───────────────────────────────────────────────────────────────
 // The whole reason for measuring: one hardcoded gain cannot serve a -8 LUFS
 // master and a -26 LUFS ambient bed.
-assert.equal(bedGain(MUSIC.targetLufs), 1, 'a track already at bed level plays as recorded')
-assert.ok(Math.abs(bedGain(-8) - 0.0794) < 0.001, `expected ~0.079, got ${bedGain(-8)}`)
+const BED_LUFS = MIX_LEVELS.voiceReferenceLufs - MIX_LEVELS.below.music
+assert.equal(bedGain(BED_LUFS), 1, 'a track already at bed level plays as recorded')
+// -8 LUFS is 27 LU over a -35 bed: a factor of ~22 down.
+assert.ok(Math.abs(bedGain(-8) - 10 ** ((BED_LUFS + 8) / 20)) < 1e-9, `expected ~0.045, got ${bedGain(-8)}`)
 assert.ok(bedGain(-8) < bedGain(-20), 'louder masters are turned down further')
 assert.equal(bedGain(-90), MUSIC.gain.max, 'a near-silent file is not boosted past unity')
 assert.equal(bedGain(null), MUSIC.gain.fallback, 'unmeasured falls back')

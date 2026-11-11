@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { reportError } from '@/lib/report'
-import { ArrowLeftRight, ArrowUpDown, Gauge, Loader2, Square, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, ArrowUpDown, Focus, Gauge, Loader2, Square, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -27,6 +27,7 @@ const EFFECT_ICON: Record<PoolEffect, LucideIcon> = {
   sweep: ArrowLeftRight,
   'vertical-pan': ArrowUpDown,
   'fast-slow-pullback': Gauge,
+  snap: Focus,
 }
 
 const PREVIEW_SCALE = 0.3

@@ -91,6 +91,22 @@ export function trackCount(layers: AudioLayerClip[]): number {
   return layers.reduce((max, l) => Math.max(max, l.track + 1), 1)
 }
 
+/** Layers duck under the narration: `sidechaincompress` keyed by input 0. */
+export interface DuckSpec {
+  /** Linear level of the narration (0..1) above which the layers are pulled down. */
+  threshold: number
+  ratio: number
+  attackMs: number
+  releaseMs: number
+}
+
+export interface MixOptions {
+  /** Pull the layers down while the narration speaks. Off (undefined) = the long video's plain sum. */
+  duck?: DuckSpec
+  /** The layers get louder by `db` from `atSeconds` on (a short's music after its drop). */
+  gainStep?: { atSeconds: number; db: number }
+}
+
 /**
  * Sums the concatenated narration (input 0) with every layer (input `i + 1`, in
  * the order given — a mismatch plays the wrong sound).
@@ -98,8 +114,12 @@ export function trackCount(layers: AudioLayerClip[]): number {
  * `normalize=0` is load-bearing: amix's default divides by the input count, so
  * one quiet SFX would halve the narration. amix runs to its longest input, so
  * the caller passes `-shortest` to end the file at the picture.
+ *
+ * With `options`, the layers are summed on their own first (the bed), optionally stepped up at a time, ducked
+ * under the narration, and only then joined to it. The narration (input 0) must run the whole length: the
+ * compressor ends with its shorter input. Without options the output is exactly what it was before they existed.
  */
-export function mixFilterGraph(layers: AudioLayerClip[]): string | null {
+export function mixFilterGraph(layers: AudioLayerClip[], options: MixOptions = {}): string | null {
   if (layers.length === 0) return null
 
   const parts = layers.map((layer, i) => {
@@ -135,12 +155,41 @@ export function mixFilterGraph(layers: AudioLayerClip[]): string | null {
     return `[${input}:a]${steps.join(',')}[l${i}]`
   })
 
-  const inputs = ['[0:a]', ...layers.map((_, i) => `[l${i}]`)].join('')
-  parts.push(`${inputs}amix=inputs=${layers.length + 1}:normalize=0:dropout_transition=0[aout]`)
+  if (!options.duck && !options.gainStep) {
+    const inputs = ['[0:a]', ...layers.map((_, i) => `[l${i}]`)].join('')
+    parts.push(`${inputs}amix=inputs=${layers.length + 1}:normalize=0:dropout_transition=0[aout]`)
+    return parts.join(';')
+  }
+
+  // The bed: every layer summed, then stepped up.
+  let bed = '[l0]'
+  if (layers.length > 1) {
+    parts.push(`${layers.map((_, i) => `[l${i}]`).join('')}amix=inputs=${layers.length}:normalize=0:dropout_transition=0[bed]`)
+    bed = '[bed]'
+  }
+  const { gainStep, duck } = options
+  if (gainStep) {
+    parts.push(`${bed}volume='if(lt(t,${sec(gainStep.atSeconds)}),1,${dbToLinear(gainStep.db)})':eval=frame[stepped]`)
+    bed = '[stepped]'
+  }
+  if (duck) {
+    // The narration is mono 24 kHz, the music stereo 44.1: the compressor wants one format on both inputs.
+    parts.push('[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voice][key]')
+    parts.push(
+      `${bed}[key]sidechaincompress=threshold=${duck.threshold}:ratio=${duck.ratio}:attack=${duck.attackMs}:release=${duck.releaseMs}[ducked]`,
+    )
+    parts.push('[voice][ducked]amix=inputs=2:normalize=0:dropout_transition=0[aout]')
+  } else {
+    parts.push(`[0:a]${bed}amix=inputs=2:normalize=0:dropout_transition=0[aout]`)
+  }
   return parts.join(';')
 }
 
 const LOOP_SAMPLE_RATE = 48000
+
+function dbToLinear(db: number): number {
+  return Number((10 ** (db / 20)).toFixed(4))
+}
 
 /** ffmpeg parses these; `37.99999999999999` is noise in a filter graph. */
 function sec(n: number): number {

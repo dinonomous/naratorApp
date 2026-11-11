@@ -37,4 +37,5 @@ const logCalls = t.middleware(async ({ path, type, rawInput, next }) => {
 })
 
 export const router = t.router
+export const mergeRouters = t.mergeRouters
 export const publicProcedure = t.procedure.use(logCalls)

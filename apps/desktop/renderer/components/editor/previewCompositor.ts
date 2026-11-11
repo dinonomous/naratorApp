@@ -8,7 +8,7 @@
  * inventing geometry locally, which is what would let the monitor and the
  * export drift apart.
  *
- * The scene is laid out in the render's own frame (1920x1080) and multiplied by
+ * The scene is laid out in the render's own frame (`scene.frame`) and multiplied by
  * `scale` on the way out, so half- and quarter-resolution playback is the same
  * picture with fewer pixels, never a different layout.
  */
@@ -64,7 +64,7 @@ export function buildBackdrop(source: Source, scene: SceneSpec, scale: number): 
 
   switch (bg.kind) {
     case 'blur-fill': {
-      // Fill the frame's width and take the same window the export extracts, at
+      // Scale to the fill and take the same window the export extracts, at
       // the preview's own scale: the export blurs the full frame (sigma in frame
       // pixels), so sigma x scale here is the same picture.
       const k = scale
@@ -73,7 +73,7 @@ export function buildBackdrop(source: Source, scene: SceneSpec, scale: number): 
       sctx.imageSmoothingQuality = 'high'
       sctx.fillStyle = '#000'
       sctx.fillRect(0, 0, small.width, small.height)
-      sctx.drawImage(source, 0, backgroundOffsetY(bg) * k, small.width, bg.fill.height * k)
+      sctx.drawImage(source, -bg.cropLeft * k, backgroundOffsetY(bg) * k, bg.fill.width * k, bg.fill.height * k)
 
       const sigma = bg.blurSigma * scale
       const pad = Math.ceil(sigma * BLUR_REACH)
@@ -106,7 +106,7 @@ export interface SceneDraw {
   scale: number
 }
 
-/** One composited frame: backdrop, shadowed panel at its pan/zoom, transition. */
+/** One composited frame: backdrop, (shadowed) panel at its pan/zoom, transition. */
 export function drawScene(ctx: CanvasRenderingContext2D, d: SceneDraw): void {
   const w = Math.round(d.scene.frame.width * d.scale)
   const h = Math.round(d.scene.frame.height * d.scale)
@@ -134,7 +134,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, d: SceneDraw): void {
   ctx.restore()
 
   if (d.frame.fade > 0) {
-    ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, d.frame.fade)})`
+    ctx.globalAlpha = Math.min(1, d.frame.fade)
+    ctx.fillStyle = d.frame.fadeColor
     ctx.fillRect(0, 0, w, h)
+    ctx.globalAlpha = 1
   }
 }

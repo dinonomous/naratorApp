@@ -11,6 +11,7 @@ import { runSmoke } from '~/core/smoke'
 import { initDatabase } from '~/shared/db'
 import { reclaimOrphanedRunningJobs } from '~/shared/db/repository/jobs'
 import { reclaimInterruptedRenders } from '~/shared/db/repository/chapterRanges'
+import { reclaimInterruptedShortRenders } from '~/shared/db/repository/shorts'
 import { initStorage } from '~/shared/storage/lifecycle'
 import { startMediaServer } from '~/shared/storage/server'
 import { bindElectronStorageRoot } from '~/shared/storage/electronRoot'
@@ -100,6 +101,8 @@ let startupError: unknown = null
     if (reclaimed > 0) log.info(`[startup] reclaimed ${reclaimed} interrupted job(s)`)
     const renders = reclaimInterruptedRenders()
     if (renders > 0) log.info(`[startup] marked ${renders} interrupted range render(s) failed`)
+    const shortRenders = reclaimInterruptedShortRenders()
+    if (shortRenders > 0) log.info(`[startup] marked ${shortRenders} interrupted short render(s) failed`)
     await initStorage()
     await startMediaServer({
       panelAudio: (panelId) => ensurePanelAudio(panelId),

@@ -23,9 +23,11 @@ import {
 } from '../../main/features/video/scene'
 import { planClips, estimateSpeechSeconds, type ClipInput } from '../../main/features/video/clipPlan'
 import { VIDEO_EFFECTS, type VideoEffect } from '../../main/features/video/effects'
+import { LANDSCAPE, VERTICAL } from '../../main/features/video/kenBurnsGeometry'
 
-/** ffmpeg's expression evaluator, for the subset these expressions use. */
-const evalExpr = (expr: string, t: number): number => (new Function('t', `return ${expr}`) as (t: number) => number)(t)
+/** ffmpeg's expression evaluator, for the subset these expressions use (arithmetic in `t`, plus `min`). */
+const evalExpr = (expr: string, t: number): number =>
+  (new Function('t', 'min', `return ${expr}`) as (t: number, min: typeof Math.min) => number)(t, Math.min)
 
 const clip = (over: Partial<SceneClip> = {}): SceneClip => ({
   duration: 2.5,
@@ -38,7 +40,7 @@ const clip = (over: Partial<SceneClip> = {}): SceneClip => ({
 })
 
 // ── The animation primitive: one Track, two evaluators ─────────────────────
-for (const tr of [track(10, 90), track(90, 10), track(5, 5), track(0, 100, 'linear'), track(0, 100, 'ease-out')]) {
+for (const tr of [track(10, 90), track(90, 10), track(5, 5), track(0, 100, 'linear'), track(0, 100, 'ease-out'), track(1, 1.15, 'snap')]) {
   for (const duration of [0.05, 2.5, 6.4]) {
     for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
       const t = duration * frac
@@ -58,6 +60,8 @@ const SHAPES: Array<[number, number, string]> = [
   [1200, 700, 'wide'],
   [800, 1600, 'tall — vertical pan'],
   [900, 950, 'near-square'],
+  [1080, 1920, '9:16 frame'],
+  [700, 2600, 'very tall — rides a vertical frame'],
 ]
 const CASES: Array<[string, 'in' | 'out']> = [
   ['neutral', 'in'],
@@ -70,34 +74,35 @@ const CASES: Array<[string, 'in' | 'out']> = [
 const EFFECTS: VideoEffect[] = ['auto', ...VIDEO_EFFECTS]
 
 let compared = 0
-for (const [imgW, imgH, shape] of SHAPES) {
-  for (const [emotion, zoomDirection] of CASES) {
-    for (const direction of ['left-right', 'right-left'] as const) {
-      for (const effect of EFFECTS) {
-        for (const duration of [0.05, 2.5, 6.4]) {
-          const scene = buildScene(imgW, imgH, clip({ emotion, zoomDirection, direction, duration, effect }))
-          const expr = sceneExpr(scene)
-          for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
-            const t = duration * frac
-            const { layer } = sampleScene(scene, t)
-            const label = `${shape}/${emotion}/${direction}/${effect}/d=${duration}/t=${t}`
-            const pairs: Array<[string, number, string]> = [
-              ['w', layer.width, expr.w],
-              ['h', layer.height, expr.h],
-              ['x', layer.x, expr.x],
-              ['y', layer.y, expr.y],
-            ]
-            for (const [axis, sampled, e] of pairs) {
-              const fromFfmpeg = evalExpr(e, t)
-              assert.ok(Math.abs(sampled - fromFfmpeg) < 1e-9, `${label}: monitor ${axis}=${sampled} but ffmpeg evaluates ${fromFfmpeg}`)
-              compared++
+for (const frame of [LANDSCAPE, VERTICAL])
+  for (const [imgW, imgH, shape] of SHAPES) {
+    for (const [emotion, zoomDirection] of CASES) {
+      for (const direction of ['left-right', 'right-left'] as const) {
+        for (const effect of EFFECTS) {
+          for (const duration of [0.05, 2.5, 6.4]) {
+            const scene = buildScene(imgW, imgH, clip({ emotion, zoomDirection, direction, duration, effect, frame }))
+            const expr = sceneExpr(scene)
+            for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
+              const t = duration * frac
+              const { layer } = sampleScene(scene, t)
+              const label = `${frame.layout}/${shape}/${emotion}/${direction}/${effect}/d=${duration}/t=${t}`
+              const pairs: Array<[string, number, string]> = [
+                ['w', layer.width, expr.w],
+                ['h', layer.height, expr.h],
+                ['x', layer.x, expr.x],
+                ['y', layer.y, expr.y],
+              ]
+              for (const [axis, sampled, e] of pairs) {
+                const fromFfmpeg = evalExpr(e, t)
+                assert.ok(Math.abs(sampled - fromFfmpeg) < 1e-9, `${label}: monitor ${axis}=${sampled} but ffmpeg evaluates ${fromFfmpeg}`)
+                compared++
+              }
             }
           }
         }
       }
     }
   }
-}
 
 // The panel sits inside its layer by the shadow padding, at the same zoom.
 {
@@ -121,6 +126,49 @@ for (const [imgW, imgH, shape] of SHAPES) {
   assert.equal(sceneFade(fading, 0.1), 0.5)
   assert.equal(sceneFade(fading, 0.2), 0, 'clear once the fade is done')
   assert.equal(sceneFade(fading, 1), 0)
+  assert.equal(sampleScene(fading, 0).fadeColor, '#000')
+
+  // A flash wins over the crossfade: a short's cut on a hit.
+  const flash = buildScene(1200, 700, clip({ crossfadeDur: 0.2, flash: true }))
+  assert.equal(transitionFilter(flash), 'fade=t=in:st=0:d=0.22:color=white')
+  assert.equal(sceneFade(flash, 0), 1, 'starts fully white')
+  assert.equal(sceneFade(flash, 0.22), 0)
+  assert.equal(sampleScene(flash, 0).fadeColor, '#fff')
+}
+
+// ── Snap: most of the zoom on the attack (in seconds), the rest drifting ────
+{
+  const snap = buildScene(1200, 700, clip({ effect: 'snap', duration: 3 })).panel
+  const z = (t: number) => sampleTrack(snap.zoom, 3, t)
+  assert.equal(z(0), 1)
+  assert.ok(Math.abs(z(0.35) - (1 + 0.12 + 0.03 * (0.35 / 3))) < 1e-9, `+12 % lands on the attack, got ${z(0.35)}`)
+  assert.ok(Math.abs(z(3) - 1.15) < 1e-9, 'and +3 % drifts in by the end')
+  assert.equal(snap.x.from, snap.x.to, 'snap must not pan')
+}
+
+// ── Full-bleed (vertical): the panel spans the frame, the backdrop covers it ─
+{
+  const wide = buildScene(1200, 700, clip({ frame: VERTICAL }))
+  assert.deepEqual(wide.frame, VERTICAL)
+  assert.equal(wide.panel.content.width, 1080, 'the panel spans the frame width')
+  assert.equal(wide.panel.layer.width, 1080, 'no shadow card around it')
+  assert.equal(wide.panel.shadow.alpha, 0)
+  assert.equal(wide.panel.y.from, Math.trunc((1920 - 630) / 2), 'a short panel sits centred')
+  assert.equal(wide.panel.x.from, wide.panel.x.to, 'no sideways pan: it would show the backdrop edge')
+  const bg = wide.background
+  assert.ok(bg.fill.width >= 1080 && bg.fill.height >= 1920, 'the backdrop covers the frame')
+  assert.deepEqual(bg.pad, { top: 0, bottom: 0 }, 'never black bars')
+  assert.equal(bg.cropLeft, Math.trunc((bg.fill.width - 1080) / 2), 'centred sideways')
+  assert.equal(bg.blurSigma, 40)
+  assert.equal(bg.brightness, 0.42)
+
+  const tall = buildScene(700, 2600, clip({ frame: VERTICAL, effect: 'vertical-pan' })).panel
+  assert.equal(tall.content.height, Math.round(2600 * (1080 / 700)))
+  assert.equal(tall.y.from, 0, 'rides from the top')
+  assert.equal(tall.y.to, 1920 - tall.layer.height, 'to the bottom edge')
+
+  const exact = buildScene(1080, 1920, clip({ frame: VERTICAL, effect: 'none' })).panel
+  assert.deepEqual([exact.x.from, exact.y.from, exact.layer.width, exact.layer.height], [0, 0, 1080, 1920], 'a 9:16 frame fills the screen')
 }
 
 // ── Regression: the exported video must not have moved ─────────────────────

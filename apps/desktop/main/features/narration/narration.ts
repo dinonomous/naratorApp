@@ -372,7 +372,7 @@ function chapterGroupsByLabel(chapterId: number) {
 }
 
 /** How a chapter's tags render now: decided names, else descriptions. */
-function chapterTagLookup(chapterId: number): (id: string) => TagValue | undefined {
+export function chapterTagLookup(chapterId: number): (id: string) => TagValue | undefined {
   const tags = new Map(chapterTagsRepo.listByChapter(chapterId).map((t) => [t.tag, t]))
   return (id) => {
     const t = tags.get(id)

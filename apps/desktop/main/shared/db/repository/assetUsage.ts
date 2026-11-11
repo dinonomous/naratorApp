@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDb } from '../connection'
-import { audioLayers, castMemberRefs, castMembers, chapterRanges, chapters, musicTracks, series } from '../schema'
+import { audioLayers, castMemberRefs, castMembers, chapterRanges, chapters, musicTracks, series, shorts } from '../schema'
 import { chapterImageStrips } from '../schema'
 import { watermarkImageAssetId } from './appSettings'
 
@@ -26,6 +26,9 @@ export type AssetRole =
   | 'range-video'
   | 'range-thumbnail'
   | 'range-intro'
+  | 'short-video'
+  | 'short-voice-only'
+  | 'short-music'
   | 'cast-reference'
   | 'audio-layer'
   | 'music-track'
@@ -118,6 +121,22 @@ export function listAssetUsage(): Map<string, AssetUse[]> {
     push(uses, row.video, { role: 'range-video', label: `${name} video`, seriesSlug: row.slug })
     push(uses, row.thumb, { role: 'range-thumbnail', label: `${name} thumbnail`, seriesSlug: row.slug })
     push(uses, row.intro, { role: 'range-intro', label: `${name} intro`, seriesSlug: row.slug })
+  }
+
+  for (const row of db
+    .select({
+      slug: shorts.seriesSlug,
+      title: shorts.title,
+      video: shorts.videoAssetId,
+      voice: shorts.voiceOnlyAssetId,
+      music: shorts.musicAssetId,
+    })
+    .from(shorts)
+    .all()) {
+    const name = row.title || 'Short'
+    push(uses, row.video, { role: 'short-video', label: `${name} video`, seriesSlug: row.slug })
+    push(uses, row.voice, { role: 'short-voice-only', label: `${name} voice only`, seriesSlug: row.slug })
+    push(uses, row.music, { role: 'short-music', label: `${name} music`, seriesSlug: row.slug })
   }
 
   for (const row of db

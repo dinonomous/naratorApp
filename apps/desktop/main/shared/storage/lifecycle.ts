@@ -1,7 +1,7 @@
 import fsp from 'fs/promises'
 import { eq } from 'drizzle-orm'
 import { getDb } from '../db/connection'
-import { assets, audioLayers, castMemberRefs, chapterRanges, chapters, musicTracks, series } from '../db/schema'
+import { assets, audioLayers, castMemberRefs, chapterRanges, chapters, musicTracks, series, shorts } from '../db/schema'
 import { chapterImageStrips } from '../db/schema'
 import { cleanupTmp, deleteAsset, importFile, tmpFile } from './index'
 import { reconcileDerivedCache } from './cache'
@@ -122,6 +122,9 @@ export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: str
   collect(db.select({ assetId: chapterRanges.videoAssetId }).from(chapterRanges).all())
   collect(db.select({ assetId: chapterRanges.thumbnailAssetId }).from(chapterRanges).all())
   collect(db.select({ assetId: chapterRanges.introAssetId }).from(chapterRanges).all())
+  collect(db.select({ assetId: shorts.videoAssetId }).from(shorts).all())
+  collect(db.select({ assetId: shorts.voiceOnlyAssetId }).from(shorts).all())
+  collect(db.select({ assetId: shorts.musicAssetId }).from(shorts).all())
   // Imported SFX / music. Missing from this list, every sound a user places
   // would be deleted from disk on the next startup.
   collect(db.select({ assetId: audioLayers.assetId }).from(audioLayers).all())

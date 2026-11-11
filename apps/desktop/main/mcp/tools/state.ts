@@ -242,6 +242,7 @@ export const stateTools = [
         const v = vision.get(p.panelIndex)
         const n = narration.get(p.panelIndex)
         return {
+          id: p.id,
           panelIndex: p.panelIndex,
           textOnly: p.textOnly,
           ...(include.includes('faces') && { faces: (faces.get(p.id) ?? []).map((f: { name: string | null }) => f.name ?? 'unnamed') }),

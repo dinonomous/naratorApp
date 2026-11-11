@@ -3,6 +3,7 @@ import { app } from 'electron'
 import sharp from 'sharp'
 import * as appSettingsRepo from '~/shared/db/repository/appSettings'
 import { resolvePath, tmpFile } from '~/shared/storage'
+import { LANDSCAPE, type VideoFrame } from './kenBurnsGeometry'
 import {
   DEFAULT_WATERMARK,
   TEXT_PAD,
@@ -46,35 +47,61 @@ function watermarkFontPath(): string {
   return path.join(root, 'Figtree-Bold.ttf')
 }
 
-async function textMark(s: WatermarkSettings): Promise<Buffer> {
+export interface TextSpan {
+  text: string
+  color: string
+}
+
+/**
+ * Coloured text as one RGBA PNG (the watermark's and the shorts captions' one rasterizer): `spans` are drawn at
+ * Figtree Bold `fontPx` with Pango, padded by `pad`. Under them goes a dark halo made from the text's own shape:
+ * shifted `drop` px down-right, blurred by `blur`, alpha multiplied by `alpha`. alpha < 1 is a soft shadow; alpha
+ * far above 1 saturates the blurred edge into a solid outline, which Pango/sharp cannot stroke any other way.
+ */
+export async function renderTextPng(
+  spans: readonly TextSpan[],
+  o: { fontPx: number; pad: number; drop: number; blur: number; alpha: number },
+): Promise<Buffer> {
   // `drop` shifts the shadow down-right inside the same canvas size, so the two layers stack at (0,0).
-  const draw = (color: string, drop: number) =>
+  const draw = (color: (s: TextSpan) => string, drop: number) =>
     sharp({
       text: {
-        text: `<span foreground="${color}">${escapeMarkup(s.text)}</span>`,
+        text: spans.map((s) => `<span foreground="${color(s)}">${escapeMarkup(s.text)}</span>`).join(''),
         fontfile: watermarkFontPath(),
-        font: `Figtree Bold ${TEXT_RENDER_PX}`,
+        font: `Figtree Bold ${o.fontPx}`,
         rgba: true,
         dpi: 72,
       },
     })
-      .extend({ top: TEXT_PAD + drop, bottom: TEXT_PAD - drop, left: TEXT_PAD + drop, right: TEXT_PAD - drop, background: '#0000' })
+      .extend({ top: o.pad + drop, bottom: o.pad - drop, left: o.pad + drop, right: o.pad - drop, background: '#0000' })
       .png()
       .toBuffer()
-  // A soft dark shadow under the chosen colour: readable over the blurred gutter and over white art alike.
-  const [fill, shadow] = await Promise.all([draw(s.textColor, 0), draw('#000000', 4)])
-  const soft = await sharp(shadow).blur(TEXT_SHADOW_BLUR).linear([1, 1, 1, 0.7], [0, 0, 0, 0]).png().toBuffer()
+  const [fill, shadow] = await Promise.all([draw((s) => s.color, 0), draw(() => '#000000', o.drop)])
+  const soft = await sharp(shadow).blur(o.blur).linear([1, 1, 1, o.alpha], [0, 0, 0, 0]).png().toBuffer()
   return sharp(soft)
     .composite([{ input: fill, left: 0, top: 0 }])
     .png()
     .toBuffer()
 }
 
+// A soft dark shadow under the chosen colour: readable over the blurred gutter and over white art alike.
+const textMark = (s: WatermarkSettings) =>
+  renderTextPng([{ text: s.text, color: s.textColor }], {
+    fontPx: TEXT_RENDER_PX,
+    pad: TEXT_PAD,
+    drop: 4,
+    blur: TEXT_SHADOW_BLUR,
+    alpha: 0.7,
+  })
+
 /**
  * The mark as a PNG in tmp, and where it goes in the frame. Null = no watermark. Throws when one is on but can't
  * be drawn: a silently unwatermarked video is the worse failure, and this runs before the first clip.
  */
-export async function prepareWatermark(s: WatermarkSettings = appWatermark()): Promise<{ path: string; x: number; y: number } | null> {
+export async function prepareWatermark(
+  s: WatermarkSettings = appWatermark(),
+  frame: VideoFrame = LANDSCAPE,
+): Promise<{ path: string; x: number; y: number } | null> {
   if (!s.enabled) return null
   const problem = watermarkProblem(s)
   if (problem) throw new Error(`Watermark: ${problem} (Settings → Watermark)`)
@@ -89,7 +116,7 @@ export async function prepareWatermark(s: WatermarkSettings = appWatermark()): P
   }
 
   const meta = await sharp(source).metadata()
-  const box = markBox(s, meta.width ?? 1, meta.height ?? 1)
+  const box = markBox(s, meta.width ?? 1, meta.height ?? 1, frame)
   const out = tmpFile('.png')
   await sharp(source).resize(box.w, box.h, { fit: 'fill' }).ensureAlpha().linear([1, 1, 1, s.opacity], [0, 0, 0, 0]).png().toFile(out)
   return { path: out, x: box.x, y: box.y }
