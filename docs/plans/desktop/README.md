@@ -50,6 +50,7 @@ was never committed and is lost; plan 30 restates its rules.
 | 26 | [Speaker labelling by a harness](26-agent-speakers.md) | Hand-labelling speakers is slow; a harness proposes labels over MCP, measured against hand labels and the nearest-face guess before anything is stored | M (stage 1 = read tool + measurement, built) | Partly |
 | 28 | [Live updates: the window follows what an agent changes](28-live-updates.md) | MCP edits go through `createCaller` and announce nothing, so open pages go stale; an open chapter page never attaches to an agent-started run | S–M (4 stages) | No |
 | 32 | [Shorts mode: 9:16 recap reels made by the app, written by any model in a few thousand tokens](32-shorts.md) | user request; Short 01 prototype (`docs/shorts/`); a model writes a ≤2k-token script, the app voices, aligns, cuts on beats, captions and mixes | L (10 stages) | No |
+| 33 | [Prompt quality round: app contract under the narrator's voice, vision problem list](33-prompt-quality-round.md) | narration prompt audit 2026-11-12; vision problems from 5 sessions; custom narrator style (future) | L (12 stages, A/B on the bake-off harness, no paid calls) | No |
 
 ## Order
 

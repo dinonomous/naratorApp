@@ -113,7 +113,8 @@ main/
                       #   speechExpansions, chunkEnd, aligner name) + the ONE text splitter. English only; the other
                       #   languages are PAUSED by the user (plan 25 "Paused"). Import-free (tools/checks/language.check.ts).
     llm/
-      llmService.ts   # LLM client (generate / generateParsed / generateWithContent);
+      llmService.ts   # LLM client (generate / generateParsed / generateWithContent); a call may carry
+                      # `system` (a SystemMessage ahead of the prompt; the agent harness sees it first);
                       # `new LLMService({ slot })` — provider, model, thinking and key all
                       # come from that slot's Settings row (shared/settings). An orchestrator over:
                       #   providers.ts (one client per provider + OpenRouter routing pin),
@@ -676,7 +677,7 @@ loads media by **URL, never over IPC** (no serializing big files).
   ~17s for a trivial structured call at `low`. Two things do NOT carry across providers:
   `withStructuredOutput` needs tool-calling or `json_schema`, which most creative finetunes
   lack — those take the schema-in-prompt path in `generateStructured` — and
-  `thinkingConfig`/`convertSystemMessageToHumanContent` are Gemini-only.
+  `thinkingConfig` is Gemini-only.
 - **tRPC is pinned to v10** (`@trpc/*@10`) because electron-trpc 0.7.1 targets v10. Don't bump
   to v11 without replacing/verifying electron-trpc.
 - **The tRPC client must be created lazily** (`getTrpc()`), never at renderer module top-level:

@@ -1,5 +1,5 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
-import { HumanMessage } from '@langchain/core/messages'
+import type { BaseMessage } from '@langchain/core/messages'
 import { type InteropZodType } from '@langchain/core/utils/types'
 import { config } from '~/core/config'
 import { getApiKey, getModelChoice, type ModelSlot, type Provider, type Thinking } from '../settings'
@@ -9,11 +9,12 @@ import { buildChatModel, pinRouting, type ThinkingLevel } from './providers'
 import { learnOffStep, reasoningForStep, setReasoning, type OffStep } from './reasoning'
 import { callWithRetry } from './retry'
 import {
+  chatMessages,
   generateNativeStructured,
   generateSchemaInPrompt,
+  generateText,
   isSchemaIgnored,
   isSchemaUnsupported,
-  messageContentToText,
   type StructuredContext,
   type StructuredOptions,
 } from './structured'
@@ -44,6 +45,11 @@ export interface LLMServiceOptions {
    * automatically. Defaults to the slot name.
    */
   label?: string
+}
+
+/** Options of the plain-text calls. `system` is sent as a system message ahead of the prompt (the agent path shows it first). */
+export interface TextOptions {
+  system?: string
 }
 
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
@@ -175,14 +181,12 @@ export class LLMService {
   }
 
   /** Simple text-based generation. Same retry loop as structured calls. */
-  async generate(prompt: string): Promise<string> {
-    if (this.agent) return this.ask([{ type: 'text', text: prompt }]) as Promise<string>
+  async generate(prompt: string, options: TextOptions = {}): Promise<string> {
+    if (this.agent) return this.ask([{ type: 'text', text: prompt }], undefined, options) as Promise<string>
     // Pinned like the structured calls: an unrestricted pool is what stopped
     // narrate ever warming a prompt cache. See pinRouting.
     await this.pinRouting()
-    const message = new HumanMessage({ content: prompt })
-    const response = await this.retry(() => this.llm.invoke([message], { signal: this.signal }))
-    return messageContentToText(response.content)
+    return generateText(this.structuredContext(), prompt, options.system)
   }
 
   /** Structured output from pre-built multimodal content parts. */
@@ -192,15 +196,13 @@ export class LLMService {
     options: StructuredOptions<T> = {},
   ): Promise<T> {
     if (this.agent) return this.ask(contentParts, schema, options) as Promise<T>
-    return this.generateStructured(new HumanMessage({ content: contentParts }), schema, options)
+    return this.generateStructured(chatMessages(contentParts, options.system), schema, options)
   }
 
   /** Plain text generation from pre-built multimodal content parts. */
-  async generateWithContent(contentParts: ContentPart[]): Promise<string> {
-    if (this.agent) return this.ask(contentParts) as Promise<string>
-    const message = new HumanMessage({ content: contentParts })
-    const response = await this.retry(() => this.llm.invoke([message], { signal: this.signal }))
-    return messageContentToText(response.content)
+  async generateWithContent(contentParts: ContentPart[], options: TextOptions = {}): Promise<string> {
+    if (this.agent) return this.ask(contentParts, undefined, options) as Promise<string>
+    return generateText(this.structuredContext(), contentParts, options.system)
   }
 
   /** Structured JSON from a plain text prompt. */
@@ -210,7 +212,7 @@ export class LLMService {
     options: StructuredOptions<T> = {},
   ): Promise<T> {
     if (this.agent) return this.ask([{ type: 'text', text: prompt }], schema, options) as Promise<T>
-    return this.generateStructured(new HumanMessage({ content: prompt }), schema, options)
+    return this.generateStructured(chatMessages(prompt, options.system), schema, options)
   }
 
   /**
@@ -242,6 +244,7 @@ export class LLMService {
         hints: agent.hints,
         output: schema ? { kind: 'json', schema: jsonSchemaOf(schema) } : { kind: 'text' },
         parts,
+        system: options.system,
         signal: this.signal,
         attempts: config.structuredValidationAttempts + 1,
         validate: (raw) => (schema ? checkJson(schema, raw, options.accept) : checkText(raw)),
@@ -276,7 +279,7 @@ export class LLMService {
    * the same content again.
    */
   private async generateStructured<T extends Record<string, unknown>>(
-    message: HumanMessage,
+    messages: BaseMessage[],
     schema: InteropZodType<T>,
     options: StructuredOptions<T> = {},
   ): Promise<T> {
@@ -286,10 +289,10 @@ export class LLMService {
     // deliberately stripped of field names and the example blob once Gemini
     // began enforcing the schema natively — that information now only exists
     // in the zod schema, so it is rendered from there rather than duplicated.
-    if (this.schemaInPrompt) return generateSchemaInPrompt(this.structuredContext(), message, schema, options)
+    if (this.schemaInPrompt) return generateSchemaInPrompt(this.structuredContext(), messages, schema, options)
     await this.pinRouting()
     try {
-      return await generateNativeStructured(this.structuredContext(), message, schema, options)
+      return await generateNativeStructured(this.structuredContext(), messages, schema, options)
     } catch (err) {
       // Only a shape problem earns the fallback; a rate limit or a network
       // error must keep surfacing as itself. Two shapes of it: an explicit
@@ -304,7 +307,7 @@ export class LLMService {
           : '[llm] Model refused response_format/json_schema — falling back to schema-in-prompt for this run.',
       )
       this.schemaInPrompt = true
-      return generateSchemaInPrompt(this.structuredContext(), message, schema, options)
+      return generateSchemaInPrompt(this.structuredContext(), messages, schema, options)
     }
   }
 }

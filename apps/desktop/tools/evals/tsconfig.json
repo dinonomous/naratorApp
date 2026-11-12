@@ -7,6 +7,7 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "strict": true,
+    "paths": { "~/*": ["../../main/*"] },
     "skipLibCheck": true,
     "rootDir": "../..",
     "outDir": "../../node_modules/.cache/evals"

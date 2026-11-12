@@ -19,9 +19,10 @@ import os from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 import { ChatOpenAI } from '@langchain/openai'
-import { HumanMessage, type AIMessage } from '@langchain/core/messages'
+import type { AIMessage } from '@langchain/core/messages'
 import { PANEL_VISION_SYSTEM, PanelVisionBatchSchema, buildBatchParts, type BatchInfoItem } from '../../main/features/vision/panelVision'
 import { encodePanelImage } from '../../main/shared/llm/imageEncoding'
+import { chatMessages } from '../../main/shared/llm/structured'
 import { panelFacesToTags } from '../../main/shared/media/panelAnnotate'
 import { openStoredChapter } from './chapterSources'
 import { rawInput } from '../../main/shared/media/rawImage'
@@ -164,8 +165,8 @@ async function main() {
   async function runBatch(b: (typeof batches)[number]) {
     const items = (await Promise.all(b.panels.map(encodePanel))).sort((a, c) => a.panelId - c.panelId)
     const context = b.contextPanel ? await encodePanel(b.contextPanel) : null
-    const content = [{ type: 'text', text: PANEL_VISION_SYSTEM }, ...buildBatchParts(items, context, items[0].panelId === 1)]
-    const message = new HumanMessage({ content: content as never })
+    const content = buildBatchParts(items, context, items[0].panelId === 1)
+    const messages = chatMessages(content as never, PANEL_VISION_SYSTEM)
     const expected = items.map((i) => i.panelId)
     const rec: CallRecord = {
       batch: b.batch,
@@ -184,7 +185,7 @@ async function main() {
       rec.attempts = attempt
       const started = Date.now()
       try {
-        const { raw, parsed } = (await structured.invoke([message])) as {
+        const { raw, parsed } = (await structured.invoke(messages)) as {
           raw: AIMessage
           parsed: { panels: Record<string, unknown>[] } | null
         }

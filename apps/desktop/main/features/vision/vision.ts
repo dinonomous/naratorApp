@@ -74,10 +74,7 @@ async function analyzeBatch(
   isChapterOpen: boolean,
   texts: TextLine[],
 ): Promise<VisionFacts[]> {
-  const contentParts: ContentPart[] = [
-    { type: 'text', text: PANEL_VISION_SYSTEM },
-    ...buildBatchParts(items, context, isChapterOpen, texts),
-  ]
+  const contentParts: ContentPart[] = buildBatchParts(items, context, isChapterOpen, texts)
 
   // Require every panel of the batch back BY ID. A count check is not enough
   // once a CONTEXT panel rides along: an entry for it plus a dropped real panel
@@ -85,6 +82,7 @@ async function analyzeBatch(
   const expected = items.map((i) => i.panelId)
   const result = await llm.generateParsedWithContent(contentParts, PanelVisionBatchSchema, {
     accept: (value) => expected.every((id) => value.panels?.some((p) => p.panel_id === id)),
+    system: PANEL_VISION_SYSTEM,
   })
 
   const parsed = new Map(result.panels.map((p) => [p.panel_id, p]))

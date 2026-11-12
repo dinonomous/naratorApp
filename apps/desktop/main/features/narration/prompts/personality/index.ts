@@ -1,10 +1,10 @@
-import { CHANNEL_DNA_CORE, getActivePersonBlock } from '../common'
+import { HOUSE_STYLE } from '../houseStyle'
 import { ACTION_DNA } from './actionDna'
 import { DNA as DESCENT_DNA, PROMPT as DESCENT_PROMPT } from './descent'
 import { PROMPT as GHOST_PROMPT } from './ghost'
 import { PROMPT as HERALD_PROMPT } from './herald'
 import { DNA as RIOT_DNA, PROMPT as RIOT_PROMPT } from './riot'
-import { DNA as WITNESS_DNA, PROMPT as WITNESS_PROMPT } from './witness'
+import { CHECK as WITNESS_CHECK, PROMPT as WITNESS_PROMPT } from './witness'
 
 /** Narrator personality modes: voice prompt + mode DNA + sampling, per mode. */
 
@@ -24,20 +24,13 @@ const MODE_DEFAULT_PERSON: Record<string, string> = {
   riot: 'third',
 }
 
-const PROMPTS: Record<string, string> = {
-  ghost: GHOST_PROMPT,
-  herald: HERALD_PROMPT,
+/** One style string per mode: its voice prompt, then its DNA. */
+const STYLES: Record<string, string> = {
+  ghost: `${GHOST_PROMPT}\n\n${ACTION_DNA}`,
+  herald: `${HERALD_PROMPT}\n\n${ACTION_DNA}`,
   witness: WITNESS_PROMPT,
-  descent: DESCENT_PROMPT,
-  riot: RIOT_PROMPT,
-}
-
-const MODE_DNA: Record<string, string> = {
-  ghost: ACTION_DNA,
-  herald: ACTION_DNA,
-  witness: WITNESS_DNA,
-  descent: DESCENT_DNA,
-  riot: RIOT_DNA,
+  descent: `${DESCENT_PROMPT}\n\n${DESCENT_DNA}`,
+  riot: `${RIOT_PROMPT}\n\n${RIOT_DNA}`,
 }
 
 export interface NarrationSampling {
@@ -67,12 +60,14 @@ export function validateNarrationPerson(person: string | null | undefined, mode?
   return MODE_DEFAULT_PERSON[validateMode(mode)] ?? 'third'
 }
 
-/** Personality voice + person rules + shared core + mode DNA. */
-export function getNarrationSystem(mode: string | null | undefined, narrationPerson?: string | null): string {
-  const key = validateMode(mode)
-  const person = validateNarrationPerson(narrationPerson, key)
-  const active = getActivePersonBlock(person)
-  return `${PROMPTS[key]}\n\n${active}\n\n${CHANNEL_DNA_CORE}\n\n${MODE_DNA[key]}`
+/** What goes in the prompt's <style> block: the house style, then the mode's own voice. */
+export function getNarrationStyle(mode: string | null | undefined): string {
+  return `${HOUSE_STYLE}\n\n${STYLES[validateMode(mode)]}`
+}
+
+/** A mode's own read-back, placed with the other checks at the end of the prompt ('' when it has none). */
+export function getNarrationStyleCheck(mode: string | null | undefined): string {
+  return validateMode(mode) === 'witness' ? WITNESS_CHECK : ''
 }
 
 export function getNarrationSampling(mode: string | null | undefined): NarrationSampling {

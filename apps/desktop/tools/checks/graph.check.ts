@@ -77,6 +77,20 @@ async function main() {
     assert.deepEqual(seen, ['narrate:A', 'tag:B'], 'each phase must use its own llm')
   }
 
+  // 0. `system` reaches the model as its own option: narrate's from the caller, tag's from TAG_OUTPUT.
+  {
+    const systems: (string | undefined)[] = []
+    const llm = {
+      generate: async (_p: string, o?: { system?: string }) => (systems.push(o?.system), DRAFT),
+      generateParsed: async <T>(_p: string, _s: unknown, o?: { system?: string }) => (systems.push(o?.system), twoChunks as T),
+    }
+    const g = createNarrationGraph({ narrate: llm, tag: llm }, new AbortController().signal, {})
+    const text = await g.narrate({ prompt: 'user', system: 'the contract' })
+    await g.tag({ narratedText: text, expectedIds, openHooks: [], panelFacts })
+    assert.equal(systems[0], 'the contract')
+    assert.ok(systems[1]?.includes('SEGMENTS'), 'tag sends its own output contract as the system message')
+  }
+
   // 1. The two phases run as two calls, in that order, and nothing else fires.
   {
     const { graph, calls } = makeGraph({ narrate: () => DRAFT, tag: () => twoChunks })

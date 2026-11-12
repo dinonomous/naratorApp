@@ -73,6 +73,8 @@ new LLMService({ slot, thinking?, temperature?, label?, signal? })
 
 Methods: `generate(prompt)`, `generateWithContent(parts)`, `generateParsed(prompt, zodSchema, {accept})`, `generateParsedWithContent(parts, schema, {accept})`. `signal` cancels between attempts (`'cancelled'` error). `label` names the caller in the ledger (defaults to the slot name).
 
+Every call also takes an optional `system` (second argument `{ system }` on the text calls, a field of the options on the structured ones). It is sent as a `SystemMessage` ahead of the prompt (schema-in-prompt puts its OUTPUT SHAPE on the human message; the repair call never carries it), and the agent harness reads it first as its own block. Gemini direct sends it as a real `systemInstruction` (the installed `@langchain/google-genai` 2.2.0 defaults to that; its `convertSystemMessageToHumanContent` field is never set by the constructor, so we do not pass it). The vision stage passes `PANEL_VISION_SYSTEM` this way.
+
 ### Retry loop (`callWithRetry`)
 
 Two budgets, kept separate:
@@ -118,9 +120,9 @@ Sarvam's chat API is OpenAI-compatible, so it reuses `ChatOpenAI` with `baseURL=
 
 ### Gemini specifics
 
-`ChatGoogleGenerativeAI` with `convertSystemMessageToHumanContent: true`. Thinking is honoured only for `gemini-3*` models (`thinkingConfig.thinkingLevel`). Reply `content` may be an array of blocks with `thinking`/`thought` parts, which `messageContentToText` drops.
+`ChatGoogleGenerativeAI`. Thinking is honoured only for `gemini-3*` models (`thinkingConfig.thinkingLevel`). Reply `content` may be an array of blocks with `thinking`/`thought` parts, which `messageContentToText` drops.
 
-What does **not** carry across providers: `thinkingConfig` and `convertSystemMessageToHumanContent` are Gemini-only; `withStructuredOutput` needs tool-calling or `json_schema`, which most creative finetunes lack (they take the schema-in-prompt path).
+What does **not** carry across providers: `thinkingConfig` is Gemini-only; `withStructuredOutput` needs tool-calling or `json_schema`, which most creative finetunes lack (they take the schema-in-prompt path).
 
 ## Online vendors over HTTP (`shared/remote`)
 

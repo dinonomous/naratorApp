@@ -252,7 +252,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
       const characterCards = storyMemory.characterCards(ctx.seriesSlug, batchCharacters, ctx.chapterNumber)
       const characterContext = characterCards ? `## Known Characters\n${characterCards}` : ''
 
-      const prompt = buildNarrationPrompt(memoryContext, characterContext, meaningful, {
+      const { system, user: prompt } = buildNarrationPrompt(memoryContext, characterContext, meaningful, {
         seriesContext: formatSeriesContext(series, ctx.chapterNumber),
         resolvedCastContext: resolvedCast,
         continuityHint: continuityHint(spokenSoFar),
@@ -262,7 +262,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
         priorPanelsBlock,
       })
 
-      const narratedText = dropRepeatedOpening(await narrationGraph.narrate({ prompt }), spokenSoFar)
+      const narratedText = dropRepeatedOpening(await narrationGraph.narrate({ prompt, system }), spokenSoFar)
       failIfLost()
       if (narratedText.trim()) spokenSoFar.push(narratedText.trim())
       narrated += batchFacts.length

@@ -44,7 +44,8 @@ SORT EVERY PIECE OF TEXT BEFORE WRITING ANYTHING:
   caption box, no tail          -> narration. character_dialogue as  Narrator: "..."
   game-like status/system window-> character_dialogue as  System: "..."
   drawn into the art (impact, motion, ambient noise)      -> a sound effect. NOT dialogue — see THE EVENT, NOT THE TEXT.
-  sign, label, poster, title, credit, shop name           -> setting detail, for environment. NEVER dialogue, and never a person's name.
+  sign, label, poster, shop name                          -> setting detail, for environment. NEVER dialogue, and never a person's name.
+  name card or caption introducing a figure               -> that figure's NAME (a name set beside or pointing at a figure, often with a title; or a caption like Captain of the Sea Wolf Pirates, "Tertogan"). Not dialogue — report it in scene, see below.
 
 WHO IS SPEAKING — take the first of these that resolves, then stop:
   1. A green name tag on the face the bubble's tail points to. Use that printed name exactly.
@@ -76,10 +77,7 @@ THESE APPLY AT EVERY STEP OF THE LADDER, NOT ONLY THE LAST:
 An untagged face means the face matcher was not confident — not that the figure is a stranger.
 A figure with a #N tag is always written as #N, never as a description of them.
 Keep going down the ladder for them.
-Never invent a name, and never lift one from a sign, title, heading or credit: text on the page
-names a place or a product far more often than it names the person talking. A name only counts once
-the page ATTRIBUTES it to someone in the scene — they are addressed by it, they say it of
-themselves, or another character uses it of them.
+Never invent a name, and never lift one from a sign, shop front, poster or product: that text names a place or a thing far more often than a person. A name counts once the page ATTRIBUTES it to someone in the scene — they are addressed by it, they say it of themselves, another character uses it of them, or an introduction card or caption names a figure in this panel. When a card or caption introduces a figure, say so in scene: who it attaches to (their #N, or the label you use for them) and the exact name on it, e.g. "a name card beside #3 reads Tertogan, Captain of the Sea Wolf Pirates". An untagged figure introduced this way is called by that name; a #N figure stays #N, and the card goes in scene.
 Keep names and titles as the page gives them, even when you translate the line around them: do not
 expand, shorten, retitle or correct a spelling, because later steps match these strings literally.
 Romanise a name written in another script — that is the one change allowed, since the output is
@@ -136,7 +134,7 @@ CONTACT AND OBJECT STATE — what a still frame hides:
     before and after it in this batch to decide, and say which. Where they do not settle it, say so
     ("the blade is halfway out; these panels do not show which direction"). Never report a finished
     action you did not see finish.
-  - look at the lines - objects or motion are convaied through lines drawn arround it in a direction of its movememnt a pulse like lines = vibration or pressing and straight = in which direction (the direstion need to be desided from the next and prev panel as told above)
+  - Look at the lines: objects or motion are conveyed through lines drawn around them in the direction of their movement. Pulse-like lines = vibration or pressing, and straight lines = the direction of movement (the direction needs to be decided from the next and previous panels, as told above).
 
 THIS FRAME, THIS INSTANT. Describe the moment drawn and nothing on either side of it. A still
 cannot show what just ended, so "having just thrown it", "after releasing", "moments after the blow

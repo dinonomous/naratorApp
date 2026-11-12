@@ -10,20 +10,23 @@
  *   - pacing math (emotion + intensity -> speed/tension/pause)
  *   - emotion validation via the tag schema
  *   - mode/person validation and sampling
- *   - FINAL_CHECK's POSITION in the assembled prompt (structural, not textual —
- *     its whole value is being last, and that is code, not wording)
+ *   - CONTRACT_TAIL's POSITION in the assembled prompt (structural, not textual —
+ *     its whole value is being last, and that is code, not wording), and the
+ *     system message being identical for every mode and series (so it caches)
  */
 import assert from 'node:assert/strict'
 import { rescaleIntensity } from '../../main/features/narration/graph'
-import { CHANNEL_DNA_CORE, FINAL_CHECK } from '../../main/features/narration/prompts/common'
+import { cleanNarrationText, TAG_OUTPUT } from '../../main/features/narration/prompts/common'
+import { CONTRACT_TAIL, NARRATION_CONTRACT } from '../../main/features/narration/prompts/contract'
+import { HOUSE_STYLE, HOUSE_STYLE_CHECK } from '../../main/features/narration/prompts/houseStyle'
 import {
   getNarrationSampling,
-  getNarrationSystem,
+  getNarrationStyle,
   validateMode,
   validateNarrationPerson,
 } from '../../main/features/narration/prompts/personality'
 import { applyChunkPacing } from '../../main/features/narration/pacing'
-import { buildNarrationPrompt, EMOTIONS, TagChunkOutSchema } from '../../main/features/narration/prompts/narration'
+import { buildNarrationPrompt, buildTagPrompt, EMOTIONS, TagChunkOutSchema } from '../../main/features/narration/prompts/narration'
 
 // ── emotion is pinned by the schema, not by a synonym table ────────────────
 // `warmth` is the one value the original port lacked. Without it the model had
@@ -98,14 +101,14 @@ assert.notEqual(
 // `Narrator: "..."` is what taught the model to emit screenplay (see the
 // labelDemo pin below). The narrator must still be told what each label means.
 for (const label of ['(thinking)', 'Narrator', 'System', 'Off-panel']) {
-  assert.ok(CHANNEL_DNA_CORE.includes(label), `narration must be told what vision's "${label}" label means`)
+  assert.ok(NARRATION_CONTRACT.includes(label), `narration must be told what vision's "${label}" label means`)
 }
 // Vision states uncertainty explicitly now; the narrator must not resolve it either.
-assert.ok(CHANNEL_DNA_CORE.includes('unresolved for you too'), 'stated-unresolved must stay unresolved')
+assert.ok(NARRATION_CONTRACT.includes('unresolved for you too'), 'stated-unresolved must stay unresolved')
 // Rules vision v2 now enforces at source must NOT be re-litigated here — that
 // duplication is what pushed this prompt to 84 simultaneous instructions.
 for (const dead of ['Panel facts will not be consistent', 'a sound effect in panel facts']) {
-  assert.ok(!CHANNEL_DNA_CORE.includes(dead), `vision already handles this: "${dead}"`)
+  assert.ok(!NARRATION_CONTRACT.includes(dead), `vision already handles this: "${dead}"`)
 }
 
 // ── mode / person resolution ───────────────────────────────────────────────
@@ -119,11 +122,12 @@ assert.equal(validateNarrationPerson(null, ''), 'interior_peaks', "the default m
 assert.equal(validateNarrationPerson(null, 'riot'), 'third')
 assert.equal(validateNarrationPerson('interior_peaks', 'ghost'), 'interior_peaks')
 
-// Each mode assembles a distinct system prompt (a missing PROMPTS/MODE_DNA
-// entry would silently yield `undefined` in the middle of the prompt).
-const systems = new Map(['ghost', 'herald', 'witness', 'descent', 'riot'].map((m) => [m, getNarrationSystem(m, 'third')]))
+// Each mode assembles a distinct style (a missing STYLES entry would silently yield `undefined` in
+// the middle of the prompt), and every one starts from the house style.
+const systems = new Map(['ghost', 'herald', 'witness', 'descent', 'riot'].map((m) => [m, getNarrationStyle(m)]))
 for (const [mode, sys] of systems) {
-  assert.ok(sys.length > 1000, `${mode} must assemble a real system prompt`)
+  assert.ok(sys.length > 1000, `${mode} must assemble a real style`)
+  assert.ok(sys.startsWith(HOUSE_STYLE), `${mode} must start with the house style`)
   assert.ok(!sys.includes('undefined'), `${mode} has a missing prompt or DNA entry`)
 }
 assert.equal(new Set(systems.values()).size, systems.size, 'every mode must be distinct')
@@ -144,16 +148,69 @@ assert.ok(systems.get('riot')!.includes('swing'), 'riot must carry its own swing
 assert.ok(!systems.get('ghost')!.includes('swing'), 'the swing budget is riot-only')
 assert.ok(systems.get('descent')!.includes('wrong final word'), 'descent must carry its own structure rule')
 
-// ── FINAL_CHECK position ───────────────────────────────────────────────────
+// ── CONTRACT_TAIL position, and a system message that never varies ─────────
 // Position is the entire mechanism: the same rules stated only in the system
-// block, 20k characters earlier, were measurably ignored. Asserted structurally
+// message, 20k characters earlier, were measurably ignored. Asserted structurally
 // so the wording stays free to change.
 const built = buildNarrationPrompt('mem', 'chars', [{ panelId: 1, scene: 'he trips' }], {
   personalityMode: 'riot',
 })
-assert.ok(built.includes(FINAL_CHECK), 'final check must be present in the prompt')
-assert.ok(built.trimEnd().endsWith(FINAL_CHECK.trimEnd()), 'final check must be LAST — anything appended after it defeats the point')
-assert.ok(built.indexOf(FINAL_CHECK) > built.indexOf('Panel facts'), 'must come after the facts')
+assert.ok(built.user.includes(CONTRACT_TAIL), 'the contract tail must be present in the user message')
+assert.ok(
+  built.user.trimEnd().endsWith(CONTRACT_TAIL.trimEnd()),
+  'the contract tail must be LAST — anything appended after it defeats the point',
+)
+assert.ok(built.user.includes(HOUSE_STYLE_CHECK), 'the house style check must be present')
+assert.ok(built.user.indexOf(HOUSE_STYLE_CHECK) < built.user.indexOf(CONTRACT_TAIL), 'the style check comes before the tail')
+assert.ok(built.user.indexOf('<panel_facts>') < built.user.indexOf(HOUSE_STYLE_CHECK), 'both checks come after the facts')
+assert.ok(!built.user.includes(NARRATION_CONTRACT), 'the contract is the system message, not repeated in the user message')
+
+// The system message is the same bytes for every mode, person and series (no series data in it), so a
+// provider can cache it; the data and the voice are in the user message.
+{
+  const systemsSeen = new Set<string>()
+  for (const mode of systems.keys()) {
+    for (const extra of [{ narrationPerson: 'first' }, { narrationPerson: 'third', seriesContext: 'Title: Zebra Crossing' }]) {
+      const m = buildNarrationPrompt('mem', 'chars', [{ panelId: 1, scene: 'x' }], { personalityMode: mode, ...extra })
+      systemsSeen.add(m.system)
+      assert.ok(m.user.includes(`<style>\n${getNarrationStyle(mode)}\n</style>`), `${mode}: the style goes in the user message`)
+    }
+  }
+  assert.equal(systemsSeen.size, 1, 'the system message must be identical across modes, persons and series')
+  assert.equal([...systemsSeen][0], NARRATION_CONTRACT)
+  assert.ok(!NARRATION_CONTRACT.includes('Zebra'))
+
+  // Data order and tags: style, person, series, cast, story, characters, [prior panels], facts, length, task, checks.
+  const tags = ['style', 'narration_person', 'series', 'cast', 'story_so_far', 'character_notes', 'panel_facts', 'length']
+  const at = tags.map((t) => built.user.indexOf(`<${t}>`))
+  assert.ok(at.every((i) => i >= 0) && at.every((i, k) => k === 0 || i > at[k - 1]), 'data tags must all be present, in order')
+  assert.ok(!built.user.includes('<prior_panels>'), 'an empty prior-panels block is omitted, tag and all')
+  const withPrior = buildNarrationPrompt('m', 'c', [{ panelId: 6, scene: 'x' }], { priorPanelsBlock: '## Prior panels\nPanel 5' })
+  assert.ok(withPrior.user.includes('<prior_panels>\n## Prior panels\nPanel 5\n</prior_panels>'))
+  assert.ok(withPrior.user.indexOf('<prior_panels>') < withPrior.user.indexOf('<panel_facts>'))
+  assert.ok(buildNarrationPrompt('m', 'c', [{ panelId: 1, scene: 'x' }], { isChapterOpen: true }).user.includes('CHAPTER OPEN'))
+  assert.ok(!built.user.includes('CHAPTER OPEN'), 'only a batch that holds panel 1 gets the chapter-open block')
+}
+
+// tag: its own system message (TAG_OUTPUT) and tagged data, so nothing of narrate's rules leaks in.
+{
+  const t = buildTagPrompt('He runs. She follows.', [{ panelId: 1, scene: 'chase' }], ['Who sent him?'])
+  assert.equal(t.system, TAG_OUTPUT)
+  for (const tag of ['open_threads', 'narration_segments', 'panels'])
+    assert.ok(t.user.includes(`<${tag}>`) && t.user.includes(`</${tag}>`), tag)
+  assert.ok(t.user.includes('1. He runs.') && t.user.includes('Who sent him?'))
+  assert.ok(!t.user.includes(TAG_OUTPUT))
+}
+
+// A tag the model echoes from the prompt's XML-style blocks is stripped before TTS; a name tag never is.
+assert.equal(cleanNarrationText('<style>He ran.</style> <panel_facts>She followed.'), 'He ran. She followed.')
+const nameTags = '{#3|the scarred man} nods. {n1|the cloaked figure} waits, then {#3} leaves.'
+assert.equal(cleanNarrationText(nameTags), nameTags)
+assert.equal(cleanNarrationText('Two <b>men</b> at 5 < 6 and 7 > 3.'), 'Two men at 5 < 6 and 7 > 3.')
+// Em dashes become a comma pause: the voice stumbles on them and every model still writes them.
+assert.equal(cleanNarrationText('He waits — then runs.'), 'He waits, then runs.')
+assert.equal(cleanNarrationText('It hit him—hard.'), 'It hit him, hard.')
+assert.equal(cleanNarrationText('Chapters [ch3–9] stay en-dash safe.'), 'Chapters stay en-dash safe.')
 
 // ── the shared rule that dialogue is REPORTED, never quoted ────────────────
 // Not a wording tripwire: both halves below are mechanisms with a measured
@@ -166,9 +223,12 @@ assert.ok(built.indexOf(FINAL_CHECK) > built.indexOf('Panel facts'), 'must come 
 // and leaked the label itself into the prose ("The narrator answers for her:").
 // Describe the labels; never render one followed by a quote.
 const labelDemo = /^\s*\w[\w ()]*: *["\u201c]/m
-assert.ok(!labelDemo.test(CHANNEL_DNA_CORE), 'shared DNA must not demonstrate a speaker label followed by a quoted string')
+assert.ok(
+  !labelDemo.test(NARRATION_CONTRACT + HOUSE_STYLE),
+  'shared rules must not demonstrate a speaker label followed by a quoted string',
+)
 
-// (2) The rule has to be SHARED. It used to live only in ghost and witness, so
+// (2) The rule has to be SHARED (the house style). It used to live only in ghost and witness, so
 // herald, descent and riot never received it at all.
 for (const [mode, sys] of systems) {
   const heading = "\u2501\u2501 CARRY THE LINE, DON'T QUOTE IT \u2501\u2501"
@@ -196,28 +256,28 @@ for (const lifted of ['"bro"', '"unhinged"', '"our guy"']) {
 // would look identical in the logs and only show up as an 8-minute video.
 {
   const facts = Array.from({ length: 10 }, (_, i) => ({ panelId: i + 1, scene: 'x' }))
-  const withBudget = buildNarrationPrompt('m', 'c', facts, { wordsPerPanel: 13 })
+  const withBudget = buildNarrationPrompt('m', 'c', facts, { wordsPerPanel: 13 }).user
   assert.ok(withBudget.includes('130 words'), '10 panels x 13 must state a 130-word budget')
   assert.ok(withBudget.includes('10 panels here'), 'the panel count must be stated alongside it')
 
   // It scales, rather than being a fixed string that happens to contain a number.
-  assert.ok(buildNarrationPrompt('m', 'c', facts, { wordsPerPanel: 25 }).includes('250 words'))
-  assert.ok(buildNarrationPrompt('m', 'c', facts.slice(0, 4), { wordsPerPanel: 13 }).includes('52 words'))
+  assert.ok(buildNarrationPrompt('m', 'c', facts, { wordsPerPanel: 25 }).user.includes('250 words'))
+  assert.ok(buildNarrationPrompt('m', 'c', facts.slice(0, 4), { wordsPerPanel: 13 }).user.includes('52 words'))
 
-  // Budget sits AFTER the panel facts and before FINAL_CHECK — a length rule
+  // Budget sits AFTER the panel facts and before the checks — a length rule
   // stated up in the system block is the one instruction that reliably goes
   // missing, which is how the 8-minute chapter happened.
-  assert.ok(withBudget.indexOf('## Length') > withBudget.indexOf('## Panel facts'), 'the budget must come after the facts')
-  assert.ok(withBudget.indexOf('## Length') < withBudget.indexOf(FINAL_CHECK), 'FINAL_CHECK stays last')
+  assert.ok(withBudget.indexOf('<length>') > withBudget.indexOf('<panel_facts>'), 'the budget must come after the facts')
+  assert.ok(withBudget.indexOf('<length>') < withBudget.indexOf(HOUSE_STYLE_CHECK), 'the checks come after the budget')
+  assert.ok(withBudget.indexOf('<length>') < withBudget.indexOf(CONTRACT_TAIL), 'the contract tail stays last')
 }
 
 // ── every mode must forbid reusing this prompt's own example lines ─────────
 // It lived only in riot. A witness-mode chapter came back with three lines
 // lifted verbatim out of witness.ts's own examples — narration about an
 // acceptance letter and a job interview, in a mafia chapter, one step from TTS.
-for (const [mode, sys] of systems) {
-  assert.ok(sys.includes('THE EXAMPLES ARE SHAPES, NOT CONTENT'), `${mode} must forbid reusing the prompt's example lines`)
-}
-assert.ok(FINAL_CHECK.includes('appear in these instructions'), 'the tail must re-check it')
+// It is in the contract, so no mode (or custom style) can lose it.
+assert.ok(NARRATION_CONTRACT.includes('show a shape, never content'), "the contract must forbid reusing the prompt's example lines")
+assert.ok(CONTRACT_TAIL.includes('appear in these instructions'), 'the tail must re-check it')
 
 console.log('narration.check.ts: all assertions passed')

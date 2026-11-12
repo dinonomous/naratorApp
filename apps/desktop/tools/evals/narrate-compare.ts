@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ChatOpenAI } from '@langchain/openai'
-import { HumanMessage, type AIMessage } from '@langchain/core/messages'
+import { HumanMessage, SystemMessage, type AIMessage } from '@langchain/core/messages'
 import { learnOffStep, nextOffStep, offStepFor, reasoningForStep, setReasoning } from '../../main/shared/llm/reasoning'
 import { fillContinuity, wordCount, type ChapterPrompts } from './narrateHarness'
 
@@ -68,7 +68,10 @@ async function main() {
     for (let attempt = 0; attempt < 6 && !rec; attempt++) {
       const t0 = Date.now()
       try {
-        const r = (await llm.invoke([new HumanMessage(prompt)])) as AIMessage
+        const r = (await llm.invoke([
+          ...(chapter!.system ? [new SystemMessage(chapter!.system)] : []),
+          new HumanMessage(prompt),
+        ])) as AIMessage
         const text = (
           typeof r.content === 'string'
             ? r.content

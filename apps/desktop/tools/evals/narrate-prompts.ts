@@ -86,6 +86,7 @@ function build(id: string, file: string): ChapterPrompts {
   const castByName = new Map(b.inputs.cast.map((c) => [c.name.toLowerCase(), c]))
   const resolvedCast = formatResolvedCastFromStore(b.inputs.cast)
 
+  let system = ''
   const batches: ChapterPrompts['batches'] = []
   for (let i = 0; i < facts.length; i += BATCH) {
     const batchFacts = facts.slice(i, i + BATCH)
@@ -100,7 +101,7 @@ function build(id: string, file: string): ChapterPrompts {
       })
       .join('\n\n')
     const first = batches.length === 0
-    const prompt = buildNarrationPrompt(
+    const { system: sys, user: prompt } = buildNarrationPrompt(
       memoryContext(state.totalSummary, mem?.chapterSummaries34to36 ?? [], hooks),
       cards ? `## Known Characters\n${cards}` : '',
       meaningful,
@@ -118,6 +119,7 @@ function build(id: string, file: string): ChapterPrompts {
         wordsPerPanel: WORDS_PER_PANEL,
       },
     )
+    system = sys
     batches.push({
       batch: batches.length + 1,
       panelIds: meaningful.map((f) => f.panelId),
@@ -137,6 +139,7 @@ function build(id: string, file: string): ChapterPrompts {
     mode,
     sampling: getNarrationSampling(mode),
     seedSpokenSoFar: seed,
+    system,
     batches,
   }
 }

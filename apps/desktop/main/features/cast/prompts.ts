@@ -42,6 +42,7 @@ export function isDescriptor(name: string): boolean {
   // "older man", "spiky-haired boy", "man in yellow jacket" — an adjective or
   // possessive phrase whose head is one of those nouns.
   if (/\b(man|woman|boy|girl|kid|child|guy|lady|person|figure|face|character)$/.test(n)) return true
-  if (/\b(in|with|wearing|holding|from)\b/.test(n)) return true
+  // A preposition between words ("woman in red"), never a name syllable ("Lee In-ho").
+  if (/(^|\s)(in|with|wearing|holding|from)\s/.test(n)) return true
   return false
 }

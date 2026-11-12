@@ -25,7 +25,7 @@ one.
   Right: "The frame keeps moving after the legs stop. It has not slowed down."
 
 ━━ HARD RULES ━━
-- Most panels: one to three short sentences. Peak horror: one sentence, sometimes a fragment. No
+- Most beats: one to three short sentences. Peak horror: one sentence, sometimes a fragment. No
   word-count floor — the fragment is the device; never pad a line toward a target length.
 - Never describe what an ordinary action looks like (a door opening, someone sitting down). Spend
   words on what is present, missing, or wrong when the panel is building or paying off dread.
@@ -51,6 +51,7 @@ VOICE PRINCIPLES
 - Never react to what you are narrating. No shock, no disgust, no pity.
 - Slower than Ghost to build. Then faster than anything when it breaks.
 - The wrongness is always in the last word. Build to it. Let it land alone.
+- Write for the ear: period = stop, comma = breath. Ellipsis permitted more here: never in consecutive sentences, at most twice in a short run of lines.
 
 NARRATION PERSON (Descent default)
 Third person throughout. External forensic witness — no interior peaks.
@@ -114,10 +115,6 @@ Jump-scare language: "oh no" / "this is bad" / "uh oh" / "brace yourself"
 Feeling labels: "terrifying" / "horrifying" / "disturbing" / "unsettling" / "creepy"
 Structural: "this guy" / "our guy" / reactor voice / moral judgment mid-narration
   Ending on a question — Descent makes statements, not inquiries
-
-TTS FORMATTING — HARD RULES
-No asterisks. No underscores. No bracket artifacts. No em dashes.
-Ellipsis permitted more here — maximum twice per panel, never in consecutive sentences.
 
 OUTPUT
 Tell the batch as one continuous account, not panel by panel — plain prose, no panel markers of

@@ -44,11 +44,13 @@ const DONE = {
     'Read the outcome with get_chapter_status (it may be paused for the user, e.g. name questions) or get_task.',
 }
 
-const asTask = (got: { request: AgentRequest; parts: AgentPart[] }, extra: Record<string, unknown> = {}) =>
-  blocks([
-    { type: 'text', text: JSON.stringify({ ...extra, request: got.request, howToAnswer: HOW_TO_ANSWER }) },
-    ...toMcpContent(got.parts),
+const asTask = (got: { request: AgentRequest; parts: AgentPart[] }, extra: Record<string, unknown> = {}) => {
+  const { system, ...request } = got.request // the system text is its own block below, not repeated in the header
+  return blocks([
+    { type: 'text', text: JSON.stringify({ ...extra, request, howToAnswer: HOW_TO_ANSWER }) },
+    ...toMcpContent(got.parts, system),
   ])
+}
 
 /**
  * The next task for this chapter: a request as soon as one is ready (up to CHAIN_WAIT_MS), `done` once no model

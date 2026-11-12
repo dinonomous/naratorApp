@@ -4,7 +4,7 @@ import { z } from 'zod'
  * End-credits narration — a short spoken pivot from "the recap just ended"
  * into a subscribe/like/comment ask, read over the looping end-credits
  * background (see main/features/video/videoRender.ts::renderEndCredits). Deliberately
- * NOT built from CHANNEL_DNA_CORE/ACTION_DNA — those are tuned for panel-by-panel
+ * NOT built from the narration contract/house style — those are tuned for panel-by-panel
  * combat/story narration and would drag ~150 lines of banned-word/combat rules
  * into a 3-5 sentence CTA that doesn't need them.
  */

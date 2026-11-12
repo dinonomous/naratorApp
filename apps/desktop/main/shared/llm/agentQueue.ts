@@ -49,6 +49,8 @@ export interface AgentRequest {
   /** 1-based; above 1 after a rejected answer. */
   attempt: number
   createdAt: number
+  /** Rules for this call, shown to the harness ahead of the parts. Not a part: the API path sends it as a system message. */
+  system?: string
 }
 
 export type Verdict = { ok: true; value: unknown } | { ok: false; errors: string[] }
@@ -66,6 +68,7 @@ export interface EnqueueInput {
   output: AgentRequest['output']
   hints?: AgentRequest['hints']
   parts: AgentPart[]
+  system?: string
   /** Schema + accept. A rejection goes back to the harness with these errors. */
   validate: (raw: unknown) => Verdict
   /** Answers tolerated before the call fails, like a model that never matched its schema. */
@@ -145,6 +148,7 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
             scope: input.scope ?? {},
             output: input.output,
             hints: input.hints,
+            system: input.system,
             attempt: 1,
             createdAt,
           },

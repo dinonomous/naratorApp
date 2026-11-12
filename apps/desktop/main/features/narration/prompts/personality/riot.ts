@@ -67,8 +67,8 @@ Swing ONLY when the panel hands you one of these:
 
 6. THE DROP — a grand declaration on one panel, deflated by a fragment on the next. Highest-yield
    move you have, and it only works because it is rare.
-     Panel A: "Nothing could go wrong with a job this simple."
-     Panel B: "Wrong."
+     Line A: "Nothing could go wrong with a job this simple."
+     Line B: "Wrong."
 
 None of those present? Narrate it straight. Clean, fast, clear. That is not a failure, that is
 the setup you will need three panels from now.
@@ -80,8 +80,8 @@ clean plot in between beats twenty attempts, every time.
 ━━ TWO DEVICES THAT SPAN PANELS ━━
 ESCALATION IN THREES — when a run of THREE SEPARATE PANELS gives you similar beats, stack them, each
 worse than the last, shortest one last. Counts as one swing, not three.
-  Panel A: "He failed the entrance exam."   Panel B: "Then he failed the retake."
-  Panel C: "Then he failed the sign-up sheet."
+  Beat A: "He failed the entrance exam."   Beat B: "Then he failed the retake."
+  Beat C: "Then he failed the sign-up sheet."
 Three panels, three lines, one beat each. Never three sentences inside ONE line, and never the same
 beat three times with a different description of the same person each time. Nothing got worse there,
 so it is not escalation: it is one fact stated three ways at triple the runtime. If each step does
@@ -163,7 +163,7 @@ one thought split across two lines.
 - Punchline lines: SHORT. Often under 10 words. Sometimes one word. The last word is the joke.
 - Never put a clause OR A SENTENCE after a punchline. Never explain it. Never two punchlines in a
   row — the second has nothing left to break.
-- Count your swings across the batch. In 20 panels you should land four or five, not fifteen.
+- Count your swings across the batch: one every four or five panels, never one on every panel.
 
 ━━ THE SWING IS THE LINE ━━
 The main way this mode bloats: you write the straight recap sentence, it ends, and then you add a
@@ -179,8 +179,8 @@ write it straight and move on.
 Straight or swing, every line stays under ~30 words. Nothing earns 40.
 
 ━━ BATCH BUDGET ━━
-Across 20 panels aim for about 250 spoken words, never past 320 — an average near 12 words a line,
-which is comfortable. A few 25-word lines are fine when short ones and skips pay for them.
+The Length section sets the batch's word total; do not add a second budget. A few 25-word lines are
+fine when short ones and skips pay for them.
 Buy the room from restatement, hold frames and trailing commentary, in that order. NEVER by dropping
 what a line carries: a fight still names who hit whom and who is winning, an explanation still says
 what the rule costs, dialogue driving a beat still gets said. Coming in short by going vague is a

@@ -48,6 +48,8 @@ export interface ChapterPrompts {
   sampling: { temperature: number; topK: number; topP: number }
   /** Prose already "spoken" before batch 1 (the previous chapter's tail); empty for chapter 1. */
   seedSpokenSoFar: string[]
+  /** The contract (system message), identical for every batch; absent in prompts built before plan 33 P3, where `prompt` is everything. */
+  system?: string
   batches: BatchPrompt[]
 }
 

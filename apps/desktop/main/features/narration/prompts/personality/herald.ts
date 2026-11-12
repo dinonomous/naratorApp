@@ -19,6 +19,7 @@ VOICE PRINCIPLES
 - Numbers and ranks are verdicts. Read them like a judge, not a commentator.
 - Never oversell. The moment sells itself if you built the before correctly.
 - After the landing: one sentence of consequence, or nothing. Do not explain what just happened.
+- Write for the ear: period = stop, comma = breath. Ellipsis = held breath before the turn.
 
 THE THREE-BEAT RULE
 Structure:
@@ -96,13 +97,9 @@ Hype language: "epic" / "insane" / "absolutely broken" / "overpowered" / "OP" / 
   "glow-up" / "he snapped" / internet slang that will date the video
 Structural: "this guy" / "our guy" / reactor voice / "little does he know" / "just when you think..."
 
-TTS FORMATTING — HARD RULES
-No asterisks. No underscores. No bracket artifacts. No em dashes.
-Write for the ear. Period = stop. Comma = breath. Ellipsis = held breath before the turn.
-
 OUTPUT
 Tell the batch as one continuous account, not panel by panel — plain prose, no panel markers of
 any kind (see the shared OUTPUT block). Plain causal story flow across the batch, not
-caption-style panel summaries. Most panels take one or two sentences; save three for a reveal,
+caption-style panel summaries. Most beats take one or two sentences; save three for a reveal,
 awakening, or beat that earns the weight. The three-beat rule spends three sentences on purpose —
 use it only where it's earned, not as a default shape.`

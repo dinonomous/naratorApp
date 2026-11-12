@@ -41,9 +41,10 @@ import {
  * module load, which the plain-node graph.check.ts cannot survive.
  */
 
+/** `system` is the rules message, sent ahead of the prompt (LLMService's TextOptions / StructuredOptions). */
 interface NarrationLLM {
-  generate(prompt: string): Promise<string>
-  generateParsed<T extends Record<string, unknown>>(prompt: string, schema: InteropZodType<T>): Promise<T>
+  generate(prompt: string, options?: { system?: string }): Promise<string>
+  generateParsed<T extends Record<string, unknown>>(prompt: string, schema: InteropZodType<T>, options?: { system?: string }): Promise<T>
 }
 
 /**
@@ -137,6 +138,8 @@ export interface NarrativeChunk extends ChunkPacing {
 
 const NarrationGraphState = Annotation.Root({
   prompt: Annotation<string>,
+  /** narrate's system message (the contract); tag builds its own. */
+  system: Annotation<string>,
   /** Panel ids (panelIndex, matches vision's panel_id) expected in this batch. */
   expectedIds: Annotation<number[]>,
   /** Panel DB ids (panels.id) for the same batch — what panelFacesRepo needs. */
@@ -168,7 +171,7 @@ async function narrateNode(
   // empty batch (same as tag below) instead of throwing.
   try {
     logger.log('[Narration Stage] LLM generation...')
-    const text = await llm.generate(state.prompt)
+    const text = await llm.generate(state.prompt, { system: state.system })
     logger.log(`[Narration Stage] narrate output:\n${text}`)
     return { narratedText: text }
   } catch (err) {
@@ -189,8 +192,8 @@ async function tagNode(
   signal.throwIfAborted()
 
   try {
-    const prompt = buildTagPrompt(state.narratedText, state.panelFacts, state.openHooks)
-    const result = await llm.generateParsed(prompt, TagBatchSchema)
+    const { system, user } = buildTagPrompt(state.narratedText, state.panelFacts, state.openHooks)
+    const result = await llm.generateParsed(user, TagBatchSchema, { system })
     const expected = new Set(state.expectedIds)
     const segments = splitIntoSegments(state.narratedText)
     const tagByPanel = new Map<number, ResolvedTag>()
@@ -258,6 +261,7 @@ export interface NarrationGraphOptions {
 /** What `narrate` needs: just the prompt built for this batch. */
 export interface NarrateInput {
   prompt: string
+  system?: string
 }
 
 /** What `tag` needs: narrate's prose plus the facts to align it against. */

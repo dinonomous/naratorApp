@@ -3,6 +3,7 @@
  * a vision batch's images must shrink to a size, and a line must land in its chapter's file.
  */
 import assert from 'node:assert/strict'
+import { HumanMessage, SystemMessage } from '@langchain/core/messages'
 import { contentText, traceFile, traceLine, traceMessages } from '../../main/shared/llm/callTrace'
 
 assert.equal(traceFile({ seriesSlug: 'true-beauty', chapterNumber: 7 }), 'true-beauty/ch007.jsonl')
@@ -24,6 +25,11 @@ assert.equal(contentText('plain'), 'plain')
 // LangChain hands chat callbacks BaseMessage[][]; roles come from _getType().
 const msg = { _getType: () => 'human', content: [{ type: 'text', text: 'hi' }] }
 assert.deepEqual(traceMessages([[msg]]), [{ role: 'human', content: 'hi' }])
+// A system message (plan 33 P2) is traced like any other, ahead of the prompt.
+assert.deepEqual(traceMessages([[new SystemMessage('rules'), new HumanMessage('prompt')]]), [
+  { role: 'system', content: 'rules' },
+  { role: 'human', content: 'prompt' },
+])
 
 const line = traceLine({
   llmCallId: 42,

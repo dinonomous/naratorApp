@@ -151,6 +151,8 @@ for (const good of [
   "D'Artagnan",
   'Jean-Luc',
   'Yun-Ho',
+  'Lee In-ho',
+  'Kim In-su',
 ])
   assert.equal(isDescriptor(good), false, `real name wrongly rejected: "${good}"`)
 

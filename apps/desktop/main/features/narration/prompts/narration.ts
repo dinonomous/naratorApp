@@ -1,18 +1,20 @@
 import { z } from 'zod'
-import { CHAPTER_OPEN_BLOCK, FINAL_CHECK, PROSE_OUTPUT, TAG_OUTPUT } from './common'
+import { CHAPTER_OPEN_BLOCK, TAG_OUTPUT, getActivePersonBlock } from './common'
+import { CONTRACT_TAIL, NARRATION_CONTRACT } from './contract'
+import { HOUSE_STYLE_CHECK } from './houseStyle'
 import { EMOTIONS } from '../pacing.config'
 import type { PanelFactsLike } from './continuity'
-import { getNarrationSystem } from './personality'
+import { getNarrationStyle, getNarrationStyleCheck, validateNarrationPerson } from './personality'
 import { braceSpans } from '../tags'
 // Relative, not ~/: tools/checks run this under plain node.
 import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '../../../shared/language'
 import { firstSentence, segmentBoundary, splitSentences } from '../../../shared/language/text'
 
 /**
- * Narration prompt builders: personality voice + shared rules + mode DNA.
+ * Narration prompt builders: the contract (system) + a user message of tagged data (plan 33, P3).
  *
  * `narrate` is a plain-text call with zero panel structure, so it has no schema
- * here. `tag` is the schema-enforced one — see PROSE_OUTPUT/TAG_OUTPUT in
+ * here. `tag` is the schema-enforced one — see contract.ts (narrate's OUTPUT) and TAG_OUTPUT in
  * common.ts for the split.
  */
 
@@ -121,60 +123,25 @@ export function formatSeriesContext(meta: SeriesContextLike | null | undefined, 
   return parts.join('\n')
 }
 
-export function formatResolvedCastFromStore(characters: { name: string; description?: string | null }[]): string {
-  if (characters.length === 0) return ''
-  const lines: string[] = []
-  for (const c of characters) {
-    const name = (c.name || '').trim()
-    if (!name) continue
-    const display = name
-      .split(' ')
-      .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
-      .join(' ')
-    const desc = (c.description || '').trim()
-    lines.push(`- ${display}` + (desc ? `: ${desc}` : ''))
-  }
-  return lines.join('\n')
+/**
+ * The series' registered names, for spelling only: one comma-separated line. Descriptions used to ride along for the
+ * whole registry on every batch (~1.5k tokens); the batch's own people get theirs in <character_notes>.
+ */
+export function formatResolvedCastFromStore(characters: { name: string }[]): string {
+  return characters
+    .map((c) =>
+      (c.name || '')
+        .trim()
+        .split(' ')
+        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
+        .join(' '),
+    )
+    .filter(Boolean)
+    .join(', ')
 }
 
-function seriesCastTemplate(seriesBlock: string, castBlock: string): string {
-  return `## Series
-${seriesBlock}
-
-## Cast (registered so far — not the full cast of this chapter)
-${castBlock}
-
-Match these spellings exactly when one of them appears. The list is built up over time and is
-usually incomplete — often missing the character the chapter is actually about — so it is not the
-limit of who you may name. Naming rules are under ONE NAME PER PERSON above.`
-}
-
-function dynamicPanelTemplate(p: {
-  memoryContext: string
-  priorPanelsBlock: string
-  characterContext: string
-  factsBlock: string
-  wordBudget: number
-  panelCount: number
-}): string {
-  const blocks = [`## Prior context (pick up mid-beat if earned)\n${p.memoryContext}`]
-  if (p.priorPanelsBlock) blocks.push(p.priorPanelsBlock)
-  blocks.push(`## Character arcs this batch\n${p.characterContext}`)
-  blocks.push('## Panel facts — read this as source material for ONE story, not a list of things to answer\n' + p.factsBlock)
-  // Stated with the facts, in words, because that is the unit being written.
-  // A panel is on screen exactly as long as its line takes to say, so this is
-  // the running time of this stretch of video, not a style preference.
-  blocks.push(
-    `## Length\n` +
-      `${p.panelCount} panels here. Write about ${p.wordBudget} words in total — that is the ` +
-      `running time of this stretch of video, not a suggestion.\n` +
-      `Going over does not add detail, it adds minutes. Spend the budget where the chapter turns ` +
-      `and buy it back on the panels that only hold or repeat: those are the ones to pass over ` +
-      `entirely, and a batch where every single panel got a line is a batch that skipped nothing ` +
-      `it should have.`,
-  )
-  return blocks.join('\n\n')
-}
+/** The prompt's data goes in XML-style tags so it reads as data, not as instructions (cleanNarrationText strips any the model echoes). */
+const tagged = (name: string, body: string) => `<${name}>\n${body}\n</${name}>`
 
 /**
  * The panel-facts block the model reads — flowing text, one paragraph per
@@ -189,7 +156,7 @@ export interface NarrationPanelFacts extends PanelFactsLike {
 
 /**
  * Vision's `#3` for an unnamed person, shown to the narrator already in tag form (`{#3}`). The rule to write tags
- * sits ~20k characters up in CHANNEL_DNA_CORE, which a model loses by the facts (measured: GLM 5.3 wrote "the
+ * sits ~20k characters up in the contract, which a model loses by the facts (measured: GLM 5.3 wrote "the
  * glasses boy" for `#10`); the syntax next to the data is what it copies.
  */
 export function tagFacts(text: string): string {
@@ -222,12 +189,18 @@ export interface BuildNarrationPromptOptions {
   wordsPerPanel?: number
 }
 
+/** One model call's messages: `system` is identical for every series and mode (cacheable), `user` carries the data. */
+export interface PromptMessages {
+  system: string
+  user: string
+}
+
 export function buildNarrationPrompt(
   memoryContext: string,
   characterContext: string,
   panelFacts: NarrationPanelFacts[],
   options: BuildNarrationPromptOptions = {},
-): string {
+): PromptMessages {
   const {
     seriesContext = '',
     resolvedCastContext = '',
@@ -239,7 +212,6 @@ export function buildNarrationPrompt(
     wordsPerPanel = 13,
   } = options
 
-  const systemBlock = getNarrationSystem(personalityMode, narrationPerson)
   const seriesBlock = seriesContext.trim() || '(No series profile.)'
   const castBlock = resolvedCastContext.trim() || '(No cast registered yet.)'
 
@@ -255,21 +227,51 @@ export function buildNarrationPrompt(
   const characterBlock = characterContext.trim() || '(No arc context.)'
   const priorBlock = priorPanelsBlock.trim()
   const factsBlock = panelFacts.map(toFactsLine).join('\n\n')
+  const panelCount = panelFacts.length
+  const wordBudget = Math.max(1, Math.round(panelCount * wordsPerPanel))
+  // A ceiling as well as a target: told only "about N", models ran ~20% over (plan 33 A/B).
+  const wordCeiling = Math.ceil(wordBudget * 1.1)
 
-  const openHint = isChapterOpen ? `\n\n${CHAPTER_OPEN_BLOCK}` : ''
+  // Stated with the facts, in words, because that is the unit being written.
+  // A panel is on screen exactly as long as its line takes to say, so this is
+  // the running time of this stretch of video, not a style preference.
+  const length =
+    `${panelCount} panels here. Write about ${wordBudget} words in total, and never more than ` +
+    `${wordCeiling} — that is the running time of this stretch of video, not a suggestion.\n` +
+    `Going over does not add detail, it adds minutes. Spend the budget where the chapter turns ` +
+    `and buy it back on the panels that only hold or repeat: those are the ones to pass over ` +
+    `entirely, and a batch where every single panel got a line is a batch that skipped nothing ` +
+    `it should have.`
 
-  const seriesCast = seriesCastTemplate(seriesBlock, castBlock)
-  const dynamicPanel = dynamicPanelTemplate({
-    memoryContext: memoryBlock,
-    priorPanelsBlock: priorBlock,
-    characterContext: characterBlock,
-    factsBlock,
-    panelCount: panelFacts.length,
-    wordBudget: Math.max(1, Math.round(panelFacts.length * wordsPerPanel)),
-  })
+  const blocks = [
+    tagged('style', getNarrationStyle(personalityMode)),
+    tagged('narration_person', getActivePersonBlock(validateNarrationPerson(narrationPerson, personalityMode))),
+    tagged('series', seriesBlock),
+    tagged(
+      'cast',
+      `${castBlock}
 
-  // FINAL_CHECK goes last, after the facts — see its header for why.
-  return `${systemBlock}\n\n${PROSE_OUTPUT}${openHint}\n\n${seriesCast}\n\n${dynamicPanel}\n\n${FINAL_CHECK}`
+Match these spellings exactly when one of them appears. The list is built up over time and is
+usually incomplete — often missing the character the chapter is actually about — so it is not the
+limit of who you may name.`,
+    ),
+    tagged('story_so_far', `Pick up mid-beat if earned.\n${memoryBlock}`),
+    tagged('character_notes', characterBlock),
+  ]
+  if (priorBlock) blocks.push(tagged('prior_panels', priorBlock))
+  blocks.push(
+    tagged('panel_facts', `Read this as source material for ONE story, not a list of things to answer.\n\n${factsBlock}`),
+    tagged('length', length),
+  )
+  if (isChapterOpen) blocks.push(CHAPTER_OPEN_BLOCK)
+  // CONTRACT_TAIL goes last, after the facts — see its header for why.
+  blocks.push('Narrate the panel facts above as one continuous telling, in the voice of <style>.', HOUSE_STYLE_CHECK)
+  const modeCheck = getNarrationStyleCheck(personalityMode)
+  if (modeCheck) blocks.push(modeCheck)
+  // Restated at the tail for the same reason as the checks: stated only in <length>, it was ignored.
+  blocks.push(`Count your words before you return: no more than ${wordCeiling} in this batch.`, CONTRACT_TAIL)
+
+  return { system: NARRATION_CONTRACT, user: blocks.join('\n\n') }
 }
 
 /**
@@ -278,7 +280,7 @@ export function buildNarrationPrompt(
  * requires knowing what each panel shows, not just its mood. `openHooks` is the
  * flat list from story state, not the full memory/tone context.
  */
-export function buildTagPrompt(narration: string, panelFacts: NarrationPanelFacts[], openHooks: string[] = []): string {
+export function buildTagPrompt(narration: string, panelFacts: NarrationPanelFacts[], openHooks: string[] = []): PromptMessages {
   const hooksBlock =
     openHooks.length > 0 ? `### Open Story Threads\n${openHooks.map((h) => `- ${h}`).join('\n')}` : '### Open Story Threads\n(none)'
 
@@ -288,5 +290,6 @@ export function buildTagPrompt(narration: string, panelFacts: NarrationPanelFact
     .map((seg, i) => `${i + 1}. ${seg.trim()}`)
     .join('\n')
 
-  return `${hooksBlock}\n\n${TAG_OUTPUT}\n\n## Narration segments\n${numbered}\n\n## Panels\n${factsBlock}`
+  const user = [tagged('open_threads', hooksBlock), tagged('narration_segments', numbered), tagged('panels', factsBlock)].join('\n\n')
+  return { system: TAG_OUTPUT, user }
 }

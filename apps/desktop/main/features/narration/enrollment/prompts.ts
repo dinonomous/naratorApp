@@ -45,7 +45,10 @@ useful as who is.
      - what they look like: age, build, hair, clothing
      - what they do: a job, a rank, a role in the household or group
      - what someone shouts at them: a term of address or a family word
-     - text read off a sign, a shop front or a caption
+     - text read off a sign, a shop front, a poster or a product
+   An introduction card or caption that names a figure IS a name: the comic is telling the reader who this is.
+   When the panel text says a card or caption names #N ("a name card beside #3 reads Tertogan, Captain of the
+   Sea Wolf Pirates"), that group is named — the name, not the title on the card.
    A title counts ONLY where the story uses it in place of a name, consistently, the way
    a name would be used. If the best you can say is what a group looks like or what they
    do, that is not a name and the answer is ignore.

@@ -1,5 +1,5 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
-import { AIMessage, HumanMessage } from '@langchain/core/messages'
+import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages'
 import { type InteropZodType } from '@langchain/core/utils/types'
 import { toJsonSchema } from '@langchain/core/utils/json_schema'
 import { describeSchemaViolation, extractJson } from './jsonExtract'
@@ -18,6 +18,8 @@ export interface StructuredOptions<T> {
    * their schema say so here.
    */
   accept?: (value: T) => boolean
+  /** Rules for this call, sent as a system message ahead of the prompt (plan 33 P2). Omitted = today's single human message. */
+  system?: string
 }
 
 /** What the structured-output paths need from the service: a model, its retry loop and its knobs. */
@@ -109,9 +111,21 @@ export function messageContentToText(content: unknown): string {
   return String(content)
 }
 
+/** What the model is sent: the human content, behind a system message when there is one. */
+export function chatMessages(content: HumanMessage['content'], system?: string): BaseMessage[] {
+  const human = new HumanMessage({ content })
+  return system ? [new SystemMessage(system), human] : [human]
+}
+
+/** Plain text generation: one call through the retry loop. */
+export async function generateText(ctx: StructuredContext, content: HumanMessage['content'], system?: string): Promise<string> {
+  const response = await ctx.retry(() => ctx.llm.invoke(chatMessages(content, system), { signal: ctx.signal }))
+  return messageContentToText(response.content)
+}
+
 export async function generateNativeStructured<T extends Record<string, unknown>>(
   ctx: StructuredContext,
-  message: HumanMessage,
+  messages: BaseMessage[],
   schema: InteropZodType<T>,
   options: StructuredOptions<T> = {},
 ): Promise<T> {
@@ -131,7 +145,7 @@ export async function generateNativeStructured<T extends Record<string, unknown>
   // fix — and each retry costs a whole image batch, so its budget is smaller.
   let violation = 'structured output did not match the schema'
   for (let attempt = 1; attempt <= ctx.validationAttempts; attempt++) {
-    const result = (await ctx.retry(() => structuredLlm.invoke([message], { signal: ctx.signal }))) as {
+    const result = (await ctx.retry(() => structuredLlm.invoke(messages, { signal: ctx.signal }))) as {
       raw: AIMessage
       parsed: T | null
     }
@@ -176,11 +190,13 @@ export async function generateNativeStructured<T extends Record<string, unknown>
  */
 export async function generateSchemaInPrompt<T extends Record<string, unknown>>(
   ctx: StructuredContext,
-  message: HumanMessage,
+  messages: BaseMessage[],
   schema: InteropZodType<T>,
   options: StructuredOptions<T> = {},
 ): Promise<T> {
   const shape = JSON.stringify(toJsonSchema(schema))
+  // The shape goes on the last (human) message; a system message ahead of it stays as it was.
+  const message = messages[messages.length - 1]
   const text = typeof message.content === 'string' ? message.content : ''
   const instruction =
     `\n\n━━ OUTPUT SHAPE ━━\nReturn ONLY a JSON object matching this schema. ` +
@@ -191,7 +207,7 @@ export async function generateSchemaInPrompt<T extends Record<string, unknown>>(
       text.length > 0
         ? new HumanMessage({ content: text + instruction })
         : new HumanMessage({ content: [...(message.content as object[]), { type: 'text', text: instruction }] as never })
-    const response = await ctx.llm.invoke([withShape], { signal: ctx.signal })
+    const response = await ctx.llm.invoke([...messages.slice(0, -1), withShape], { signal: ctx.signal })
     const rawText = messageContentToText(response.content)
     const parsed = extractJson(schema, rawText)
     if (usable(parsed, options.accept)) return parsed

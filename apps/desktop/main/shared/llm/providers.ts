@@ -106,7 +106,6 @@ export function buildChatModel(
     temperature: options.temperature ?? 0,
     topP: options.topP,
     topK: options.topK,
-    convertSystemMessageToHumanContent: true,
     maxRetries: 0, // this class does its own retry loop
     thinkingConfig,
     // Fires on every invocation this model makes, including through
