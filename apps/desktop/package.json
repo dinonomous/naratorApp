@@ -24,6 +24,7 @@
     "eval:chunk": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/chunk-eval.js",
     "eval:speaker-agent": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/speaker-agent.js",
     "eval:identify": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/identify-eval.js",
+    "eval:ocr-vision": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/ocr-vs-vision.js",
     "eval:labels": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/export-labels.js",
     "bench:build": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/face-bench/build.js",
     "bench:check-crops": "tsc -p tools/evals/tsconfig.json && node node_modules/.cache/evals/tools/evals/face-bench/check-crops.js",

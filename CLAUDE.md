@@ -487,7 +487,8 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   as argument), `eval:panel-parity` (the panel model's TS path vs Python), `eval:chunk` (plan 13's gate,
   written for best.onnx vs v1's combineWindows: needs updating before it judges a new panel model; backs up the dev
   DB to a temp copy itself). `eval:speaker-agent` (plan 26: a harness's speaker proposals vs `speaker_labels` and the nearest-face guess;
-  `list N` picks the panels). `eval:align-timing` (the aligner's word starts vs Kokoro's phoneme durations; needs
+  `list N` picks the panels). `eval:ocr-vision` (local OCR's bubble/caption reading vs Gemini's stored dialogue, as CER;
+  COPY path + panel count). `eval:align-timing` (the aligner's word starts vs Kokoro's phoneme durations; needs
   `KOKORO_DUR_MODEL`, loads only the shipped int8 model; never run two model evals at once, the 26 GB dev machine ran out of memory).
 
 ## IPC — tRPC (end-to-end typed)
