@@ -1,31 +1,26 @@
 # 33 — Prompt quality round: an app contract under the narrator's voice, and the vision problem list
 
-**Planned 2026-11-12. Round 1 done and committed 2026-11-13 — see "Round 1" and "Next session" below. Decided 2026-11-12: D1 (a) house style, D2 XML tags yes, D3 narration + vision first,
-D4 NO look-ahead (V3 dropped: the user is cutting image cost and expects no real gain), D5 keep 20.
-P1 + V1 (typos only; the motion-rule contradiction waits for P0) BUILT 2026-11-12, uncommitted: 8 prompt files,
-+25/−39 lines, typecheck/check/lint green, not yet measured (P0). Left from A2: Ghost's "never name before the story
-confirms" overlap (folds into P3).
-P0 tooling BUILT 2026-11-12 (uncommitted): `tools/evals/narrate-ab.ts` (the stage's real prompt build from a DB COPY;
-ch30 rebuilds byte-identical), `narration-metrics.ts` (parity with norm_metrics.py exact), `plainMain.ts` (a `~/` +
-electron-log shim for evals). Baseline in `tools/baselines/ab/baseline-metrics.txt`. Writer runs are deferred to P3,
-because P1 barely touches Witness (both test series) and an A/B now would measure noise.
-P2 BUILT 2026-11-12 (uncommitted): optional `system` on every LLMService call, plus `AgentRequest.system` shown first to the
-harness. No caller passes it yet. Found: `convertSystemMessageToHumanContent: true` in providers.ts is INERT in the installed
-@langchain/google-genai 2.2.0 (the constructor never copies it), so Gemini direct gets a real systemInstruction. That flag
-line is dead and can be deleted.
-V2 + V5 BUILT 2026-11-13 (uncommitted): intro cards and captions name a figure, in vision and in castResolve
-(signs, shop fronts, posters and products are still refused); vision's rules go as the system message (vision-compare too);
-the dead flag is deleted. Also fixed: `isDescriptor` refused Korean names like "Lee In-ho" (it matched "in" inside a name),
-with fail-before cases in castScoring.check. The ch47 castResolve replay (`tools/evals/cast-resolve-prompt.ts`) is NOT a
-valid test: the stored narration already carries the hand-fixed names. Judge V2 on the next chapter with name cards.
-P3 BUILT 2026-11-13 (uncommitted): `prompts/contract.ts` (8.4 KB system message, the same for every series and mode),
-`prompts/houseStyle.ts`, a per-mode style in `<style>`, data in XML tags, the house-style check, then CONTRACT_TAIL last.
-Rules were MOVED, not reworded: `narrationRulesMoved.check.ts` proves all 262 old rule sentences sit in exactly one
-block (262/262; the check was deleted at commit, since its job is done and P4 rewords rules). A/B on RV ch30 (Sonnet narrator-writer, one sample each; texts in tools/baselines/ab/rv-ch30/sonnet/): NO regression.
-Per 1k words, old → new: reported-speech verbs 18.3 → 12.9 (refs 10.4–10.7), names 46.4 → 40.0, repeated openings
-2.1 → 0, connectives 20.4 → 16.9 (refs 21.5–32.9, the one worse direction), viewer address 0.7 → 0 (refs 4–8.7).
-Unchanged in BOTH: tags swapped for guessed names (tag rule ignored), ~20% over the word budget, no viewer address (a
-Witness style rule: P4/P5 work, not the contract). P3 kept.**
+**Planned 2026-11-12. Round 1 committed and pushed 2026-11-13 (24a3cbd..8c4388f).** Decided 2026-11-12: D1 (a) house
+style, D2 XML tags yes, D3 narration + vision first, D4 NO look-ahead (V3 dropped: the user is cutting image cost and
+expects no real gain), D5 keep 20.
+
+## Status
+
+| Stage | State |
+|---|---|
+| P0 A/B tooling | **Done.** `tools/evals/narrate-ab.ts` (the stage's real prompt build from a DB COPY), `narration-metrics.ts` (per-1k metrics, parity with norm_metrics.py), `plainMain.ts` (a `~/` + electron-log shim) |
+| P1 hygiene | **Done.** Every A2 row fixed |
+| P2 system/user split | **Done.** Optional `system` on every LLMService call; `AgentRequest.system` shown first to the harness. The inert `convertSystemMessageToHumanContent` flag is deleted |
+| P3 contract / style split | **Done.** `prompts/contract.ts` (system message, same for every series and mode), `prompts/houseStyle.ts`, mode style in `<style>`, data in XML tags |
+| P4 rewrite | **Witness only.** Ghost, Herald, Descent and Riot got P1's cleanup but not the rewrite |
+| P5 custom style | Not started (`<style>` is now one replaceable block, so the hook exists) |
+| V1 vision hygiene | **Done** (typos; the motion-rule fix) |
+| V2 looser naming | **Built, unverified live.** Intro cards and captions name a figure, in vision and castResolve. Also fixed: `isDescriptor` refused names like "Lee In-ho" |
+| V3 look-ahead | **Dropped** by the user |
+| V4 text cast sheet | Not started |
+| V5 vision system split | **Done** |
+| V7 OCR cleanup | Not started |
+| O1 other prompts | Not started (thumbnail, intro, shorts, memory) |
 
 **Round 1, committed 2026-11-13: P0, P1, V1, P2, V2, V5, P3 and P4.** Measured on RV ch30 (one sample per prompt). The
 texts are in `tools/baselines/ab/rv-ch30/sonnet/` and `…/haiku/`.
@@ -55,17 +50,57 @@ texts are in `tools/baselines/ab/rv-ch30/sonnet/` and `…/haiku/`.
 - The weak model's choppiness is NOT a prompt problem. Haiku writes ~9 words per sentence under every version and
   relays faces from the facts. It mirrors the shape of the vision facts.
 
+## RV ch30 in the app, judged 2026-11-13
+
+Re-narrated in the real app on the P4 prompt (production narrate model), then voiced and rendered. Texts:
+`tools/baselines/ab/rv-ch30/current-narration.txt` (before) and `app-p4-narration.txt` (after).
+
+| per 1k words | before | P4 |
+|---|---|---|
+| names | 46.2 | **33.6** |
+| reported-speech verbs | 19.2 | **15.8** |
+| repeated sentence openings | 4.6 | **2.1** |
+| words (budget 1,209, ceiling 1,330) | 1,300 | 1,459 (**over the ceiling by 10%**) |
+
+**Verdict: better, keep it.** The dialogue scenes are clearly smoother: the proposal, the carriage and the
+guild hall read as one person telling a story ("which is closer to the truth than it looks, because…"), and the
+choppy two-word lines of the old text ("He should be finished." "The dagger only scratched him.") are mostly gone.
+Exposition is clearer too: the slab's inverted Outer Gods is explained, where the old text only flagged it, and
+characters get one identifying clause on return ("the silver-haired Sin of Wrath"). The old "the story cuts to"
+page wording is gone.
+
+**What got worse, all general (not this series):**
+1. **It describes the art.** Colours, clothes and poses come straight from the facts: yellow then blue lightning,
+   "blood spotting his white clothes", "Evan, sword braced below, can only stare up", "face down beside his dagger".
+   The contract says to use these "to understand, not to describe", but that rule sits mid-prompt and no check at the
+   end repeats it (the measured lesson: mid-prompt rules are not followed). This is most of the 10% over-length.
+   **Fix:** a read-back item ("Did you describe a colour, a garment or a pose? Cut it unless the story needs it").
+2. **The action opening backtracks.** Kick, then the spell, then "her kick reaches Ralga first". The cause is upstream:
+   panel 1's vision facts guess ("trying to get to something and cut it off") and the narrator copied the guess
+   ("racing to cut off whatever is coming for Alan"). **Fix:** a house-style line that action is told in the order it
+   happens, plus the vision side (a Continuity field may not guess intent; V-list).
+3. **A wrong time word.** The slab visit is told with "Later," though it sits inside the recalled tower trip. The
+   rule asks for every jump to be said, so the model says one even when it is unsure which way it goes. **Fix:**
+   reword to "say the jump the facts show; for a memory, say it is a memory".
+4. **The ending is flatter.** "All she says is what" vs the old "bares her teeth and asks what she just heard": the
+   no-faces rule cut a reaction that WAS the beat. Watch it; don't loosen the rule for one line.
+
+Not a regression: the old text explained how Kalman lost ("the blow tore straight through him"); the facts never show
+that, so the new "the threat is gone as fast as it came" is the faithful one.
+
 ## Next session: start here
 
 1. **Target model: Sonnet level** (the user, 2026-11-13). Do not optimize prompts for Haiku-class models: cutting
    that far would hurt the strong ones. The Haiku runs stay in the baselines only as a record.
-2. **The `{#N}` tags are replaced by guessed names under every prompt and every model.** Decide whether the rule or
+2. **The three ch30 fixes above** (no art description, action in order, time words), as read-back items and house-style
+   lines. A/B on ch30 with `narrate-ab.ts` + `narrator-writer`, then on a second series, so no fix is fitted to RV.
+3. **The word ceiling** holds on Sonnet but not on the production model (1,459 vs 1,330). Fix 1 should cut most of it;
+   re-measure after.
+4. **The `{#N}` tags are replaced by guessed names under every prompt and every model.** Decide whether the rule or
    castResolve's input should change: the cast list already holds the names the narrator guesses.
-3. **The other modes (Ghost, Herald, Descent, Riot)** got only P1's cleanup, not P4's rewrite. Do them the same way,
-   with a mode check each.
-4. **The word ceiling** holds on Sonnet now. Re-check it on the production narrate model.
-5. P5 (custom style: `<style>` is now one replaceable block), V7 (OCR cleanup), O1 (other prompts).
-6. V2 is unverified live: watch the next chapter with name cards (do they get named without a hand fix?).
+5. **The other modes (Ghost, Herald, Descent, Riot):** the P4 rewrite, with a mode check each.
+6. **V2 live check:** watch the next chapter with name cards (named without a hand fix?).
+7. Then P5 (custom style), V7 (OCR cleanup), V4 (text cast sheet), O1 (other prompts).
 
 ---
 
