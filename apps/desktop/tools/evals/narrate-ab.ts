@@ -11,6 +11,8 @@
  * narrateHarness's copy; later batches carry SENTINEL, which narrate-next fills from the writer's own prose.
  * Skips a batch the stage skips (no panel that is meaningful and not text-only).
  * --mode <ghost|herald|witness|descent|riot> overrides the series' mode, to test a mode on another series' chapter.
+ * --person <third|first|interior_peaks> overrides the series' narration person.
+ * --style-file <path> [--no-house] tests a custom narrator style (mode 'custom') without saving it to the series.
  */
 import './plainMain'
 import fs from 'node:fs'
@@ -78,9 +80,19 @@ const textOnly = new Set([
 ])
 
 const modeArg = process.argv.indexOf('--mode')
+const styleArg = process.argv.indexOf('--style-file')
 const { mode, customStyle } =
-  modeArg > 0 ? { mode: validateMode(process.argv[modeArg + 1]), customStyle: undefined } : seriesNarrator(series)
-const narrationPerson = validateNarrationPerson(series?.narrationPerson, mode)
+  styleArg > 0
+    ? seriesNarrator({
+        narratorMode: 'custom',
+        narratorStyle: fs.readFileSync(process.argv[styleArg + 1], 'utf8'),
+        narratorHouseStyle: !process.argv.includes('--no-house'),
+      })
+    : modeArg > 0
+      ? { mode: validateMode(process.argv[modeArg + 1]), customStyle: undefined }
+      : seriesNarrator(series)
+const personArg = process.argv.indexOf('--person')
+const narrationPerson = validateNarrationPerson(personArg > 0 ? process.argv[personArg + 1] : series?.narrationPerson, mode)
 const resolvedCast = formatResolvedCastFromStore(castRepo.listCastMembersBySeries(slug))
 const seedSpokenSoFar = storyMemory.lastLinesBefore(slug, chapterNumber)
 

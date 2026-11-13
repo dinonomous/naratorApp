@@ -67,7 +67,7 @@ themselves, not from assuming the last scene simply continues.`
 /** Only the SELECTED person's block is sent — the other two are dead weight in the prompt. */
 const ACTIVE_PERSON_BLOCKS: Record<string, string> = {
   third: `━━ ACTIVE PERSON (this series) ━━
-Third person throughout the chapter, never first or second. (How to name people is under NAMES in your style.)`,
+Third person throughout the chapter, never first or second.`,
   first: `━━ ACTIVE PERSON (this series) ━━
 First person throughout the entire chapter. The narrator IS the POV character. Never switch to
 third or second, and never switch mid-chapter — this is locked for the whole series.`,
