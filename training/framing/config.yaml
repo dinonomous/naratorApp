@@ -4,7 +4,7 @@
 
 # Split by whole chapter. The test chapters are the yardstick: eval_local.py scores model vs today's rule on them.
 split:
-  raising-villains-the-right-way: {val: [9], test: [10]}
+  raising-villains-the-right-way: {val: [9, 35], test: [10, 60]}   # 60: frames drafted by the v1 model, then hand-fixed
   the-mafia-nanny-legacy: {val: [41], test: [40, 44]}
 
 max_side: 1280      # panel crops are stored with the long side capped here (the model sees 960x640 anyway)

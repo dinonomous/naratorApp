@@ -39,6 +39,13 @@ Git tracks only the code. Datasets, staging, outputs, checkpoints and ONNX files
 "Model training"). **Back up `training/*/out/`**: it holds the trained checkpoints and logs, the evidence that you made
 the models (plan 15).
 
+**Snapshot the labels before every training run:** `training/snapshot.sh` writes `~/narrator-datasets/<date>/`: a
+consistent copy of `app.db`, the original chapter images (hardlinked, so no extra disk, and they outlive the app
+deleting them), every kit's `config.yaml` and a `MANIFEST.txt` (commit + label counts). Any rendered dataset can be
+rebuilt from one: `DB=<snapshot>/app.db STORAGE=<snapshot>/storage ./kaggle_run.sh dataset`. Hardlinks share this disk,
+so copy the folder to an external drive for a real backup. Each build also keeps its DB copy as
+`datasets/_db_copy_<name>.db`.
+
 ## One-time setup
 
 1. **Kaggle account** with your phone **verified** (Settings → Phone). Without it, notebooks get no internet and

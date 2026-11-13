@@ -65,7 +65,7 @@ cmd_upload() {
   fi
   echo "Waiting for dataset to register..."
   sleep 30
-  until [ "$(kaggle datasets status "$USER_/$SLUG-data" 2>&1)" = "ready" ]; do
+  until kaggle datasets status "$USER_/$SLUG-data" 2>&1 | grep -qx ready; do
     echo "waiting for dataset..."
     sleep 20
   done

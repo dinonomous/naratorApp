@@ -14,6 +14,7 @@
 golden:
   the-mafia-nanny-legacy:
     train: [31, 32, 33, 34, 35, 37, 38, 39]   # 31-35 added 2026-10-03 (user: more Mafia Nanny); every panel hand-trimmed
+    # NEXT RUN (v5): add 30, 41, 42, 43 (user-checked 2026-11-09; left out of v4 to avoid a re-upload)
     val:   [36]           # one held-out chapter for training val
     test:  [40]
 
@@ -32,13 +33,13 @@ golden:
     val:   [2]
     test:  [4]
 
-  raising-villains-the-right-way:   # added 2026-10-16: huge tall panels the model kept merging; ch1-10 corrected by hand
-    train: [1, 2, 3, 4, 5, 6, 7, 8]
-    val:   [9]
-    test:  [10]
+  raising-villains-the-right-way:   # ch1-10 corrected 2026-10-16; ch11-60 corrected 2026-11-08 (boxes drafted by the v3 model)
+    train: [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59]
+    val:   [9, 35]
+    test:  [10, 60]   # 10 = the old yardstick; 60 = a chapter the previous model drafted and the user fixed
 
 # Image counts of the dataset version this run expects (datasets/panels_v2): src/common.py stops on a mismatch.
-expect_images: {train: 1678, val: 169, test: 361}
+expect_images: {train: 6519, val: 285, test: 452}
 
 # ---- labelling (v2, 2026-10-03) ----
 # clipped = the OLD model's labelling (the pre-YOLOX exporter, removed; git history): every panel is labelled in every window it
@@ -65,7 +66,8 @@ neg_fraction: 0.10
 # Per-series window cap (fraction of final training windows).
 # Prevents the Mafia Nanny (43 chapters) from drowning out the other series.
 # 0.40 -> 0.65 (2026-10-03): the user asked for ~300 more Mafia Nanny windows; at 0.40 the cap dropped them again.
-max_series_fraction: 0.65
+# 0.65 -> 0.85 (2026-11-08): RV ch11-60 is the point of v4 (huge tall panels); the other series' test chapters guard against forgetting.
+max_series_fraction: 0.85
 
 # Dataset model card
 owner: "Dineshwar Nagubothu"
@@ -81,7 +83,7 @@ yolox:
   weights_url: "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.pth"
   input: [1280, 256]
   batch_per_gpu: 8
-  epochs: 50
+  epochs: 25         # v4 (2026-11-09): 6,519 train windows, 4x v3's; 50 epochs would be ~9.6 h against Kaggle's 12 h kill. 25 = 2x v3's steps
   depth: 0.33
   width: 0.50
   mosaic_prob: 0.5
@@ -91,4 +93,4 @@ yolox:
   warmup_epochs: 1
   no_aug_epochs: 2
   basic_lr_per_img: 0.00015625
-  data_workers: 2
+  data_workers: 4     # v3's log: 0.7 s of each 0.85 s step was data loading with 2; a Kaggle GPU box has 4 CPUs

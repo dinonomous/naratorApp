@@ -6,7 +6,18 @@ The model finds panel rectangles in one **4000 px tall window** of a chapter str
 the whole chapter (stride 2000) and combines what each window saw (`pickPanels`). So the model only has to be right
 inside one window, and a panel cut by the window edge is drawn **up to the edge**: the combine joins the pieces.
 
-## The run that works: Kaggle `narrator-panels` v9 (2026-10-03)
+## Latest: Kaggle `narrator-panels` v14 (2026-11-09), in the app
+
+- **Data:** `datasets/panels_v4` (train 6,519 / val 285 / test 452 windows): v9's set plus Raising Villains ch11–60,
+  which the user corrected by hand. RV test = ch10 + ch60, val = ch9 + ch35; series cap 0.85.
+- **Training:** 25 epochs (was 50; the data is 4× bigger), 4 data workers, 3.5 h on one T4.
+- **Output:** `out/full14/out/panel_detector.onnx`, sha256 `ddc4b732…`. The previous app model is kept as
+  `out/shipped_before_v4_panel_detector.onnx`. Parity 0.024 px.
+- **Test windows** (`eval_local.py`, conf 0.5 / NMS 0.7), previous → v14: RV found 73.3 % → 80.2 %, extra boxes
+  140 → 81; all series 85.2 % → 87.4 %, extras 215 → 132. Small series moved by ±1–3 panels.
+- **Next run (v5):** add Mafia Nanny ch30 and 41–43 (noted in `config.yaml`).
+
+## The run before: Kaggle `narrator-panels` v9 (2026-10-03)
 
 | | |
 |---|---|

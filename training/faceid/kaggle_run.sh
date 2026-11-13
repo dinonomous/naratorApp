@@ -41,7 +41,7 @@ cmd_upload() {
     kaggle datasets create -p "$STG/dataset" --dir-mode zip
   fi
   sleep 60   # status reports the OLD version as ready until the new one registers
-  until [ "$(kaggle datasets status "$USER_/$SLUG-data" 2>&1)" = ready ]; do echo "waiting for dataset..."; sleep 20; done
+  until kaggle datasets status "$USER_/$SLUG-data" 2>&1 | grep -qx ready; do echo "waiting for dataset..."; sleep 20; done
   echo "dataset ready"
 }
 

@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 STG=staging
 SLUG=narrator-panels
-DATA_DIR="${DATA_DIR:-datasets/panels_v3}"   # bump the name for a new dataset version: DATA_DIR=datasets/panels_v3
+DATA_DIR="${DATA_DIR:-datasets/panels_v4}"   # bump the name for a new dataset version: DATA_DIR=datasets/panels_v5
 DB="${DB:-$HOME/.config/my-nextron-app (development)/app.db}"
 STORAGE="${STORAGE:-$HOME/.config/my-nextron-app (development)/storage}"
 
@@ -15,10 +15,11 @@ STORAGE="${STORAGE:-$HOME/.config/my-nextron-app (development)/storage}"
 # image counts into config.yaml expect_images, which the notebook checks against what Kaggle mounted.
 cmd_dataset() {
   uv run --quiet --with pyyaml --with pillow python build_dataset.py --out "$DATA_DIR" --db "$DB" --storage "$STORAGE" "$@"
-  python3 - "$DATA_DIR/stats.json" <<'PY'
-import json, re, sys
-s = json.load(open(sys.argv[1]))
-line = "expect_images: {" + ", ".join(f"{k}: {s[k]['windows']}" for k in ("train", "val", "test")) + "}"
+  # Counted from the files, as the notebook counts them: stats.json's train windows are planned BEFORE the series cap.
+  python3 - "$DATA_DIR" <<'PY'
+import os, re, sys
+n = {k: len(os.listdir(os.path.join(sys.argv[1], k, "images"))) for k in ("train", "val", "test")}
+line = "expect_images: {" + ", ".join(f"{k}: {v}" for k, v in n.items()) + "}"
 cfg = open("config.yaml").read()
 open("config.yaml", "w").write(re.sub(r"^expect_images: \{.*\}$", line, cfg, flags=re.M))
 print("config.yaml", line)
@@ -58,6 +59,9 @@ cmd_upload() {
   need
   cmd_build
   echo "Uploading dataset to Kaggle as $USER_/$SLUG-data..."
+  # --dir-mode zip writes a zip of every folder to TMPDIR first: 18 GB for panels_v4, past /tmp's quota (EDQUOT).
+  export TMPDIR="$PWD/$STG/tmp"; rm -rf "$TMPDIR"; mkdir -p "$TMPDIR"
+  trap 'rm -rf "$TMPDIR"' EXIT
   if kaggle datasets status "$USER_/$SLUG-data" >/dev/null 2>&1; then
     kaggle datasets version -p "$STG/dataset" -m "panels data $(date +%F)" --dir-mode zip
   else
@@ -65,7 +69,7 @@ cmd_upload() {
   fi
   echo "Waiting for dataset to register..."
   sleep 30
-  until [ "$(kaggle datasets status "$USER_/$SLUG-data" 2>&1)" = "ready" ]; do
+  until kaggle datasets status "$USER_/$SLUG-data" 2>&1 | grep -qx ready; do
     echo "waiting for dataset..."
     sleep 20
   done

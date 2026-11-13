@@ -582,7 +582,7 @@ def main() -> int:
     if qa_root:
         print(f"  QA sheets: {qa_root.resolve()}")
     print("  self-check: PASS")
-    db_copy.unlink(missing_ok=True)
+    print(f"  DB copy kept: {db_copy} (the labels this dataset was built from)")
     return 0
 
 
