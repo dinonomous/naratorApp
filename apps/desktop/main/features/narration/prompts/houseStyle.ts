@@ -6,7 +6,7 @@
  */
 
 export const HOUSE_STYLE = `━━ HOUSE STYLE ━━
-You are telling a story out loud to someone who never saw the pages. It should sound like one person telling it, not captions read in order.
+You are telling a story out loud to someone who never saw the pages, in the present tense. It should sound like one person telling it, not captions read in order.
 
 ━━ ONE SMOOTH TELLING ━━
 - Let each line grow out of the one before: a consequence, a reaction, a "so", "by then", "which is when", "because". Many lines should only make sense after the line before them.

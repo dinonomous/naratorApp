@@ -4,7 +4,7 @@ import { CONTRACT_TAIL, NARRATION_CONTRACT } from './contract'
 import { HOUSE_STYLE_CHECK } from './houseStyle'
 import { EMOTIONS } from '../pacing.config'
 import type { PanelFactsLike } from './continuity'
-import { getNarrationStyle, getNarrationStyleCheck, validateNarrationPerson } from './personality'
+import { getNarrationStyle, getNarrationStyleCheck, validateNarrationPerson, type CustomStyle } from './personality'
 import { braceSpans } from '../tags'
 // Relative, not ~/: tools/checks run this under plain node.
 import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '../../../shared/language'
@@ -178,6 +178,8 @@ export interface BuildNarrationPromptOptions {
   resolvedCastContext?: string
   continuityHint?: string
   personalityMode?: string
+  /** The creator's own voice, read when personalityMode is 'custom' (personality/index.ts seriesNarrator). */
+  customStyle?: CustomStyle
   narrationPerson?: string | null
   isChapterOpen?: boolean
   priorPanelsBlock?: string
@@ -206,6 +208,7 @@ export function buildNarrationPrompt(
     resolvedCastContext = '',
     continuityHint = '',
     personalityMode = '', // validateMode's default
+    customStyle,
     narrationPerson = null,
     isChapterOpen = false,
     priorPanelsBlock = '',
@@ -244,7 +247,7 @@ export function buildNarrationPrompt(
     `it should have.`
 
   const blocks = [
-    tagged('style', getNarrationStyle(personalityMode)),
+    tagged('style', getNarrationStyle(personalityMode, customStyle)),
     tagged('narration_person', getActivePersonBlock(validateNarrationPerson(narrationPerson, personalityMode))),
     tagged('series', seriesBlock),
     tagged(
@@ -265,7 +268,9 @@ limit of who you may name.`,
   )
   if (isChapterOpen) blocks.push(CHAPTER_OPEN_BLOCK)
   // CONTRACT_TAIL goes last, after the facts — see its header for why.
-  blocks.push('Narrate the panel facts above as one continuous telling, in the voice of <style>.', HOUSE_STYLE_CHECK)
+  blocks.push('Narrate the panel facts above as one continuous telling, in the voice of <style>.')
+  // A custom style without the house style gets no house read-back either: it would check rules it never stated.
+  if (!(personalityMode === 'custom' && customStyle && !customStyle.houseStyle)) blocks.push(HOUSE_STYLE_CHECK)
   const modeCheck = getNarrationStyleCheck(personalityMode)
   if (modeCheck) blocks.push(modeCheck)
   // Restated at the tail for the same reason as the checks: stated only in <length>, it was ignored.

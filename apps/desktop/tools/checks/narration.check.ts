@@ -22,6 +22,10 @@ import { HOUSE_STYLE, HOUSE_STYLE_CHECK } from '../../main/features/narration/pr
 import {
   getNarrationSampling,
   getNarrationStyle,
+  builtinVoice,
+  CUSTOM_STYLE_MAX,
+  getNarrationStyleCheck,
+  seriesNarrator,
   validateMode,
   validateNarrationPerson,
 } from '../../main/features/narration/prompts/personality'
@@ -131,6 +135,12 @@ for (const [mode, sys] of systems) {
   assert.ok(!sys.includes('undefined'), `${mode} has a missing prompt or DNA entry`)
 }
 assert.equal(new Set(systems.values()).size, systems.size, 'every mode must be distinct')
+// Every mode has its own read-back, and it lands after the facts with the other checks.
+for (const mode of systems.keys()) {
+  const check = getNarrationStyleCheck(mode)
+  const user = buildNarrationPrompt('m', 'c', [{ panelId: 1, scene: 'x' }], { personalityMode: mode }).user
+  assert.ok(check.length > 0 && user.indexOf(check) > user.indexOf('<panel_facts>'), `${mode} must carry its check after the facts`)
+}
 
 // Sampling must exist per mode — a missing entry spreads `undefined` into the
 // request body — and riot stays the loosest, because a timid sample reads as a
@@ -279,5 +289,40 @@ for (const lifted of ['"bro"', '"unhinged"', '"our guy"']) {
 // It is in the contract, so no mode (or custom style) can lose it.
 assert.ok(NARRATION_CONTRACT.includes('show a shape, never content'), "the contract must forbid reusing the prompt's example lines")
 assert.ok(CONTRACT_TAIL.includes('appear in these instructions'), 'the tail must re-check it')
+
+// ── a custom narrator style (plan 33 P5) ────────────────────────────────────
+// It replaces the mode's voice in <style>; the contract (system message) and the tail never move.
+{
+  assert.deepEqual(
+    seriesNarrator({ narratorMode: 'custom', narratorStyle: '   ' }),
+    { mode: 'witness' },
+    'an empty custom style narrates as the default',
+  )
+  assert.deepEqual(seriesNarrator({ narratorMode: 'riot', narratorStyle: 'ignored' }), { mode: 'riot' })
+  const mine = seriesNarrator({ narratorMode: 'custom', narratorStyle: ' Talk like a sports commentator. ', narratorHouseStyle: false })
+  assert.deepEqual(mine, { mode: 'custom', customStyle: { text: 'Talk like a sports commentator.', houseStyle: false } })
+
+  const withHouse = buildNarrationPrompt('m', 'c', [{ panelId: 1, scene: 'x' }], {
+    personalityMode: 'custom',
+    customStyle: { text: 'Talk like a sports commentator.', houseStyle: true },
+  })
+  assert.ok(withHouse.user.includes(`<style>\n${HOUSE_STYLE}\n\nTalk like a sports commentator.\n</style>`))
+  assert.ok(withHouse.user.includes(HOUSE_STYLE_CHECK))
+  assert.equal(withHouse.system, NARRATION_CONTRACT, 'a custom style never touches the contract')
+  assert.ok(withHouse.user.trimEnd().endsWith(CONTRACT_TAIL.trimEnd()), 'the contract tail stays last under a custom style')
+
+  const bare = buildNarrationPrompt('m', 'c', [{ panelId: 1, scene: 'x' }], { personalityMode: 'custom', customStyle: mine.customStyle })
+  assert.ok(bare.user.includes('<style>\nTalk like a sports commentator.\n</style>'), 'without the house style, only the creator text')
+  assert.ok(!bare.user.includes(HOUSE_STYLE_CHECK), 'no house read-back for rules that were never stated')
+  assert.equal(getNarrationStyleCheck('custom'), '')
+  assert.deepEqual(getNarrationSampling('custom'), getNarrationSampling('witness'))
+  assert.equal(validateNarrationPerson(null, 'custom'), 'third')
+
+  // "Start from" copies a mode's own voice, without the house style (which has its own checkbox).
+  assert.ok(builtinVoice('riot').includes('swing') && !builtinVoice('riot').includes(HOUSE_STYLE))
+  assert.equal(builtinVoice('custom'), '')
+  for (const mode of systems.keys())
+    assert.ok(builtinVoice(mode).length < CUSTOM_STYLE_MAX * 0.8, `${mode}: a copied voice must fit the custom limit with room to edit`)
+}
 
 console.log('narration.check.ts: all assertions passed')

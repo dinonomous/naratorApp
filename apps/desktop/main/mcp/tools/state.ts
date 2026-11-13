@@ -142,6 +142,8 @@ export const stateTools = [
         userHints: s.userHints,
         narratorMode: s.narratorMode,
         narrationPerson: s.narrationPerson,
+        narratorStyle: s.narratorStyle,
+        narratorHouseStyle: s.narratorHouseStyle,
         removeText: s.removeText,
         thumbnailPrompt: s.thumbnailPrompt,
         story,

@@ -3,8 +3,25 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import { refreshPanelNarration, setPanelTextOnly } from './narrationRefresh'
 import { editLine, editNote, editThreads, memoryForUi, rebuildMemory, rebuildStatus } from './storyMemory'
 import log from '~/core/logger'
+import { builtinVoice, CUSTOM_STYLE_MAX } from './prompts/personality'
+import { previewNarratorStyle } from './stylePreview'
 
 export const narrationRouter = router({
+  // A built-in mode's own voice, for "start from" in the custom style editor.
+  builtinVoice: publicProcedure.input(z.object({ mode: z.string() })).query(({ input }) => builtinVoice(input.mode)),
+
+  // One paid (or harness) narrate call on a stored batch, in a style that is not saved yet. Writes nothing.
+  previewStyle: publicProcedure
+    .input(
+      z.object({
+        seriesSlug: z.string(),
+        narratorMode: z.string(),
+        narratorStyle: z.string().max(CUSTOM_STYLE_MAX),
+        narratorHouseStyle: z.boolean(),
+      }),
+    )
+    .mutation(({ input }) => previewNarratorStyle(input)),
+
   // Queues the video stage as pending; the caller triggers the actual re-render.
   refreshPanel: publicProcedure
     .input(

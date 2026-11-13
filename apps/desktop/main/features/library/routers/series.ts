@@ -14,6 +14,7 @@ import * as shortsRepo from '~/shared/db/repository/shorts'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { detachAsset, replaceAsset } from '~/shared/storage/lifecycle'
 import type { Series } from '~/shared/db/schema'
+import { CUSTOM_STYLE_MAX } from '~/features/narration/prompts/personality'
 
 const seriesFields = {
   title: z.string().optional(),
@@ -22,6 +23,8 @@ const seriesFields = {
   userHints: z.string().optional(),
   narratorMode: z.string().optional(),
   narrationPerson: z.string().optional(),
+  narratorStyle: z.string().max(CUSTOM_STYLE_MAX).optional(),
+  narratorHouseStyle: z.boolean().optional(),
   removeText: z.enum(['off', 'empty']).optional(),
   narratorVoicePath: z.string().optional(),
   sourceId: z.string().optional(),

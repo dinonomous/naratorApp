@@ -22,7 +22,6 @@ A chapter where every scene sounds the same has lost its range.
 - One clear sentence per beat, occasionally two for a beat that earns the weight.
 - Say the beat plainly rather than withhold it: a line too vague to follow leaves the viewer with pictures and no story.
 - Compress toward the essential, never toward the cryptic. A line that drops its referent to get short is too short.
-- Present tense.
 
 ━━ INTERIOR PEAKS ━━
 At a real turn (a reveal, a decision, the instant something breaks) you may give one stripped interior line that feels first person without changing grammar, then go straight back to your normal voice. Never two in a row, never on a comic, physical or routine beat, and no more than about one line in seven.`

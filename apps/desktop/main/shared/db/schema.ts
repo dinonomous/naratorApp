@@ -109,6 +109,10 @@ export const series = sqliteTable('series', {
   userHints: text('user_hints').notNull().default(''),
   narratorMode: text('narrator_mode').notNull().default(''),
   narrationPerson: text('narration_person').notNull().default(''),
+  // narratorMode 'custom' (plan 33 P5): the creator's own voice, in place of a built-in mode's in <style>.
+  // houseStyle false drops the shared house style too, leaving only the contract under it.
+  narratorStyle: text('narrator_style').notNull().default(''),
+  narratorHouseStyle: integer('narrator_house_style', { mode: 'boolean' }).notNull().default(true),
   narratorVoicePath: text('narrator_voice_path').notNull().default(''),
   // Video-only text removal (features/cleaning): 'off' | 'empty' (erase the text, keep the bubble).
   // Vision always reads the original crop.

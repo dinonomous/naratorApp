@@ -6,6 +6,7 @@ import * as seriesRepo from '~/shared/db/repository/series'
 import { getApiKey } from '~/shared/settings'
 import { withAgentScope } from '~/shared/llm/agentQueue'
 import { EMOTIONS } from '~/features/narration/pacing.config'
+import { CUSTOM_STYLE_MAX } from '~/features/narration/prompts/personality'
 import { rebuildMemory } from '~/features/narration/storyMemory'
 import { INTRO_PARTS } from '~/features/video/introScript'
 import { findActiveRunForChapter } from '~/pipeline/jobRunner'
@@ -175,7 +176,16 @@ export const actionTools = [
       genre: z.string().optional(),
       defaultTone: z.string().optional(),
       userHints: z.string().optional().describe('Free-text guidance the narrator reads'),
-      narratorMode: z.string().optional().describe('Narrator personality: ghost, herald, witness, descent, riot'),
+      narratorMode: z
+        .string()
+        .optional()
+        .describe('Narrator personality: ghost, herald, witness, descent, riot, or custom (uses narratorStyle)'),
+      narratorStyle: z
+        .string()
+        .max(CUSTOM_STYLE_MAX)
+        .optional()
+        .describe("The creator's own narrator voice, used when narratorMode is custom"),
+      narratorHouseStyle: z.boolean().optional().describe('custom only: keep the shared house style under it (default true)'),
       narrationPerson: z.string().optional(),
       removeText: z.enum(['off', 'empty']).optional().describe('"empty" removes speech text from the video'),
       thumbnailPrompt: z.string().max(1000).optional(),

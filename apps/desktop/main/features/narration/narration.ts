@@ -4,7 +4,7 @@ import { LLMService } from '~/shared/llm/llmService'
 import { createNarrationGraph, type NarrationGraphResult, type NarrativeChunk } from './graph'
 import { formatPriorPanelsBlock, type VisionPanelFacts } from './prompts/continuity'
 import { buildNarrationPrompt, dropRepeatedOpening, formatResolvedCastFromStore, formatSeriesContext } from './prompts/narration'
-import { getNarrationSampling, validateMode, validateNarrationPerson } from './prompts/personality'
+import { getNarrationSampling, seriesNarrator, validateNarrationPerson } from './prompts/personality'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { DEFAULT_LANGUAGE } from '~/shared/language'
@@ -29,7 +29,7 @@ const CONTINUITY_LINE_COUNT = 8
  * wording, it never rewrites it (see TAG_OUTPUT) — so the hint loses nothing by
  * reading the prose directly, one batch earlier.
  */
-function continuityHint(spokenSoFar: string[]): string {
+export function continuityHint(spokenSoFar: string[]): string {
   const tail = spokenSoFar
     .join(' ')
     .split(/(?<=[.!?])\s+/)
@@ -88,20 +88,12 @@ function finalizeChunks(chunks: NarrativeChunk[]): NarrativeChunk[] {
   return ordered
 }
 
-export async function narrationStage(ctx: StageRunContext): Promise<void> {
-  console.log(`[Narration Stage] Starting narration for ${ctx.seriesSlug} #${ctx.chapterNumber}`)
-  const panels = panelsRepo.listPanelsByChapter(ctx.chapterId)
-  const panelIndexToDbId = new Map(panels.map((p) => [p.panelIndex, p.id]))
-  const totalPanels = panels.length
-
-  if (totalPanels === 0) {
-    console.log(`[Narration Stage] No panels found for chapter #${ctx.chapterNumber}`)
-    return
-  }
-
-  ctx.onProgress?.(0, totalPanels, `0/${totalPanels} panels`)
-
-  const visionRows = visionResultsRepo.listLatestVisionResultsByChapter(ctx.chapterId)
+/** A chapter's vision facts in panel order, and which panels are text-only. The stage and the style preview read the same. */
+export function loadPanelFacts(
+  chapterId: number,
+  panels: ReturnType<typeof panelsRepo.listPanelsByChapter>,
+): { panelFacts: VisionPanelFacts[]; textOnly: Set<number> } {
+  const visionRows = visionResultsRepo.listLatestVisionResultsByChapter(chapterId)
   const panelFacts: VisionPanelFacts[] = visionRows
     .map((v) => ({
       panelId: v.panelIndex,
@@ -123,6 +115,23 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     ...panels.filter((p) => p.textOnly).map((p) => p.panelIndex),
     ...visionRows.filter((v) => v.model === TEXT_ONLY_MODEL).map((v) => v.panelIndex),
   ])
+  return { panelFacts, textOnly }
+}
+
+export async function narrationStage(ctx: StageRunContext): Promise<void> {
+  console.log(`[Narration Stage] Starting narration for ${ctx.seriesSlug} #${ctx.chapterNumber}`)
+  const panels = panelsRepo.listPanelsByChapter(ctx.chapterId)
+  const panelIndexToDbId = new Map(panels.map((p) => [p.panelIndex, p.id]))
+  const totalPanels = panels.length
+
+  if (totalPanels === 0) {
+    console.log(`[Narration Stage] No panels found for chapter #${ctx.chapterNumber}`)
+    return
+  }
+
+  ctx.onProgress?.(0, totalPanels, `0/${totalPanels} panels`)
+
+  const { panelFacts, textOnly } = loadPanelFacts(ctx.chapterId, panels)
 
   if (panelFacts.length === 0) {
     console.log(`[Narration Stage] No vision results found for chapter #${ctx.chapterNumber}`)
@@ -132,7 +141,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
   console.log(`[Narration Stage] Found ${panelFacts.length} panel facts from vision stage`)
 
   const series = seriesRepo.getSeries(ctx.seriesSlug)
-  const personalityMode = validateMode(series?.narratorMode)
+  const { mode: personalityMode, customStyle } = seriesNarrator(series)
   const narrationPerson = validateNarrationPerson(series?.narrationPerson, personalityMode)
   const sampling = getNarrationSampling(personalityMode)
 
@@ -257,6 +266,7 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
         resolvedCastContext: resolvedCast,
         continuityHint: continuityHint(spokenSoFar),
         personalityMode,
+        customStyle,
         narrationPerson,
         isChapterOpen,
         priorPanelsBlock,

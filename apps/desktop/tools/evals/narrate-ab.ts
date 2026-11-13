@@ -10,6 +10,7 @@
  * buildNarrationPrompt, ...). The one copy is continuityHint: it is private to narration.ts, so batch 1 uses
  * narrateHarness's copy; later batches carry SENTINEL, which narrate-next fills from the writer's own prose.
  * Skips a batch the stage skips (no panel that is meaningful and not text-only).
+ * --mode <ghost|herald|witness|descent|riot> overrides the series' mode, to test a mode on another series' chapter.
  */
 import './plainMain'
 import fs from 'node:fs'
@@ -29,7 +30,12 @@ import { TEXT_ONLY_MODEL } from '../../main/shared/db/repository/visionResults'
 import * as storyMemory from '../../main/features/narration/storyMemory'
 import { formatPriorPanelsBlock, type VisionPanelFacts } from '../../main/features/narration/prompts/continuity'
 import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from '../../main/features/narration/prompts/narration'
-import { getNarrationSampling, validateMode, validateNarrationPerson } from '../../main/features/narration/prompts/personality'
+import {
+  getNarrationSampling,
+  seriesNarrator,
+  validateMode,
+  validateNarrationPerson,
+} from '../../main/features/narration/prompts/personality'
 import { SENTINEL, continuityHint, type ChapterPrompts } from './narrateHarness'
 
 const arg = (name: string): string => {
@@ -71,7 +77,9 @@ const textOnly = new Set([
   ...visionRows.filter((v) => v.model === TEXT_ONLY_MODEL).map((v) => v.panelIndex),
 ])
 
-const mode = validateMode(series?.narratorMode)
+const modeArg = process.argv.indexOf('--mode')
+const { mode, customStyle } =
+  modeArg > 0 ? { mode: validateMode(process.argv[modeArg + 1]), customStyle: undefined } : seriesNarrator(series)
 const narrationPerson = validateNarrationPerson(series?.narrationPerson, mode)
 const resolvedCast = formatResolvedCastFromStore(castRepo.listCastMembersBySeries(slug))
 const seedSpokenSoFar = storyMemory.lastLinesBefore(slug, chapterNumber)
@@ -92,6 +100,7 @@ for (let i = 0; i < panelFacts.length; i += size) {
     resolvedCastContext: resolvedCast,
     continuityHint: batches.length === 0 ? continuityHint(seedSpokenSoFar) : SENTINEL,
     personalityMode: mode,
+    customStyle,
     narrationPerson,
     isChapterOpen: meaningful[0].panelId === 1,
     priorPanelsBlock: formatPriorPanelsBlock(panelFacts, meaningful[0].panelId),

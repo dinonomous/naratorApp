@@ -185,7 +185,9 @@ main/
                       #   line (< 0.9) or a missing OCR model falls back to the vision model.
     narration/        # narration.ts, graph.ts, pacing.ts + pacing.config.ts, storyMemory.ts,
                       # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
-                      # memory}.ts, prompts/personality/ (ghost, herald, witness, descent, riot),
+                      # memory}.ts, prompts/personality/ (ghost, herald, witness, descent, riot, and `custom`:
+                      #   series.narrator_style replaces the mode's voice in <style>, `seriesNarrator` resolves it;
+                      #   stylePreview.ts narrates one stored batch in an unsaved style for the settings card),
                       # storyMemory.ts + memoryContext.ts (pure) — story memory AS OF chapter N (plan 31): one
                       #   `line` per older chapter, the last 3 summaries, the open `threads`, per-member
                       #   `character_notes`; all keyed by chapter, read only from chapters before N. One end-of-chapter

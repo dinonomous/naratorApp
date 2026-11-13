@@ -12,8 +12,8 @@ expects no real gain), D5 keep 20.
 | P1 hygiene | **Done.** Every A2 row fixed |
 | P2 system/user split | **Done.** Optional `system` on every LLMService call; `AgentRequest.system` shown first to the harness. The inert `convertSystemMessageToHumanContent` flag is deleted |
 | P3 contract / style split | **Done.** `prompts/contract.ts` (system message, same for every series and mode), `prompts/houseStyle.ts`, mode style in `<style>`, data in XML tags |
-| P4 rewrite | **Witness only.** Ghost, Herald, Descent and Riot got P1's cleanup but not the rewrite |
-| P5 custom style | Not started (`<style>` is now one replaceable block, so the hook exists) |
+| P4 rewrite | **Done, all five modes** (Witness 2026-11-13 round 1; Ghost, Herald, Descent, Riot 2026-11-13 round 2). See "Round 2" |
+| P5 custom style | **Built 2026-11-13.** Mode `custom`: `series.narrator_style` (≤ 6,000 chars) replaces the mode's voice in `<style>`; `narrator_house_style` keeps or drops the house style (and its read-back). Settings card: "Write your own", "Start from" a built-in voice, a one-batch preview on the narrate model. MCP `update_series`/`get_series` carry both fields. Save round-trip verified in the app; the preview's paid call was NOT run |
 | V1 vision hygiene | **Done** (typos; the motion-rule fix) |
 | V2 looser naming | **Built, unverified live.** Intro cards and captions name a figure, in vision and castResolve. Also fixed: `isDescriptor` refused names like "Lee In-ho" |
 | V3 look-ahead | **Dropped** by the user |
@@ -88,6 +88,33 @@ page wording is gone.
 Not a regression: the old text explained how Kalman lost ("the blow tore straight through him"); the facts never show
 that, so the new "the threat is gone as fast as it came" is the faithful one.
 
+## Round 2, 2026-11-13: P4 for every mode, and P5
+
+**P4 for Ghost, Herald, Descent and Riot**, the Witness recipe: the voice first, one rule per idea worded as what to do,
+the ban lists turned into "instead" lines, at most one generic `<example>` per mode, and a short mode check at the end
+(`getNarrationStyleCheck` now returns one for every mode). Removed:
+- `actionDna.ts` and the Descent/Riot DNA blocks (folded into each voice);
+- every rule the contract or house style already states (output format, name tags, the shared OUTPUT block);
+- a series-specific example (a named major and sergeant in Ghost);
+- Riot's emotion-tagging section, which the narrate call never used (tagging is a separate prompt);
+- stale wording ("panel", "panel IDs", "the shared rules").
+
+Found and fixed in the A/B: "present tense" lived only in Witness and the old Riot DNA, so the house style now states it
+for every mode.
+
+A/B (Sonnet narrator-writer, batches 1-2, one sample each; every mode on Return of the Mad Demon ch1, Riot also on True
+Beauty ch7 so the result isn't fitted to one series). Texts are in `tools/baselines/ab/p4-modes/`. Per 1k words, old → new:
+
+| | Ghost | Herald | Descent | Riot (MD) | Riot (TB) |
+|---|---|---|---|---|---|
+| style chars, batch 1 | 34.6k → 27.6k | 32.7k → 27.6k | 32.5k → 28.0k | 38.2k → 30.2k | 27.6k → 19.5k |
+| connectives | 14.1 → 16.1 | 19.3 → 14.3 | 5.5 → **16.2** | 17.5 → 17.7 | 25.8 → 25.8 |
+| repeated openings | 28.1 → 21.0 | 19.3 → 19.6 | 52.7 → **28.9** | 21.1 → 24.7 | 0 → 0 |
+| visual inventory | 5.3 → **1.6** | 1.8 → 1.8 | 3.6 → 3.6 | 3.5 → 1.8 | 11.9 → **7.4** |
+
+No regression above one-sample noise; Descent improved most (it used to stack clipped fragments). Herald's new opening
+starts on the before-state as its voice asks. Ghost ran 620 words against a 572 ceiling on two batches: watch it.
+
 ## Next session: start here
 
 1. **Target model: Sonnet level** (the user, 2026-11-13). Do not optimize prompts for Haiku-class models: cutting
@@ -98,9 +125,9 @@ that, so the new "the threat is gone as fast as it came" is the faithful one.
    re-measure after.
 4. **The `{#N}` tags are replaced by guessed names under every prompt and every model.** Decide whether the rule or
    castResolve's input should change: the cast list already holds the names the narrator guesses.
-5. **The other modes (Ghost, Herald, Descent, Riot):** the P4 rewrite, with a mode check each.
-6. **V2 live check:** watch the next chapter with name cards (named without a hand fix?).
-7. Then P5 (custom style), V7 (OCR cleanup), V4 (text cast sheet), O1 (other prompts).
+5. **V2 live check:** watch the next chapter with name cards (named without a hand fix?).
+6. **P5 preview, live:** press "Preview on one batch" once on a real series (one paid narrate call) and judge it.
+7. Then V7 (OCR cleanup), V4 (text cast sheet), O1 (other prompts).
 
 ---
 
