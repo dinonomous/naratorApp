@@ -551,7 +551,8 @@ Binary bytes never go over tRPC — media is served by the http server (see File
   box, never `panel_bubbles` / `panel_faces` ids: those rows are replaced on every re-detection, and a retrained
   detector is when the labels matter most. `features/labelling/speakers.ts` (pure) matches a label onto today's boxes;
   a box with no detection behind it is one the person DREW (missed bubble, head turned away) and exists only here.
-  `panels.updateBbox` is the only thing that clears them.
+  `panels.updateBbox` moves them with the crop (`keepHandLabels`, `moveCropBox`): a label goes only when half its box
+  leaves the new crop, and a text review survives only a crop that shrinks.
 
 ## File storage (images / audio / video / temp)
 

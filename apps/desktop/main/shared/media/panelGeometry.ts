@@ -196,3 +196,24 @@ export function normalizedBoxToPanelBox(panelBox: Box, box2d: number[], opts: { 
     y2: Math.min(panelBox.y2, panelBox.y1 + (ymax / 1000) * panelH + my),
   }
 }
+
+/**
+ * A box in a panel crop's own pixels after the crop moved (both crops in chapter-image pixels): the same pixels in the
+ * new crop's frame, clamped to it. Null when less than `minKept` of its area is still inside. Hand labels survive a
+ * box fix this way instead of being deleted.
+ */
+export function moveCropBox(box: Box, from: Box, to: Box, minKept: number): Box | null {
+  const dx = to.x1 - from.x1
+  const dy = to.y1 - from.y1
+  const w = to.x2 - to.x1
+  const h = to.y2 - to.y1
+  const moved = {
+    x1: Math.max(0, Math.min(w, box.x1 - dx)),
+    y1: Math.max(0, Math.min(h, box.y1 - dy)),
+    x2: Math.max(0, Math.min(w, box.x2 - dx)),
+    y2: Math.max(0, Math.min(h, box.y2 - dy)),
+  }
+  const area = (b: Box) => Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1)
+  const before = area(box)
+  return before > 0 && area(moved) / before >= minKept ? moved : null
+}

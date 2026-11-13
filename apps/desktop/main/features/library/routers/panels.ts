@@ -16,6 +16,7 @@ import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import { clearPanelResults } from '../chapterMaintenance'
 import { panelAudioUrl, panelUrl } from '~/shared/storage/server'
 import { effectiveTrim, parseTrimBbox } from '~/shared/media/panelImage'
+import { moveCropBox, type Box } from '~/shared/media/panelGeometry'
 import { hasChapterImage } from '~/shared/media/chapterImageSource'
 import { cleanKey, cleanMode } from '~/features/cleaning/clean'
 import { frameChapter } from '~/features/chunking/frame'
@@ -37,6 +38,32 @@ function clamp(v: number, lo: number, hi: number): number {
 /** A `[x1,y1,x2,y2]` trim tuple (panelImage's `parseTrimBbox`) as the box object the renderer reads. */
 function asBox(t: [number, number, number, number] | null): { x1: number; y1: number; x2: number; y2: number } | null {
   return t && { x1: t[0], y1: t[1], x2: t[2], y2: t[3] }
+}
+
+/**
+ * A box fix keeps the panel's hand labels on the same pixels instead of deleting them (they are training data).
+ * Speaker labels: one row per bubble, so a grown crop only adds unlabelled bubbles; a label goes when half its bubble
+ * or face leaves the crop. Text review: it promises the panel's FULL text set, so it survives only a crop that stays
+ * inside the old one; a grown crop may hold text nobody checked.
+ */
+function keepHandLabels(panelId: number, from: Box, to: Box): void {
+  const speakers = (speakerLabelsRepo.listByPanelIds([panelId]).get(panelId) ?? []).flatMap(({ id: _id, panelId: _p, ...l }) => {
+    const b = moveCropBox({ x1: l.bx1, y1: l.by1, x2: l.bx2, y2: l.by2 }, from, to, 0.5)
+    const f = l.fx1 === null ? null : moveCropBox({ x1: l.fx1, y1: l.fy1!, x2: l.fx2!, y2: l.fy2! }, from, to, 0.5)
+    if (!b || (l.fx1 !== null && !f)) return []
+    return [{ ...l, bx1: b.x1, by1: b.y1, bx2: b.x2, by2: b.y2, ...(f && { fx1: f.x1, fy1: f.y1, fx2: f.x2, fy2: f.y2 }) }]
+  })
+  speakerLabelsRepo.replaceForPanel(panelId, speakers)
+
+  const review = textLabelsRepo.listByPanelIds([panelId]).get(panelId)
+  const within = to.x1 >= from.x1 && to.y1 >= from.y1 && to.x2 <= from.x2 && to.y2 <= from.y2
+  if (review && within)
+    textLabelsRepo.replaceForPanel(
+      panelId,
+      review.textOnly,
+      review.boxes.flatMap((b) => moveCropBox(b, from, to, 0.5) ?? []),
+    )
+  else textLabelsRepo.clearForPanel(panelId)
 }
 
 /**
@@ -197,8 +224,11 @@ export const panelsRouter = router({
 
     // Before the bbox write, so `updated` (returned below) already carries the cleared markers.
     panelBubblesRepo.clearForPanel(input.panelId)
-    speakerLabelsRepo.clearForPanel(input.panelId)
-    textLabelsRepo.clearForPanel(input.panelId)
+    keepHandLabels(
+      input.panelId,
+      { x1: oldX1, y1: oldY1, x2: panel.bboxX2 ?? 0, y2: panel.bboxY2 ?? 0 },
+      { x1: newX1, y1: newY1, x2: newX2, y2: newY2 },
+    )
     const updated = panelsRepo.updatePanelBbox(input.panelId, {
       bboxX1: newX1,
       bboxY1: newY1,
