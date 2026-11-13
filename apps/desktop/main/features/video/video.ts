@@ -31,7 +31,11 @@ import type { Panel } from '~/shared/db/schema'
  */
 
 /** Runs `worker` over `items` with at most `limit` concurrent in flight. */
-export async function runWithConcurrencyLimit<T>(items: T[], limit: number, worker: (item: T, index: number) => Promise<void>): Promise<void> {
+export async function runWithConcurrencyLimit<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<void>,
+): Promise<void> {
   let next = 0
   async function runner(): Promise<void> {
     while (next < items.length) {
@@ -328,7 +332,27 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
  * "Every chapter that currently has a rendered video" is the `chapters` table's
  * `videoAssetId` column, already ordered by chapter number.
  */
-export async function rebuildFullRecap(seriesSlug: string, signal?: AbortSignal): Promise<void> {
+export function rebuildFullRecap(seriesSlug: string, signal?: AbortSignal): Promise<void> {
+  // One rebuild per series at a time. Two chapters finishing together each read every chapter's video
+  // path, then spent minutes measuring them; the other chapter's replaceAsset deleted a file in the
+  // middle of that list (ffmpeg 254, "No such file"). Queued, each rebuild reads paths after the last one is done.
+  const prev = recapRebuilds.get(seriesSlug) ?? Promise.resolve()
+  const next = prev.then(
+    () => rebuildFullRecapNow(seriesSlug, signal),
+    () => rebuildFullRecapNow(seriesSlug, signal),
+  )
+  const tail = next.catch(() => {})
+  recapRebuilds.set(seriesSlug, tail)
+  void tail.then(() => {
+    if (recapRebuilds.get(seriesSlug) === tail) recapRebuilds.delete(seriesSlug)
+  })
+  return next
+}
+
+const recapRebuilds = new Map<string, Promise<void>>()
+
+async function rebuildFullRecapNow(seriesSlug: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
   const chaptersWithVideo = chaptersRepo
     .listChaptersBySeries(seriesSlug)
     .filter((c) => c.videoAssetId)
