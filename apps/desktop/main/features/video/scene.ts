@@ -181,9 +181,9 @@ const SNAP_ZOOM_END = 1.15
 /** Emotion-independent zoom magnitude the explicit effects reuse — already tuned. */
 const [, EFFECT_ZOOM_END] = ZOOM_RANGES.neutral
 
-/** Panel/zoom tracks for every effect but 'auto', which keeps kenBurnsGeometry's own numbers. */
+/** Panel/zoom tracks for an effect. 'auto' keeps kenBurnsGeometry's own emotion-tuned zoom and sweeps sideways. */
 function effectTracks(
-  effect: Exclude<VideoEffect, 'auto'>,
+  effect: VideoEffect,
   geo: ReturnType<typeof computeKenBurnsGeometry>,
   direction: SceneClip['direction'],
   frame: VideoFrame,
@@ -193,6 +193,9 @@ function effectTracks(
   const verticalY = geo.useVerticalPan ? track(0, frame.height - geo.fgH) : still(geo.baseY)
 
   switch (effect) {
+    case 'auto':
+      // A panel too tall for the frame rides down it; anything else is centred.
+      return { zoom: track(geo.zoomStart, geo.zoomEnd), x: sweepX, y: verticalY }
     case 'none':
       return { zoom: still(1), x: still(geo.baseX), y: still(geo.baseY) }
     case 'push-in':
@@ -218,18 +221,7 @@ export function buildScene(imgW: number, imgH: number, clip: SceneClip): SceneSp
   const frame = clip.frame ?? LANDSCAPE
   const geo = computeKenBurnsGeometry(imgW, imgH, clip.emotion, clip.zoomDirection, frame)
 
-  let zoom: Track
-  let x: Track
-  let y: Track
-  if (clip.effect === 'auto') {
-    const half = geo.panRange / 2
-    x = clip.direction === 'right-left' ? track(geo.baseX + half, geo.baseX - half) : track(geo.baseX - half, geo.baseX + half)
-    // A panel too tall for the frame rides down it; anything else is centred.
-    y = geo.useVerticalPan ? track(0, frame.height - geo.fgH) : still(geo.baseY)
-    zoom = track(geo.zoomStart, geo.zoomEnd)
-  } else {
-    ;({ zoom, x, y } = effectTracks(clip.effect, geo, clip.direction, frame))
-  }
+  const { zoom, x, y } = effectTracks(clip.effect, geo, clip.direction, frame)
 
   return {
     frame,

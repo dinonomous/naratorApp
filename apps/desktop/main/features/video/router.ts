@@ -13,6 +13,7 @@ import { probeDuration } from '~/shared/media/ffmpeg'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import { chapterSubtitleCues, saveSrtFile } from './subtitles'
 import { VIDEO_EFFECTS } from './effects'
+import { MAX_GAIN } from './audioMix'
 import { MARGIN_RANGE, OPACITY_RANGE, SIZE_RANGE, TEXT_MAX, WATERMARK_POSITIONS, watermarkKey } from './watermark'
 import { appWatermark, setAppWatermark } from './watermarkRender'
 import type { AudioLayer } from '~/shared/db/schema'
@@ -20,11 +21,6 @@ import type { AudioLayer } from '~/shared/db/schema'
 /** Attaches the media-server url so the renderer can drop it into an <audio>. */
 const withUrl = (layer: AudioLayer) => ({ ...layer, url: mediaUrl(layer.assetId) })
 
-/**
- * The chapter timeline's audio layers. Owned by the video feature because the
- * render is what they ultimately mean — the editor places them, `videoStage`
- * mixes them in (see audioMix.ts for the shape both sides share).
- */
 const watermarkInput = z.object({
   enabled: z.boolean(),
   kind: z.enum(['image', 'text']),
@@ -80,6 +76,10 @@ export const videoRouter = router({
     }),
   }),
 
+  /**
+   * The chapter timeline's audio layers. Owned by the video feature because the render is what they ultimately
+   * mean: the editor places them, `videoStage` mixes them in (see audioMix.ts for the shape both sides share).
+   */
   audioLayers: router({
     list: publicProcedure
       .input(z.object({ chapterId: z.number() }))
@@ -120,7 +120,7 @@ export const videoRouter = router({
         z.object({
           id: z.number(),
           startSeconds: z.number().min(0).optional(),
-          gain: z.number().min(0).max(4).optional(),
+          gain: z.number().min(0).max(MAX_GAIN).optional(),
           track: z.number().int().min(0).optional(),
           // The cue's own length, independent of the file's — trimming a bed
           // is the same edit the tag model will make when it crops one.

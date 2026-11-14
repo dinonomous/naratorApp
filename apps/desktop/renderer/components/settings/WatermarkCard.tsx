@@ -44,9 +44,7 @@ import {
   type WatermarkPosition,
   type WatermarkSettings,
 } from '~/features/video/watermark'
-
-const OUT_W = 1920
-const OUT_H = 1080
+import { OUT_H, OUT_W } from '~/features/video/kenBurnsGeometry'
 
 const STATES = [
   { id: 'off', label: 'Off', icon: EyeOff },

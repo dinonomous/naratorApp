@@ -46,9 +46,9 @@ function evict<T>(map: Map<string, T>, max: number, close?: (value: T) => void):
  * The program monitor: what the video stage will actually export, composited
  * live from the panel crops instead of encoded.
  *
- * Everything positional comes from the render's own modules
- * (`computeKenBurnsGeometry` / `kenBurnsFrame`), so this cannot drift into
- * being a prettier-but-different picture — see tools/checks/kenBurns.check.ts.
+ * Everything positional comes from the render's own scene description
+ * (`buildScene` in scene.ts), so this cannot drift into being a
+ * prettier-but-different picture — see tools/checks/scene.check.ts.
  */
 export function ProgramMonitor({
   clips,

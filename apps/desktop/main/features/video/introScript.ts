@@ -148,7 +148,8 @@ export function parseIntroScript(json: string | null | undefined): IntroScript {
   try {
     const parsed = JSON.parse(json) as Partial<IntroScript>
     return { version: 1, beats: Array.isArray(parsed.beats) ? parsed.beats : [] }
-  } catch {
+  } catch (err) {
+    console.warn('[intro] stored intro script is not valid JSON, treating it as empty:', err)
     return { version: 1, beats: [] }
   }
 }

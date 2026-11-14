@@ -1,3 +1,4 @@
+import { MEASURE_FILTER } from '~/shared/media/loudness'
 import fsp from 'fs/promises'
 import log from '~/core/logger'
 import * as musicAnalysisRepo from '~/shared/db/repository/musicAnalysis'
@@ -20,7 +21,7 @@ async function analyzeAudioFile(filePath: string): Promise<MusicMeasurements> {
   const filters = [
     `silencedetect=noise=${MUSIC.silence.noiseDb}dB:d=${MUSIC.silence.minSeconds}`,
     'astats=measure_perchannel=none',
-    'loudnorm=print_format=json',
+    MEASURE_FILTER,
   ].join(',')
   const [stderr, duration] = await Promise.all([
     runFfmpegCapture(['-hide_banner', '-nostats', '-i', filePath, '-af', filters, '-f', 'null', '-']),

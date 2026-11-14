@@ -11,7 +11,7 @@ export interface GenerateOutroInput {
 }
 
 /**
- * One call (the narration slot's model) producing the short end-credits pivot line — see
+ * One call (the `general` slot's model) producing the short end-credits pivot line — see
  * prompts/outro.ts for the shape. Sampling is fixed, not derived from the
  * series' narratorMode/getNarrationSampling: the outro voice is deliberately
  * ONE register regardless of narrator personality (see prompts/outro.ts's

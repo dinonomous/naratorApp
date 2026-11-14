@@ -99,7 +99,7 @@ const textMark = (s: WatermarkSettings) =>
  * be drawn: a silently unwatermarked video is the worse failure, and this runs before the first clip.
  */
 export async function prepareWatermark(
-  s: WatermarkSettings = appWatermark(),
+  s: WatermarkSettings,
   frame: VideoFrame = LANDSCAPE,
 ): Promise<{ path: string; x: number; y: number } | null> {
   if (!s.enabled) return null
