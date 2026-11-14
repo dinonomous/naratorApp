@@ -1,6 +1,7 @@
 import fs from 'fs/promises'
 import path from 'path'
 import { httpGet } from './http'
+import { imageDownloadHeaders } from './imageHeaders'
 import { scraperConfig as cfg } from '~/core/config'
 import log from '~/core/logger'
 
@@ -19,10 +20,7 @@ function mangadexOrigin(url: string): string | null {
 
 async function downloadOne(url: string, destPath: string, attempt = 1): Promise<string> {
   try {
-    const headers: Record<string, string> = { 'User-Agent': cfg.userAgent }
-    if (url.includes('webtoon-phinf.pstatic.net')) {
-      headers['Referer'] = 'https://www.webtoons.com/'
-    }
+    const headers = imageDownloadHeaders(url, cfg.userAgent)
     const response = await httpGet(url, { timeoutMs: cfg.downloadTimeout, headers })
     await fs.writeFile(destPath, Buffer.from(await response.arrayBuffer()))
     return destPath

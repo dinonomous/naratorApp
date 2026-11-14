@@ -12,10 +12,11 @@ The library feature is the tRPC layer over series, chapters, panels and stored f
 | `apps/desktop/main/features/library/routers/files.ts` | `files.*`: pick/import, saveAs, paged `library`, reveal, remove. |
 | `apps/desktop/main/features/library/chapterMaintenance.ts` | `clearPanelResults`, `clearDownstreamOutputs`, `deleteChapterCascade`. |
 | `apps/desktop/main/features/sources/index.ts` | `scrapeChapter`: URL router, download, normalize/store strips, register. Writes a `scrape` job. |
-| `apps/desktop/main/features/sources/{factory,registry,types,router}.ts` | Source contracts, the small chapter-image factory, source list and `scrapers.*` router. The factory selects a linked source, known host/UUID, or generic reader. |
+| `apps/desktop/main/features/sources/{factory,registry,types,router}.ts` | Source contracts, the small chapter-image factory, source list and `scrapers.*` router. The factory selects by URL host/UUID, falling back to the generic reader for other URLs; opaque identifiers may use the linked source. |
 | `apps/desktop/main/features/sources/webtoons/`, `mangadex/`, `asura/` | Per-source `api.ts` (HTTP/HTML/JSON) and `source.ts` (adapter to `MangaSource`). |
+| `apps/desktop/main/features/sources/comizy/` | Chapter-only adapter: validated bootstrap JSON and URL rules. |
 | `apps/desktop/main/features/sources/puppeteer/genericScraper.ts` | Headless Chrome fallback for arbitrary reader pages. |
-| `apps/desktop/main/features/sources/shared/download.ts` | Concurrent download with retry. |
+| `apps/desktop/main/features/sources/shared/download.ts` | Concurrent download with retry; `shared/imageHeaders.ts` selects CDN referers by hostname. |
 | `apps/desktop/main/shared/media/chapterImagePrepare.ts` | Proportional common-width normalization, bounded lossless strips. |
 | `apps/desktop/main/shared/media/chapterImageImport.ts` | Stage managed assets, atomically publish source and invalidate dependent results. |
 | `apps/desktop/main/core/config.ts` | `scraperConfig`. |
@@ -58,33 +59,39 @@ Fields shaping a series: `title`, `genre`, `defaultTone`, `userHints`, `narrator
 ### Interface
 
 ```ts
-interface MangaSource {
+interface ChapterSource {
   id; name
+  getChapterImageUrls(viewerUrl): string[] // ordered source images for one owned chapter
+}
+interface MangaSource extends ChapterSource {
   search(query): SourceSearchResult[]      // {externalId, title, coverUrl, publicUrl}
   getSeries(externalId): SourceSeriesDetails
   getChapters(externalId): SourceChapter[] // {externalId, number, title, viewerUrl, uploadDateMillis}
-  getChapterImageUrls(viewerUrl): string[] // ordered source images for one owned chapter
   browseDefault?(): SourceSearchResult[]   // popular list
 }
 ```
 
 `registry.ts` exports `sources = [webtoons, mangadex, asura]`. The `scrapers.*` router exposes `listSources`, `search` and `browse` (both capped at 10), `getSeries`, `getChapters`. Adding a source = an `api.ts` + `source.ts` implementing `getChapterImageUrls`, a registry entry, and (when appropriate) a host/identifier rule in `factory.ts`; `scrapeChapterInner` contains no source-specific branch.
 
+The chapter registry includes those catalog sources plus Comizy, which implements only `ChapterSource`.
+This keeps chapter imports independent of catalog browsing without adding unsupported search methods.
+
 | Source | Approach | Notes |
 |---|---|---|
 | Webtoons (`webtoons/api.ts`) | cheerio over desktop HTML plus `m.webtoons.com/api/v1/webtoon/<titleNo>/episodes` for chapters | Desktop User-Agent is required: a mobile UA redirects to a JS-rendered page none of the selectors match. Images from `div#_imageList > img[data-url]`, falling back to `canvas[data-url]`, then any pstatic image. `externalId` = `titleNo`; chapter number = `episodeNo`. |
 | MangaDex (`mangadex/api.ts`) | public REST (`api.mangadex.org`), `at-home/server/<chapterId>` for image URLs | Chapter `viewerUrl` is the chapter UUID, not a URL; a UUID pasted as the URL routes here. |
 | Asura Scans (`asura/api.ts`) | public JSON API `api.asurascans.com/api` | No cheerio selectors or Puppeteer needed; slugs keep the site's trailing hash; a locked (early access) chapter throws. |
-| Generic (`puppeteer/genericScraper.ts`) | headless Chrome | Used for any other host. |
+| Comizy (`comizy/api.ts`, `comizy/source.ts`) | HTML bootstrap JSON, no browser | A chapter-only adapter selected by the factory (not listed in catalog browsing). Manual chapter URLs read the complete ordered `initialChapter.images` list from `__NEXT_DATA__`; the virtualized DOM initially contains only three pages. |
+| Generic (`puppeteer/genericScraper.ts`) | headless Chrome | Used only for unknown hosts. Source-specific readers are selected by the factory. |
 
 ### Scrape flow (`scrapeChapter`)
 
 1. Create a `scrape` job keyed to the *series* (the chapter row may not exist yet) so Activity shows it ran or failed.
-2. The source factory selects a linked series adapter first, then a MangaDex UUID or known host, otherwise `scrapeEpisode(url)` (Puppeteer).
+2. The source factory selects by MangaDex UUID or known URL host; other URLs use `scrapeEpisode(url)` (Puppeteer), even in a linked series. Only opaque identifiers fall back to the linked series adapter.
 3. **Puppeteer path:** resolve Chrome (`PUPPETEER_EXECUTABLE_PATH`, puppeteer's own, or common system paths; the bundled Chromium download is skipped on purpose, see `.puppeteerrc.cjs`), launch headless with `--no-sandbox`, abort `media` requests, navigate, wait `pageLoadWait`, auto-scroll by `scrollStep` every `scrollDelay` ms to trigger lazy loading, force eager loading from `data-url`/`data-src`/`data-lazy-src`, wait up to `imageLoadWait` for all images, then read `img.src` URLs. The image selector is `#_imageList img` with per-host overrides (`hostImageSelectors`, currently `mgeko.cc`). Zero images throws (selector out of date or the site blocked the request). The browser always closes.
-4. `downloadPanels` into `storage/tmp/scrape-<uuid>` with concurrency 3, 15 s timeout, 3 attempts with linear backoff, a Webtoons `Referer` header for `webtoon-phinf.pstatic.net`.
+4. `downloadPanels` into `storage/tmp/scrape-<uuid>` with concurrency 3, 15 s timeout, 3 attempts with linear backoff, a Webtoons `Referer` header for `webtoon-phinf.pstatic.net` and a Comizy `Referer` for `*.cmzcdn.org`.
 5. `prepareChapterStrips`: common width = `min(800, widest source)`, proportional resize on white, zero-gap source order, lossless PNG parts no taller than 8,000 px. Offsets come from actual encoded heights. No chapter-wide image is assembled.
-6. The source factory chooses the linked adapter first, then a known host (or MangaDex UUID), then the generic browser reader. The chosen adapter owns its `getChapterImageUrls` call; `scrapeChapter` has no source-specific branching.
+6. The source factory follows the pasted URL (or MangaDex UUID), so a chapter can be imported from a different site than the series listing. The chosen adapter owns its `getChapterImageUrls` call; `scrapeChapter` has no source-specific branching.
 7. Stage generated strip assets before publishing the source. Replacement invalidates old dependent data, resets derived series story memory (its compressed summary/hooks have no chapter provenance), and publishes a fresh source revision in one synchronous transaction; failed preparation/publication preserves the previous chapter and results. Detached generated assets are cleaned after commit. It refuses an active pipeline/job/range render rather than racing its pixels. Always removes the scrape dir; originals are not retained as duplicate managed downloads. Existing chapters are never automatically converted on upgrade.
 
 ### UI

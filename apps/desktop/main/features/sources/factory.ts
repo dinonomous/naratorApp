@@ -1,6 +1,7 @@
-import type { ChapterImageProvider, MangaSource } from './types'
+import type { ChapterImageProvider, ChapterSource } from './types'
+import { isComizyUrl } from './comizy/urls'
 
-type Lookup = (id: string) => MangaSource
+type Lookup = (id: string) => ChapterSource
 
 /** Pure source choice; adapters keep their own API work. */
 export function createChapterImageProvider(
@@ -9,7 +10,16 @@ export function createChapterImageProvider(
   getSource: Lookup,
   generic: (url: string) => Promise<string[]>,
 ): ChapterImageProvider {
-  const chosen = sourceId ?? sourceIdForViewerUrl(viewerUrl)
+  // A pasted URL may belong to a different site than the linked series.
+  // Only opaque identifiers need the series' adapter as a fallback.
+  let isUrl = false
+  try {
+    new URL(viewerUrl)
+    isUrl = true
+  } catch {
+    // MangaDex and other adapter-specific identifiers are not full URLs.
+  }
+  const chosen = sourceIdForViewerUrl(viewerUrl) ?? (isUrl ? null : sourceId)
   if (chosen) {
     const source = getSource(chosen)
     return { sourceId: source.id, getImageUrls: () => source.getChapterImageUrls(viewerUrl) }
@@ -19,10 +29,13 @@ export function createChapterImageProvider(
 
 export function sourceIdForViewerUrl(viewerUrl: string): string | null {
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(viewerUrl)) return 'mangadex'
+  if (isComizyUrl(viewerUrl)) return 'comizy'
   try {
-    const host = new URL(viewerUrl).hostname
-    if (host.includes('webtoons.com')) return 'webtoons'
-    if (/asurascans\.com|asuracomic\.net/.test(host)) return 'asura'
+    const { hostname: host, protocol } = new URL(viewerUrl)
+    if (protocol !== 'https:' && protocol !== 'http:') return null
+    const belongsTo = (domain: string) => host === domain || host.endsWith(`.${domain}`)
+    if (belongsTo('webtoons.com')) return 'webtoons'
+    if (belongsTo('asurascans.com') || belongsTo('asuracomic.net')) return 'asura'
   } catch {
     // An arbitrary malformed value receives the generic reader's normal URL error.
   }

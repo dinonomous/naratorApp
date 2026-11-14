@@ -24,14 +24,18 @@ export interface SourceChapter {
   uploadDateMillis: number
 }
 
-export interface MangaSource {
+/** Chapter imports do not require a searchable catalog. */
+export interface ChapterSource {
   id: string
   name: string
+  /** Resolves the ordered source images for one chapter the source owns. */
+  getChapterImageUrls(viewerUrl: string): Promise<string[]>
+}
+
+export interface MangaSource extends ChapterSource {
   search(query: string): Promise<SourceSearchResult[]>
   getSeries(externalId: string): Promise<SourceSeriesDetails>
   getChapters(externalId: string): Promise<SourceChapter[]>
-  /** Resolves the ordered source images for one chapter the source owns. */
-  getChapterImageUrls(viewerUrl: string): Promise<string[]>
   browseDefault?(): Promise<SourceSearchResult[]>
 }
 
