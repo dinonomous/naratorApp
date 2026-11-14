@@ -17,7 +17,7 @@ import { getTrpc } from '@/lib/trpc'
 import { FaceBoxOverlay, type Face } from '../faces/FaceBoxOverlay'
 import { FaceTagMenu } from '../faces/FaceTagMenu'
 import type { RouterOutputs } from '@/lib/trpcTypes'
-import { nudgeBox, normalizeBox, type Box, type NatSize } from './bboxGeometry'
+import { boxSize, nudgeBox, MIN_BOX_SIZE, type Box, type NatSize } from './bboxGeometry'
 import { BboxToolbar, type Mode } from './BboxToolbar'
 import { DraftRect, PanelBox } from './BboxOverlays'
 import { useBboxDrag } from './useBboxDrag'
@@ -49,13 +49,18 @@ function panelBox(p: BboxPanel): Box | null {
     : null
 }
 
-function putBbox(panelId: number, box: Box) {
-  const n = normalizeBox(box)
-  return getTrpc().panels.updateBbox.mutate({
-    panelId,
-    bbox: { x1: Math.round(n.x1), y1: Math.round(n.y1), x2: Math.round(n.x2), y2: Math.round(n.y2) },
-  })
+/** Only a box moved flat against the image edge gets this small; the server refuses it. */
+function tooSmall(box: Box): boolean {
+  const { w, h } = boxSize(box)
+  return w < MIN_BOX_SIZE || h < MIN_BOX_SIZE
 }
+
+/** Every box in `ids` in one call: one transaction, one frame-model pass over all of them. */
+function putBoxes(chapterId: number, boxes: Record<number, Box>, ids: number[]) {
+  return getTrpc().panels.updateBboxes.mutate({ chapterId, boxes: ids.map((panelId) => ({ panelId, box: boxes[panelId] })) })
+}
+
+const boxChanges = (n: number) => `${n} box change${n === 1 ? '' : 's'}`
 
 /**
  * Overlay `<div>`s positioned by
@@ -123,16 +128,21 @@ export function RawImageBboxCanvas({
   bboxesRef.current = bboxes
   const onPanelsChangedRef = useRef(onPanelsChanged)
   onPanelsChangedRef.current = onPanelsChanged
+  const chapterIdRef = useRef(chapterId)
+  chapterIdRef.current = chapterId
 
   // Unmounting drops local state, and the chapter page unmounts this on every
   // tab or view switch: save what was moved but not yet saved rather than lose it.
   useEffect(
     () => () => {
-      const ids = [...dirtyRef.current].filter((id) => bboxesRef.current[id])
+      const boxes = bboxesRef.current
+      const ids = [...dirtyRef.current].filter((id) => boxes[id] && !tooSmall(boxes[id]))
+      const skipped = dirtyRef.current.size - ids.length
+      if (skipped > 0) toast.warning(`${boxChanges(skipped)} under ${MIN_BOX_SIZE}px not saved`)
       if (ids.length === 0) return
-      Promise.all(ids.map((id) => putBbox(id, bboxesRef.current[id])))
+      putBoxes(chapterIdRef.current, boxes, ids)
         .then(() => {
-          toast.success(`Saved ${ids.length} box change${ids.length === 1 ? '' : 's'}`)
+          toast.success(`Saved ${boxChanges(ids.length)}`)
           return onPanelsChangedRef.current()
         })
         .catch((err) => reportError('Failed to save box changes', err))
@@ -328,27 +338,25 @@ export function RawImageBboxCanvas({
     changeBox(selected, nudgeBox(box, dx, dy, natSize))
   }
 
-  const saveBbox = async (panelId: number) => {
-    const box = bboxes[panelId]
-    if (!box) return
-    await putBbox(panelId, box)
-    setDirty((prev) => {
-      if (!prev.has(panelId)) return prev
-      const next = new Set(prev)
-      next.delete(panelId)
-      return next
-    })
-  }
-
   const saveAllDirty = async () => {
     if (dirty.size === 0 || saving) return
+    const sent = bboxes
+    const ids = [...dirty].filter((id) => sent[id])
+    const small = panels.filter((p) => ids.includes(p.id) && tooSmall(sent[p.id]))
+    if (small.length > 0) {
+      toast.error(`Under ${MIN_BOX_SIZE}px on a side: panel ${small.map((p) => `#${p.panelIndex}`).join(', ')}. Resize or revert first.`)
+      return
+    }
     setSaving(true)
     try {
-      for (const id of [...dirty]) await saveBbox(id)
-      toast.success('Saved bbox changes')
+      await putBoxes(chapterId, sent, ids)
+      // A box moved again while the save ran is a new object: it stays unsaved.
+      const saved = new Set(ids.filter((id) => bboxesRef.current[id] === sent[id]))
+      setDirty((prev) => new Set([...prev].filter((id) => !saved.has(id))))
+      toast.success(`Saved ${boxChanges(ids.length)}`)
       await onPanelsChanged()
     } catch (err) {
-      reportError('Failed to save changes', err)
+      reportError('Failed to save box changes', err)
     } finally {
       setSaving(false)
     }
@@ -370,13 +378,9 @@ export function RawImageBboxCanvas({
     const panel = panels.find((p) => p.id === selected)
     if (!panel) return
 
+    // Unsaved boxes elsewhere stay unsaved: they are kept by panel id, and the renumbering only changes indexes.
     setDeleting(true)
     try {
-      const others = [...dirty].filter((id) => id !== selected)
-      if (others.length > 0) {
-        for (const id of others) await saveBbox(id)
-        toast.success(`Saved ${others.length} bbox change(s) first`)
-      }
       await getTrpc().panels.remove.mutate(selected)
       toast.success(`Deleted panel #${panel.panelIndex}`)
       setSelected(null)
@@ -437,7 +441,7 @@ export function RawImageBboxCanvas({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nudgeSelected/saveAllDirty are per-render closures over exactly the state listed
-  }, [mode, selected, dirty, saving, bboxes, natSize, arrowNudge])
+  }, [mode, selected, dirty, saving, bboxes, natSize, arrowNudge, panels, chapterId])
 
   const dirtyCount = dirty.size
   const selectedPanel = selected !== null ? panels.find((p) => p.id === selected) : undefined

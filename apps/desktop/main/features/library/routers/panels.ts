@@ -4,8 +4,6 @@ import { router, publicProcedure } from '~/trpc/trpc'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
-import * as speakerLabelsRepo from '~/shared/db/repository/speakerLabels'
-import * as textLabelsRepo from '~/shared/db/repository/textLabels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as scenesRepo from '~/shared/db/repository/scenes'
@@ -14,22 +12,19 @@ import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import { clearPanelResults } from '../chapterMaintenance'
+import { movePanelBoxes } from '../panelBoxes'
 import { panelAudioUrl, panelUrl } from '~/shared/storage/server'
 import { effectiveTrim, parseTrimBbox } from '~/shared/media/panelImage'
-import { moveCropBox, type Box } from '~/shared/media/panelGeometry'
+import { MIN_BOX_SIZE } from '~/shared/media/panelGeometry'
 import { hasChapterImage } from '~/shared/media/chapterImageSource'
 import { cleanKey, cleanMode } from '~/features/cleaning/clean'
 import { frameChapter } from '~/features/chunking/frame'
 
-const bboxSchema = z.object({
-  x1: z.number(),
-  y1: z.number(),
-  x2: z.number(),
-  y2: z.number(),
-})
-
-/** Matches the renderer's own MIN_BOX_SIZE (bboxGeometry.ts) — a rect smaller than this isn't a deliberate framing choice. */
-const MIN_TRIM_SIZE = 20
+/** A box in whole image px, at least MIN_BOX_SIZE on each side. */
+const bboxSchema = z
+  .object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() })
+  .transform((b) => ({ x1: Math.round(b.x1), y1: Math.round(b.y1), x2: Math.round(b.x2), y2: Math.round(b.y2) }))
+  .refine((b) => b.x2 - b.x1 >= MIN_BOX_SIZE && b.y2 - b.y1 >= MIN_BOX_SIZE, `A box needs at least ${MIN_BOX_SIZE}px on each side`)
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v))
@@ -40,52 +35,26 @@ function asBox(t: [number, number, number, number] | null): { x1: number; y1: nu
   return t && { x1: t[0], y1: t[1], x2: t[2], y2: t[3] }
 }
 
-/**
- * A box fix keeps the panel's hand labels on the same pixels instead of deleting them (they are training data).
- * Speaker labels: one row per bubble, so a grown crop only adds unlabelled bubbles; a label goes when half its bubble
- * or face leaves the crop. Text review: it promises the panel's FULL text set, so it survives only a crop that stays
- * inside the old one; a grown crop may hold text nobody checked.
- */
-function keepHandLabels(panelId: number, from: Box, to: Box): void {
-  const speakers = (speakerLabelsRepo.listByPanelIds([panelId]).get(panelId) ?? []).flatMap(({ id: _id, panelId: _p, ...l }) => {
-    const b = moveCropBox({ x1: l.bx1, y1: l.by1, x2: l.bx2, y2: l.by2 }, from, to, 0.5)
-    const f = l.fx1 === null ? null : moveCropBox({ x1: l.fx1, y1: l.fy1!, x2: l.fx2!, y2: l.fy2! }, from, to, 0.5)
-    if (!b || (l.fx1 !== null && !f)) return []
-    return [{ ...l, bx1: b.x1, by1: b.y1, bx2: b.x2, by2: b.y2, ...(f && { fx1: f.x1, fy1: f.y1, fx2: f.x2, fy2: f.y2 }) }]
-  })
-  speakerLabelsRepo.replaceForPanel(panelId, speakers)
-
-  const review = textLabelsRepo.listByPanelIds([panelId]).get(panelId)
-  const within = to.x1 >= from.x1 && to.y1 >= from.y1 && to.x2 <= from.x2 && to.y2 <= from.y2
-  if (review && within)
-    textLabelsRepo.replaceForPanel(
-      panelId,
-      review.textOnly,
-      review.boxes.flatMap((b) => moveCropBox(b, from, to, 0.5) ?? []),
-    )
-  else textLabelsRepo.clearForPanel(panelId)
-}
-
-/**
- * Read model the panel gallery / narration editor need — one row per panel
- * in a chapter, in reading order, joining each panel's latest vision +
- * narration + audio result (previously three separate repo reads the
- * renderer had no way to make at all — see UI_MIGRATION_PLAN.md §2.2).
- */
+/** `listForChapter` is the read model of the chapter views: one row per panel in reading order, with its latest results. */
 export const panelsRouter = router({
   listForChapter: publicProcedure.input(z.object({ chapterId: z.number() })).query(({ input }) => {
-    const panels = panelsRepo.listPanelsByChapter(input.chapterId).sort((a, b) => a.panelIndex - b.panelIndex)
-
-    // One query for the whole chapter's boxes rather than one per panel.
-    const facesByPanel = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
-    const bubblesByPanel = panelBubblesRepo.listByPanelIds(panels.map((p) => p.id))
+    const panels = panelsRepo.listPanelsByChapter(input.chapterId)
+    const ids = panels.map((p) => p.id)
+    // One query per table for the whole chapter, not one per panel.
+    const facesByPanel = panelFacesRepo.listByPanelIds(ids)
+    const bubblesByPanel = panelBubblesRepo.listByPanelIds(ids)
+    const visionByPanel = new Map(visionResultsRepo.listLatestVisionResultsByChapter(input.chapterId).map((r) => [r.panelId, r]))
+    const narrationByPanel = new Map(
+      narrationResultsRepo.listLatestNarrationResultsByChapter(input.chapterId, DEFAULT_LANGUAGE).map((r) => [r.panelId, r]),
+    )
+    const audioByPanel = new Map(audioResultsRepo.listLatestAudioResultsByChapter(input.chapterId).map((r) => [r.panelId, r]))
     const slug = chaptersRepo.getChapter(input.chapterId)?.seriesSlug
     const series = slug ? seriesRepo.getSeries(slug) : undefined
 
     return panels.map((panel) => {
-      const vision = visionResultsRepo.getLatestVisionResult(panel.id)
-      const narration = narrationResultsRepo.getLatestNarrationResult(panel.id, DEFAULT_LANGUAGE)
-      const audio = narration ? audioResultsRepo.getLatestAudioResult(panel.id) : undefined
+      const vision = visionByPanel.get(panel.id)
+      const narration = narrationByPanel.get(panel.id)
+      const audio = narration ? audioByPanel.get(panel.id) : undefined
 
       const trimBbox = asBox(parseTrimBbox(panel.trimBbox))
       // What the render and the monitor actually frame: the hand trim, else the auto frame.
@@ -174,106 +143,49 @@ export const panelsRouter = router({
     return true
   }),
 
-  // Draws a new panel bbox on the raw image and inserts it at its correct
-  // reading-order position (by vertical position on the page), shifting
-  // every panel below it down.
+  // A hand-drawn panel, inserted at its reading-order slot (by its top edge).
   add: publicProcedure.input(z.object({ chapterId: z.number(), bbox: bboxSchema })).mutation(({ input }) => {
     const chapter = chaptersRepo.getChapter(input.chapterId)
     if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${input.chapterId}` })
     if (!hasChapterImage(chapter)) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapter has no raw image' })
     }
-
-    const newIndex = panelsRepo.countPanelsAbove(input.chapterId, input.bbox.y1) + 1
-    panelsRepo.shiftPanelIndexesUp(input.chapterId, newIndex)
-
-    const scene = scenesRepo.getOrCreateDefaultScene(input.chapterId)
-    const panel = panelsRepo.insertPanel({
+    const { x1, y1, x2, y2 } = input.bbox
+    const panel = panelsRepo.insertPanelInOrder({
       chapterId: input.chapterId,
-      sceneId: scene.id,
-      panelIndex: newIndex,
-      bboxX1: Math.round(input.bbox.x1),
-      bboxY1: Math.round(input.bbox.y1),
-      bboxX2: Math.round(input.bbox.x2),
-      bboxY2: Math.round(input.bbox.y2),
-      width: Math.round(input.bbox.x2 - input.bbox.x1),
-      height: Math.round(input.bbox.y2 - input.bbox.y1),
+      sceneId: scenesRepo.getOrCreateDefaultScene(input.chapterId).id,
+      bboxX1: x1,
+      bboxY1: y1,
+      bboxX2: x2,
+      bboxY2: y2,
+      width: x2 - x1,
+      height: y2 - y1,
     })
-    chaptersRepo.updateChapter(input.chapterId, { panelCount: chapter.panelCount + 1 })
+    // Counted from the rows, like `remove`, so a stale count heals instead of drifting.
+    chaptersRepo.updateChapter(input.chapterId, { panelCount: panelsRepo.listPanelsByChapter(input.chapterId).length })
     return { panelIndex: panel.panelIndex, panelId: panel.id }
   }),
 
-  // Moves/resizes an existing panel's bbox. Nothing to re-crop: the bbox *is*
-  // the panel, so every consumer (gallery, vision, video) sees the new framing
-  // on its next read. No stored crop to invalidate.
-  //
-  // `panel_faces` is the exception and must be dropped. Its boxes are in the
-  // panel crop's own pixel space and its embeddings describe those boxes, so
-  // moving the crop leaves both pointing at the wrong pixels — the renderer
-  // draws stale rectangles, and castId would reuse stale vectors.
-  updateBbox: publicProcedure.input(z.object({ panelId: z.number(), bbox: bboxSchema })).mutation(async ({ input }) => {
-    const panel = panelsRepo.getPanel(input.panelId)
-    if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${input.panelId}` })
-
-    const oldX1 = panel.bboxX1 ?? 0
-    const oldY1 = panel.bboxY1 ?? 0
-    const newX1 = Math.round(input.bbox.x1)
-    const newY1 = Math.round(input.bbox.y1)
-    const newX2 = Math.round(input.bbox.x2)
-    const newY2 = Math.round(input.bbox.y2)
-
-    // Before the bbox write, so `updated` (returned below) already carries the cleared markers.
-    panelBubblesRepo.clearForPanel(input.panelId)
-    keepHandLabels(
-      input.panelId,
-      { x1: oldX1, y1: oldY1, x2: panel.bboxX2 ?? 0, y2: panel.bboxY2 ?? 0 },
-      { x1: newX1, y1: newY1, x2: newX2, y2: newY2 },
-    )
-    const updated = panelsRepo.updatePanelBbox(input.panelId, {
-      bboxX1: newX1,
-      bboxY1: newY1,
-      bboxX2: newX2,
-      bboxY2: newY2,
-    })!
-    panelFacesRepo.deleteByPanel(input.panelId)
-
-    // trimBbox is stored relative to the crop's own top-left corner, which
-    // just moved in raw-image space — shift it back by the same delta so it
-    // keeps pointing at the same pixels, then clamp to the (possibly
-    // resized) crop. Drop it if nothing recognizable survives: unlike
-    // panel_faces (which any bbox edit invalidates outright), a hand-drawn
-    // framing rect is worth trying to keep.
-    const oldTrim = asBox(parseTrimBbox(panel.trimBbox))
-    if (oldTrim) {
-      const dx = newX1 - oldX1
-      const dy = newY1 - oldY1
-      const cropW = newX2 - newX1
-      const cropH = newY2 - newY1
-      const x1 = clamp(oldTrim.x1 - dx, 0, cropW)
-      const y1 = clamp(oldTrim.y1 - dy, 0, cropH)
-      const x2 = clamp(oldTrim.x2 - dx, 0, cropW)
-      const y2 = clamp(oldTrim.y2 - dy, 0, cropH)
-      const survived = x2 - x1 >= MIN_TRIM_SIZE && y2 - y1 >= MIN_TRIM_SIZE
-      panelsRepo.updatePanelTrimBbox(input.panelId, survived ? JSON.stringify([x1, y1, x2, y2]) : null)
-    }
-
-    // The auto frame was cleared with the bubbles: the frame model draws it again for the new crop (a hand
-    // frame that survived is kept, and frameChapter skips it). Without the model, castId's rule fills it later.
-    await frameChapter(updated.chapterId, { panelIds: [input.panelId] }).catch((err) =>
-      console.warn(`[panels] frame model skipped for panel ${input.panelId}: ${err instanceof Error ? err.message : String(err)}`),
-    )
-    const framed = panelsRepo.getPanel(input.panelId) ?? updated
-    return { ...framed, imageUrl: panelUrl(framed) }
-  }),
+  // The chunk canvas's Save: every moved box in one call (movePanelBoxes says what a move clears and keeps).
+  updateBboxes: publicProcedure
+    .input(z.object({ chapterId: z.number(), boxes: z.array(z.object({ panelId: z.number(), box: bboxSchema })).min(1) }))
+    .mutation(async ({ input }) => {
+      const moved = movePanelBoxes(input.chapterId, input.boxes)
+      // The auto frame went with the old crop: the frame model draws it again (a hand frame that survived is kept,
+      // and frameChapter skips it). Without the model, castId's rule fills it later.
+      if (moved.length > 0)
+        await frameChapter(input.chapterId, { panelIds: moved }).catch((err) =>
+          console.warn(`[panels] frame model skipped for chapter ${input.chapterId}: ${err instanceof Error ? err.message : String(err)}`),
+        )
+      return { moved: moved.length }
+    }),
 
   // The Frames tab's Auto-frame: the frame model over every panel without a hand frame (a chapter chunked
   // before the model existed, or after a model update). Hand frames are never touched.
   autoFrame: publicProcedure.input(z.object({ chapterId: z.number() })).mutation(({ input }) => frameChapter(input.chapterId)),
 
-  // The video-framing rect inside a panel — hand-drawn here, later
-  // model-predicted. Coordinates are in the panel CROP's own pixel space
-  // (0,0 at the panel's own top-left), same as panel_faces, clamped to the
-  // crop. `box: null` clears it, falling back to the full panel for video.
+  // The hand video frame inside a panel, in the panel CROP's own pixels (0,0 at its top-left, like panel_faces),
+  // clamped to the crop. It wins over the auto frame; `box: null` clears it, so the auto frame applies again.
   setTrimBbox: publicProcedure.input(z.object({ panelId: z.number(), box: bboxSchema.nullable() })).mutation(({ input }) => {
     const panel = panelsRepo.getPanel(input.panelId)
     if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${input.panelId}` })
@@ -285,11 +197,11 @@ export const panelsRouter = router({
 
     const cropW = (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0)
     const cropH = (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0)
-    const x1 = clamp(Math.round(input.box.x1), 0, cropW)
-    const y1 = clamp(Math.round(input.box.y1), 0, cropH)
-    const x2 = clamp(Math.round(input.box.x2), 0, cropW)
-    const y2 = clamp(Math.round(input.box.y2), 0, cropH)
-    if (x2 - x1 < MIN_TRIM_SIZE || y2 - y1 < MIN_TRIM_SIZE) {
+    const x1 = clamp(input.box.x1, 0, cropW)
+    const y1 = clamp(input.box.y1, 0, cropH)
+    const x2 = clamp(input.box.x2, 0, cropW)
+    const y2 = clamp(input.box.y2, 0, cropH)
+    if (x2 - x1 < MIN_BOX_SIZE || y2 - y1 < MIN_BOX_SIZE) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'Framing rect is too small' })
     }
 

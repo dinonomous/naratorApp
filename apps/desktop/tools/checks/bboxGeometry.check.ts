@@ -1,7 +1,7 @@
 // The editor's box drag math, split out of RawImageBboxCanvas so it can be pinned: a move keeps the box's size,
 // a corner resize moves only its own edges, and nothing ever leaves the image.
 import assert from 'node:assert/strict'
-import { dragBox, nudgeBox, type Box } from '../../renderer/components/chapter/canvas/bboxGeometry'
+import { MIN_BOX_SIZE, dragBox, nudgeBox, type Box } from '../../renderer/components/chapter/canvas/bboxGeometry'
 import { applyRatio, centeredBox, nearestPreset } from '../../renderer/components/chapter/framing/framingGeometry'
 
 const nat = { w: 1000, h: 4000 }
@@ -20,6 +20,9 @@ assert.deepEqual(resize('tl'), { x1: 110, y1: 220, x2: 300, y2: 500 })
 assert.deepEqual(resize('tr'), { x1: 100, y1: 220, x2: 310, y2: 500 })
 assert.deepEqual(resize('bl'), { x1: 110, y1: 200, x2: 300, y2: 520 })
 assert.deepEqual(resize('br'), { x1: 100, y1: 200, x2: 310, y2: 520 })
+// A corner dragged past the opposite one stops MIN_BOX_SIZE short of it instead of flipping the box.
+const far = dragBox({ kind: 'resize', panelId: 1, handle: 'br', origBox: orig, startNat: start }, { x: -1000, y: -1000 }, nat)
+assert.deepEqual(far, { x1: 100, y1: 200, x2: 100 + MIN_BOX_SIZE, y2: 200 + MIN_BOX_SIZE })
 
 assert.deepEqual(nudgeBox(orig, 1, -1, nat), { x1: 101, y1: 199, x2: 301, y2: 499 })
 assert.deepEqual(nudgeBox({ x1: 0, y1: 0, x2: 10, y2: 10 }, -5, -5, nat), { x1: 0, y1: 0, x2: 5, y2: 5 })

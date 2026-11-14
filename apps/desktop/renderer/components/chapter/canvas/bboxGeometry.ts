@@ -1,8 +1,12 @@
+// Relative, not `~/`: tools/checks/bboxGeometry.check.ts loads this file under plain node, with no alias.
+import { MIN_BOX_SIZE } from '../../../../main/shared/media/panelGeometry'
+
+export { MIN_BOX_SIZE }
+
 export type NatSize = { w: number; h: number }
 export type Box = { x1: number; y1: number; x2: number; y2: number }
 export type HandleId = 'tl' | 'tr' | 'bl' | 'br'
 
-export const MIN_BOX_SIZE = 20
 export const HANDLE_PX = 10
 
 export const PALETTE = [
@@ -59,29 +63,18 @@ export function dragBox(drag: Extract<DragState, { kind: 'move' | 'resize' }>, c
   const dx = cur.x - drag.startNat.x
   const dy = cur.y - drag.startNat.y
   const o = drag.origBox
-  let next: Box
-  if (drag.kind === 'move') {
-    next = { x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy }
-  } else {
-    next = { ...o }
-    if (drag.handle === 'tl') {
-      next.x1 = o.x1 + dx
-      next.y1 = o.y1 + dy
-    }
-    if (drag.handle === 'tr') {
-      next.x2 = o.x2 + dx
-      next.y1 = o.y1 + dy
-    }
-    if (drag.handle === 'bl') {
-      next.x1 = o.x1 + dx
-      next.y2 = o.y2 + dy
-    }
-    if (drag.handle === 'br') {
-      next.x2 = o.x2 + dx
-      next.y2 = o.y2 + dy
-    }
-  }
-  return clampBox(next, nat)
+  if (drag.kind === 'move') return nudgeBox(o, dx, dy, nat)
+  // A corner moves its own two edges, and stops MIN_BOX_SIZE short of the opposite ones (no flipped or empty box).
+  const h = drag.handle
+  return clampBox(
+    {
+      x1: h === 'tl' || h === 'bl' ? Math.min(o.x1 + dx, o.x2 - MIN_BOX_SIZE) : o.x1,
+      y1: h === 'tl' || h === 'tr' ? Math.min(o.y1 + dy, o.y2 - MIN_BOX_SIZE) : o.y1,
+      x2: h === 'tr' || h === 'br' ? Math.max(o.x2 + dx, o.x1 + MIN_BOX_SIZE) : o.x2,
+      y2: h === 'bl' || h === 'br' ? Math.max(o.y2 + dy, o.y1 + MIN_BOX_SIZE) : o.y2,
+    },
+    nat,
+  )
 }
 
 export function nudgeBox(box: Box, dx: number, dy: number, nat: NatSize): Box {

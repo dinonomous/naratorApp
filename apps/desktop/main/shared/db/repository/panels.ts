@@ -96,6 +96,15 @@ export function countPanelsAbove(chapterId: number, y1: number): number {
   return row?.count ?? 0
 }
 
+/** A hand-drawn panel, inserted at its reading-order slot (by its top edge); the panels below it move down one. */
+export function insertPanelInOrder(values: Omit<NewPanel, 'panelIndex'> & { bboxY1: number }): Panel {
+  return getDb().transaction(() => {
+    const panelIndex = countPanelsAbove(values.chapterId, values.bboxY1) + 1
+    shiftPanelIndexesUp(values.chapterId, panelIndex)
+    return insertPanel({ ...values, panelIndex })
+  })
+}
+
 /**
  * Makes room for a new panel at `fromIndex` by shifting every panel at or
  * after it up by one. Goes through a `+1000` offset first because

@@ -14,6 +14,9 @@ export interface Box {
   y2: number
 }
 
+/** The smallest panel box or video frame, px on each side: anything smaller is a slip, not a choice. The editors read it too. */
+export const MIN_BOX_SIZE = 20
+
 export interface ScoredBox extends Box {
   conf: number
 }
