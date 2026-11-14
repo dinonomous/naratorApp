@@ -1,3 +1,4 @@
+import { narrationBatches } from './batches'
 import { config } from '~/core/config'
 import { LLMService } from '~/shared/llm/llmService'
 import { withUsageScope } from '~/shared/llm/usageTracker'
@@ -6,12 +7,12 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { chapterTagLookup, continuityHint, loadPanelFacts } from './narration'
-import { formatPriorPanelsBlock } from './prompts/continuity'
-import { cleanNarrationText } from './prompts/common'
-import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from './prompts/narration'
-import { getNarrationSampling, seriesNarrator, validateNarrationPerson } from './prompts/personality'
-import { renderBareTags } from './tags'
-import * as storyMemory from './storyMemory'
+import { formatPriorPanelsBlock } from '../prompts/continuity'
+import { cleanNarrationText } from '../prompts/common'
+import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from '../prompts/narration'
+import { getNarrationSampling, seriesNarrator, validateNarrationPerson } from '../prompts/personality'
+import { renderTags } from '../tags'
+import * as storyMemory from '../memory/storyMemory'
 
 export interface StylePreviewInput {
   seriesSlug: string
@@ -33,7 +34,8 @@ export async function previewNarratorStyle(input: StylePreviewInput): Promise<{ 
   for (const chapter of chapters) {
     const panels = panelsRepo.listPanelsByChapter(chapter.id)
     const { panelFacts, textOnly } = loadPanelFacts(chapter.id, panels)
-    const meaningful = panelFacts.slice(0, config.narrationBatchSize).filter((pf) => pf.isMeaningful)
+    if (!panelFacts.some((pf) => pf.isMeaningful && !textOnly.has(pf.panelId))) continue
+    const meaningful = narrationBatches(panelFacts, textOnly, config.narrationBatchSize)[0] ?? []
     if (!meaningful.some((pf) => !textOnly.has(pf.panelId))) continue
 
     const { mode, customStyle } = seriesNarrator({ ...series, ...input })
@@ -49,6 +51,7 @@ export async function previewNarratorStyle(input: StylePreviewInput): Promise<{ 
       cards ? `## Known Characters\n${cards}` : '',
       meaningful,
       {
+        wordsPerPanel: config.narrationWordsPerPanel,
         seriesContext: formatSeriesContext(series, chapter.chapterNumber),
         resolvedCastContext: formatResolvedCastFromStore(castRepo.listCastMembersBySeries(input.seriesSlug)),
         continuityHint: continuityHint(storyMemory.lastLinesBefore(input.seriesSlug, chapter.chapterNumber)),
@@ -64,7 +67,7 @@ export async function previewNarratorStyle(input: StylePreviewInput): Promise<{ 
     const raw = await withUsageScope({ seriesSlug: input.seriesSlug, chapterNumber: chapter.chapterNumber, stage: 'narration' }, () =>
       llm.generate(user, { system }),
     )
-    const text = renderBareTags(cleanNarrationText(raw), chapterTagLookup(chapter.id))
+    const text = renderTags(cleanNarrationText(raw), chapterTagLookup(chapter.id))
     return { chapterNumber: chapter.chapterNumber, panels: meaningful.length, text }
   }
   throw new Error('No chapter of this series has vision facts yet: run vision on one first.')

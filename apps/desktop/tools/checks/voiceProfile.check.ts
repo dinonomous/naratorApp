@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { EMOTIONS } from '../../main/features/narration/pacing.config'
-import { applyChunkPacing } from '../../main/features/narration/pacing'
+import { EMOTIONS } from '../../main/features/narration/pacing/config'
+import { applyChunkPacing } from '../../main/features/narration/pacing/pacing'
 import {
   DEFAULT_VOICE_PROFILE,
   KOKORO_VOICES,

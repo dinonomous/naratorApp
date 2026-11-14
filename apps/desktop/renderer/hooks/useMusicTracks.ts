@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
-import type { PacingEmotion } from '~/features/narration/pacing.config'
+import type { PacingEmotion } from '~/features/narration/pacing/config'
 import { useQuery } from './useQuery'
 
 export type MusicTrackRow = RouterOutputs['music']['library'][number]

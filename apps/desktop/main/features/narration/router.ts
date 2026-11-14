@@ -1,10 +1,12 @@
+import { assertNarrationEditable } from './editing/activity'
 import { z } from 'zod'
 import { router, publicProcedure } from '~/trpc/trpc'
-import { refreshPanelNarration, setPanelTextOnly } from './narrationRefresh'
-import { editLine, editNote, editThreads, memoryForUi, rebuildMemory, rebuildStatus } from './storyMemory'
+import { refreshPanelNarration, setPanelTextOnly } from './editing/refresh'
+import { cancelMemoryRebuild, editLine, editNote, editThreads, memoryForUi, rebuildMemory, rebuildStatus } from './memory/storyMemory'
 import log from '~/core/logger'
+import { MAX_THREADS } from './memory/prompt'
 import { builtinVoice, CUSTOM_STYLE_MAX } from './prompts/personality'
-import { previewNarratorStyle } from './stylePreview'
+import { previewNarratorStyle } from './generation/stylePreview'
 
 export const narrationRouter = router({
   // A built-in mode's own voice, for "start from" in the custom style editor.
@@ -46,15 +48,17 @@ export const narrationRouter = router({
       .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number(), line: z.string().min(1).max(600) }))
       .mutation(({ input }) => editLine(input.seriesSlug, input.chapterNumber, input.line)),
     setThreads: publicProcedure
-      .input(z.object({ seriesSlug: z.string(), threads: z.array(z.string().max(300)).max(20) }))
+      .input(z.object({ seriesSlug: z.string(), threads: z.array(z.string().max(300)).max(MAX_THREADS) }))
       .mutation(({ input }) => editThreads(input.seriesSlug, input.threads)),
     // Starts the rebuild and returns; it runs for minutes (one model call per chapter). Poll `rebuildStatus`.
     rebuild: publicProcedure.input(z.object({ seriesSlug: z.string() })).mutation(({ input }) => {
-      if (rebuildStatus()) throw new Error('A story memory rebuild is already running')
+      assertNarrationEditable(input.seriesSlug)
+      if (rebuildStatus()?.status === 'running') throw new Error('A story memory rebuild is already running')
       void rebuildMemory(input.seriesSlug).catch((err) => log.error('[narration] story memory rebuild failed:', err))
       return { started: true }
     }),
     rebuildStatus: publicProcedure.query(() => rebuildStatus()),
+    cancelRebuild: publicProcedure.mutation(() => cancelMemoryRebuild()),
     setNote: publicProcedure
       .input(z.object({ seriesSlug: z.string(), castMemberId: z.number(), note: z.string().min(1).max(600) }))
       .mutation(({ input }) => editNote(input.seriesSlug, input.castMemberId, input.note)),

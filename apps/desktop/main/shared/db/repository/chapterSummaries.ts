@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, lte, inArray, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
-import { chapters, chapterSummaries, type ChapterSummary, type NewChapterSummary } from '../schema'
+import { chapters, chapterSummaries, characterNotes, castMembers, type ChapterSummary, type NewChapterSummary } from '../schema'
 
 /**
  * The narrator's 3-5 sentence per-chapter summary (narration/storyMemory.ts
@@ -91,4 +91,45 @@ export function getLatestByChapterNumber(seriesSlug: string, chapterNumber: numb
     .limit(1)
     .get()
   return row?.text ?? ''
+}
+
+/** Re-generation replaces this chapter's entire memory, including hand edits at this chapter. */
+export function replaceChapterMemory(
+  chapterId: number,
+  memory: {
+    summary: string
+    line: string
+    threads: string[]
+    notes: { castMemberId: number; note: string }[]
+  },
+): void {
+  getDb().transaction((tx) => {
+    const chapter = tx.select().from(chapters).where(eq(chapters.id, chapterId)).get()
+    if (!chapter) throw new Error(`No chapter ${chapterId}`)
+    const members = tx
+      .select({ id: castMembers.id })
+      .from(castMembers)
+      .where(eq(castMembers.seriesSlug, chapter.seriesSlug))
+      .all()
+      .map((m) => m.id)
+    if (memory.notes.some((n) => !members.includes(n.castMemberId))) throw new Error('Memory contains a character from another series.')
+    tx.delete(chapterSummaries)
+      .where(and(eq(chapterSummaries.chapterId, chapterId), inArray(chapterSummaries.type, [STORY_SUMMARY, STORY_LINE, OPEN_THREADS])))
+      .run()
+    tx.insert(chapterSummaries)
+      .values([
+        { chapterId, type: STORY_SUMMARY, text: memory.summary },
+        { chapterId, type: STORY_LINE, text: memory.line },
+        { chapterId, type: OPEN_THREADS, text: JSON.stringify(memory.threads) },
+      ])
+      .run()
+    if (members.length)
+      tx.delete(characterNotes)
+        .where(and(inArray(characterNotes.castMemberId, members), eq(characterNotes.chapterNumber, chapter.chapterNumber)))
+        .run()
+    for (const note of memory.notes)
+      tx.insert(characterNotes)
+        .values({ ...note, chapterNumber: chapter.chapterNumber })
+        .run()
+  })
 }

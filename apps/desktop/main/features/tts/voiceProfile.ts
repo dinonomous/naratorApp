@@ -1,4 +1,4 @@
-import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '../narration/pacing.config'
+import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '../narration/pacing/config'
 import type { LanguageSpec } from '../../shared/language'
 import { ENGINE_META } from './engines/meta'
 

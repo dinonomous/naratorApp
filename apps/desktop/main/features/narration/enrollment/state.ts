@@ -97,14 +97,7 @@ export function buildResolutionState(input: {
   return { knownCast: input.knownCast, groups, extraTags, panels }
 }
 
-/**
- * Forces the model's answer back onto the tag list: one decision per group and per extra tag, keyed by tag.
- *
- * A tag the model skipped becomes `ignore`, and a duplicate decision is dropped: "decide nothing" must be a
- * safe outcome, since an unnamed person costs one question while a name attached to the wrong group is
- * permanent. A `name` with no name is an ignore — there is nothing to apply — and an `ask` with no candidate
- * is too: a question with nothing to choose from is the model saying the story never names them.
- */
+/** Reject incomplete answers before any decision is applied; omission is not an explicit ignore. */
 export function reconcileDecisions(state: ResolutionState, raw: { decisions?: unknown }): Decision[] {
   const groupOf = new Map<string, number | null>([
     ...state.groups.map((g) => [g.tag, g.id] as const),
@@ -115,7 +108,7 @@ export function reconcileDecisions(state: ResolutionState, raw: { decisions?: un
 
   for (const entry of list as Record<string, unknown>[]) {
     const tag = String(entry?.tag ?? '').trim()
-    if (!groupOf.has(tag) || byTag.has(tag)) continue
+    if (!groupOf.has(tag) || byTag.has(tag)) throw new Error(`Unknown or duplicate cast decision: ${tag}`)
     const groupId = groupOf.get(tag) ?? null
     const name = String(entry?.name ?? '').trim()
     const evidence = String(entry?.evidence ?? '').trim()
@@ -124,14 +117,16 @@ export function reconcileDecisions(state: ResolutionState, raw: { decisions?: un
     ].slice(0, 4)
     if (entry?.action === 'name' && name) {
       byTag.set(tag, { tag, groupId, action: 'name', name, description: String(entry?.description ?? '').trim(), evidence })
-    } else if (entry?.action === 'ask' && candidates.length > 0) {
+    } else if (entry?.action === 'ask' && candidates.length >= 2) {
       byTag.set(tag, { tag, groupId, action: 'ask', candidates, evidence })
-    } else {
+    } else if (entry?.action === 'ignore') {
       byTag.set(tag, { tag, groupId, action: 'ignore', evidence })
+    } else {
+      throw new Error(`Incomplete cast decision for ${tag}`)
     }
   }
 
-  return [...groupOf].map(
-    ([tag, groupId]) => byTag.get(tag) ?? { tag, groupId, action: 'ignore' as const, evidence: 'no decision returned' },
-  )
+  const missing = [...groupOf.keys()].filter((tag) => !byTag.has(tag))
+  if (missing.length) throw new Error(`Missing cast decisions: ${missing.join(', ')}`)
+  return [...groupOf.keys()].map((tag) => byTag.get(tag)!)
 }

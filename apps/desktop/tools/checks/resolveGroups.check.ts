@@ -76,69 +76,26 @@ assert.equal(panel2.dialogue, '"Where is she?"')
   assert.deepEqual(s.panels[0].namedFaces, ['Martha'])
 }
 
-// ── reconcile ──────────────────────────────────────────────────────────────
-// Every tag gets exactly one decision: groups first, then extra tags. A tag the
-// model left out defaults to ignore — and a TRUNCATED answer looks exactly like a
-// confident "no", which is why resolveChapterGroups warns when the count is short.
-{
-  const d = reconcileDecisions(state, { decisions: [{ tag: '#2', action: 'name', name: 'Martha', evidence: 'p3' }] })
-  assert.deepEqual(
-    d.map((x) => [x.tag, x.groupId]),
-    [
-      ['#1', 1],
-      ['#2', 2],
-      ['n1', null],
-    ],
-  )
-  assert.equal(d[0].action, 'ignore', 'a tag the model skipped defaults to ignore')
-  assert.ok(d[1].action === 'name' && d[1].name === 'Martha')
-  assert.equal(d[2].action, 'ignore')
+// Every expected identity needs an explicit decision; missing output must not become ignored state.
+const complete = [
+  { tag: '#1', action: 'ignore' },
+  { tag: '#2', action: 'name', name: 'Martha', evidence: 'p3' },
+  { tag: 'n1', action: 'ask', candidates: ['Rhea', 'Mara'] },
+]
+const decisions = reconcileDecisions(state, { decisions: complete })
+assert.deepEqual(
+  decisions.map((d) => d.action),
+  ['ignore', 'name', 'ask'],
+)
+for (const list of [[], complete.slice(1), [...complete, complete[0]], [...complete, { tag: '#99', action: 'ignore' }]]) {
+  assert.throws(() => reconcileDecisions(state, { decisions: list }))
 }
-
-// A blank name has nothing to apply — ignore, not a member called "".
-{
-  const d = reconcileDecisions(state, { decisions: [{ tag: '#1', action: 'name', name: '   ' }] })
-  assert.equal(d[0].action, 'ignore')
-}
-
-// Ask carries its candidates, deduplicated and capped; an ask with nothing to choose is an ignore.
-{
-  const d = reconcileDecisions(state, {
-    decisions: [
-      { tag: 'n1', action: 'ask', candidates: ['Rhea', ' Rhea', 'Mara', 'Ilse', 'Oz', 'Vex'] },
-      { tag: '#1', action: 'ask', candidates: [] },
-    ],
-  })
-  const ask = d.find((x) => x.tag === 'n1')!
-  assert.ok(ask.action === 'ask')
-  assert.deepEqual(ask.candidates, ['Rhea', 'Mara', 'Ilse', 'Oz'])
-  assert.equal(d[0].action, 'ignore', 'a question with no candidates is the story never naming them')
-}
-
-// Junk cannot reach the applier: unknown tags dropped, duplicates keep the first.
-{
-  const d = reconcileDecisions(state, {
-    decisions: [
-      { tag: '#99', action: 'name', name: 'Ghost' },
-      { tag: '#1', action: 'name', name: 'Oz' },
-      { tag: '#1', action: 'name', name: 'Someone Else' },
-      { tag: '#2', action: 'ignore', name: 'Martha' },
-    ],
-  })
-  assert.equal(d.length, 3, 'unknown tag dropped')
-  assert.ok(d[0].action === 'name' && d[0].name === 'Oz', 'first decision for a tag wins')
-  assert.equal(d[1].action, 'ignore', 'action ignore wins over a name being present')
-}
-
-// The model narrating its verdict into the name field — observed for real.
-for (const junk of ['IGNORE,', 'ignore', 'none', 'N/A', 'scenery'])
-  assert.equal(isDescriptor(junk), true, `"${junk}" must never become a cast member`)
-
-// A malformed answer must not throw — the whole chapter defers instead.
-for (const raw of [{}, { decisions: null }, { decisions: 'nope' }] as { decisions?: unknown }[]) {
-  const d = reconcileDecisions(state, raw)
-  assert.equal(d.length, 3)
-  assert.ok(d.every((x) => x.action === 'ignore'))
-}
-
+for (const replacement of [
+  { tag: '#1', action: 'name', name: ' ' },
+  { tag: '#1', action: 'ask', candidates: [] },
+  { tag: '#1', action: 'ask', candidates: ['Only one'] },
+])
+  assert.throws(() => reconcileDecisions(state, { decisions: [replacement, ...complete.slice(1)] }))
+for (const raw of [{}, { decisions: null }, { decisions: 'nope' }]) assert.throws(() => reconcileDecisions(state, raw))
+for (const junk of ['IGNORE,', 'ignore', 'none', 'N/A', 'scenery']) assert.equal(isDescriptor(junk), true)
 console.log('resolveGroups.check.ts OK')

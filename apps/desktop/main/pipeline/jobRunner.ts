@@ -1,3 +1,4 @@
+import { isNarrationBusy } from '~/features/narration/editing/activity'
 import { randomUUID } from 'crypto'
 import { EventEmitter } from 'events'
 import { TRPCError } from '@trpc/server'
@@ -115,6 +116,8 @@ function startRun(
   chapterNumber: number,
   exec: (signal: AbortSignal, onStageEvent: StageEventCallback) => Promise<RunResult>,
 ): string {
+  if (isNarrationBusy(seriesSlug))
+    throw new TRPCError({ code: 'CONFLICT', message: 'Wait for the narration edit or memory rebuild to finish before starting a run.' })
   pruneFinishedRuns()
 
   // One run per chapter: a second pipeline run pays for every model call twice,

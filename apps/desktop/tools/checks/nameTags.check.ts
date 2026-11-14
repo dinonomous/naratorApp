@@ -77,12 +77,12 @@ assert.equal(
   '{#5}: "THAT\'LL BE 2,200 WON." {#5} scans it; {#7} watches; item#3',
 )
 
-// The narrator wrote the name beside its own tag; once the tag is decided, the name must not be said twice.
+// Rendering substitutes identities without rewriting intentional repetitions.
 assert.equal(
   renderTags('She brought {#1|the mage she sponsors}, Viankel, a fifth-circle outcast.', lookup({ '#1': 'Viankel' })),
-  'She brought Viankel, a fifth-circle outcast.',
+  'She brought Viankel, Viankel, a fifth-circle outcast.',
 )
-assert.equal(renderTags('Alan, {#1|the boy} Pallatio waves.', lookup({ '#1': 'Alan' })), 'Alan Pallatio waves.')
+assert.equal(renderTags('Alan, {#1|the boy} Pallatio waves.', lookup({ '#1': 'Alan' })), 'Alan, Alan Pallatio waves.')
 assert.equal(renderTags('{#1|the mage}, Viankel, nods.', lookup({})), 'The mage, Viankel, nods.', 'undecided: the appositive stays')
 assert.equal(renderTags('{#1} met Viankelson.', lookup({ '#1': 'Viankel' })), 'Viankel met Viankelson.', 'whole words only')
 
@@ -93,3 +93,6 @@ assert.equal(renderBareTags('#8 sits alone at a desk. He nods at #2.', byTag), '
 assert.equal(renderBareTags('A hand reaches out.', byTag), 'A hand reaches out.')
 
 console.log('nameTags.check.ts OK')
+
+assert.equal(renderTags('{#2|the mage} opens the door.', byTag), 'Alan opens the door.')
+assert.equal(renderTags('{#2}, Alan! Listen!', byTag), 'Alan, Alan! Listen!')

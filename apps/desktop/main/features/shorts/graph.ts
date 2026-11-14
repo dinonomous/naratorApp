@@ -1,7 +1,7 @@
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph'
 import type { InteropZodType } from '@langchain/core/utils/types'
 // Relative, not ~/: tools/checks/shortsGraph.check.ts runs this under plain node.
-import { clampToDisjointRanges, coverAllSegments } from '../narration/graph'
+import { clampToDisjointRanges, coverAllSegments } from './ranges'
 import { estimateTokens } from './brief'
 import {
   buildScopePrompt,

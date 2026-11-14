@@ -1,5 +1,5 @@
 import { Activity, CloudRain, Heart, Laugh, Minus, Zap, type LucideIcon } from 'lucide-react'
-import type { PacingEmotion } from '~/features/narration/pacing.config'
+import type { PacingEmotion } from '~/features/narration/pacing/config'
 
 /** A mood, not a status: a colour for a dot or a tinted chip (never an alarm badge) and an icon. */
 const EMOTION_LOOK: Record<PacingEmotion, { color: string; icon: LucideIcon }> = {

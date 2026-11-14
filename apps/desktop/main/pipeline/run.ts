@@ -5,7 +5,7 @@ import { runStages, type RunOptions, type RunResult } from './runStages'
 import { castIdStage } from '~/features/cast/castIdentify'
 import { visionStage } from '~/features/vision/vision'
 import { castResolveStage } from '~/features/cast/castResolve'
-import { finalizeNarrationMemory, narrationStage } from '~/features/narration/narration'
+import { finalizeNarrationMemory, narrationStage } from '~/features/narration/generation/narration'
 import { ttsStage } from '~/features/tts/tts'
 // DISABLED with the stage below — see STAGE_ORDER in ./types.
 // import { musicStage } from '~/features/music/musicStage'

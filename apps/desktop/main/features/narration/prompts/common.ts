@@ -1,8 +1,8 @@
 /** Output contracts shared by every mode (the rules themselves: contract.ts and houseStyle.ts). */
 
 /**
- * The `tag` pass's output contract — two jobs in one schema-enforced call:
- * assigning narrate's segments to panels, and tagging emotion/intensity/hooks.
+ * The `tag` pass's output contract — one schema-enforced attribution call:
+ * assigning narrate's segments to panels, and tagging emotion/intensity.
  *
  * It returns segment RANGES, never text. Asked for the text it rewrote it —
  * quotes added, third person flipped to first, words dropped — and every edit
@@ -15,7 +15,7 @@ export const TAG_OUTPUT = `━━ OUTPUT ━━
 You are given a finished narration for this batch, cut into numbered SEGMENTS — one continuous
 telling, written with no awareness of panel boundaries — and the panel facts it was written from.
 Assign those segments to the panels they belong to, in order, and tag each panel with
-emotion/intensity/hooks.
+emotion/intensity.
 
 One entry per panel_id below.
 - from / to — the 1-based, inclusive range of NARRATION SEGMENTS that belongs to this panel.
@@ -46,13 +46,7 @@ How to choose the rest:
 - intensity — a decimal from 0.0 to 1.0, NOT a 1-10 rating. 0.3 is routine, 0.6 is a strong beat,
   0.9 is a peak. Higher values are how the backend knows to slow down and leave room, so keep
   routine action moderate and save the top of the range for emotional peaks and dread.
-- open_hook — "" on almost every panel. Set it only when THIS panel's line plants a genuinely new
-  question the audience will want answered later (a hidden identity, an unexplained object, a
-  threat not yet understood): one short sentence stating the question, not the scene. Never restate
-  a question already listed under "### Open Story Threads" in <open_threads>.
-- resolved_hook — "" on almost every panel. Set it only when THIS panel's line pays off one of the
-  threads listed under "### Open Story Threads" in <open_threads>, and quote or closely paraphrase a fragment of
-  that thread's original wording so it can be matched to the one it resolves. Not a new sentence.`
+`
 
 export const CHAPTER_OPEN_BLOCK = `━━ CHAPTER OPEN ━━
 This batch includes panel 1. Open mid-consequence or mid-stakes — never a thesis or scene-setting preamble.

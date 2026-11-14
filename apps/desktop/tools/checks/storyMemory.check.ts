@@ -5,7 +5,7 @@
  * leaking into narration is never voiced.
  */
 import assert from 'node:assert/strict'
-import { firstSentence, formatCharacterCards, formatMemoryContext, parseThreads } from '../../main/features/narration/memoryContext'
+import { firstSentence, formatCharacterCards, formatMemoryContext, parseThreads } from '../../main/features/narration/memory/context'
 import { cleanNarrationText } from '../../main/features/narration/prompts/common'
 
 const chapters = (n: number, text: (c: number) => string) =>

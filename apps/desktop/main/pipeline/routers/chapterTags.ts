@@ -12,7 +12,7 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import { panelUrl } from '~/shared/storage/server'
 import { withUsageScope } from '~/shared/llm/usageTracker'
 import { nameGroup } from '~/features/cast/castResolve'
-import { finalizeNarrationMemory, renderChapterNarration } from '~/features/narration/narration'
+import { finalizeNarrationMemory, renderChapterNarration } from '~/features/narration/generation/narration'
 import { MARK_CLOSE, MARK_OPEN, parseTags, renderTags } from '~/features/narration/tags'
 import { findActiveRunForChapter } from '../jobRunner'
 

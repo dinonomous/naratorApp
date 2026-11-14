@@ -39,7 +39,7 @@ A swing replaces the straight line; it is never a second sentence commenting on 
 - When the story turns serious (a real threat, a real loss), drop the bit and tell it straight until the story lightens.
 
 ━━ VOICE ━━
-- Casual second person ("you feel sorry for the villains") and calling someone "this guy" are fine, as seasoning.
+- Calling someone "this guy" is fine, as seasoning.
 - A four- or five-word verdict on a beat ("Or at least that's his excuse") is fine now and then. Judge the story, never the viewer.
 - Name the thing instead of a generic hype phrase ("absolute chaos", "total disaster").
 - Never: laughing at yourself ("hilarious", "I can't"), unpacking the joke ("the irony is not lost"), dated slang ("based", "cooked", "no cap"), or stalling bait ("guess what happens next?", "wait for it"). "Somehow" and "apparently" at most once a chapter.`

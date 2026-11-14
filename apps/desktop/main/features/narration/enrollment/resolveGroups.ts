@@ -12,8 +12,6 @@ import { groupLabels, parseTags } from '../tags'
 import { RESOLVE_GROUPS_SYSTEM, ResolveGroupsSchema } from './prompts'
 import { buildResolutionState, reconcileDecisions, type Decision } from './state'
 
-export * from './state'
-
 /**
  * Names a chapter's face groups from its prose. Phase 2 of face grouping.
  *
@@ -96,25 +94,9 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
     slot: 'general',
     signal,
     label: 'castResolve',
-    // Thinking forced OFF, whatever the general slot says. Capping it looked
-    // like free money — out=19237 against in=7911 for 41 one-line answers is
-    // mostly reasoning nobody reads — but
-    // the cap is on the whole completion, and at 'low' the model stopped
-    // emitting decisions partway: 16 of 41 groups came back absent. The state
-    // is what needs shrinking, not the model's room to answer.
-    thinking: 'off',
   })
   const answer = await llm.generateParsed(`${RESOLVE_GROUPS_SYSTEM}\n\n## Chapter\n${JSON.stringify(state, null, 1)}`, ResolveGroupsSchema)
   const decisions = reconcileDecisions(state, answer)
-  const returned = Array.isArray(answer.decisions) ? answer.decisions.length : 0
-  const wanted = state.groups.length + state.extraTags.length
-  if (returned < wanted) {
-    log.warn(
-      `[Cast Resolve] model returned ${returned} decisions for ${wanted} tags — ` +
-        `the missing ones default to ignore. A truncated answer looks exactly like a confident "no".`,
-    )
-  }
-
   const named = decisions.filter((d) => d.action !== 'ignore')
   const asked = decisions.filter((d) => d.action === 'ask')
   log.info(

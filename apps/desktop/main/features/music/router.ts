@@ -9,7 +9,7 @@ import { mediaUrl } from '~/shared/storage/server'
 // The canonical emotion set lives with the pacing tables that consume it, and
 // is what the narration stage may tag a panel with — so it is also exactly what
 // a music track may be tagged FOR. A second list here would drift from it.
-import { EMOTIONS } from '~/features/narration/pacing.config'
+import { EMOTIONS } from '~/features/narration/pacing/config'
 import { ensureAnalysis } from './analysis'
 import { bedGain } from './measure'
 import { scoreChapter } from './musicStage'

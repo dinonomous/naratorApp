@@ -7,7 +7,7 @@
  * or the editor: the hook scene, the ask, the rewind line (names the hook's question and turns back), then the
  * "previously" recap. Whichever comes last leads straight into chapter one's first narration line.
  */
-import { EMOTIONS } from '../narration/pacing.config'
+import { EMOTIONS } from '../narration/pacing/config'
 import { estimateSpeechSeconds } from './clipPlan'
 import type { VideoEffect } from './effects'
 import { INTRO } from './intro.config'

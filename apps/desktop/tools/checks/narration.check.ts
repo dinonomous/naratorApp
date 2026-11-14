@@ -15,7 +15,6 @@
  *     system message being identical for every mode and series (so it caches)
  */
 import assert from 'node:assert/strict'
-import { rescaleIntensity } from '../../main/features/narration/graph'
 import { cleanNarrationText, TAG_OUTPUT } from '../../main/features/narration/prompts/common'
 import { CONTRACT_TAIL, NARRATION_CONTRACT } from '../../main/features/narration/prompts/contract'
 import { HOUSE_STYLE, HOUSE_STYLE_CHECK } from '../../main/features/narration/prompts/houseStyle'
@@ -29,7 +28,7 @@ import {
   validateMode,
   validateNarrationPerson,
 } from '../../main/features/narration/prompts/personality'
-import { applyChunkPacing } from '../../main/features/narration/pacing'
+import { applyChunkPacing } from '../../main/features/narration/pacing/pacing'
 import { buildNarrationPrompt, buildTagPrompt, EMOTIONS, TagChunkOutSchema } from '../../main/features/narration/prompts/narration'
 
 // ── emotion is pinned by the schema, not by a synonym table ────────────────
@@ -40,13 +39,11 @@ import { buildNarrationPrompt, buildTagPrompt, EMOTIONS, TagChunkOutSchema } fro
 // every romantic beat in the chapter.
 assert.ok(EMOTIONS.includes('warmth'), 'warmth must stay in the canonical set')
 
-const parseEmotion = (emotion: unknown): string => TagChunkOutSchema.parse({ panel_id: 1, emotion }).emotion
+const parseEmotion = (emotion: unknown): string => TagChunkOutSchema.parse({ panel_id: 1, from: 0, to: 0, intensity: 0, emotion }).emotion
 assert.equal(parseEmotion('warmth'), 'warmth')
 assert.equal(parseEmotion('tension'), 'tension')
-// Degrade, never throw: one bad enum must not cost a whole batch of narration.
-assert.equal(parseEmotion('romantic'), 'neutral')
-assert.equal(parseEmotion(undefined), 'neutral')
-assert.equal(parseEmotion(42), 'neutral')
+// Invalid model metadata must be corrected at the boundary rather than silently changing delivery.
+for (const invalid of ['romantic', undefined, 42]) assert.throws(() => parseEmotion(invalid))
 
 // ── warmth pacing: slower and SOFTER than tension, and it gets a pause ─────
 // The blush beat at the intensity vision actually returned for it (0.5). Under
@@ -72,29 +69,13 @@ assert.equal(
   'a long low-intensity setup line must stay pauseless',
 )
 
-// ── intensity unit mismatch ────────────────────────────────────────────────
-// Observed live: 113 of 119 panels answered 1.0-9.0 on a 0.0-1.0 field.
-// Rescale, don't clamp — clamping pinned every one to max and flattened the
-// chapter. The schema can't do this (it cannot tell a 6 from a 0.6).
-assert.equal(rescaleIntensity(0.4), 0.4, 'in-range values pass through untouched')
-assert.equal(rescaleIntensity(1), 1)
-assert.equal(rescaleIntensity(6), 0.6, 'a 1-10 answer must rescale, not clamp to 1')
-assert.equal(rescaleIntensity(9), 0.9)
-assert.equal(rescaleIntensity(0), 0)
-assert.equal(rescaleIntensity(-3), 0)
-assert.equal(rescaleIntensity(Number.NaN), 0)
-assert.equal(rescaleIntensity(50), 1, 'anything past 10 is nonsense; cap it')
-assert.equal(TagChunkOutSchema.parse({ panel_id: 1, intensity: 6 }).intensity, 6, 'schema must not rescale')
-assert.equal(TagChunkOutSchema.parse({ panel_id: 1, intensity: 'x' }).intensity, 0)
-
-// Clamped instead of rescaled, a 6 and a 9 were indistinguishable — the bug.
-const line = 'He holds the bead over the edge once more.'
-assert.equal(applyChunkPacing('tension', rescaleIntensity(3), line).voicePause, 0)
-assert.ok(applyChunkPacing('tension', rescaleIntensity(9), line).voicePause > 0)
-assert.notEqual(
-  applyChunkPacing('tension', rescaleIntensity(3), line).voiceTension,
-  applyChunkPacing('tension', rescaleIntensity(9), line).voiceTension,
-)
+// Intensity has one unit. Invalid model output is rejected, never guessed from its magnitude.
+for (const intensity of [0, 0.4, 1]) {
+  assert.equal(TagChunkOutSchema.parse({ panel_id: 1, from: 1, to: 1, emotion: 'neutral', intensity }).intensity, intensity)
+}
+for (const intensity of [-1, 1.01, 6, NaN, 'x']) {
+  assert.throws(() => TagChunkOutSchema.parse({ panel_id: 1, from: 1, to: 1, emotion: 'neutral', intensity }))
+}
 
 // ── the vision contract ────────────────────────────────────────────────────
 // vision v2 emits speaker-classified dialogue. Each label below is a distinct
@@ -204,11 +185,10 @@ assert.ok(!built.user.includes(NARRATION_CONTRACT), 'the contract is the system 
 
 // tag: its own system message (TAG_OUTPUT) and tagged data, so nothing of narrate's rules leaks in.
 {
-  const t = buildTagPrompt('He runs. She follows.', [{ panelId: 1, scene: 'chase' }], ['Who sent him?'])
+  const t = buildTagPrompt('He runs. She follows.', [{ panelId: 1, scene: 'chase' }])
   assert.equal(t.system, TAG_OUTPUT)
-  for (const tag of ['open_threads', 'narration_segments', 'panels'])
-    assert.ok(t.user.includes(`<${tag}>`) && t.user.includes(`</${tag}>`), tag)
-  assert.ok(t.user.includes('1. He runs.') && t.user.includes('Who sent him?'))
+  for (const tag of ['narration_segments', 'panels']) assert.ok(t.user.includes(`<${tag}>`) && t.user.includes(`</${tag}>`), tag)
+  assert.ok(t.user.includes('1. He runs.'))
   assert.ok(!t.user.includes(TAG_OUTPUT))
 }
 
@@ -268,7 +248,7 @@ for (const lifted of ['"bro"', '"unhinged"', '"our guy"']) {
   const facts = Array.from({ length: 10 }, (_, i) => ({ panelId: i + 1, scene: 'x' }))
   const withBudget = buildNarrationPrompt('m', 'c', facts, { wordsPerPanel: 13 }).user
   assert.ok(withBudget.includes('130 words'), '10 panels x 13 must state a 130-word budget')
-  assert.ok(withBudget.includes('10 panels here'), 'the panel count must be stated alongside it')
+  assert.ok(withBudget.includes('10 source panels'), 'the panel count must be stated alongside it')
 
   // It scales, rather than being a fixed string that happens to contain a number.
   assert.ok(buildNarrationPrompt('m', 'c', facts, { wordsPerPanel: 25 }).user.includes('250 words'))

@@ -184,15 +184,15 @@ main/
                       #   shows as "Text only" on the chapter canvas. Its row has model TEXT_ONLY_MODEL: narrate
                       #   hears the text, the panel assigner is never offered it (no voice, no clip). An unsure
                       #   line (< 0.9) or a missing OCR model falls back to the vision model.
-    narration/        # narration.ts, graph.ts, pacing.ts + pacing.config.ts, storyMemory.ts,
-                      # narrationRefresh.ts, router.ts, prompts/{narration,common,continuity,
-                      # memory}.ts, prompts/personality/ (ghost, herald, witness, descent, riot, and `custom`:
+    narration/        # generation/{narration,phases,batches,stylePreview}.ts, editing/{refresh,activity}.ts,
+                      # pacing/{pacing,config}.ts, router.ts, prompts/{narration,common,continuity,
+                      # contract,houseStyle}.ts, prompts/personality/ (ghost, herald, witness, descent, riot, and `custom`:
                       #   series.narrator_style replaces the mode's voice in <style>, `seriesNarrator` resolves it;
                       #   stylePreview.ts narrates one stored batch in an unsaved style for the settings card),
-                      # storyMemory.ts + memoryContext.ts (pure) — story memory AS OF chapter N (plan 31): one
+                      # memory/storyMemory.ts + memory/context.ts (pure) — story memory AS OF chapter N (plan 31): one
                       #   `line` per older chapter, the last 3 summaries, the open `threads`, per-member
                       #   `character_notes`; all keyed by chapter, read only from chapters before N. One end-of-chapter
-                      #   call writes them (prompts/memory.ts). Narration tab + MCP edit them via `narration.memory.*`.
+                      #   call writes them (memory/prompt.ts). Narration tab + MCP edit them via `narration.memory.*`.
                       # enrollment/ (castResolve's prompt, state and group resolution — castResolve runs as
                       # narration's side step in pipeline/run.ts, not as a stage; it toasts what it named)
                       # tags.ts — NAME TAGS (docs/plans/desktop/18): unnamed face groups are drawn as `#N` for
@@ -472,7 +472,7 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   the cues of the SRT export);
   chunking → library (`clearPanelResults`);
   shorts → video (`cleanLine`, `resolveEffect`, `chapterClipPlan`, `renderTextPng`: a short's script, panels and captions
-  use the long video's helpers); shorts → narration (`clampToDisjointRanges`, `coverAllSegments`, `threadsAsOf`,
+  use the long video's helpers); shorts → narration (`threadsAsOf`,
   `firstSentence`, `renderBareTags`, `chapterTagLookup`: the writer's tag step and brief); models → account (`apiFetch`, `onAccountChange` — the
   model download store needs a signed-in session the same way telemetry does). Add to this list
   deliberately or not at all. When a

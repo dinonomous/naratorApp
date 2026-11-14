@@ -1,7 +1,16 @@
 import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
 import { DEFAULT_LANGUAGE } from '../../language'
 import { getDb } from '../connection'
-import { audioResults, narrationResults, panels, type NarrationResult, type NewNarrationResult } from '../schema'
+import {
+  audioResults,
+  narrationResults,
+  panels,
+  chapterTags,
+  jobs,
+  type NewChapterTag,
+  type NarrationResult,
+  type NewNarrationResult,
+} from '../schema'
 
 /** This panel's narration rows in one language. */
 const panelLanguage = (panelId: number, language: string) =>
@@ -44,8 +53,20 @@ export function insertNarrationResult(values: NewNarrationResult): NarrationResu
  *
  * Audio goes first for the same FK reason as insertNarrationResult.
  */
-export function replaceChapterNarration(chapterId: number, language: string, rows: NewNarrationResult[]): void {
+export function replaceChapterNarration(
+  chapterId: number,
+  language: string,
+  rows: NewNarrationResult[],
+  tags?: Omit<NewChapterTag, 'chapterId'>[],
+): void {
   getDb().transaction((tx) => {
+    if (tags) {
+      tx.delete(chapterTags).where(eq(chapterTags.chapterId, chapterId)).run()
+      for (const tag of tags)
+        tx.insert(chapterTags)
+          .values({ ...tag, chapterId })
+          .run()
+    }
     const panelIds = tx.select({ id: panels.id }).from(panels).where(eq(panels.chapterId, chapterId)).all()
     if (panelIds.length > 0) {
       const old = tx
@@ -74,11 +95,30 @@ export function replaceChapterNarration(chapterId: number, language: string, row
   })
 }
 
-/** Rewrites rendered text in place (name tags decided). The audio is redone by the next tts run, which re-voices every panel. */
+/** Name changes invalidate audio and schedule downstream work in the same transaction as the text. */
 export function updateTexts(rows: { id: number; text: string }[]): void {
   if (rows.length === 0) return
   getDb().transaction((tx) => {
-    for (const row of rows) tx.update(narrationResults).set({ text: row.text }).where(eq(narrationResults.id, row.id)).run()
+    const changed = rows.filter((row) => tx.select().from(narrationResults).where(eq(narrationResults.id, row.id)).get()?.text !== row.text)
+    const chapters = new Set<number>()
+    for (const row of changed) {
+      const current = tx
+        .select({ chapterId: panels.chapterId })
+        .from(narrationResults)
+        .innerJoin(panels, eq(panels.id, narrationResults.panelId))
+        .where(eq(narrationResults.id, row.id))
+        .get()
+      if (!current) continue
+      chapters.add(current.chapterId)
+      tx.delete(audioResults).where(eq(audioResults.narrationResultId, row.id)).run()
+      tx.update(narrationResults).set({ text: row.text }).where(eq(narrationResults.id, row.id)).run()
+    }
+    for (const chapterId of chapters)
+      for (const type of ['tts', 'video'] as const) {
+        tx.insert(jobs)
+          .values({ type, entityType: 'chapter', entityId: String(chapterId) })
+          .run()
+      }
   })
 }
 
@@ -130,4 +170,22 @@ export function latestNarratedPanelId(): number | null {
       .limit(1)
       .get()?.panelId ?? null
   )
+}
+
+/** Commit the edit and pending work together; a synthesis failure must not leave the video marked current. */
+export function saveNarrationEdit(chapterId: number, values: NewNarrationResult) {
+  return getDb().transaction((tx) => {
+    const panel = tx.select().from(panels).where(eq(panels.id, values.panelId)).get()
+    if (panel?.chapterId !== chapterId) throw new Error('Narration panel does not belong to this chapter.')
+    const narration = insertNarrationResult(values)
+    const ttsJob = tx
+      .insert(jobs)
+      .values({ type: 'tts', entityType: 'chapter', entityId: String(chapterId) })
+      .returning()
+      .get()
+    tx.insert(jobs)
+      .values({ type: 'video', entityType: 'chapter', entityId: String(chapterId) })
+      .run()
+    return { narration, ttsJob }
+  })
 }

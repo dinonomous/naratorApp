@@ -8,8 +8,8 @@ import { z } from 'zod'
 export const MAX_THREADS = 8
 
 export const chapterMemorySchema = z.object({
-  summary: z.string().min(1).describe('3-5 sentences: a story-bible entry for this chapter'),
-  line: z.string().min(1).describe('This chapter in one sentence'),
+  summary: z.string().trim().min(1).describe('3-5 sentences: a story-bible entry for this chapter'),
+  line: z.string().trim().min(1).describe('This chapter in one sentence'),
   threads: z.array(z.string()).max(MAX_THREADS).describe('The open story questions after this chapter'),
   characterNotes: z
     .array(z.object({ name: z.string(), note: z.string() }))

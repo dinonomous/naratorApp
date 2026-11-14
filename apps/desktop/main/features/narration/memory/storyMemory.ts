@@ -1,3 +1,6 @@
+import * as jobsRepo from '~/shared/db/repository/jobs'
+import { assertNarrationEditable, withNarrationEdit } from '../editing/activity'
+import { isCancelled, CancelledError } from '~/shared/cancel'
 import { config } from '~/core/config'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
@@ -9,8 +12,8 @@ import { DEFAULT_LANGUAGE } from '~/shared/language'
 import type { CastMember } from '~/shared/db/schema'
 import { LLMService } from '~/shared/llm/llmService'
 import { withUsageScope } from '~/shared/llm/usageTracker'
-import { firstSentence, formatCharacterCards, formatMemoryContext, parseThreads, RETURNING_AFTER } from './memoryContext'
-import { buildChapterMemoryPrompt, chapterMemorySchema, MAX_THREADS } from './prompts/memory'
+import { firstSentence, formatCharacterCards, formatMemoryContext, parseThreads, RETURNING_AFTER } from './context'
+import { buildChapterMemoryPrompt, chapterMemorySchema, MAX_THREADS } from './prompt'
 
 /**
  * The narrator's memory, read per chapter (plan 31): every older chapter's one line, the last few chapters'
@@ -95,6 +98,7 @@ export async function finalizeChapter(
   chapterId: number,
   chapterNumber: number,
   narrations: { panelId: number; narration: string }[],
+  signal?: AbortSignal,
 ): Promise<boolean> {
   if (narrations.length === 0) return false
   try {
@@ -116,89 +120,109 @@ export async function finalizeChapter(
       chapterMemorySchema,
     )
 
-    chapterSummariesRepo.insertChapterSummary({ chapterId, type: STORY_SUMMARY, text: memory.summary.trim() })
-    chapterSummariesRepo.insertChapterSummary({ chapterId, type: STORY_LINE, text: memory.line.trim() })
-    const threads = memory.threads
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .slice(0, MAX_THREADS)
-    chapterSummariesRepo.insertChapterSummary({ chapterId, type: OPEN_THREADS, text: JSON.stringify(threads) })
-
-    // Only members who are in this chapter: the model is told so, and a name it invents must not grow a note.
+    signal?.throwIfAborted()
+    const threads = memory.threads.map((t) => t.trim()).filter(Boolean)
     const byName = new Map(present.flatMap((m) => [m.name, ...castRepo.aliasesOf(m)].map((n) => [n.trim().toLowerCase(), m] as const)))
-    let changed = 0
+    const updated = new Map<number, string>()
     for (const { name, note } of memory.characterNotes) {
       const member = byName.get(name.trim().toLowerCase())
+      if (!member) throw new Error(`Memory returned an unknown character: ${name}`)
       const text = note.trim()
-      if (!member || !text || text === notes.get(member.id)?.note) continue
-      notesRepo.setNote(member.id, chapterNumber, text)
-      changed++
+      if (!text) throw new Error(`Memory returned an empty note for ${name}`)
+      if (updated.has(member.id)) throw new Error(`Memory returned duplicate notes for ${member.name}`)
+      updated.set(member.id, text)
     }
+    chapterSummariesRepo.replaceChapterMemory(chapterId, {
+      summary: memory.summary.trim(),
+      line: memory.line.trim(),
+      threads,
+      notes: [...updated].map(([castMemberId, note]) => ({ castMemberId, note })),
+    })
+    const changed = updated.size
     console.log(`[narration] Chapter ${chapterNumber} memory: summary, line, ${threads.length} threads, ${changed} character notes`)
     return true
   } catch (err) {
+    if (signal?.aborted || isCancelled(err)) throw err
     console.warn(`[narration] Chapter memory failed for chapter ${chapterNumber}:`, err)
     return false
   }
 }
 
-let rebuilding: { seriesSlug: string; done: number; total: number; failed: number[] } | null = null
+interface RebuildStatus {
+  seriesSlug: string
+  status: 'running' | 'done' | 'failed' | 'cancelled'
+  done: number
+  total: number
+  failed: number[]
+  unattempted: number[]
+  error?: string
+}
+let rebuilding: RebuildStatus | null = null
+let rebuildController: AbortController | null = null
 
-/** The rebuild in progress, if any: the Narration tab and the MCP tool poll this. */
-export function rebuildStatus() {
-  return rebuilding && { ...rebuilding, failed: [...rebuilding.failed] }
+export function rebuildStatus(): RebuildStatus | null {
+  return rebuilding && { ...rebuilding, failed: [...rebuilding.failed], unattempted: [...rebuilding.unattempted] }
 }
 
-/**
- * Replays the end-of-chapter memory call over every narrated chapter of the series, oldest first, from the
- * narration already stored: each chapter's line, threads and notes are rebuilt as if it had just been narrated,
- * so threads carry forward and notes build up the way a fresh run would. One `general`-slot call per chapter,
- * strictly in order (a chapter reads what the one before it wrote). For series narrated before plan 31.
- *
- * ponytail: guarded only against itself; narrating this series while it runs would interleave the writes. A
- * pipeline-level lock (pipeline/stageQueue) if it ever gets a button outside the Narration tab.
- */
-export async function rebuildMemory(seriesSlug: string): Promise<{ chapters: number; failed: number[] }> {
-  if (rebuilding) throw new Error(`Already rebuilding the story memory of ${rebuilding.seriesSlug}`)
-  const chapters = chaptersRepo
-    .listChaptersBySeries(seriesSlug)
-    .sort((a, b) => a.chapterNumber - b.chapterNumber)
-    .map((c) => ({
-      chapter: c,
-      rows: narrationResultsRepo.listLatestNarrationResultsByChapter(c.id, DEFAULT_LANGUAGE).sort((a, b) => a.panelIndex - b.panelIndex),
-    }))
-    .filter((c) => c.rows.length > 0)
-  rebuilding = { seriesSlug, done: 0, total: chapters.length, failed: [] }
-  try {
-    const llm = new LLMService({ slot: 'general', label: 'summary' })
-    let inARow = 0
-    for (const { chapter, rows } of chapters) {
-      const ok = await withUsageScope({ seriesSlug, chapterNumber: chapter.chapterNumber, stage: 'narration' }, () =>
-        finalizeChapter(
-          llm,
-          seriesSlug,
-          chapter.id,
-          chapter.chapterNumber,
-          rows.map((r) => ({ panelId: r.panelIndex, narration: r.text })),
-        ),
-      )
-      if (!ok) rebuilding.failed.push(chapter.chapterNumber)
-      rebuilding.done++
-      // Two failures in a row is the provider refusing (no credits, a bad key), not the chapters: stop before
-      // spending the rest of the series on calls that cannot succeed. Re-running is safe; each row is a chapter's own.
-      inARow = ok ? 0 : inARow + 1
-      if (inARow === 2) {
-        console.warn(`[narration] Story memory rebuild stopped: two chapters in a row failed (see the warnings above)`)
-        break
-      }
+export function cancelMemoryRebuild(): void {
+  rebuildController?.abort(new CancelledError())
+}
+
+/** Rebuild sequentially; stop on failure rather than deriving later memory from a mixed snapshot. */
+export async function rebuildMemory(seriesSlug: string): Promise<RebuildStatus> {
+  if (rebuilding?.status === 'running') throw new Error(`Already rebuilding memory for ${rebuilding.seriesSlug}`)
+  return withNarrationEdit(seriesSlug, async () => {
+    const chapters = chaptersRepo
+      .listChaptersBySeries(seriesSlug)
+      .sort((a, b) => a.chapterNumber - b.chapterNumber)
+      .map((chapter) => ({ chapter, rows: narrationResultsRepo.listLatestNarrationResultsByChapter(chapter.id, DEFAULT_LANGUAGE) }))
+      .filter((c) => c.rows.some((row) => row.text.trim()))
+    const state: RebuildStatus = {
+      seriesSlug,
+      status: 'running',
+      done: 0,
+      total: chapters.length,
+      failed: [],
+      unattempted: chapters.map((c) => c.chapter.chapterNumber),
     }
-    console.log(
-      `[narration] Rebuilt story memory of ${seriesSlug}: ${chapters.length} chapters, failed ${rebuilding.failed.join(', ') || 'none'}`,
-    )
-    return { chapters: chapters.length, failed: [...rebuilding.failed] }
-  } finally {
-    rebuilding = null
-  }
+    const job = jobsRepo.createJob({ type: 'narration', entityType: 'series', entityId: seriesSlug })
+    jobsRepo.markRunning(job.id)
+    rebuilding = state
+    const controller = new AbortController()
+    rebuildController = controller
+    try {
+      const llm = new LLMService({ slot: 'general', label: 'summary', signal: controller.signal })
+      for (const { chapter, rows } of chapters) {
+        controller.signal.throwIfAborted()
+        state.unattempted.shift()
+        state.done++
+        const ok = await withUsageScope({ seriesSlug, chapterNumber: chapter.chapterNumber, stage: 'narration' }, () =>
+          finalizeChapter(
+            llm,
+            seriesSlug,
+            chapter.id,
+            chapter.chapterNumber,
+            rows.map((r) => ({ panelId: r.panelIndex, narration: r.text })),
+            controller.signal,
+          ),
+        )
+        if (!ok) {
+          state.failed.push(chapter.chapterNumber)
+          throw new Error(`Memory rebuild failed at chapter ${chapter.chapterNumber}; later chapters were not attempted.`)
+        }
+      }
+      state.status = 'done'
+      jobsRepo.markDone(job.id)
+    } catch (err) {
+      state.status = controller.signal.aborted ? 'cancelled' : 'failed'
+      state.error = err instanceof Error ? err.message : String(err)
+      if (controller.signal.aborted) jobsRepo.markCancelled(job.id)
+      else jobsRepo.markFailed(job.id, state.error)
+    } finally {
+      rebuildController = null
+    }
+    return { ...state, failed: [...state.failed], unattempted: [...state.unattempted] }
+  })
 }
 
 const LATEST = Number.MAX_SAFE_INTEGER
@@ -246,6 +270,7 @@ function latestSummarized(seriesSlug: string) {
 
 /** A person's edit of a chapter's line. A re-narration of that chapter writes its own line over it. */
 export function editLine(seriesSlug: string, chapterNumber: number, line: string): void {
+  assertNarrationEditable(seriesSlug)
   const text = line.trim()
   if (!text) throw new Error('A chapter line cannot be empty')
   chapterSummariesRepo.insertChapterSummary({ chapterId: requireChapter(seriesSlug, chapterNumber).id, type: STORY_LINE, text })
@@ -253,6 +278,7 @@ export function editLine(seriesSlug: string, chapterNumber: number, line: string
 
 /** Replaces the open threads the next chapter starts from (stored on the latest summarized chapter). */
 export function editThreads(seriesSlug: string, threads: string[]): void {
+  assertNarrationEditable(seriesSlug)
   const items = threads.map((t) => t.trim()).filter(Boolean)
   if (items.length > MAX_THREADS) throw new Error(`At most ${MAX_THREADS} open threads`)
   chapterSummariesRepo.insertChapterSummary({ chapterId: latestSummarized(seriesSlug).id, type: OPEN_THREADS, text: JSON.stringify(items) })
@@ -260,6 +286,7 @@ export function editThreads(seriesSlug: string, threads: string[]): void {
 
 /** A person's edit of a member's note, in effect from the chapter after the latest summarized one. */
 export function editNote(seriesSlug: string, castMemberId: number, note: string): void {
+  assertNarrationEditable(seriesSlug)
   const member = castRepo.getCastMember(castMemberId)
   if (!member || member.seriesSlug !== seriesSlug) throw new Error(`No cast member ${castMemberId} in ${seriesSlug}`)
   const text = note.trim()

@@ -2,13 +2,13 @@ import { z } from 'zod'
 import { CHAPTER_OPEN_BLOCK, TAG_OUTPUT, getActivePersonBlock } from './common'
 import { CONTRACT_TAIL, NARRATION_CONTRACT } from './contract'
 import { HOUSE_STYLE_CHECK } from './houseStyle'
-import { EMOTIONS } from '../pacing.config'
+import { EMOTIONS } from '../pacing/config'
 import type { PanelFactsLike } from './continuity'
 import { getNarrationStyle, getNarrationStyleCheck, validateNarrationPerson, type CustomStyle } from './personality'
 import { braceSpans } from '../tags'
 // Relative, not ~/: tools/checks run this under plain node.
 import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '../../../shared/language'
-import { firstSentence, segmentBoundary, splitSentences } from '../../../shared/language/text'
+import { segmentBoundary } from '../../../shared/language/text'
 
 /**
  * Narration prompt builders: the contract (system) + a user message of tagged data (plan 33, P3).
@@ -19,24 +19,20 @@ import { firstSentence, segmentBoundary, splitSentences } from '../../../shared/
  */
 
 /** Re-exported so the schema and the pacing table that consumes it cannot drift. */
-export { EMOTIONS } from '../pacing.config'
+export { EMOTIONS } from '../pacing/config'
 
 export const TagChunkOutSchema = z.object({
-  panel_id: z.number(),
+  panel_id: z.number().int().positive(),
   /**
    * 1-based inclusive range into the numbered segments of narrate's prose; 0 = nothing.
    * tag picks WHERE the cuts go, it never returns text — asked for the prose it
    * rewrote it (quotes added, third person flipped to first, words dropped), and
    * every one of those reached TTS as narration nobody wrote.
    */
-  from: z.number().catch(0),
-  to: z.number().catch(0),
-  // `.catch` rather than `.default`: an off-list value must degrade to neutral,
-  // not fail the whole batch's parse.
-  emotion: z.enum(EMOTIONS).catch('neutral'),
-  intensity: z.number().catch(0),
-  open_hook: z.string().default(''),
-  resolved_hook: z.string().default(''),
+  from: z.number().int().nonnegative(),
+  to: z.number().int().nonnegative(),
+  emotion: z.enum(EMOTIONS),
+  intensity: z.number().min(0).max(1),
 })
 
 export const TagBatchSchema = z.object({
@@ -71,32 +67,6 @@ export function joinSegments(segments: string[], from: number, to: number): stri
     .slice(from - 1, Math.min(to, segments.length))
     .join('')
     .trim()
-}
-
-const sentenceKey = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-
-/**
- * Drops a batch's opening sentences when they repeat the last ones already spoken.
- *
- * Each batch is shown the previous lines as continuity and told not to re-tell them; it still sometimes
- * restarts on the line it was given ("…the nation of fighters. The desert colony. | The desert colony. A
- * cave mouth…"), and since the batches are joined end to end the video says it twice. Only an exact repeat
- * (case and punctuation aside) of three words or more counts — a short "No." echoed for effect is left alone.
- */
-export function dropRepeatedOpening(text: string, spokenSoFar: string[], lang: LanguageSpec = getLanguage(DEFAULT_LANGUAGE)): string {
-  const recent = new Set(splitSentences(spokenSoFar.join(' '), lang).slice(-3).map(sentenceKey))
-  let rest = text.trim()
-  for (;;) {
-    const first = firstSentence(rest, lang)
-    if (!first) return rest
-    const key = sentenceKey(first)
-    if (key.split(' ').length < 3 || !recent.has(key)) return rest
-    rest = rest.slice(first.length).trim()
-  }
 }
 
 export interface SeriesContextLike {
@@ -232,19 +202,7 @@ export function buildNarrationPrompt(
   const factsBlock = panelFacts.map(toFactsLine).join('\n\n')
   const panelCount = panelFacts.length
   const wordBudget = Math.max(1, Math.round(panelCount * wordsPerPanel))
-  // A ceiling as well as a target: told only "about N", models ran ~20% over (plan 33 A/B).
-  const wordCeiling = Math.ceil(wordBudget * 1.1)
-
-  // Stated with the facts, in words, because that is the unit being written.
-  // A panel is on screen exactly as long as its line takes to say, so this is
-  // the running time of this stretch of video, not a style preference.
-  const length =
-    `${panelCount} panels here. Write about ${wordBudget} words in total, and never more than ` +
-    `${wordCeiling} — that is the running time of this stretch of video, not a suggestion.\n` +
-    `Going over does not add detail, it adds minutes. Spend the budget where the chapter turns ` +
-    `and buy it back on the panels that only hold or repeat: those are the ones to pass over ` +
-    `entirely, and a batch where every single panel got a line is a batch that skipped nothing ` +
-    `it should have.`
+  const length = `${panelCount} source panels. Aim for about ${wordBudget} words in total. Spend words on decisions, reveals and dialogue that moves the story; skip repeated reactions. Preserve the important facts when compressing.`
 
   const blocks = [
     tagged('style', getNarrationStyle(personalityMode, customStyle)),
@@ -273,28 +231,16 @@ limit of who you may name.`,
   if (!(personalityMode === 'custom' && customStyle && !customStyle.houseStyle)) blocks.push(HOUSE_STYLE_CHECK)
   const modeCheck = getNarrationStyleCheck(personalityMode)
   if (modeCheck) blocks.push(modeCheck)
-  // Restated at the tail for the same reason as the checks: stated only in <length>, it was ignored.
-  blocks.push(`Count your words before you return: no more than ${wordCeiling} in this batch.`, CONTRACT_TAIL)
+  blocks.push(CONTRACT_TAIL)
 
   return { system: NARRATION_CONTRACT, user: blocks.join('\n\n') }
 }
 
-/**
- * The `tag` node's whole prompt: `narrate`'s finished prose plus the same panel
- * facts it read. The facts are needed in full here — aligning prose to panels
- * requires knowing what each panel shows, not just its mood. `openHooks` is the
- * flat list from story state, not the full memory/tone context.
- */
-export function buildTagPrompt(narration: string, panelFacts: NarrationPanelFacts[], openHooks: string[] = []): PromptMessages {
-  const hooksBlock =
-    openHooks.length > 0 ? `### Open Story Threads\n${openHooks.map((h) => `- ${h}`).join('\n')}` : '### Open Story Threads\n(none)'
-
+/** Attribution receives only prose and artwork facts; chapter memory owns story threads. */
+export function buildTagPrompt(narration: string, panelFacts: NarrationPanelFacts[]): PromptMessages {
   const factsBlock = panelFacts.map(toFactsLine).join('\n\n')
-
   const numbered = splitIntoSegments(narration)
     .map((seg, i) => `${i + 1}. ${seg.trim()}`)
     .join('\n')
-
-  const user = [tagged('open_threads', hooksBlock), tagged('narration_segments', numbered), tagged('panels', factsBlock)].join('\n\n')
-  return { system: TAG_OUTPUT, user }
+  return { system: TAG_OUTPUT, user: [tagged('narration_segments', numbered), tagged('panels', factsBlock)].join('\n\n') }
 }

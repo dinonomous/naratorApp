@@ -4,7 +4,7 @@ import { FileQuestion, FolderOpen, Image as ImageIcon, Loader2, Music, Upload, V
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn, formatBytes } from '@/lib/utils'
-import { EMOTIONS, type PacingEmotion } from '~/features/narration/pacing.config'
+import { EMOTIONS, type PacingEmotion } from '~/features/narration/pacing/config'
 import type { LibraryAsset } from '@/hooks/useAssets'
 
 /** What a bin item carries while being dragged onto the timeline. */

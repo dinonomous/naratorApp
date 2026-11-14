@@ -1,4 +1,4 @@
-import { PACING, type EmotionPacing } from './pacing.config'
+import { PACING, type EmotionPacing } from './config'
 
 /**
  * Backend pacing: TTS speed, voice tension and pre-roll pause from emotion +

@@ -29,7 +29,7 @@ import * as panelsRepo from '../../main/shared/db/repository/panels'
 import * as seriesRepo from '../../main/shared/db/repository/series'
 import * as visionResultsRepo from '../../main/shared/db/repository/visionResults'
 import { TEXT_ONLY_MODEL } from '../../main/shared/db/repository/visionResults'
-import * as storyMemory from '../../main/features/narration/storyMemory'
+import * as storyMemory from '../../main/features/narration/memory/storyMemory'
 import { formatPriorPanelsBlock, type VisionPanelFacts } from '../../main/features/narration/prompts/continuity'
 import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from '../../main/features/narration/prompts/narration'
 import {

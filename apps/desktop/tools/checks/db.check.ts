@@ -1075,4 +1075,51 @@ assert.deepEqual(
   assert.equal(recap('c'), 'mine', 'a recap already set is never overwritten')
 }
 
+// Narration publication, memory replacement and downstream invalidation are atomic.
+{
+  sqlite.exec(`
+    INSERT INTO series (slug,title) VALUES ('narration-audit','Audit');
+    INSERT INTO chapters (id,series_slug,chapter_number) VALUES (80001,'narration-audit',1),(80002,'narration-audit',2);
+    INSERT INTO scenes (id,chapter_id,scene_index) VALUES (80001,80002,1);
+    INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (80001,80002,80001,1);
+    INSERT INTO cast_members (id,series_slug,name) VALUES (80001,'narration-audit','Alan');
+  `)
+  const oldTags = [{ tag: '#1', description: 'the mage', status: 'open' as const }]
+  narrationRepo.replaceChapterNarration(80002, 'en', [{ panelId: 80001, text: 'Old name.' }], oldTags)
+  const old = narrationRepo.getLatestNarrationResult(80001, 'en')!
+  audioRepo.insertAudioResult({ panelId: 80001, narrationResultId: old.id, durationSeconds: 1 })
+  assert.throws(() => narrationRepo.replaceChapterNarration(80002, 'en', [{ panelId: -1, text: 'Invalid.' }], []))
+  assert.deepEqual(
+    tagsRepo.listByChapter(80002).map((t) => t.tag),
+    ['#1'],
+  )
+  assert.equal(narrationRepo.getLatestNarrationResult(80001, 'en')?.text, 'Old name.')
+  assert.ok(audioRepo.getLatestAudioResult(80001), 'failed publication preserves prior audio')
+
+  narrationRepo.updateTexts([{ id: old.id, text: 'Alan.' }])
+  assert.equal(audioRepo.getLatestAudioResult(80001), undefined, 'renaming invalidates cached audio metadata')
+  assert.equal(jobsRepo.getLatestJob('chapter', '80002', 'tts')?.status, 'pending')
+  assert.equal(jobsRepo.getLatestJob('chapter', '80002', 'video')?.status, 'pending')
+
+  const edit = narrationRepo.saveNarrationEdit(80002, { panelId: 80001, text: 'Edited.' })
+  assert.equal(edit.narration.text, 'Edited.')
+  assert.equal(edit.ttsJob.status, 'pending')
+  assert.throws(() => narrationRepo.saveNarrationEdit(80001, { panelId: 80001, text: 'Wrong chapter.' }))
+  assert.equal(narrationRepo.getLatestNarrationResult(80001, 'en')?.text, 'Edited.')
+
+  notesRepo.setNote(80001, 1, 'Earlier note')
+  const memory = { summary: 'Summary', line: 'Line', threads: ['Question?'], notes: [{ castMemberId: 80001, note: 'Changed note' }] }
+  summaryRepo.replaceChapterMemory(80002, memory)
+  assert.equal(notesRepo.notesAsOf([80001], 3).get(80001)?.note, 'Changed note')
+  summaryRepo.replaceChapterMemory(80002, { ...memory, notes: [] })
+  assert.equal(notesRepo.notesAsOf([80001], 3).get(80001)?.note, 'Earlier note', 'omitted regenerated notes remove obsolete chapter notes')
+  sqlite.exec(
+    `CREATE TRIGGER fail_audit_note BEFORE INSERT ON character_notes WHEN NEW.cast_member_id = 80001 BEGIN SELECT RAISE(ABORT, 'injected failure'); END`,
+  )
+  assert.throws(() => summaryRepo.replaceChapterMemory(80002, { ...memory, summary: 'Must roll back' }), /injected failure/)
+  assert.equal(summaryRepo.getLatestChapterSummary(80002, 'story')?.text, 'Summary')
+  assert.equal(notesRepo.notesAsOf([80001], 3).get(80001)?.note, 'Earlier note')
+  sqlite.exec('DROP TRIGGER fail_audit_note')
+}
+
 console.log('db.check.ts: all assertions passed')

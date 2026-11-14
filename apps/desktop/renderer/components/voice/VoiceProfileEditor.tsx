@@ -40,7 +40,7 @@ import {
 } from '~/features/tts/voiceProfile'
 import { ENGINE_META } from '~/features/tts/engines/meta'
 import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
-import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '~/features/narration/pacing.config'
+import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '~/features/narration/pacing/config'
 
 const ENGINE_ICON: Record<ProfileEngine, LucideIcon> = { kokoro: Cpu, openrouter: Cloud }
 const MIX_OPTIONS = [

@@ -27,7 +27,7 @@ import { findActiveRunForChapter, listActiveRuns } from '~/pipeline/jobRunner'
 import { savedPerformanceMode, setAccountGate } from '~/shared/settings'
 import { setPerformanceMode } from '~/shared/settings/performance'
 import { setChapterImageImportGate } from '~/shared/media/chapterImageImport'
-import { setNarrationEditGate } from '~/features/narration/narrationRefresh'
+import { setNarrationEditGate } from '~/features/narration/editing/activity'
 import { TRPCError } from '@trpc/server'
 import { appRouter } from '~/trpc/router'
 import { setCaller as setMcpCaller } from '~/mcp/tool'
@@ -114,8 +114,8 @@ let startupError: unknown = null
       const active = findActiveRunForChapter(seriesSlug, chapterNumber)
       if (active) throw new Error(`Cancel the active ${active.lastStage ?? 'pipeline'} run before replacing this chapter image`)
     })
-    setNarrationEditGate(({ seriesSlug, chapterNumber }) => {
-      const active = findActiveRunForChapter(seriesSlug, chapterNumber)
+    setNarrationEditGate((seriesSlug) => {
+      const active = listActiveRuns().find((run) => run.seriesSlug === seriesSlug)
       if (active)
         throw new TRPCError({
           code: 'CONFLICT',

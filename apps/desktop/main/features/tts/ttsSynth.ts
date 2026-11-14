@@ -6,7 +6,7 @@ import { config } from '~/core/config'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '~/shared/language'
-import { applyChunkPacing } from '~/features/narration/pacing'
+import { applyChunkPacing } from '~/features/narration/pacing/pacing'
 import { expandTitlesForSpeech, transformProsody } from './ttsText'
 import { SAMPLE_RATE, SPEED_RANGE, VoiceSetupError, engineFor, type Waveform } from './engines'
 import { RemoteError } from '~/shared/remote'
@@ -142,7 +142,11 @@ export async function ensurePanelAudioWithStatus(panelId: number, signal?: Abort
     pending = synthesizeMissingPanelAudio(panelId, wavPath, signal).finally(() => inFlightAudio.delete(panelId))
     inFlightAudio.set(panelId, pending)
   }
-  return { path: await pending, restored: true }
+  const restored = await pending
+  if (!restored) return { path: null, restored: false }
+  // An edit may have invalidated the result while it was synthesizing.
+  if (!audioResultsRepo.getLatestAudioResult(panelId)) return ensurePanelAudioWithStatus(panelId, signal)
+  return { path: restored, restored: true }
 }
 
 export function ensurePanelAudio(panelId: number, signal?: AbortSignal): Promise<string | null> {
@@ -179,22 +183,35 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
     language,
     signal,
   )
-  // Write-then-rename: ffmpeg (or the media server) must never open a wav
-  // that's still being written.
+  const aligned = await alignSpoken(samples, sampleRate, spokenText(input.narration, language), language, signal)
+  const isCurrent = () => {
+    const row = narrationResultsRepo.getLatestNarrationResult(input.panelId, input.language)
+    return (
+      row?.id === input.narrationResultId &&
+      row.text === input.narration &&
+      row.emotion === input.emotion &&
+      row.intensity === input.intensity
+    )
+  }
   const tmpPath = tmpFile('.wav')
-  await fsp.writeFile(tmpPath, encodeWavPCM16(samples, sampleRate))
-  await fsp.rename(tmpPath, panelAudioPath(input.panelId))
-
-  // One row per panel — insertAudioResult replaces, so no delete needed here.
-  audioResultsRepo.insertAudioResult({
-    panelId: input.panelId,
-    narrationResultId: input.narrationResultId,
-    voice: voiceLabel(profile),
-    speed: pacing.voiceSpeed,
-    appliedPause: pacing.voicePause,
-    durationSeconds: samples.length / sampleRate,
-    ...(await alignSpoken(samples, sampleRate, spokenText(input.narration, language), language)),
-  })
+  try {
+    await fsp.writeFile(tmpPath, encodeWavPCM16(samples, sampleRate))
+    signal?.throwIfAborted()
+    if (!isCurrent()) return
+    // Publish bytes and metadata without yielding to a concurrent text edit.
+    fs.renameSync(tmpPath, panelAudioPath(input.panelId))
+    audioResultsRepo.insertAudioResult({
+      panelId: input.panelId,
+      narrationResultId: input.narrationResultId,
+      voice: voiceLabel(profile),
+      speed: pacing.voiceSpeed,
+      appliedPause: pacing.voicePause,
+      durationSeconds: samples.length / sampleRate,
+      ...aligned,
+    })
+  } finally {
+    await fsp.rm(tmpPath, { force: true })
+  }
 }
 
 let warnedUnavailable = false

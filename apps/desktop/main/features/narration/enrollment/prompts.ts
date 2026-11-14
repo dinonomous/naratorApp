@@ -68,47 +68,38 @@ useful as who is.
    names: that is ignore. Never ask when you are sure: that is name.
 
 Return one decision per tag. EVERY tag must appear exactly once, groups and extra tags, including
-the ones you are ignoring — a tag you leave out is treated as ignored.`
+the ones you are ignoring — omitted tags make the response invalid.`
 
 export const ResolveGroupsSchema = z.object({
-  decisions: z
-    .array(
-      z.object({
-        /** The group's or extra tag's tag: `#3`, `n1`. */
-        tag: z.string(),
-        /**
-         * `name` this person, `ignore` them, or `ask` a person to choose between candidates.
-         *
-         * `ask` is the third value since name tags (docs/plans/desktop/18): a question costs a person one
-         * click, which is cheaper than a wrong name and better than dropping a name the story does say.
-         * Abstention is a real decision the model makes,
-         * and it needs somewhere structural to put it — dropping the field
-         * entirely did not stop it abstaining, it just made it write the word
-         * "IGNORE" into `name`, and a character called "IGNORE," was enrolled.
-         *
-         * But attach-vs-create is NOT its decision. Whether a name is already
-         * enrolled is a fact about the registry, which the code reads via
-         * `findByNameOrAlias`; the model only sees a list and gets it wrong.
-         * Asked for it against an empty registry it said "attach" for every
-         * name and every one was rejected.
-         */
-        action: z.enum(['name', 'ignore', 'ask']).default('ignore'),
-        /** Required when action is `name`. */
-        name: z.string().default(''),
-        /** Required when action is `ask`: 2-4 names, most likely first. */
-        candidates: z.array(z.string()).default([]),
-        /** One line: appearance and role. Only used when the member is new. */
-        description: z.string().default(''),
-        /** Why — the panel or line the name came from. Kept for diagnosis. */
-        evidence: z.string().default(''),
-      }),
-    )
-    .default([]),
+  decisions: z.array(
+    z.object({
+      /** The group's or extra tag's tag: `#3`, `n1`. */
+      tag: z.string(),
+      /**
+       * `name` this person, `ignore` them, or `ask` a person to choose between candidates.
+       *
+       * `ask` is the third value since name tags (docs/plans/desktop/18): a question costs a person one
+       * click, which is cheaper than a wrong name and better than dropping a name the story does say.
+       * Abstention is a real decision the model makes,
+       * and it needs somewhere structural to put it — dropping the field
+       * entirely did not stop it abstaining, it just made it write the word
+       * "IGNORE" into `name`, and a character called "IGNORE," was enrolled.
+       *
+       * But attach-vs-create is NOT its decision. Whether a name is already
+       * enrolled is a fact about the registry, which the code reads via
+       * `findByNameOrAlias`; the model only sees a list and gets it wrong.
+       * Asked for it against an empty registry it said "attach" for every
+       * name and every one was rejected.
+       */
+      action: z.enum(['name', 'ignore', 'ask']),
+      /** Required when action is `name`. */
+      name: z.string().default(''),
+      /** Required when action is `ask`: 2-4 names, most likely first. */
+      candidates: z.array(z.string()).default([]),
+      /** One line: appearance and role. Only used when the member is new. */
+      description: z.string().default(''),
+      /** Why — the panel or line the name came from. Kept for diagnosis. */
+      evidence: z.string().default(''),
+    }),
+  ),
 })
-
-/**
- * `z.input`, not `z.infer`: `.default()` only fills the input side, so what
- * `generateParsed` returns still carries `| undefined` on every defaulted
- * field. Same gap as the vision and narration schemas.
- */
-export type ResolveGroupsOut = z.input<typeof ResolveGroupsSchema>

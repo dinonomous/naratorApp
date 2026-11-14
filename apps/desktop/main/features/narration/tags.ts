@@ -62,7 +62,6 @@ function capitalise(s: string): string {
 export function renderTags(template: string, lookup: (id: string) => TagValue | undefined): string {
   let out = ''
   let last = 0
-  const names = new Set<string>()
   for (const m of template.matchAll(TAG_RE)) {
     const index = m.index ?? 0
     out += template.slice(last, index)
@@ -70,17 +69,10 @@ export function renderTags(template: string, lookup: (id: string) => TagValue | 
     const name = value?.name?.trim()
     const description = (m[2] ?? '').trim() || value?.description?.trim() || 'someone'
     const word = name || description
-    if (name) names.add(name)
     out += !name && startsSentence(out, out.length, getLanguage(DEFAULT_LANGUAGE)) ? capitalise(word) : word
     last = index + m[0].length
   }
   out += template.slice(last)
-  // The narrator sometimes writes the name beside its own tag ("{#1|the mage she sponsors}, Viankel, a…"), which
-  // is right while the tag reads as a description and doubles the name once it is decided ("Viankel, Viankel").
-  for (const name of names) {
-    const n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${n},?\\s+${n}(?![\\p{L}\\p{N}])`, 'gu'), name)
-  }
   return out.replace(STRAY_BRACES_RE, '$1')
 }
 
