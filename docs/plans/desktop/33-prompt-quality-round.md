@@ -13,9 +13,9 @@ expects no real gain), D5 keep 20.
 | P2 system/user split | **Done.** Optional `system` on every LLMService call; `AgentRequest.system` shown first to the harness. The inert `convertSystemMessageToHumanContent` flag is deleted |
 | P3 contract / style split | **Done.** `prompts/contract.ts` (system message, same for every series and mode), `prompts/houseStyle.ts`, mode style in `<style>`, data in XML tags |
 | P4 rewrite | **Done, all five modes** (Witness 2026-11-13 round 1; Ghost, Herald, Descent, Riot 2026-11-13 round 2). See "Round 2" |
-| P5 custom style | **Built 2026-11-13.** Mode `custom`: `series.narrator_style` (≤ 6,000 chars) replaces the mode's voice in `<style>`; `narrator_house_style` keeps or drops the house style (and its read-back). Settings card: "Write your own", "Start from" a built-in voice, a one-batch preview on the narrate model. MCP `update_series`/`get_series` carry both fields. Save round-trip verified in the app; the preview's paid call was NOT run |
+| P5 custom style | **Built and tested 2026-11-13** (anime-recap style matched with the custom style alone, Mad Demon ch1 narrated in the app; see `tools/baselines/ab/custom-style-anime-recap/`). Mode `custom`: `series.narrator_style` (≤ 6,000 chars) replaces the mode's voice in `<style>`; `narrator_house_style` keeps or drops the house style (and its read-back). Settings card: "Write your own", "Start from" a built-in voice, a one-batch preview on the narrate model. MCP `update_series`/`get_series` carry both fields. Save round-trip verified in the app; the preview's paid call was NOT run |
 | V1 vision hygiene | **Done** (typos; the motion-rule fix) |
-| V2 looser naming | **Built, unverified live.** Intro cards and captions name a figure, in vision and castResolve. Also fixed: `isDescriptor` refused names like "Lee In-ho" |
+| V2 looser naming | **Built, unverified live (ch61 had no name cards).** Intro cards and captions name a figure, in vision and castResolve. Also fixed: `isDescriptor` refused names like "Lee In-ho" |
 | V3 look-ahead | **Dropped** by the user |
 | V4 text cast sheet | Not started |
 | V5 vision system split | **Done** |
@@ -115,19 +115,95 @@ Beauty ch7 so the result isn't fitted to one series). Texts are in `tools/baseli
 No regression above one-sample noise; Descent improved most (it used to stack clipped fragments). Herald's new opening
 starts on the before-state as its voice asks. Ghost ran 620 words against a 572 ceiling on two batches: watch it.
 
-## Next session: start here
+## RV ch61 in the app, judged 2026-11-14
 
-1. **Target model: Sonnet level** (the user, 2026-11-13). Do not optimize prompts for Haiku-class models: cutting
-   that far would hurt the strong ones. The Haiku runs stay in the baselines only as a record.
-2. **The three ch30 fixes above** (no art description, action in order, time words), as read-back items and house-style
-   lines. A/B on ch30 with `narrate-ab.ts` + `narrator-writer`, then on a second series, so no fix is fitted to RV.
-3. **The word ceiling** holds on Sonnet but not on the production model (1,459 vs 1,330). Fix 1 should cut most of it;
-   re-measure after.
-4. **The `{#N}` tags are replaced by guessed names under every prompt and every model.** Decide whether the rule or
-   castResolve's input should change: the cast list already holds the names the narrator guesses.
-5. **V2 live check:** watch the next chapter with name cards (named without a hand fix?).
-6. **P5 preview, live:** press "Preview on one batch" once on a real series (one paid narrate call) and judge it.
-7. Then V7 (OCR cleanup), V4 (text cast sheet), O1 (other prompts).
+Narrated 2026-11-14 12:40 by Claude Code (Opus 5.5) over the MCP harness on the current prompt (Witness, interior peaks),
+then voiced and rendered. An earlier Codex narration from 2026-11-13 was replaced; vision was Codex. 84 narrated panels
+of 102, about 1,630 words against a target of about 1,330.
+
+**Verdict: strong, ship as is.** I read all 102 panels' facts against the text.
+- **Faithful.** Every beat is told and nothing is invented. Theon's reveal lands in order (the ritual, "the ruins
+  require at least twenty hearts", the death seal, "thanks her for her heart"), and so does the turn that makes the
+  scene: "This is not a record at all. It is an incantation."
+- **Easy to follow by ear.** Every jump is said ("Back in the capital", "Meanwhile, deep in the Ronobelli Jungle", "At
+  that same moment, far away in the dungeons of the Holy Kingdom"). The flashback has its own entry. A world term
+  (magical ruins) is explained once.
+- **Smooth, with range.** Sian's opening is light, Alan's gamer dread gets its dry lines ("decides a jungle is still a
+  jungle, which is to say hell"), the massacre is plain and fast, and the Eliban close is cold ("is simply not
+  allowed"). Interior lines stay rare.
+- **Names are right.** Lianne, Theon, Sian, Eliban and Anderde are correct. Anderde is the same man as tags `#14` and
+  `#18`, and both are told as Anderde, which his own line gives. One-off figures stayed descriptions.
+
+| per 1k words | ch30 before | ch30 P4 | ch61 |
+|---|---|---|---|
+| visual inventory | 1.5 | 1.4 | **0.6** |
+| repeated sentence openings | 4.6 | 2.1 | **0** |
+| reported-speech verbs (reference band 10.4-10.7) | 19.2 | 15.8 | **10.4** |
+| connectives | 23.1 | 24.0 | 19.6 |
+| page words, em dashes | 0 | 0 | 0 |
+
+**Rough spots, all small:**
+1. "One of the mercenaries and the others keep swinging" repeats the line before it (a `{#17|one of the mercenaries}`
+   tag placed straight after "the mercenaries").
+2. The stone that hits Theon has no thrower in the facts, so the beat hangs. That is faithful; it only reads oddly.
+3. The flashback's "the creature" has no antecedent inside this chapter. One clause from story memory would fix it.
+4. The facts carry OCR noise (`LISING MAGIC`, `ITHE 4 GREAT FACTIONS|`, `[1OO DEMONS]`). The narrator read through
+   it; a weaker model might not. This is what V7 is for.
+
+**Caveat:** a strong model wrote this, not Sonnet and not the production GLM-5.3 (its OpenRouter credits are spent).
+It shows the prompt and the facts are sound. It does not show the production model matches it.
+
+**Decisions from the user, 2026-11-14.** These supersede the ch30 items above.
+1. Art description and the word ceiling are soft preferences. Engaging narration matters more. No fix, no enforcement.
+2. Guessed names stay while they are right. ch61 had none wrong. Revisit only when a wrong guess shows up.
+3. The narration prompt work is closed.
+
+## Remaining work: implementation plan
+
+No paid calls anywhere below. Narration and vision runs go through Sonnet over the MCP harness, and A/Bs through the
+`narrator-writer` agent.
+
+| # | Stage | Effort | ROI | Needs |
+|---|---|---|---|---|
+| R1 | Custom style polish | S | medium | nothing |
+| R2 | V7 OCR cleanup | M | high on the roadmap, medium on today's video | the local OCR model |
+| R3 | V2 live check | none | medium | the next chapter with name cards |
+| R4 | V4 text cast sheet | S-M | medium | R3's result |
+| R5 | O1 other prompts | M | low-medium | last |
+
+**R1. Custom style polish.** Three small pieces; commit them together.
+- **Person clash.** "Third person, interior peaks" asks for present-tense inner lines, which fights a past-tense custom
+  style. In `seriesNarrator`/`validateNarrationPerson`, `custom` + `interior_peaks` resolves to `third`. In
+  `NarrationSettingsCard.tsx`, while the mode is `custom`, the person select drops `interior_peaks`, and a saved
+  `interior_peaks` shows as Third person. Check in `narration.check.ts` (a custom mode never gets the interior-peaks
+  block), plus a light and dark screenshot.
+- **A starter for the fast anime-recap voice.** "Start from" now lists only the five built-in voices. Add the tested
+  v3 text (`tools/baselines/ab/custom-style-anime-recap/style-v3.txt`) as a sixth starter, "Fast recap (past tense)",
+  so a creator sees what a full custom style looks like. The text is generic: no series names, no lines from the
+  reference video. Check that a starter fits `CUSTOM_STYLE_MAX` (the check already does this for the built-in five).
+- **Not building:** a free preview through the harness. The preview button needs a narrate model the app can call
+  itself. Creators bring their own key, so it works for them. For a free test, `narrate-ab --style-file` plus a
+  subagent already does it. Press the button once when a funded model is set.
+
+**R2. V7 OCR cleanup.** Spec as in V7 above: a watermark filter, an SFX versus bubble split, and reading order inside
+a panel, in `ml/ppocr.ts` and `features/vision/textOnly.ts`. Start by listing the noise `eval:ocr-vision` finds on RV
+ch61 and ch30. Order: watermark filter first (cheapest, safest), then the split, then reading order. Target: the
+share of panels within 10% CER on `eval:ocr-vision` goes from 80% to 90%. Run model evals one at a time: the 26 GB machine has run out of memory on overlapping runs.
+
+**R3. V2 live check.** Costs nothing. When a chapter with name cards or intro captions comes through, see whether the
+figure is named without a hand fix. ch61 had none, so it did not test this.
+
+**R4. V4 text cast sheet.** Only if R3 shows naming still falls short. Vision gets the chapter's likely cast as text.
+The looks line may need writing first, since `character_notes` describe the story, not the looks. Verify against
+`speaker_labels` on ch29 and ch30.
+
+**R5. O1 other prompts.** Audit first, change only where the audit finds a real conflict. Order by size: thumbnail
+(32 KB, the most calls per range), then intro (14 KB), shorts (10 KB), castResolve (6 KB), the memory prompt.
+
+**Also waiting on the user:**
+- Mad Demon is on the custom v3 style now; say if it should go back to Riot.
+- The three untracked items `apps/desktop/tools/training/`, `output/` and `phase1.pid`: delete or gitignore?
+- Three commits from another session are unpushed (`da55268`, `e595c3c`, `fbd65dd`).
 
 ---
 
