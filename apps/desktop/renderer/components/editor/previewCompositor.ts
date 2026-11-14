@@ -67,13 +67,12 @@ export function buildBackdrop(source: Source, scene: SceneSpec, scale: number): 
       // Scale to the fill and take the same window the export extracts, at
       // the preview's own scale: the export blurs the full frame (sigma in frame
       // pixels), so sigma x scale here is the same picture.
-      const k = scale
-      const small = canvasOf(scene.frame.width * k, scene.frame.height * k)
+      const small = canvasOf(scene.frame.width * scale, scene.frame.height * scale)
       const sctx = small.getContext('2d')!
       sctx.imageSmoothingQuality = 'high'
       sctx.fillStyle = '#000'
       sctx.fillRect(0, 0, small.width, small.height)
-      sctx.drawImage(source, -bg.cropLeft * k, backgroundOffsetY(bg) * k, bg.fill.width * k, bg.fill.height * k)
+      sctx.drawImage(source, -bg.cropLeft * scale, backgroundOffsetY(bg) * scale, bg.fill.width * scale, bg.fill.height * scale)
 
       const sigma = bg.blurSigma * scale
       const pad = Math.ceil(sigma * BLUR_REACH)
@@ -118,6 +117,18 @@ export function drawScene(ctx: CanvasRenderingContext2D, d: SceneDraw): void {
   if (d.backdrop) ctx.drawImage(d.backdrop, 0, 0, w, h)
 
   ctx.save()
+  // The export's shadow lives on the panel's padded layer and is cut at that edge (kenBurnsRender), so the preview
+  // clips to the same box, scaled with the zoom, instead of letting the blur spill further than the video's does.
+  const zoom = d.frame.content.width / d.scene.panel.content.width
+  const pad = shadow.pad * zoom * d.scale
+  ctx.beginPath()
+  ctx.rect(
+    d.frame.content.x * d.scale - pad,
+    d.frame.content.y * d.scale - pad,
+    d.frame.content.width * d.scale + pad * 2,
+    d.frame.content.height * d.scale + pad * 2,
+  )
+  ctx.clip()
   ctx.shadowColor = `rgba(0, 0, 0, ${shadow.alpha / 255})`
   // sharp blurs the shadow rectangle with sigma; canvas takes a blur "radius"
   // that reads about twice as tight, hence the doubling.

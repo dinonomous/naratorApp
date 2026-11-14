@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { rawInput, type RawImage } from '~/shared/media/rawImage'
+import { rawInput, type RawImage } from '../../shared/media/rawImage'
 import type { BackgroundSpec, PanelSpec, SceneSpec } from './scene'
 
 /**
@@ -102,10 +102,15 @@ async function renderForegroundLayer(source: RawImage, panel: PanelSpec, outPath
     },
   }
 
-  await sharp({
+  // One .composite() per pipeline: a second call replaces the first, which is how the shadow was silently lost.
+  // So the shadow canvas is flattened to pixels first, then blurred, and the sharp panel goes on top of that.
+  const shadowCanvas = await sharp({
     create: { width: panel.layer.width, height: panel.layer.height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   })
     .composite([{ ...shadowBox, left: panel.shadow.pad + panel.shadow.offsetX, top: panel.shadow.pad + panel.shadow.offsetY }])
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  await sharp(shadowCanvas.data, { raw: { width: shadowCanvas.info.width, height: shadowCanvas.info.height, channels: 4 } })
     .blur(panel.shadow.blur)
     .composite([{ ...panelRaw, left: panel.shadow.pad, top: panel.shadow.pad }])
     .tiff(LAYER_FORMAT)
