@@ -42,8 +42,8 @@ export function embeddingModel(): string {
  * crops costs 85ms against 8x32ms one at a time. Callers with a set of faces
  * should hand over the whole set rather than looping.
  */
-export async function embedFaces(sources: EmbedSource[]): Promise<Float32Array[]> {
-  return (await embedFacesRaw(sources)).map(l2Normalize)
+export async function embedFaces(sources: EmbedSource[], signal?: AbortSignal): Promise<Float32Array[]> {
+  return (await embedFacesRaw(sources, signal)).map(l2Normalize)
 }
 
 /**
@@ -55,9 +55,9 @@ export async function embedFaces(sources: EmbedSource[]): Promise<Float32Array[]
  * it is known to hold. Everything in the app matches on direction alone and
  * should keep calling `embedFaces`.
  */
-export async function embedFacesRaw(sources: EmbedSource[]): Promise<Float32Array[]> {
+export async function embedFacesRaw(sources: EmbedSource[], signal?: AbortSignal): Promise<Float32Array[]> {
   if (sources.length === 0) return []
-  return runGpuInference<Float32Array[]>(getFaceEmbedPool(), sources)
+  return runGpuInference<Float32Array[]>(getFaceEmbedPool(), sources, signal)
 }
 
 /** What a refresh did. `encoderChanged`: the references were re-encoded because the face model changed. */

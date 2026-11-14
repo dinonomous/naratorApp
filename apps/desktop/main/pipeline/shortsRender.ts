@@ -23,7 +23,7 @@ import { voiceProfileFor } from '~/features/tts/voiceSettings'
 import { mixFilterGraph, type AudioLayerClip } from '~/features/video/audioMix'
 import { VERTICAL } from '~/features/video/kenBurnsGeometry'
 import { buildScene } from '~/features/video/scene'
-import { runWithConcurrencyLimit } from '~/features/video/video'
+import { runWithConcurrencyLimit } from '~/features/video/renderConcurrency'
 import { ffmpegConcat } from '~/features/video/videoConcat'
 import { masterVideoAudio, mixAudioLayers, renderPanelClip } from '~/features/video/videoRender'
 import { watermarkKey } from '~/features/video/watermark'
@@ -107,7 +107,20 @@ async function muxVoice(
       '-af',
       `aresample=44100,apad=whole_dur=${seconds.toFixed(3)}`,
       ...(captions
-        ? ['-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-pix_fmt', 'yuv420p', '-r', String(VERTICAL.fps)]
+        ? [
+            '-c:v',
+            'libx264',
+            '-threads:v',
+            String(performanceProfile().cpuThreads),
+            '-preset',
+            preset,
+            '-crf',
+            String(crf),
+            '-pix_fmt',
+            'yuv420p',
+            '-r',
+            String(VERTICAL.fps),
+          ]
         : ['-c:v', 'copy']),
       '-c:a',
       'aac',
@@ -214,25 +227,27 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
     const frames = shotFrames(timeline.shots, timeline.durationSeconds, VERTICAL.fps)
     const clips = timeline.shots.map(() => tmp('.mp4'))
     await runWithConcurrencyLimit(timeline.shots, performanceProfile().ffmpegSlots, async (shot, i) => {
-      const panel = panelsRepo.getPanel(shot.panelId)
-      const image = panel ? (await cleanedPanelRawWithStatus(panel)).image : null
-      if (!image) throw new Error(`Shot ${i + 1}: panel ${shot.panelId} could not be cropped from its chapter image`)
-      await renderPanelClip({
-        image,
-        scene: buildScene(image.width, image.height, {
-          duration: frames[i] / VERTICAL.fps,
-          emotion: 'neutral',
-          direction: i % 2 === 0 ? 'left-right' : 'right-left',
-          zoomDirection: 'in',
-          crossfadeDur: 0,
-          effect: shot.effect,
-          flash: shot.flash,
-          frame: VERTICAL,
-        }),
-        outputPath: clips[i],
-        watermark: mark,
-        signal,
-      })
+      await renderPanelClip(async () => {
+        const panel = panelsRepo.getPanel(shot.panelId)
+        const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
+        if (!image) throw new Error(`Shot ${i + 1}: panel ${shot.panelId} could not be cropped from its chapter image`)
+        return {
+          image,
+          scene: buildScene(image.width, image.height, {
+            duration: frames[i] / VERTICAL.fps,
+            emotion: 'neutral',
+            direction: i % 2 === 0 ? 'left-right' : 'right-left',
+            zoomDirection: 'in',
+            crossfadeDur: 0,
+            effect: shot.effect,
+            flash: shot.flash,
+            frame: VERTICAL,
+          }),
+          outputPath: clips[i],
+          watermark: mark,
+          signal,
+        }
+      }, signal)
     })
     lap(`${clips.length} clips rendered`)
 

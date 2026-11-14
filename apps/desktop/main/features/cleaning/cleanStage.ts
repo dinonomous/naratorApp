@@ -34,7 +34,7 @@ export async function cleanStage(ctx: StageRunContext): Promise<void> {
   for (const [i, panel] of panels.entries()) {
     ctx.signal.throwIfAborted()
     try {
-      if ((await cleanedPanelRawWithStatus(panel)).restored) cleaned++
+      if ((await cleanedPanelRawWithStatus(panel, ctx.signal)).restored) cleaned++
     } catch (err) {
       ctx.signal.throwIfAborted()
       throw new Error(`Text removal failed on panel ${panel.panelIndex}: ${err instanceof Error ? err.message : String(err)}`)

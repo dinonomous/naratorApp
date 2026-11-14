@@ -42,7 +42,11 @@ export async function frameChapter(
       const height = Math.min(source.height, p.bboxY2!) - top
       if (width <= 0 || height <= 0) continue
       const image = await source.readRegion({ left, top, width, height }, options.signal)
-      const boxes = await runGpuInference<ScoredBox[]>(getFramePool(), { image, inputSize, confThresh: conf, iouThresh: nmsIou })
+      const boxes = await runGpuInference<ScoredBox[]>(
+        getFramePool(),
+        { image, inputSize, confThresh: conf, iouThresh: nmsIou },
+        options.signal,
+      )
       const box = pickFrame(boxes, width, height)
       if (box) {
         panelsRepo.updatePanelAutoTrimBbox(p.id, JSON.stringify(box))

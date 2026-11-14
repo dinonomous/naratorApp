@@ -1,6 +1,7 @@
 import fsp from 'fs/promises'
 import path from 'path'
 import { videoEncodeSettings } from '~/core/config'
+import { performanceProfile } from '~/shared/settings/performance'
 import { tmpFile } from '~/shared/storage'
 import { probeDuration, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
 import { MASTER_LIMITER, MIX_LEVELS, measureLoudness, needsMastering, segmentGainExpr } from '~/shared/media/loudness'
@@ -137,8 +138,8 @@ export async function ffmpegConcat(tempPaths: string[], outputPath: string, sign
           String(crf),
           '-c:a',
           'aac',
-          '-threads',
-          '0',
+          '-threads:v',
+          String(performanceProfile().cpuThreads),
           outputPath,
         ],
         { signal },
@@ -303,6 +304,8 @@ async function concatAligned(chapterVideoPaths: string[], outputPath: string, si
         '[a]',
         '-c:v',
         'libx264',
+        '-threads:v',
+        String(performanceProfile().cpuThreads),
         '-preset',
         'veryfast',
         '-crf',

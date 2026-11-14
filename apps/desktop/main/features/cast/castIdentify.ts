@@ -162,7 +162,7 @@ export async function castIdStage(
         // faces that no longer exist. Without a gallery every face is a box
         // with no verdict — the shape nameFace returns for a face it cannot
         // encode, so `toRow` writes name = NULL and grouping picks it up.
-        found = await detectPanelFaces(await getCrop())
+        found = await detectPanelFaces(await getCrop(), ctx.signal)
         const detected = found?.faces ?? []
         faceBoxes = detected.map((f) => f.box)
         const matches = detected.map((face) => (gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf }))
@@ -183,7 +183,7 @@ export async function castIdStage(
         if (!found) {
           const image = await getCrop()
           if (image) {
-            const { bubble, text_free } = await detectPanel(image)
+            const { bubble, text_free } = await detectPanel(image, ctx.signal)
             found = { faces: [], bubbles: { bubble, text_free }, width: image.width, height: image.height }
           }
         }
@@ -232,6 +232,7 @@ export async function castIdStage(
         }
       }
     } catch (err) {
+      ctx.signal.throwIfAborted()
       // One unreadable panel shouldn't cost the whole chapter's identifications.
       console.warn(`[Cast ID] panel ${panel.panelIndex}: ${(err as Error).message}`)
     }
@@ -404,8 +405,8 @@ function nameByConsensus(panelIds: number[], mean: Float32Array, groupSim: numbe
 
 type Detected = Awaited<ReturnType<typeof detectAndEmbedFaces>> & { width: number; height: number }
 
-async function detectPanelFaces(image: RawImage | null): Promise<Detected | undefined> {
-  return image ? { ...(await detectAndEmbedFaces(image)), width: image.width, height: image.height } : undefined
+async function detectPanelFaces(image: RawImage | null, signal?: AbortSignal): Promise<Detected | undefined> {
+  return image ? { ...(await detectAndEmbedFaces(image, signal)), width: image.width, height: image.height } : undefined
 }
 
 /** Integer rows clamped to the crop (a DETR box may poke past the edge); boxes with nothing left inside are dropped. */

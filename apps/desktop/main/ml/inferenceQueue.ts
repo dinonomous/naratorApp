@@ -24,15 +24,22 @@ export interface Runnable {
 
 let queue: Promise<unknown> = Promise.resolve()
 
-export function runSerialized<T>(pool: Runnable, task: unknown, breathMs = 0): Promise<T> {
+export function runSerialized<T>(pool: Runnable, task: unknown, breathMs = 0, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) return Promise.reject(signal.reason)
   const next = queue.then(async () => {
+    signal?.throwIfAborted()
     try {
       return (await pool.run(task)) as T
     } finally {
       if (breathMs) await new Promise((r) => setTimeout(r, breathMs))
     }
   })
-  // The chain must not break on a failed run, and must not hold the result.
+  // Keep the queue occupied until running native work finishes, even after Stop.
   queue = next.catch(() => undefined)
-  return next
+  if (!signal) return next
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    void next.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }

@@ -28,6 +28,31 @@ async function main() {
   assert.strictEqual(maxLive, 1, 'inferences overlapped')
   assert.deepStrictEqual(order, ['det:1', 'clip:2', 'det:3'], 'ran out of order')
   assert.deepStrictEqual(results, [1, 'failed', 3], 'a failed run broke the chain')
+  let release!: () => void
+  const blocker = runSerialized(
+    {
+      run: () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    },
+    null,
+  )
+  await new Promise((resolve) => setImmediate(resolve))
+  const stopped = new AbortController()
+  const cancelled = runSerialized(pool('cancelled'), 4, 0, stopped.signal)
+  const reason = new Error('stopped')
+  stopped.abort(reason)
+  await assert.rejects(cancelled, (err: unknown) => err === reason)
+  assert.deepStrictEqual(order, ['det:1', 'clip:2', 'det:3'], 'queued cancellation must settle before the running job finishes')
+  release()
+  await blocker
+  await runSerialized(pool('after-stop'), 5)
+  assert.deepStrictEqual(order, ['det:1', 'clip:2', 'det:3', 'after-stop:5'], 'cancelled task ran or broke the queue')
+
+  const alreadyStopped = new AbortController()
+  alreadyStopped.abort(reason)
+  await assert.rejects(runSerialized(pool('already-stopped'), 6, 0, alreadyStopped.signal), (err: unknown) => err === reason)
   console.log('inferenceQueue.check: ok')
 }
 

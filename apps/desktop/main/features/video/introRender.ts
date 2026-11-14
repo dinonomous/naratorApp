@@ -1,5 +1,6 @@
 import fsp from 'fs/promises'
 import { createHash } from 'node:crypto'
+import { runWithConcurrencyLimit } from './renderConcurrency'
 import { performanceProfile } from '~/shared/settings/performance'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as panelsRepo from '~/shared/db/repository/panels'
@@ -101,37 +102,33 @@ export async function ensureIntroVideo(range: ChapterRange, allowed: AllowedPane
       clips[i] = tmpFile('.mp4')
     }
 
-    const batch = performanceProfile().ffmpegSlots
-    for (let start = 0; start < voiced.length; start += batch) {
-      await Promise.all(
-        voiced.slice(start, start + batch).map(async (v, k) => {
-          const i = start + k
-          const panel = panelsRepo.getPanel(v.beat.panelId)
-          const image = panel ? (await cleanedPanelRawWithStatus(panel)).image : null
-          if (!image) throw new Error(`Intro line "${v.beat.text}": its panel could not be cropped`)
-          await renderPanelClip({
-            image,
-            scene: buildScene(image.width, image.height, {
-              duration: INTRO.beatPadSeconds + v.seconds,
-              emotion: emotionForKenBurns(v.beat.emotion),
-              direction: i % 2 === 0 ? 'left-right' : 'right-left',
-              zoomDirection: 'in',
-              // Hard cuts: the cadence is the point of a hook.
-              crossfadeDur: 0,
-              effect: introEffect(v.beat.part, indexInPart[i]),
-            }),
-            audioPath: v.path,
-            audioDurationSeconds: v.seconds,
-            pause: INTRO.beatPadSeconds,
-            audioFadeInS: 0,
-            audioFadeOutS: i === voiced.length - 1 ? 0.08 : 0,
-            outputPath: clips[i],
-            watermark,
-            signal,
-          })
-        }),
-      )
-    }
+    await runWithConcurrencyLimit(voiced, performanceProfile().ffmpegSlots, async (v, i) => {
+      await renderPanelClip(async () => {
+        const panel = panelsRepo.getPanel(v.beat.panelId)
+        const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
+        if (!image) throw new Error(`Intro line "${v.beat.text}": its panel could not be cropped`)
+        return {
+          image,
+          scene: buildScene(image.width, image.height, {
+            duration: INTRO.beatPadSeconds + v.seconds,
+            emotion: emotionForKenBurns(v.beat.emotion),
+            direction: i % 2 === 0 ? 'left-right' : 'right-left',
+            zoomDirection: 'in',
+            // Hard cuts: the cadence is the point of a hook.
+            crossfadeDur: 0,
+            effect: introEffect(v.beat.part, indexInPart[i]),
+          }),
+          audioPath: v.path,
+          audioDurationSeconds: v.seconds,
+          pause: INTRO.beatPadSeconds,
+          audioFadeInS: 0,
+          audioFadeOutS: i === voiced.length - 1 ? 0.08 : 0,
+          outputPath: clips[i],
+          watermark,
+          signal,
+        }
+      }, signal)
+    })
 
     await ffmpegConcat(clips, out, signal)
     await masterVideoAudio(out, signal)

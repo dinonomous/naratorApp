@@ -208,8 +208,9 @@ async function alignSpoken(
   sampleRate: number,
   text: string,
   language: LanguageSpec,
+  signal?: AbortSignal,
 ): Promise<{ wordTimings: string | null; aligner: string | null }> {
-  const aligned = await alignWords(samples, sampleRate, text, language)
+  const aligned = await alignWords(samples, sampleRate, text, language, signal)
   return aligned ? { wordTimings: JSON.stringify(aligned.words), aligner: aligned.aligner } : { wordTimings: null, aligner: null }
 }
 
@@ -219,10 +220,11 @@ async function alignWords(
   sampleRate: number,
   text: string,
   language: LanguageSpec,
+  signal?: AbortSignal,
 ): Promise<{ words: WordTiming[]; aligner: string } | null> {
   const aligner = alignerFor(language)
   if (!aligner || !text.trim()) return null
-  const result = await aligner.align({ samples, sampleRate }, text, language)
+  const result = await aligner.align({ samples, sampleRate }, text, language, signal)
   if (!result.ok) {
     if (result.reason === 'failed') console.warn(`[tts] word alignment failed: ${result.message}`)
     else if (!warnedUnavailable) {
@@ -258,7 +260,7 @@ export async function synthesizeAligned(
     language,
     opts.signal,
   )
-  const aligned = await alignWords(samples, sampleRate, spokenText(text, language), language)
+  const aligned = await alignWords(samples, sampleRate, spokenText(text, language), language, opts.signal)
   return { samples, sampleRate, words: aligned?.words ?? null }
 }
 

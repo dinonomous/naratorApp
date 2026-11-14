@@ -1,3 +1,4 @@
+import { controlledSession, unpackTask, checkWorkerCancelled, taskTuning, type WorkerTask } from '../workerTask'
 import { workerData, move } from 'piscina'
 import { Tensor } from 'onnxruntime-node'
 import { ManagedSession, type ByteSource, type SessionTuning } from '../session'
@@ -25,10 +26,18 @@ export interface AlignInput {
 }
 
 /** Row-major [frames x 1025] log-probabilities, 80 ms per frame; the buffer is transferred, not copied. */
-export default async function logProbs({ samples, sampleRate }: AlignInput): Promise<Float32Array> {
+export default async function logProbs(task: AlignInput | WorkerTask<AlignInput>): Promise<Float32Array> {
+  const {
+    input: { samples, sampleRate },
+    control,
+  } = unpackTask(task)
+  checkWorkerCancelled(control)
   if (sampleRate !== 24000 && sampleRate !== 16000) throw new Error(`aligner: unsupported sample rate ${sampleRate}`)
   const { feats, T } = logMel(sampleRate === 24000 ? resample24kTo16k(samples) : samples)
-  const session = await (sessionPromise ??= ManagedSession.open(source, 'aligner-en', tuning))
+  const session = controlledSession(
+    await (sessionPromise ??= ManagedSession.open(source, 'aligner-en', taskTuning(tuning, control))),
+    control,
+  )
   const out = await session.run({ features: new Tensor('float32', feats, [1, T, 80]) })
   return move(Float32Array.from(out['logprobs'].data as Float32Array)) as Float32Array
 }

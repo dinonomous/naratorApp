@@ -1,4 +1,4 @@
-import { getAlignPool } from '~/ml/workerPool'
+import { getAlignPool, runAlignmentInference } from '~/ml/workerPool'
 import type { AlignInput } from '~/ml/workers/align.worker'
 import { SUBTITLES } from '../subtitles.config'
 import { ctcAlign } from './ctc'
@@ -17,7 +17,8 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  */
 export const parakeetAligner: SpeechAligner = {
   id: 'parakeet-ctc-110m-en',
-  async align(audio, text) {
+  async align(audio, text, _language, signal) {
+    signal?.throwIfAborted()
     const words = splitWords(text)
     if (words.length === 0) return { ok: true, words: [] }
     if (audio.samples.length < SUBTITLES.minAudioSec * audio.sampleRate) return { ok: false, reason: 'failed', message: 'audio too short' }
@@ -33,8 +34,9 @@ export const parakeetAligner: SpeechAligner = {
     let logProbs: Float32Array
     try {
       const input: AlignInput = { samples: audio.samples, sampleRate: audio.sampleRate }
-      logProbs = (await pool.run(input)) as Float32Array
+      logProbs = await runAlignmentInference<Float32Array>(pool, input, signal)
     } catch (err) {
+      signal?.throwIfAborted()
       const m = message(err)
       return { ok: false, reason: /no such file|ENOENT|doesn't exist/i.test(m) ? 'unavailable' : 'failed', message: m }
     }

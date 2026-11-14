@@ -164,8 +164,8 @@ export const config = {
   // That pairing is the point: sessions left at ORT's default thread count each
   // size their pool to the whole machine and then fight. Measured over 24
   // synths — 4 sessions at default threads 17.2s, 8 at one thread each 10.4s,
-  // 16 at one thread each 11.0s. So it saturates around 8, and the weights are
-  // memory-mapped, so the extra sessions are nearly free in RAM.
+  // 16 at one thread each 11.0s. This is the configured ceiling; Performance
+  // also caps admission by mode and RAM (~670 MiB per worker, not shared).
   // One core is deliberately left over. At cores-wide the pool takes the whole
   // machine, and everything that shares this process starves with it — the
   // panel crops the gallery asks for, the ffmpeg passes, the IPC that feeds the

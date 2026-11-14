@@ -5,6 +5,7 @@ import { app, shell } from 'electron'
 import log from 'electron-log/main'
 import { router, publicProcedure } from './trpc'
 import { config, chunkerConfig } from '~/core/config'
+import { effectiveTtsWorkers } from '~/ml/workerPool'
 import { performanceProfile } from '~/shared/settings/performance'
 import { getStorageRoot, storageDirs } from '~/shared/storage/paths'
 import { listAssets } from '~/shared/storage'
@@ -50,7 +51,7 @@ export const systemRouter = router({
         visionBatchSize: config.panelVisionBatchSize,
         panelMaxPx: config.panelMaxPx,
         narrationBatchSize: config.narrationBatchSize,
-        ttsWorkers: config.ttsParallelWorkers,
+        ttsWorkers: effectiveTtsWorkers(),
         videoWorkers: performanceProfile().ffmpegSlots,
         yoloConf: chunkerConfig.yoloConf,
         recentWindow: config.recentWindow,

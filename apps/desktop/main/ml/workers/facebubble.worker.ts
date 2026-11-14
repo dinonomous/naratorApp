@@ -1,3 +1,4 @@
+import { controlledSession, unpackTask, checkWorkerCancelled, taskTuning, type WorkerTask, type WorkerControl } from '../workerTask'
 import { workerData } from 'piscina'
 import { Tensor } from 'onnxruntime-node'
 import { ManagedSession, type ByteSource, type SessionTuning } from '../session'
@@ -21,8 +22,8 @@ const modelSource: ByteSource = model.key
   : () => Promise.resolve(model.path)
 
 let sessionPromise: Promise<ManagedSession> | undefined
-function getSession(): Promise<ManagedSession> {
-  if (!sessionPromise) sessionPromise = ManagedSession.open(modelSource, label, tuning)
+function getSession(control?: WorkerControl): Promise<ManagedSession> {
+  if (!sessionPromise) sessionPromise = ManagedSession.open(modelSource, label, taskTuning(tuning, control))
   return sessionPromise
 }
 
@@ -32,7 +33,9 @@ export interface FacebubbleInput {
   thresholds: Record<FacebubbleClass, number>
 }
 
-export default async function detect(input: FacebubbleInput): Promise<FacebubbleDetections> {
-  const session = await getSession()
+export default async function detect(task: FacebubbleInput | WorkerTask<FacebubbleInput>): Promise<FacebubbleDetections> {
+  const { input, control } = unpackTask(task)
+  checkWorkerCancelled(control)
+  const session = controlledSession(await getSession(control), control)
   return runFacebubble(session, (data, dims) => new Tensor('float32', data, dims), input.image, input.size, input.thresholds)
 }

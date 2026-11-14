@@ -147,9 +147,9 @@ function decide(q: Float32Array, gallery: Gallery): Match {
 }
 
 /** Faces, bubbles and free text in the panel image's own pixel space, from one facebubble pass. */
-export async function detectPanel(panelImage: RawImage): Promise<FacebubbleDetections> {
+export async function detectPanel(panelImage: RawImage, signal?: AbortSignal): Promise<FacebubbleDetections> {
   const { size, thresholds } = castConfig.facebubble
-  return runGpuInference<FacebubbleDetections>(getFacebubblePool(), { image: panelImage, size, thresholds })
+  return runGpuInference<FacebubbleDetections>(getFacebubblePool(), { image: panelImage, size, thresholds }, signal)
 }
 
 /**
@@ -170,8 +170,9 @@ export function bubblesModelTag(): string {
  */
 export async function detectAndEmbedFaces(
   panelImage: RawImage,
+  signal?: AbortSignal,
 ): Promise<{ faces: DetectedFace[]; bubbles: Pick<FacebubbleDetections, 'bubble' | 'text_free'> }> {
-  const { face: boxes, bubble, text_free } = await detectPanel(panelImage)
+  const { face: boxes, bubble, text_free } = await detectPanel(panelImage, signal)
   const faces: DetectedFace[] = []
   const toEncode: { index: number; crop: RawImage }[] = []
 
@@ -193,7 +194,10 @@ export async function detectAndEmbedFaces(
 
   // One batched pass for the whole panel: the encoder's batch dimension is
   // dynamic and 8 crops together cost a quarter of 8 crops one at a time.
-  const vectors = await embedFaces(toEncode.map((t) => t.crop))
+  const vectors = await embedFaces(
+    toEncode.map((t) => t.crop),
+    signal,
+  )
   toEncode.forEach((t, i) => {
     faces[t.index].embedding = vectors[i]
   })

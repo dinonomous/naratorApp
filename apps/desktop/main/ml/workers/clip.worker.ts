@@ -1,3 +1,4 @@
+import { controlledSession, unpackTask, checkWorkerCancelled, taskTuning, type WorkerTask, type WorkerControl } from '../workerTask'
 import { workerData } from 'piscina'
 import { Tensor } from 'onnxruntime-node'
 import { ManagedSession, type ByteSource, type SessionTuning } from '../session'
@@ -26,17 +27,19 @@ const modelSource: ByteSource = model.key
   : () => Promise.resolve(model.path)
 
 let sessionPromise: Promise<ManagedSession> | undefined
-function getSession(): Promise<ManagedSession> {
-  if (!sessionPromise) sessionPromise = ManagedSession.open(modelSource, 'clip-vision', tuning)
+function getSession(control?: WorkerControl): Promise<ManagedSession> {
+  if (!sessionPromise) sessionPromise = ManagedSession.open(modelSource, 'clip-vision', taskTuning(tuning, control))
   return sessionPromise
 }
 
 export type { EmbedSource }
 
 /** One 512-d `image_embeds` row per input, in order. Not normalized — faceVector owns that. */
-export default async function embed(sources: EmbedSource[]): Promise<Float32Array[]> {
+export default async function embed(task: EmbedSource[] | WorkerTask<EmbedSource[]>): Promise<Float32Array[]> {
+  const { input: sources, control } = unpackTask(task)
+  checkWorkerCancelled(control)
   if (sources.length === 0) return []
-  const session = await getSession()
+  const session = controlledSession(await getSession(control), control)
 
   const planes = await Promise.all(sources.map(clipTensor))
   const batch = new Float32Array(planes.length * planes[0].length)

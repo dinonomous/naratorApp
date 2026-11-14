@@ -5,7 +5,10 @@ import Piscina from 'piscina'
 import { modelPath } from './onnx'
 import { runSerialized } from './inferenceQueue'
 import { config, castConfig } from '~/core/config'
-import { performanceProfile } from '~/shared/settings/performance'
+import { performanceProfile, type PerformanceMode } from '~/shared/settings/performance'
+import { createWorkLimiter } from '~/shared/workLimiter'
+import { CancelledError } from '~/shared/cancel'
+import type { WorkerTask } from './workerTask'
 import type { ModelSource } from './modelSource'
 
 export type { ModelSource }
@@ -90,7 +93,11 @@ export function getYoloPool(): Piscina {
   if (!yoloPool) {
     yoloPool = new Piscina({
       filename: workerFile('yolo.worker.js'),
-      workerData: { model: resolveModel('panel-detector'), label: 'panel-detector' },
+      workerData: {
+        model: resolveModel('panel-detector'),
+        label: 'panel-detector',
+        tuning: { intraOpNumThreads: performanceProfile().cpuThreads },
+      },
       maxThreads: 1,
       ...IDLE_RELEASE,
     })
@@ -106,7 +113,11 @@ export function getFramePool(): Piscina {
   if (!framePool) {
     framePool = new Piscina({
       filename: workerFile('yolo.worker.js'),
-      workerData: { model: resolveModel('frame-detector'), label: 'frame-detector' },
+      workerData: {
+        model: resolveModel('frame-detector'),
+        label: 'frame-detector',
+        tuning: { intraOpNumThreads: performanceProfile().cpuThreads },
+      },
       maxThreads: 1,
       ...IDLE_RELEASE,
     })
@@ -131,7 +142,10 @@ export function getFacebubblePool(): Piscina {
       workerData: {
         model: resolveModel('facebubble'),
         label: 'facebubble',
-        tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
+        tuning: {
+          providers: castConfig.executionProviders,
+          intraOpNumThreads: Math.min(castConfig.onnxThreads, performanceProfile().cpuThreads),
+        },
       },
       maxThreads: 1,
       ...IDLE_RELEASE,
@@ -147,7 +161,10 @@ export function getFaceEmbedPool(): Piscina {
       filename: workerFile('clip.worker.js'),
       workerData: {
         model: resolveModel('face-embed'),
-        tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
+        tuning: {
+          providers: castConfig.executionProviders,
+          intraOpNumThreads: Math.min(castConfig.onnxThreads, performanceProfile().cpuThreads),
+        },
       },
       maxThreads: 1,
       ...IDLE_RELEASE,
@@ -171,7 +188,7 @@ export function getKokoroPool(): Piscina {
         voices: resolveModel('kokoro-voices'),
         tuning: { providers: config.ttsExecutionProviders, intraOpNumThreads: 1 },
       },
-      maxThreads: config.ttsParallelWorkers,
+      maxThreads: effectiveTtsWorkers('fast'),
       ...IDLE_RELEASE,
     })
   }
@@ -187,7 +204,10 @@ export function getCleaningPool(): Piscina {
         detector: resolveModel('text-detector'),
         recognizer: resolveModel('text-recognizer'),
         lama: resolveModel('lama'),
-        tuning: { providers: castConfig.executionProviders, intraOpNumThreads: castConfig.onnxThreads },
+        tuning: {
+          providers: castConfig.executionProviders,
+          intraOpNumThreads: Math.min(castConfig.onnxThreads, performanceProfile().cpuThreads),
+        },
       },
       maxThreads: 1,
       ...IDLE_RELEASE,
@@ -206,7 +226,10 @@ export function getAlignPool(): Piscina {
   if (!alignPool) {
     alignPool = new Piscina({
       filename: workerFile('align.worker.js'),
-      workerData: { model: resolveModel('aligner-en'), tuning: { providers: ['cpu'], intraOpNumThreads: 4 } },
+      workerData: {
+        model: resolveModel('aligner-en'),
+        tuning: { providers: ['cpu'], intraOpNumThreads: performanceProfile().alignThreads },
+      },
       maxThreads: 1,
       ...IDLE_RELEASE,
     })
@@ -218,8 +241,55 @@ export function getAlignPool(): Piscina {
  * EVERY pool that may run on the GPU goes through this: inference is serialized process-wide (see
  * main/ml/inferenceQueue.ts). A pool that bypasses it crashes the app when its pass overlaps another's.
  */
-export function runGpuInference<T>(pool: Piscina, task: unknown): Promise<T> {
-  return runSerialized<T>(pool, task, performanceProfile().gpuBreathMs)
+export function runGpuInference<T>(pool: Piscina, task: unknown, signal?: AbortSignal): Promise<T> {
+  return runSerialized<T>(
+    { run: () => runWorker<T>(pool, task, Math.min(castConfig.onnxThreads, performanceProfile().cpuThreads), signal) },
+    task,
+    0,
+    signal,
+  )
+}
+
+async function runWorker<T>(pool: Piscina, input: unknown, threads: number, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted()
+  const cancelled = new Int32Array(new SharedArrayBuffer(4))
+  const abort = () => Atomics.store(cancelled, 0, 1)
+  signal?.addEventListener('abort', abort, { once: true })
+  const task: WorkerTask<unknown> = { input, control: { threads, gpuBreathMs: performanceProfile().gpuBreathMs, cancelled } }
+  try {
+    const result = await pool.run(task)
+    signal?.throwIfAborted()
+    return result as T
+  } catch (err) {
+    if (signal?.aborted) throw signal.reason ?? new CancelledError()
+    throw err
+  } finally {
+    signal?.removeEventListener('abort', abort)
+  }
+}
+
+export function effectiveTtsWorkers(mode?: PerformanceMode): number {
+  return Math.max(1, Math.floor(Math.min(config.ttsParallelWorkers, performanceProfile(mode).ttsWorkers)))
+}
+const withTtsSlot = createWorkLimiter(effectiveTtsWorkers)
+
+export function runKokoroInference<T>(task: unknown, signal?: AbortSignal): Promise<T> {
+  return withTtsSlot(async () => {
+    const providers = (process.env.ONNX_EXECUTION_PROVIDERS ?? '').split(',').filter(Boolean)
+    const mayUseGpu = (providers.length ? providers : config.ttsExecutionProviders).some((p) => p.trim().toLowerCase() !== 'cpu')
+    const run = () => runWorker<T>(getKokoroPool(), task, 1, signal)
+    return mayUseGpu ? runSerialized<T>({ run }, task, 0, signal) : run()
+  }, signal)
+}
+
+const withAlignSlot = createWorkLimiter(() => 1)
+
+export function runAlignmentInference<T>(pool: Piscina, task: unknown, signal?: AbortSignal): Promise<T> {
+  return withAlignSlot(async () => {
+    const run = () => runWorker<T>(pool, task, performanceProfile().alignThreads, signal)
+    const override = process.env.ONNX_EXECUTION_PROVIDERS?.split(',').some((p) => p.trim() && p.trim().toLowerCase() !== 'cpu')
+    return override ? runSerialized<T>({ run }, task, 0, signal) : run()
+  }, signal)
 }
 
 /** Call on app quit so no worker thread (and its loaded ONNX session) outlives the app. */

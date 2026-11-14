@@ -20,8 +20,7 @@ const HOW: Record<Mode, (slots: number) => string> = {
 }
 
 /**
- * Settings → Performance (main/shared/settings/performance.ts): one app-wide choice of how hard video renders and
- * GPU detection push the computer. The slot counts come from main because they follow this machine's cores.
+ * Settings → Performance (main/shared/settings/performance.ts): one app-wide choice for local models, voice synthesis and rendering. The slot counts come from main because they follow this machine's cores.
  */
 export function PerformanceCard() {
   const { data, setData } = useQuery<Performance | null>(() => getTrpc().settings.performance.query(), [], null)
@@ -52,7 +51,8 @@ export function PerformanceCard() {
         <div className="space-y-0.5">
           <p>{selected.summary}</p>
           <p className="text-muted-foreground">
-            {HOW[selected.id](selected.ffmpegSlots)} Applies right away, even to a video that is already rendering.
+            {HOW[selected.id](selected.ffmpegSlots)} Voice synthesis: up to {selected.ttsWorkers} tasks; CPU models: up to{' '}
+            {selected.cpuThreads} threads. Applies to new tasks. A running model pass or FFmpeg process finishes with its current settings.
           </p>
         </div>
       </CardContent>

@@ -150,8 +150,9 @@ main/
       secrets.ts      # safeStorage wrap — the only electron import in here
       index.ts        # getModelChoice(slot) / getApiKey(provider) — both throw a message
                       # naming the Settings row to fix; settingsForUi() never returns a key
-      performance.ts  # Settings → Performance (quiet / balanced / fast): ffmpeg slots + OS priority, the GPU
-                      #   breath. Held in memory (main.ts applies the saved row at startup) so ffmpeg.ts stays DB-free
+      performance.ts  # Settings → Performance (quiet / balanced / fast): ffmpeg slots/priority, CPU/align thread
+                      #   budgets, RAM-bounded Kokoro admission and per-pass GPU breath. New tasks adopt changes.
+                      #   Held in memory so workers/ffmpeg stay DB-free; benchmark runbook: docs/desktop/performance-benchmarks.md
     media/
       ffmpeg.ts       # spawn wrapper; every ffmpeg takes one of the performance mode's app-wide slots and
                       #   starts at its OS priority (two chapters rendering share the cap)

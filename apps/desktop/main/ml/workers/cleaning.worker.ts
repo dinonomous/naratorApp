@@ -1,3 +1,4 @@
+import { controlledSession, unpackTask, checkWorkerCancelled, taskTuning, type WorkerTask, type WorkerControl } from '../workerTask'
 import { workerData } from 'piscina'
 import { Tensor } from 'onnxruntime-node'
 import { ManagedSession, type ByteSource, type SessionTuning } from '../session'
@@ -24,7 +25,7 @@ const { tuning, ...models } = workerData as Record<ModelName, ModelSource> & { t
 
 /** Opened on first use: reading never loads LaMa, and removing never loads the recognizer. */
 const sessions: Partial<Record<ModelName, Promise<ManagedSession>>> = {}
-function session(name: ModelName): Promise<OcrSession> {
+async function session(name: ModelName, control?: WorkerControl): Promise<OcrSession> {
   const model = models[name]
   const source: ByteSource = model.key
     ? () => decryptModel(model.path, Buffer.from(model.key!), model.aad!)
@@ -32,7 +33,7 @@ function session(name: ModelName): Promise<OcrSession> {
   // LaMa takes the GPU like the rest. The int8 OpenCV Zoo export it replaced painted every hole pure
   // white on WebGPU (its quantized ops, not LaMa); this fp32 one matches CPU exactly there and runs a
   // 512 window in 1.3s against 6.6s on CPU (Radeon 780M, 2026-10-15).
-  return (sessions[name] ??= ManagedSession.open(source, LABELS[name], tuning)) as Promise<OcrSession>
+  return controlledSession(await (sessions[name] ??= ManagedSession.open(source, LABELS[name], taskTuning(tuning, control))), control)
 }
 
 /** Remove the text: returns the panel's pixels (RGB) with the lettering painted out. */
@@ -50,31 +51,33 @@ export interface ReadInput {
 }
 
 /** One export because the pool is one serialized queue; the task's shape picks the job. */
-export default function run(input: CleaningInput | ReadInput): Promise<Buffer | OcrLine[]> {
+export default function run(task: CleaningInput | ReadInput | WorkerTask<CleaningInput | ReadInput>): Promise<Buffer | OcrLine[]> {
+  const { input, control } = unpackTask(task)
+  checkWorkerCancelled(control)
   // The pixels arrive structured-cloned: a Uint8Array, not the Buffer the raw-image helpers copy from.
   const { data } = input.image
   const image = { ...input.image, data: Buffer.from(data.buffer, data.byteOffset, data.byteLength) }
-  return 'read' in input ? read(image) : clean({ ...input, image })
+  return 'read' in input ? read(image, control) : clean({ ...input, image }, control)
 }
 
-async function read(image: RawImage): Promise<OcrLine[]> {
-  const probability = await textProbability(await session('detector'), image)
+async function read(image: RawImage, control?: WorkerControl): Promise<OcrLine[]> {
+  const probability = await textProbability(await session('detector', control), image)
   const regions = textCandidateBoxes(probability, image.width, image.height).filter((r) => r.x2 - r.x1 >= 4 && r.y2 - r.y1 >= 4)
   const lines: OcrLine[] = []
   for (const line of mergeIntoLines(regions)) {
     const box = unclip(line, image.width, image.height)
-    const { text, confidence } = await recognizeLine(await session('recognizer'), image, box)
+    const { text, confidence } = await recognizeLine(await session('recognizer', control), image, box)
     if (text) lines.push({ box, text, confidence })
   }
   return lines
 }
 
-async function clean({ image, bubbles, freeText, faces }: CleaningInput): Promise<Buffer> {
-  const probability = await textProbability(await session('detector'), image)
+async function clean({ image, bubbles, freeText, faces }: CleaningInput, control?: WorkerControl): Promise<Buffer> {
+  const probability = await textProbability(await session('detector', control), image)
   const mask = textMask({ probability, width: image.width, height: image.height, bubbles, freeText, faces })
   if (!mask.includes(1)) return image.data
 
-  const lama = await session('lama')
+  const lama = await session('lama', control)
   return inpaint(
     image,
     mask,

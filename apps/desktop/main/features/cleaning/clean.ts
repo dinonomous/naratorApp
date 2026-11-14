@@ -14,6 +14,7 @@ import { noteCacheFile } from '~/shared/storage/cache'
 import type { Panel, Series } from '~/shared/db/schema'
 import { CLEANING } from './cleaning.config'
 import { getCleaningPool, runGpuInference } from '~/ml/workerPool'
+import { createCleanRequests } from './cleanRequests'
 import { readCleanCache } from './cleanCache'
 
 /**
@@ -61,13 +62,13 @@ function seriesOf(panel: Panel): Series | undefined {
 }
 
 /** The video's pixels for this panel: its frame, cleaned when the series asks for it, otherwise exactly panelCropRaw({ framed }). */
-export async function cleanedPanelRaw(panel: Panel): Promise<RawImage | null> {
-  return (await cleanedPanelRawWithStatus(panel)).image
+export async function cleanedPanelRaw(panel: Panel, signal?: AbortSignal): Promise<RawImage | null> {
+  return (await cleanedPanelRawWithStatus(panel, signal)).image
 }
 
 /** The same, saying whether cleaning actually ran (the clean stage and the render count cache misses). */
-export async function cleanedPanelRawWithStatus(panel: Panel): Promise<CleanedPanelResult> {
-  return (await cleanedFrame(panel)) ?? { image: await panelCropRaw(panel, { framed: true }), restored: false }
+export async function cleanedPanelRawWithStatus(panel: Panel, signal?: AbortSignal): Promise<CleanedPanelResult> {
+  return (await cleanedFrame(panel, signal)) ?? { image: await panelCropRaw(panel, { framed: true, signal }), restored: false }
 }
 
 /**
@@ -94,11 +95,23 @@ export async function cleanedPanelCachedFile(panel: Panel, opts: { framed?: bool
 }
 
 /** The cleaned frame from the cache, or made now. Null when this panel is not cleaned or cannot be cropped. */
-async function cleanedFrame(panel: Panel): Promise<{ image: RawImage; restored: boolean } | null> {
+const cleanRequests = createCleanRequests<{ image: RawImage; restored: boolean } | null>()
+
+async function cleanedFrame(panel: Panel, signal?: AbortSignal): Promise<{ image: RawImage; restored: boolean } | null> {
   const key = cleanKey(panel, seriesOf(panel))
   if (!key) return null
   const revision = chapterImageCacheIdentity(panel.chapterId)
   const pngPath = cachePath(panel, key, '.png', revision)
+  return cleanRequests(pngPath, (sharedSignal) => makeCleanedFrame(panel, revision, pngPath, sharedSignal), signal)
+}
+
+async function makeCleanedFrame(
+  panel: Panel,
+  revision: ReturnType<typeof chapterImageCacheIdentity>,
+  pngPath: string,
+  signal: AbortSignal,
+): Promise<{ image: RawImage; restored: boolean } | null> {
+  signal.throwIfAborted()
   if (fs.existsSync(pngPath)) {
     const image = await readCleanCache(pngPath)
     if (image) {
@@ -108,21 +121,27 @@ async function cleanedFrame(panel: Panel): Promise<{ image: RawImage; restored: 
     }
   }
 
-  const img = await panelCropRaw(panel, { framed: true })
+  const img = await panelCropRaw(panel, { framed: true, signal })
   if (!img) return null
   assertUnchanged(panel, revision)
   // castId's boxes are in full-panel pixels; the worker is handed the frame.
   const inFrame = boxesInFrame(panel, img)
   const boxes = panelBubblesRepo.listByPanelIds([panel.id]).get(panel.id) ?? []
-  const cleaned = await runGpuInference<Uint8Array>(getCleaningPool(), {
-    image: img,
-    bubbles: inFrame(boxes.filter((b) => b.kind === 'bubble')),
-    freeText: inFrame(boxes.filter((b) => b.kind === 'text_free')),
-    faces: inFrame(panelFacesRepo.listByPanel(panel.id)),
-  })
+  const cleaned = await runGpuInference<Uint8Array>(
+    getCleaningPool(),
+    {
+      image: img,
+      bubbles: inFrame(boxes.filter((b) => b.kind === 'bubble')),
+      freeText: inFrame(boxes.filter((b) => b.kind === 'text_free')),
+      faces: inFrame(panelFacesRepo.listByPanel(panel.id)),
+    },
+    signal,
+  )
   // Back from the worker as a structured-cloned Uint8Array; RawImage consumers copy out of a Buffer.
   img.data = Buffer.from(cleaned.buffer, cleaned.byteOffset, cleaned.byteLength)
 
+  signal.throwIfAborted()
+  assertUnchanged(panel, revision)
   await writeAtomic(pngPath, (tmp) => sharp(img.data, rawInput(img)).png().toFile(tmp))
   void noteCacheFile(pngPath, 'clean-panel')
   return { image: img, restored: true }

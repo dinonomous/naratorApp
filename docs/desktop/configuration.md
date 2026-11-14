@@ -90,7 +90,7 @@ Fixed (not env): `recentWindow: 20`, `narrationBatchSize: 20`, `pipelineMaxRetri
 | `TTS_PROVIDER` | `kokoro` | Anything but `sarvam` means "follow the voice profile" (Kokoro or OpenRouter speech). `sarvam` forces Bulbul v3 (paid per character) for every series. Holding a Sarvam key does not switch it |
 | `SARVAM_TTS_MODEL` | `bulbul:v3` | Bulbul model |
 | `SARVAM_TTS_SPEAKER` | `varun` | Lowercase, case-sensitive speaker name |
-| `TTS_PARALLEL_WORKERS` | `min(8, max(1, cpus-1))` | Kokoro sessions/panels synthesized concurrently; one core is left over so the app stays responsive |
+| `TTS_PARALLEL_WORKERS` | `min(8, max(1, cpus-1))` | Configured synthesis ceiling; local Kokoro admission is further constrained by mode and RAM |
 | `TTS_EXECUTION_PROVIDERS` | `cpu` | Kokoro providers (measured slower on WebGPU). `cuda,cpu` is how to re-test on a real CUDA box |
 
 Voices, blend and per-emotion pacing used to be `TTS_VOICE_*` variables; they are now the **voice profile**, set in the app (app default in Settings, per series in the chapter's TTS view) and stored in `app_settings` / `series.voice_profile` ([TTS](stages/tts.md)). Bulbul has no voice blending, so the profile's emotion pull does nothing on the Sarvam path.
@@ -104,20 +104,29 @@ Voices, blend and per-emotion pacing used to be `TTS_VOICE_*` variables; they ar
 | `CAST_MIN_FACE_PX` | `32` | Shorter side below which a face is recorded but not identified |
 | `CAST_PANEL_CONCURRENCY` | `2` | Panels whose crop+encode may overlap a detector pass |
 | `CAST_EXECUTION_PROVIDERS` | empty | Empty = default cascade `cuda,webgpu,cpu`; `cpu` skips the GPU attempt |
-| `CAST_ONNX_THREADS` | `max(1, floor(cpus/2))` | ORT intra-op threads on the CPU path, for cast and the text models (half the logical CPUs = the physical cores on an SMT machine) |
+| `CAST_ONNX_THREADS` | `max(1, floor(cpus/2))` | Image inference thread ceiling, also constrained by the selected Performance mode |
 
 ## Video and thumbnail
 
-How many ffmpeg processes run at once, their OS priority, and the idle gap after each GPU inference are not env
-knobs: they are **Settings → Performance** (`main/shared/settings/performance.ts`, stored in `app_settings` as
-`app.performance`), one app-wide choice that applies from the next process. It replaced `VIDEO_PARALLEL_WORKERS` and
-`CAST_GPU_BREATH_MS`.
+Settings → Performance (`main/shared/settings/performance.ts`, persisted as `app.performance`) controls local
+model CPU budgets, Kokoro admission, alignment threads, FFmpeg concurrency/priority and GPU yielding. New work
+adopts the mode; running native passes and FFmpeg children retain their settings. CPU thread changes reopen the
+session at the next task boundary. `cpus` below uses `os.availableParallelism()`; all counts have a floor of one.
 
-| Mode | ffmpeg at once (shared by every render) | Priority | GPU gap |
-|---|---|---|---|
-| Quiet | `cpus/4`, at most 4 | lowest (nice 19 / idle) | 400 ms |
-| Balanced (default) | `cpus/2`, at most 8 | below normal (nice 10) | 150 ms |
-| Fast | `cpus`, at most 8 (throughput is flat above 8) | normal | 0 |
+| Mode | FFmpeg jobs | Priority | GPU gap/pass | CPU model threads | Kokoro jobs before RAM/config cap |
+|---|---|---|---|---|---|
+| Quiet | `cpus/4`, max 4 | lowest | 400 ms | `cpus/4` | `cpus/4`, max 2 |
+| Balanced | `cpus/2`, max 8 | below normal | 150 ms | `cpus/2` | `cpus/2`, max 4 |
+| Fast | `cpus`, max 8 | normal | none | `cpus-1` | `cpus-1`, max 8 |
+
+Alignment uses at most four threads and image models also respect `CAST_ONNX_THREADS`. Kokoro has one thread per
+session and a conservative 768 MiB/session allowance, with at most a quarter of total RAM allocated to its pool
+budget. Existing idle workers retire after 60 seconds; this is not a hard peak-memory guarantee. Concurrent panel
+encoders use one output encoder thread. Other x264 re-encodes use the mode's CPU thread budget.
+
+Eight FFmpeg jobs is a historical cap measured on one laptop, not a universal optimum. Preparation is also
+bounded app-wide across chapter, intro and shorts renders. See [benchmark commands and validation](performance-benchmarks.md).
+Online model concurrency is separate; these modes do not change model quality or remote billing settings.
 
 | Variable | Default | Effect |
 |---|---|---|

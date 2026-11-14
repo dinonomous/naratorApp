@@ -12,6 +12,7 @@ import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import { resolvePath, tmpFile } from '~/shared/storage'
 import { measureLoudness, voiceCorrection } from '~/shared/media/loudness'
 import { replaceAsset } from '~/shared/storage/lifecycle'
+import { runWithConcurrencyLimit } from './renderConcurrency'
 import { planClips, type PlannedClip } from './clipPlan'
 import { buildScene } from './scene'
 import { cleanedPanelRawWithStatus } from '~/features/cleaning/clean'
@@ -29,22 +30,6 @@ import type { Panel } from '~/shared/db/schema'
  * Every input is read straight from its own repository
  * (panels/narration_results/audio_results), like every other stage.
  */
-
-/** Runs `worker` over `items` with at most `limit` concurrent in flight. */
-export async function runWithConcurrencyLimit<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<void>,
-): Promise<void> {
-  let next = 0
-  async function runner(): Promise<void> {
-    while (next < items.length) {
-      const i = next++
-      await worker(items[i], i)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, () => runner()))
-}
 
 interface ValidPanel {
   panel: Panel
@@ -224,24 +209,26 @@ async function renderChapterVideo(
       const audioFadeInS = i === 0 ? 0.06 : 0
       const audioFadeOutS = i === valid.length - 1 ? 0.08 : 0
 
-      const cleaned = await cleanedPanelRawWithStatus(vp.panel)
-      if (cleaned.restored) restoredClean++
-      const image = cleaned.image
-      if (!image) throw new Error(`Panel ${vp.panel.panelIndex}: could not crop from the raw image`)
-      await renderPanelClip({
-        image,
-        // The same module the editor's program monitor previews from.
-        scene: buildScene(image.width, image.height, vp.clip),
-        audioPath: vp.audioPath,
-        // The clip's own timing, minus the pause renderPanelClip adds back.
-        audioDurationSeconds: vp.clip.duration - vp.clip.pause,
-        pause: vp.clip.pause,
-        audioFadeInS,
-        audioFadeOutS,
-        outputPath: clipPath,
-        watermark,
-        signal,
-      })
+      await renderPanelClip(async () => {
+        const cleaned = await cleanedPanelRawWithStatus(vp.panel, signal)
+        if (cleaned.restored) restoredClean++
+        const image = cleaned.image
+        if (!image) throw new Error(`Panel ${vp.panel.panelIndex}: could not crop from the raw image`)
+        return {
+          image,
+          // The same module the editor's program monitor previews from.
+          scene: buildScene(image.width, image.height, vp.clip),
+          audioPath: vp.audioPath,
+          // The clip's own timing, minus the pause renderPanelClip adds back.
+          audioDurationSeconds: vp.clip.duration - vp.clip.pause,
+          pause: vp.clip.pause,
+          audioFadeInS,
+          audioFadeOutS,
+          outputPath: clipPath,
+          watermark,
+          signal,
+        }
+      }, signal)
 
       completed++
       onProgress?.(completed, valid.length, restoredClean)

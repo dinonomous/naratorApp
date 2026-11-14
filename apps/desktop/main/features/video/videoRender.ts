@@ -1,7 +1,9 @@
 import fsp from 'fs/promises'
+import { createWorkLimiter } from '~/shared/workLimiter'
+import { performanceProfile } from '~/shared/settings/performance'
 import { videoEncodeSettings } from '~/core/config'
 import { tmpFile } from '~/shared/storage'
-import { CONCURRENT_FFMPEG_FLAGS, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
+import { CONCURRENT_FFMPEG_FLAGS, CONCURRENT_FFMPEG_OUTPUT_FLAGS, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
 import { correctedGainDb, limiterFilter, limiterGainDb, masterFilter, measureLoudness, MIX_LEVELS } from '~/shared/media/loudness'
 import type { RawImage } from '~/shared/media/rawImage'
 import { FPS, OUT_H, OUT_W } from './kenBurnsGeometry'
@@ -50,8 +52,19 @@ export interface PanelClipSpec {
   signal?: AbortSignal
 }
 
-/** Renders one panel clip to `spec.outputPath` via a single ffmpeg invocation. */
-export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
+const withClipSlot = createWorkLimiter(() => performanceProfile().ffmpegSlots)
+
+/** Admit before loading pixels so concurrent exports cannot accumulate prepared frames. */
+export function renderPanelClip(prepare: () => Promise<PanelClipSpec>, signal?: AbortSignal): Promise<void> {
+  return withClipSlot(async () => {
+    signal?.throwIfAborted()
+    const spec = await prepare()
+    signal?.throwIfAborted()
+    await renderPreparedPanelClip({ ...spec, signal })
+  }, signal)
+}
+
+async function renderPreparedPanelClip(spec: PanelClipSpec): Promise<void> {
   // .tiff, not .png — see LAYER_FORMAT in kenBurnsRender.ts.
   const bgPath = tmpFile('.tiff')
   const fgPath = tmpFile('.tiff')
@@ -110,6 +123,7 @@ export async function renderPanelClip(spec: PanelClipSpec): Promise<void> {
       String(spec.scene.frame.fps),
       '-c:v',
       'libx264',
+      ...CONCURRENT_FFMPEG_OUTPUT_FLAGS,
       '-preset',
       preset,
       '-crf',
@@ -277,6 +291,8 @@ export async function renderEndCredits(backgroundVideoPath: string, narrationAud
     '-shortest',
     '-c:v',
     'libx264',
+    '-threads:v',
+    String(performanceProfile().cpuThreads),
     '-preset',
     preset,
     '-crf',

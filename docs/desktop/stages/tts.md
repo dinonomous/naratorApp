@@ -70,7 +70,7 @@ No "already synthesized" check: every stage reprocesses its input set; resume is
 
 ## Kokoro pool sizing
 
-`ttsParallelWorkers` = `TTS_PARALLEL_WORKERS` or `min(8, cpus-1)`. One session per worker, each pinned to one ONNX thread (`intraOpNumThreads: 1`); default-thread sessions each size their pool to the machine and fight. Measured over 24 synths: 4 sessions at default threads 17.2 s, 8 at one thread 10.4 s, 16 at one thread 11.0 s. Weights are **not** shared between sessions (~670 MB each, measured 2026-10-15), so the pool releases idle workers after 60 s (`IDLE_RELEASE` in `ml/workerPool.ts`, see [ml-and-models](../ml-and-models.md)). Kokoro is deliberately not on the GPU cascade (24–40% slower on WebGPU); `TTS_EXECUTION_PROVIDERS=cuda,cpu` to re-measure on real CUDA.
+`ttsParallelWorkers` = `TTS_PARALLEL_WORKERS` or `min(8, cpus-1)`. Local admission is further capped by Performance mode (Quiet/Balanced/Fast ceilings 2/4/8), available CPU parallelism, and a conservative RAM allowance; the configured pool ceiling still applies. Changes affect newly admitted tasks. One session per worker, each pinned to one ONNX thread (`intraOpNumThreads: 1`); default-thread sessions each size their pool to the machine and fight. Measured over 24 synths: 4 sessions at default threads 17.2 s, 8 at one thread 10.4 s, 16 at one thread 11.0 s. Weights are **not** shared between sessions (~670 MB each, measured 2026-10-15), so the pool releases idle workers after 60 s (`IDLE_RELEASE` in `ml/workerPool.ts`, see [ml-and-models](../ml-and-models.md)). Kokoro is deliberately not on the GPU cascade (24–40% slower on WebGPU); `TTS_EXECUTION_PROVIDERS=cuda,cpu` to re-measure on real CUDA.
 
 ## tRPC (`tts.*`)
 

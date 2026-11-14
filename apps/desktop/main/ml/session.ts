@@ -1,4 +1,5 @@
 import { InferenceSession } from 'onnxruntime-node'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 /**
  * How a session gets its bytes: a plain file path (dev, or a model that's
@@ -10,30 +11,11 @@ import { InferenceSession } from 'onnxruntime-node'
 export type ByteSource = () => Promise<string | Uint8Array>
 
 /**
- * Opens an ONNX session on the fastest execution provider the machine actually
- * has, falling back down the list.
- *
- * A list rather than one choice is the point: the same packaged app runs on a
- * CUDA desktop, an Apple laptop and a headless VM, and only the machine knows
- * which providers are real. Every one of these fails cleanly at session
- * creation when its runtime is absent (verified: a missing `libcublasLt` throws
- * `Failed to load shared library` and the process carries on), so trying them
- * in order costs one failed load and needs no capability probing.
- *
- * - `cuda`  — much the fastest where it exists, but its provider library is
- *   downloaded separately by onnxruntime-node's installer and needs a matching
- *   CUDA/cuDNN on the host, so it can never be assumed.
- * - `webgpu` — the only GPU backend onnxruntime-node *bundles* for every
- *   platform (Dawn over D3D12/Metal/Vulkan). This is what makes GPU the default
- *   on an arbitrary machine instead of an opt-in.
- * - `cpu`   — always present.
- *
- * Measured on this repo's yolov8x6_animeface at 1280²: webgpu 1.33s/panel vs
- * cpu 2.27s. On CLIP ViT-B/32 at batch 8: 85ms vs 206ms.
- *
- * `ONNX_EXECUTION_PROVIDERS` (comma-separated, in order) overrides the list. A
- * GPU that loads but computes slowly is worse than no GPU and no probe can tell
- * — only a human reading the timings can, so leave them the knob.
+ * Prefer CUDA, then native WebGPU, with CPU fallback. Availability and speed depend on
+ * the packaged runtime, model and driver; a successful open is not a benchmark.
+ * ONNX_EXECUTION_PROVIDERS overrides normal selection, never forced CPU recovery.
+ * WebGPU support in the Node binding is experimental; validate platform changes with
+ * tools/evals/resource-bench.mjs before changing the shipped preference.
  */
 const DEFAULT_PROVIDERS = ['cuda', 'webgpu', 'cpu']
 
@@ -86,8 +68,8 @@ async function openSession(
   source: ByteSource,
   label: string,
   tuning: SessionTuning,
+  providers = providerList(tuning.providers),
 ): Promise<{ session: InferenceSession; provider: string }> {
-  const providers = providerList(tuning.providers)
   const failures: string[] = []
   // Fetched/decrypted once and reused across the provider cascade below — not
   // once per provider tried. The local `bytes` binding is the only place the
@@ -126,6 +108,7 @@ async function openSession(
  * a real error (bad tensor, OOM) and belongs to the caller.
  */
 export class ManagedSession {
+  private unavailable: unknown
   private constructor(
     private session: InferenceSession,
     private provider: string,
@@ -136,7 +119,7 @@ export class ManagedSession {
 
   static async open(source: ByteSource, label: string, tuning: SessionTuning = {}): Promise<ManagedSession> {
     const { session, provider } = await openSession(source, label, tuning)
-    return new ManagedSession(session, provider, source, label, tuning)
+    return new ManagedSession(session, provider, source, label, { ...tuning })
   }
 
   get inputNames(): readonly string[] {
@@ -147,18 +130,86 @@ export class ManagedSession {
     return this.session.outputNames
   }
 
-  async run(feeds: InferenceSession.FeedsType): Promise<InferenceSession.ReturnType> {
+  get executionProvider(): string {
+    return this.provider
+  }
+
+  async run(
+    feeds: InferenceSession.FeedsType,
+    {
+      signal,
+      gpuBreathMs = 0,
+      intraOpNumThreads,
+      checkCancelled: checkTask,
+    }: { signal?: AbortSignal; gpuBreathMs?: number; intraOpNumThreads?: number; checkCancelled?: () => void } = {},
+  ): Promise<InferenceSession.ReturnType> {
+    const checkCancelled = () => {
+      signal?.throwIfAborted()
+      checkTask?.()
+    }
+    checkCancelled()
+    if (this.unavailable) throw this.unavailable
+    if (intraOpNumThreads !== undefined && intraOpNumThreads !== this.tuning.intraOpNumThreads) {
+      if (!Number.isInteger(intraOpNumThreads) || intraOpNumThreads < 1) throw new Error('ONNX thread count must be a positive integer')
+      await this.releaseSession()
+      try {
+        const tuning = { ...this.tuning, intraOpNumThreads }
+        const reopened = await openSession(this.source, this.label, tuning, [this.provider])
+        this.session = reopened.session
+        this.tuning.intraOpNumThreads = intraOpNumThreads
+      } catch (err) {
+        this.unavailable = err
+        throw err
+      }
+    }
+    checkCancelled()
+    const usedGpu = this.provider !== 'cpu'
+    try {
+      const result = await this.runWithRecovery(feeds, checkCancelled)
+      checkCancelled()
+      return result
+    } finally {
+      // Yield per forward pass, including failures, only when a GPU was used.
+      if (usedGpu && gpuBreathMs > 0) {
+        await sleep(gpuBreathMs, undefined, { signal }).catch((err) => {
+          checkCancelled()
+          throw err
+        })
+      }
+    }
+  }
+
+  private async releaseSession(): Promise<void> {
+    try {
+      await this.session.release()
+    } catch (err) {
+      console.warn(`[ONNX] ${this.label}: failed to release session`, err)
+    }
+  }
+
+  private async runWithRecovery(feeds: InferenceSession.FeedsType, checkCancelled: () => void): Promise<InferenceSession.ReturnType> {
     try {
       return await this.session.run(feeds)
     } catch (err) {
+      checkCancelled()
       if (this.provider === 'cpu') throw err
       console.warn(
         `[ONNX] ${this.label} failed on "${this.provider}" (${(err as Error).message.split('\n')[0]}) — reopening on cpu for the rest of this run`,
       )
-      const reopened = await openSession(this.source, this.label, { ...this.tuning, providers: ['cpu'] })
-      this.session = reopened.session
-      this.provider = reopened.provider
-      return this.session.run(feeds)
+      await this.releaseSession()
+      try {
+        // Recovery must bypass the environment's normal provider preference.
+        const reopened = await openSession(this.source, this.label, this.tuning, ['cpu'])
+        this.session = reopened.session
+        this.provider = reopened.provider
+        checkCancelled()
+        return await this.session.run(feeds)
+      } catch (cpuError) {
+        const recoveryError = new AggregateError([err, cpuError], `[ONNX] ${this.label}: GPU inference and CPU recovery both failed`)
+        if (this.provider !== 'cpu') this.unavailable = recoveryError
+        checkCancelled()
+        throw recoveryError
+      }
     }
   }
 }

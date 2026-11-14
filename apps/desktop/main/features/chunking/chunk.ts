@@ -50,12 +50,16 @@ async function slidingWindowDetect(
     if (!image) throw new Error('Empty chapter image detection window')
     // Through the GPU queue like every other WebGPU pool: two sessions encoding at once in one process
     // segfault inside onnxruntime (a chunk run beside another chapter's OCR did, 2026-10-16).
-    const survivors = await runGpuInference<ScoredBox[]>(pool, {
-      image,
-      inputSize: chunkerConfig.yoloInputSize,
-      confThresh: chunkerConfig.yoloConf,
-      iouThresh: ULTRALYTICS_DEFAULT_IOU,
-    })
+    const survivors = await runGpuInference<ScoredBox[]>(
+      pool,
+      {
+        image,
+        inputSize: chunkerConfig.yoloInputSize,
+        confThresh: chunkerConfig.yoloConf,
+        iouThresh: ULTRALYTICS_DEFAULT_IOU,
+      },
+      options.signal,
+    )
 
     for (const box of survivors) {
       const y1Global = box.y1 + y

@@ -8,7 +8,7 @@ Local ONNX inference (`main/ml/`: sessions, execution providers, piscina worker 
 |---|---|
 | `apps/desktop/main/ml/session.ts` | `createSession`, `ManagedSession`: provider cascade and runtime CPU fallback |
 | `apps/desktop/main/ml/workerPool.ts` | Lazy piscina pools, `MODEL_FILES`, `setModelSource`, `runGpuInference`, `shutdownWorkerPools` |
-| `apps/desktop/main/ml/inferenceQueue.ts` | `runSerialized`: one GPU inference at a time, process-wide, with an idle gap |
+| `apps/desktop/main/ml/inferenceQueue.ts` | `runSerialized`: process-wide serialization with queued cancellation |
 | `apps/desktop/main/ml/modelSource.ts` | `ModelSource` type (`path`, optional `key`/`aad`/`version`); a leaf so workers can import it |
 | `apps/desktop/main/ml/onnx.ts` | `modelPath()`: the plain-file location in dev/packaged resources |
 | `apps/desktop/main/ml/modelFormat.ts` | `.enc` format (AES-256-GCM) and key wrapping. Import-free |
@@ -62,16 +62,36 @@ In a dev checkout these are `apps/desktop/resources/models/*` (LFS objects, exce
 
 ## Sessions and execution providers (`session.ts`)
 
-`createSession(source, label, tuning)` opens an ONNX session on the fastest provider the machine actually has, trying a list in order: `cuda`, `webgpu`, `cpu`. Each fails cleanly at creation when its runtime is absent, so no capability probing is needed. WebGPU (Dawn, bundled for every platform) is what makes GPU the default on an arbitrary machine (panel/face model: webgpu 1.33 s vs cpu 2.27 s per panel; CLIP batch 8: 85 ms vs 206 ms).
+`createSession` and `ManagedSession` try `cuda`, `webgpu`, then `cpu`. This is a preference list, not proof that
+its first available provider is fastest. Native WebGPU availability depends on the packaged ONNX runtime and is
+experimental. See [performance benchmarks](performance-benchmarks.md) before changing provider defaults.
 
-- **Override**: `ONNX_EXECUTION_PROVIDERS` (comma list, in order) replaces the cascade everywhere. It is read straight from `process.env` in the worker, not via config.
-- **Per-model tuning** (`SessionTuning`): `providers` replaces the default list for a model measured slower on GPU (Kokoro: `TTS_EXECUTION_PROVIDERS`, default `cpu`; its graph is 2,337 small sequential nodes bound by dispatch, 24-40% slower on WebGPU). Cast and the text models use `CAST_EXECUTION_PROVIDERS` (empty = default cascade). `intraOpNumThreads` pins ORT's thread pool; Kokoro uses 1 per session, the others `CAST_ONNX_THREADS` (default half the logical CPUs, i.e. the physical cores on an SMT machine: one LaMa window took 7.4 s at 8 threads and 11.3 s at 14 on an 8c/16t Ryzen).
-- **`ByteSource`** is always a function returning a path or plaintext bytes, so a caller never holds the plaintext and `ManagedSession` can call it again on a CPU reopen (which decrypts again).
-- **`ManagedSession`** (used by every worker but Kokoro): creation succeeding proves nothing about the provider. WebGPU can open fine and then fail per run (observed on an AMD iGPU as `Command encoding already finished`, eventually a SIGTRAP that killed the app). The first failing run is treated as a verdict on the provider: the session reopens on `cpu` for the rest of the process and never returns to the GPU. A cpu failure is a real error and is rethrown. The Kokoro worker uses plain `createSession` (CPU by default) and does not have this fallback.
+- `ONNX_EXECUTION_PROVIDERS` overrides normal selection; `TTS_EXECUTION_PROVIDERS` defaults Kokoro to CPU, and
+  `CAST_EXECUTION_PROVIDERS` selects the image-model preference. Optional GPU Kokoro and alignment also enter the
+  GPU queue. No model may bypass that queue when its configured providers can use a GPU.
+- Every worker uses `ManagedSession`. GPU run failures release the old session and force CPU independently of
+  environment overrides. CPU recovery preserves both errors if it fails; a valid CPU session remains reusable
+  after an input error. A failed reopen leaves the released session unusable.
+- Performance mode supplies CPU thread budgets per task; sessions reopen safely between passes when those
+  budgets change, preserving their actual provider and any CPU fallback. Kokoro remains one thread per session;
+  image inference respects the `CAST_ONNX_THREADS` ceiling, alignment is capped at four.
+- Workers remain lazy and release after 60 seconds idle. Kokoro admission is app-wide, constrained by the mode,
+  configured worker ceiling and a conservative RAM allowance (768 MiB/session, at most a quarter of total RAM).
+  This is a planning allowance, not a guarantee of peak memory or an immediate eviction of idle sessions.
 
-## GPU inference queue (`inferenceQueue.ts`)
+## GPU inference queue and cancellation
 
-`runGpuInference(pool, task)` chains every inference of every pool that may run on the GPU (panel and frame detection, facebubble, CLIP, the cleaning worker) on one promise. A pool that bypasses it crashes the app when its pass overlaps another's (a chunk run beside another chapter's OCR segfaulted onnxruntime). So: never two ONNX devices encoding at once (that is where Dawn failed), plus an idle gap after each run (Settings → Performance: 400 / 150 / 0 ms for Quiet / Balanced / Fast) so a laptop GPU that also draws the desktop is not starved. The chain survives a failed run and does not hold results. The module is import-free (the gap is passed in) so `apps/desktop/tools/checks/inferenceQueue.check.ts` can run it. The gap is a fixed pause, not a scheduler; onnxruntime-node exposes no GPU priority knob.
+`runGpuInference(pool, task, signal)` serializes image tasks. Each task carries its thread budget, GPU delay and a
+shared atomic Stop flag (`workerTask.ts`). `controlledSession` checks Stop before/after native passes and passes it
+into recovery. A native pass cannot be preempted; no later OCR line or LaMa window starts after Stop is observed.
+
+Quiet/Balanced/Fast yield 400/150/0 ms after each actual GPU pass, including the individual passes inside a cleaning
+task. CPU execution has no artificial GPU delay. Mode changes apply to newly admitted tasks, not an already running
+native pass. Serialization is retained because overlapping Dawn sessions caused crashes on the tested integrated GPU;
+worker threads do not isolate a native process crash.
+
+Cleaning requests share work by the complete cleaned-frame cache path. Cancelling one caller leaves other callers
+running; when all leave the shared task is stopped. A replacement waits for the old task before starting.
 
 ## Model delivery
 

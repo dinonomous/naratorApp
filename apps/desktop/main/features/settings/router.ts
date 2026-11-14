@@ -15,6 +15,7 @@ import {
   savePerformanceMode,
   type ModelSlot,
 } from '~/shared/settings'
+import { effectiveTtsWorkers } from '~/ml/workerPool'
 import { PERFORMANCE_LABELS, PERFORMANCE_MODES, performanceMode, performanceProfile } from '~/shared/settings/performance'
 import { forgetCatalog, listModels } from './modelCatalog'
 
@@ -68,10 +69,15 @@ export const settingsRouter = router({
   /** Settings → Performance: the mode, and what each mode means on THIS machine (its slot count follows the cores). */
   performance: publicProcedure.query(() => ({
     mode: performanceMode(),
-    modes: PERFORMANCE_MODES.map((id) => ({ id, ...PERFORMANCE_LABELS[id], ffmpegSlots: performanceProfile(id).ffmpegSlots })),
+    modes: PERFORMANCE_MODES.map((id) => ({
+      id,
+      ...PERFORMANCE_LABELS[id],
+      ...performanceProfile(id),
+      ttsWorkers: effectiveTtsWorkers(id),
+    })),
   })),
 
-  /** Applies from the next ffmpeg process and the next GPU inference, including inside a render already running. */
+  /** Applies to newly admitted local work; running native passes finish first. */
   setPerformance: publicProcedure.input(z.object({ mode: z.enum(PERFORMANCE_MODES) })).mutation(({ input }) => {
     savePerformanceMode(input.mode)
     return performanceMode()

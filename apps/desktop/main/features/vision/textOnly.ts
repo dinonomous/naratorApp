@@ -56,7 +56,7 @@ export async function readTextOnlyPanels(panels: Panel[], signal: AbortSignal): 
       try {
         const image = await panelCropRaw(panel, { signal })
         if (image && (panel.textOnly ?? isTextOnlyPanel(image, 0, boxes))) {
-          const lines = (await runGpuInference<OcrLine[]>(getCleaningPool(), { read: true, image })).filter((l) => !isSpeck(l))
+          const lines = (await runGpuInference<OcrLine[]>(getCleaningPool(), { read: true, image }, signal)).filter((l) => !isSpeck(l))
           const sure = lines.length > 0 && lines.every((l) => l.confidence >= MIN_LINE_CONFIDENCE)
           if (sure) text = joinLines(lines, boxes)
           console.log(

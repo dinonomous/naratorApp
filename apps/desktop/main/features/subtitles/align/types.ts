@@ -9,11 +9,16 @@ export interface WordTiming {
   score: number
 }
 
-/** An aligner never throws into its caller's flow: "unavailable" = the model is not here (yet), "failed" = it ran and could not. */
+/** An aligner only throws for Stop: "unavailable" = the model is not here (yet), "failed" = it ran and could not. */
 export type AlignResult = { ok: true; words: WordTiming[] } | { ok: false; reason: 'unavailable' | 'failed'; message: string }
 
 /** Word times for audio whose text is known. `text` is what the voice SPOKE (see parakeet.ts), not what was written. */
 export interface SpeechAligner {
   id: string
-  align(audio: { samples: Float32Array; sampleRate: number }, text: string, language: LanguageSpec): Promise<AlignResult>
+  align(
+    audio: { samples: Float32Array; sampleRate: number },
+    text: string,
+    language: LanguageSpec,
+    signal?: AbortSignal,
+  ): Promise<AlignResult>
 }

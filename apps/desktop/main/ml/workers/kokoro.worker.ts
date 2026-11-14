@@ -1,6 +1,7 @@
+import { controlledSession, unpackTask, checkWorkerCancelled, taskTuning, type WorkerTask, type WorkerControl } from '../workerTask'
 import { workerData } from 'piscina'
-import { Tensor, type InferenceSession } from 'onnxruntime-node'
-import { createSession, type SessionTuning } from '../session'
+import { Tensor } from 'onnxruntime-node'
+import { ManagedSession, type SessionTuning } from '../session'
 import type { ModelSource } from '../modelSource'
 import { phonemize as rawPhonemize } from 'phonemizer'
 import { readNpz, type NpyArray } from '../npz'
@@ -52,9 +53,9 @@ const SILENCE_EDGE_PAD_SAMPLES = Math.round(0.02 * SAMPLE_RATE) // 20ms — don'
  */
 const CHUNK_GAP_SAMPLES = Math.round(0.25 * SAMPLE_RATE)
 
-let sessionPromise: Promise<InferenceSession> | undefined
-function getSession(): Promise<InferenceSession> {
-  if (!sessionPromise) sessionPromise = createSession(() => Promise.resolve(model.path), 'kokoro', tuning)
+let sessionPromise: Promise<ManagedSession> | undefined
+function getSession(control?: WorkerControl): Promise<ManagedSession> {
+  if (!sessionPromise) sessionPromise = ManagedSession.open(() => Promise.resolve(model.path), 'kokoro', taskTuning(tuning, control))
   return sessionPromise
 }
 
@@ -153,12 +154,12 @@ export interface KokoroSynthInput {
 }
 
 export interface KokoroSynthOutput {
-  samples: number[]
+  samples: Float32Array
   sampleRate: number
 }
 
 async function synthesizeSegment(
-  session: InferenceSession,
+  session: ReturnType<typeof controlledSession>,
   v1: NpyArray,
   v2: NpyArray,
   phonemes: string,
@@ -184,8 +185,11 @@ async function synthesizeSegment(
   return Float32Array.from(results[session.outputNames[0]].data as Float32Array)
 }
 
-export default async function synthesize(input: KokoroSynthInput): Promise<KokoroSynthOutput> {
-  const [session, voices] = await Promise.all([getSession(), getVoices()])
+export default async function synthesize(task: KokoroSynthInput | WorkerTask<KokoroSynthInput>): Promise<KokoroSynthOutput> {
+  const { input, control } = unpackTask(task)
+  checkWorkerCancelled(control)
+  const [nativeSession, voices] = await Promise.all([getSession(control), getVoices()])
+  const session = controlledSession(nativeSession, control)
   const v1 = voices.get(input.baseVoice)
   const v2 = voices.get(input.tensionVoice)
   if (!v1 || !v2) throw new Error(`unknown voice: ${input.baseVoice} / ${input.tensionVoice}`)
@@ -225,5 +229,5 @@ export default async function synthesize(input: KokoroSynthInput): Promise<Kokor
   }
 
   const trimmed = trimSilence(combined)
-  return { samples: Array.from(trimmed), sampleRate: SAMPLE_RATE }
+  return { samples: trimmed, sampleRate: SAMPLE_RATE }
 }
