@@ -1,0 +1,22 @@
+{"decisions":[
+{"tag":"#1","action":"name","name":"Theon","candidates":[],"description":"","evidence":"Solo panels 45, 51, 68, 69, 77: narration and dialogue label the man as Theon."},
+{"tag":"#2","action":"ignore","name":"","candidates":[],"description":"a mage of the expedition","evidence":"Unnamed expedition mage."},
+{"tag":"#3","action":"ignore","name":"","candidates":[],"description":"the map-holding expedition member","evidence":"Panels 11 and 23 show an unnamed map-holder; panel 28 is ambiguous."},
+{"tag":"#4","action":"name","name":"Sian Crittenia","candidates":[],"description":"","evidence":"Solo panel 1: Sian Crittenia reclines with a raised glass."},
+{"tag":"#5","action":"name","name":"Sian Crittenia","candidates":[],"description":"","evidence":"Solo panel 4 and panel 29 show Sian Crittenia speaking."},
+{"tag":"#6","action":"name","name":"Eliban","candidates":[],"description":"","evidence":"Solo panel 102: Eliban closes his hand and speaks."},
+{"tag":"#7","action":"ignore","name":"","candidates":[],"description":"the horned demon ruler","evidence":"Panel 20 shows an unnamed demon boss."},
+{"tag":"#8","action":"ignore","name":"","candidates":[],"description":"a swordsman of the expedition","evidence":"Never named."},
+{"tag":"#9","action":"name","name":"Theon","candidates":[],"description":"","evidence":"Solo panels 43 and 56: Theon speaks the lines."},
+{"tag":"#10","action":"ignore","name":"","candidates":[],"description":"an expedition mage","evidence":"Unnamed mage."},
+{"tag":"#11","action":"ignore","name":"","candidates":[],"description":"an expedition mage","evidence":"Unnamed mage."},
+{"tag":"#12","action":"ignore","name":"","candidates":[],"description":"the mage in the pointed hat","evidence":"Unnamed mage."},
+{"tag":"#13","action":"ignore","name":"","candidates":[],"description":"the red-cloaked mage","evidence":"Unnamed mage."},
+{"tag":"#14","action":"name","name":"Anderde","candidates":[],"description":"","evidence":"Panel 101 narration names Anderde lifted off his feet, with #14 as the screaming figure."},
+{"tag":"#15","action":"ignore","name":"","candidates":[],"description":"Lianne's quiet companion","evidence":"Unnamed."},
+{"tag":"#16","action":"name","name":"Lianne Agularus","candidates":[],"description":"","evidence":"Panel 7: Alan asks Lianne, who turns and answers."},
+{"tag":"#17","action":"ignore","name":"","candidates":[],"description":"one of the mercenaries","evidence":"Unnamed."},
+{"tag":"#18","action":"ignore","name":"","candidates":[],"description":"a shackled prisoner","evidence":"Unnamed vessel before the possessor is revealed."},
+{"tag":"#19","action":"name","name":"Anderde","candidates":[],"description":"","evidence":"Solo panel 95: he names himself Anderde."},
+{"tag":"#20","action":"name","name":"Eliban","candidates":[],"description":"","evidence":"Panel 101 scene: Eliban holds a palm toward the possessed man from behind."}
+]}

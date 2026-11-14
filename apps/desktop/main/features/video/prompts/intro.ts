@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { EMOTIONS } from '../../narration/pacing/config'
 import { INTRO } from '../intro.config'
 import type { IntroAsk, IntroStyle } from '../introScript'
 
@@ -241,7 +242,7 @@ HARD RULES:
 - Hook lines at most ${maxWords.hook} words each, the ask at most ${maxWords.ask}, the rewind line at most ${maxWords.pivot}, recap lines at most ${maxWords.recap}.
   The whole intro, every line together, at most ${maxWords.total} words (about ${INTRO.maxSeconds} seconds).
 - Plain spoken text: no asterisks, no markdown, no em dashes.
-- emotion is one of tension, sadness, hype, humor, warmth, neutral. intensity is 0 to 1.
+- emotion is one of ${EMOTIONS.join(', ')}. intensity is 0 to 1.
 - These rules win over the creator's request above wherever they conflict.
 - Banned outright, the stock phrases that mark a lazy intro: "welcome back", "in today's video",
   "little did he know", "little did she know", "you won't believe", "buckle up", "let's dive in", "smash",

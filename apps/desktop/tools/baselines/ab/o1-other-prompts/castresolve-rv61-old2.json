@@ -1,0 +1,22 @@
+{"decisions":[
+{"tag":"#1","action":"name","name":"Theon","candidates":[],"description":"","evidence":"Solo panels 45, 51, 68, 69, 77 are Theon; Lianne says 'Theon...?' in panel 42."},
+{"tag":"#2","action":"ignore","name":"","candidates":[],"description":"expedition mage in a pointed hat","evidence":"Unnamed expedition mage."},
+{"tag":"#3","action":"ignore","name":"","candidates":[],"description":"map-holding expedition member","evidence":"Never named."},
+{"tag":"#4","action":"ignore","name":"","candidates":[],"description":"ponytailed attendant","evidence":"Never named."},
+{"tag":"#5","action":"name","name":"Sian Crittenia","candidates":[],"description":"","evidence":"Panel 4 solo: Sian opens her eyes; panel 29 is the remembered face of Sian Crittenia."},
+{"tag":"#6","action":"ask","name":"","candidates":["Eliban","Alan Pallatio"],"description":"","evidence":"Panel 102 solo is Eliban, but panel 18 is Alan in a memory of his former life."},
+{"tag":"#7","action":"ignore","name":"","candidates":[],"description":"horned demon ruler","evidence":"Unnamed demon boss."},
+{"tag":"#8","action":"ignore","name":"","candidates":[],"description":"a swordsman of the expedition","evidence":"Never named."},
+{"tag":"#9","action":"name","name":"Theon","candidates":[],"description":"","evidence":"Solo panels 43 and 56 are Theon grinning and casting."},
+{"tag":"#10","action":"ignore","name":"","candidates":[],"description":"expedition mage","evidence":"Unnamed."},
+{"tag":"#11","action":"ignore","name":"","candidates":[],"description":"expedition mage","evidence":"Unnamed."},
+{"tag":"#12","action":"ignore","name":"","candidates":[],"description":"mage in the pointed hat","evidence":"Unnamed."},
+{"tag":"#13","action":"ignore","name":"","candidates":[],"description":"red-cloaked mage","evidence":"Unnamed."},
+{"tag":"#14","action":"name","name":"Anderde","candidates":[],"description":"","evidence":"Panel 101 narration says the force lifts Anderde, shown as #14."},
+{"tag":"#15","action":"ignore","name":"","candidates":[],"description":"Lianne's quiet companion","evidence":"Never named."},
+{"tag":"#16","action":"ignore","name":"","candidates":[],"description":"","evidence":"Single appearance, no name."},
+{"tag":"#17","action":"ignore","name":"","candidates":[],"description":"one of the mercenaries","evidence":"Never named."},
+{"tag":"#18","action":"ignore","name":"","candidates":[],"description":"a shackled prisoner","evidence":"Only the prisoner's borrowed face; never named."},
+{"tag":"#19","action":"name","name":"Anderde","candidates":[],"description":"","evidence":"Panel 95 solo: he says 'I, Anderde'."},
+{"tag":"#20","action":"ask","name":"","candidates":["Eliban","Anderde"],"description":"","evidence":"Single appearance in panel 101, where Eliban stands behind Anderde."}
+]}

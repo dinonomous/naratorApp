@@ -18,6 +18,7 @@ import {
   buildDigest,
   buildHookPickPrompt,
   buildImageEditPrompt,
+  buildImageFixPrompt,
   buildImagePromptInstructions,
   buildShortlistPrompt,
   imagePromptWithDirection,
@@ -290,5 +291,14 @@ assert.ok(
 )
 // An empty instruction is a bug upstream, not a blank edit of the image.
 for (const blank of ['', '   ', '\n']) assert.throws(() => buildImageEditPrompt(blank), /what to change/, 'empty instruction must throw')
+
+// The same safety limits reach the image model by three routes (the writer's hard limits, the direction tail, and the
+// edit/fix rules). They are worded separately, so pin that each still carries all four.
+for (const [route, text] of [
+  ['edit', buildImageEditPrompt('make it night')],
+  ['fix', buildImageFixPrompt([{ kind: 'anatomy', severity: 'blocking', where: 'left hand', fix: 'give it five fingers' }], false)],
+] as const)
+  for (const limit of [/no nudity/i, /minor/i, /watermarks/i, /16:9/])
+    assert.ok(limit.test(text), `${route} prompt dropped a limit: ${limit}`)
 
 console.log('thumbnailPrompt.check.ts OK')

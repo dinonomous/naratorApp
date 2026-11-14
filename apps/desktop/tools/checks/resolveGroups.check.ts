@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict'
 import { buildResolutionState, reconcileDecisions } from '../../main/features/narration/enrollment/state'
 import { isDescriptor } from '../../main/features/cast/prompts'
+import { buildResolveGroupsPrompt, RESOLVE_GROUPS_SYSTEM, RESOLVE_GROUPS_TAIL } from '../../main/features/narration/enrollment/prompts'
 
 const facesByPanel = new Map([
   [1, [{ id: 10, name: null }]],
@@ -98,4 +99,14 @@ for (const replacement of [
   assert.throws(() => reconcileDecisions(state, { decisions: [replacement, ...complete.slice(1)] }))
 for (const raw of [{}, { decisions: null }, { decisions: 'nope' }]) assert.throws(() => reconcileDecisions(state, raw))
 for (const junk of ['IGNORE,', 'ignore', 'none', 'N/A', 'scenery']) assert.equal(isDescriptor(junk), true)
+// The call's messages (plan 33 O1): the rules are the SYSTEM message, the chapter is tagged data, and the completeness
+// rule a truncated answer breaks is restated LAST. Before this the constant was named _SYSTEM but sent inside the
+// user text, ahead of the data.
+{
+  const built = buildResolveGroupsPrompt(state)
+  assert.equal(built.system, RESOLVE_GROUPS_SYSTEM, 'the rules go as the system message')
+  assert.ok(!built.user.includes(RESOLVE_GROUPS_SYSTEM), 'the rules are not repeated in the user message')
+  assert.ok(built.user.startsWith(`<chapter>\n${JSON.stringify(state, null, 1)}\n</chapter>`), 'the chapter is tagged data')
+  assert.ok(built.user.trimEnd().endsWith(RESOLVE_GROUPS_TAIL), 'the tail must be LAST: anything after it defeats the point')
+}
 console.log('resolveGroups.check.ts OK')

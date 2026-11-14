@@ -9,7 +9,7 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
 import { groupLabels, parseTags } from '../tags'
-import { RESOLVE_GROUPS_SYSTEM, ResolveGroupsSchema } from './prompts'
+import { buildResolveGroupsPrompt, ResolveGroupsSchema } from './prompts'
 import { buildResolutionState, reconcileDecisions, type Decision } from './state'
 
 /**
@@ -95,7 +95,8 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
     signal,
     label: 'castResolve',
   })
-  const answer = await llm.generateParsed(`${RESOLVE_GROUPS_SYSTEM}\n\n## Chapter\n${JSON.stringify(state, null, 1)}`, ResolveGroupsSchema)
+  const { system, user } = buildResolveGroupsPrompt(state)
+  const answer = await llm.generateParsed(user, ResolveGroupsSchema, { system })
   const decisions = reconcileDecisions(state, answer)
   const named = decisions.filter((d) => d.action !== 'ignore')
   const asked = decisions.filter((d) => d.action === 'ask')

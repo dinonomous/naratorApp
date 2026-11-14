@@ -5,7 +5,7 @@
  *   node node_modules/.cache/evals/tools/evals/cast-resolve-prompt.js --db /path/to/COPY-of-app.db \
  *     --series raising-villains-the-right-way --chapter 47 --undecided 3532,3533,3534,3535,3537 --out cast-resolve-ch47.txt
  *
- * The text is exactly what resolveChapterGroups (narration/enrollment/resolveGroups.ts) sends: RESOLVE_GROUPS_SYSTEM + the
+ * The text is exactly what resolveChapterGroups (narration/enrollment/resolveGroups.ts) sends: the system message, then the
  * state from buildResolutionState, as ONE message. The row reading below mirrors that function (it also builds an LLMService,
  * so it cannot run here). `--undecided` replays the question as it was BEFORE a person named those groups: the groups count as
  * unresolved, their faces carry no name, and the cast members that exist only because of them are left out of KNOWN CAST.
@@ -29,7 +29,7 @@ import * as panelFacesRepo from '../../main/shared/db/repository/panelFaces'
 import * as panelsRepo from '../../main/shared/db/repository/panels'
 import * as visionResultsRepo from '../../main/shared/db/repository/visionResults'
 import { DEFAULT_LANGUAGE } from '../../main/shared/language'
-import { RESOLVE_GROUPS_SYSTEM } from '../../main/features/narration/enrollment/prompts'
+import { buildResolveGroupsPrompt } from '../../main/features/narration/enrollment/prompts'
 import { buildResolutionState } from '../../main/features/narration/enrollment/state'
 import { groupLabels, parseTags } from '../../main/features/narration/tags'
 
@@ -113,7 +113,9 @@ const state = buildResolutionState({
   ),
 })
 
-const prompt = `${RESOLVE_GROUPS_SYSTEM}\n\n## Chapter\n${JSON.stringify(state, null, 1)}`
+const { system, user } = buildResolveGroupsPrompt(state)
+// The split the app sends, printed the way narrate-next.ts prints one.
+const prompt = `SYSTEM:\n${system}\n\nUSER:\n${user}`
 fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true })
 fs.writeFileSync(outFile, prompt)
 console.log(

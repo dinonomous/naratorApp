@@ -109,7 +109,7 @@ export function buildScopePrompt(series: string, only?: number[]): string {
   const { maxChapters } = SHORTS.writer
   return `You are choosing what a 50-60 second vertical recap short will be about. It is told as ONE mini-arc with a single throughline: a setup, a chain of causes, a payoff, and it should make a stranger want the full story.
 
-You may draw on up to ${maxChapters} chapters; fewer is fine. They need not be consecutive: a short may open on a late climax and walk back through the chapters that caused it. Pick the chapters that carry the throughline. Prefer an absurd or striking situation a stranger gets in one line over the most important plot. Follow the creator's direction if there is one (${directionNote()}).
+You may draw on up to ${maxChapters} chapters; fewer is fine. They need not be consecutive: a short may open on a late climax and walk back through the chapters that caused it. Pick the chapters that carry the throughline. Prefer an absurd or striking situation a stranger gets in one line over the most important plot. Follow the creator's direction if there is one (a request about content and tone).
 
 ${only ? `The creator has fixed this short to chapters ${only.join(', ')}: write the hook and title for those, and answer "chapters" with exactly those numbers.\n\n` : ''}${series}
 

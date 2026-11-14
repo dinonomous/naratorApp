@@ -1,0 +1,22 @@
+{"decisions":[
+{"tag":"#1","action":"name","name":"Theon","candidates":[],"description":"","evidence":"Solo panels 45, 51, 68, 69, 77: narration and dialogue name Theon; Lianne says 'Theon...?' in 42."},
+{"tag":"#2","action":"ignore","name":"","candidates":[],"description":"a mage of the expedition","evidence":"Unnamed expedition mage."},
+{"tag":"#3","action":"ignore","name":"","candidates":[],"description":"a mage of the expedition","evidence":"Appears with the unnamed map-holder; no solo panel and no name."},
+{"tag":"#4","action":"name","name":"Sian Crittenia","candidates":[],"description":"","evidence":"Solo panel 1: Sian Crittenia reclines with a glass; narration calls her Queen Sian."},
+{"tag":"#5","action":"name","name":"Sian Crittenia","candidates":[],"description":"","evidence":"Solo panel 4: Sian Crittenia opens her eyes and speaks; panel 29 is her remembered face."},
+{"tag":"#6","action":"ask","name":"","candidates":["Alan Pallatio","Eliban"],"description":"","evidence":"Solo panel 18 is Alan in a memory; solo panel 102 is Eliban. The two faces were grouped together."},
+{"tag":"#7","action":"ignore","name":"","candidates":[],"description":"the horned demon king","evidence":"Panel 20 is a demon ruler described only by role, never named."},
+{"tag":"#8","action":"ignore","name":"","candidates":[],"description":"a swordsman of the expedition","evidence":"Only called a swordsman; no name."},
+{"tag":"#9","action":"name","name":"Theon","candidates":[],"description":"","evidence":"Solo panels 43 and 56 show Theon speaking his lines."},
+{"tag":"#10","action":"ignore","name":"","candidates":[],"description":"an expedition mage","evidence":"Unnamed mage."},
+{"tag":"#11","action":"ignore","name":"","candidates":[],"description":"an expedition mage","evidence":"Unnamed mage."},
+{"tag":"#12","action":"ignore","name":"","candidates":[],"description":"the mage in the pointed hat","evidence":"Unnamed mage."},
+{"tag":"#13","action":"ignore","name":"","candidates":[],"description":"the red-cloaked mage","evidence":"Unnamed mage."},
+{"tag":"#14","action":"name","name":"Anderde","candidates":[],"description":"","evidence":"Panel 101 narration: the force lifts Anderde off his feet, and #14 is the one screaming."},
+{"tag":"#15","action":"ignore","name":"","candidates":[],"description":"her quiet companion","evidence":"One appearance, unnamed."},
+{"tag":"#16","action":"ignore","name":"","candidates":[],"description":"","evidence":"One appearance; Alan and Lianne are both in the exchange, so it is unclear who the face is."},
+{"tag":"#17","action":"ignore","name":"","candidates":[],"description":"one of the mercenaries","evidence":"Unnamed mercenary."},
+{"tag":"#18","action":"ignore","name":"","candidates":[],"description":"a shackled prisoner","evidence":"Only called the prisoner; no name."},
+{"tag":"#19","action":"name","name":"Anderde","candidates":[],"description":"","evidence":"Solo panel 95: he names himself 'I, Anderde'."},
+{"tag":"#20","action":"ignore","name":"","candidates":[],"description":"","evidence":"One appearance, no name attached."}
+]}

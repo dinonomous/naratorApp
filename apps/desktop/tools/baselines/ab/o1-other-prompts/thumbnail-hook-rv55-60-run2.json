@@ -1,0 +1,19 @@
+{
+  "chapterPeaks": [
+    "55: Alan rises above the White City in lightning, hurls his Thunder Array sword, and tears the artificial god Machina apart",
+    "56: Cardinal Yutia, wreathed in crimson power, silently cows Sergius after revealing she could have stopped Anderde",
+    "57: Duke Comalon orders more added to his test subject after the artificial god fails, and #5 warns him to beware Marquis Pallatio",
+    "58: Deus beats Pillian down in about thirty bouts until the swordmaster's fighting spirit is broken",
+    "59: Alan and Seolrang open the hidden prison passage and meet the fairy Tobet guarding the artifact",
+    "60: Tobet never moves and Alan wins the fairy trial; Sian reveals her favor, a trip to Malaka's Ruins"
+  ],
+  "hook": "Alan Pallatio floats above the besieged White City at night, hurls a sword charged with Thunder Array lightning at the artificial god Machina, and tears its upper body from its lower half while the clergy below stare up in disbelief. A burnt-out noble with no real power destroys a god in the sky, and the city is saved.",
+  "beats": [
+    "Alan hangs in the night sky, sword drawn and arm thrown forward, blue lightning spiraling around him as the glowing pendant burns at his chest",
+    "Machina, the giant artificial god, stands with its upper arms crossed over its face while lightning crackles over them, then its upper body splits from its lower half and breaks apart in a trail of smoke",
+    "Below, the ruined White City lies under its golden protective dome, red tendrils blackening and disintegrating, while the clergy stare up in disbelief"
+  ],
+  "panelRefs": ["55:11", "55:37", "55:50", "55:40"],
+  "title_text": "HE KILLED A GOD",
+  "reason": "Machina's destruction in chapter 55 is the only irreversible, physically decisive event in the span; the later chapters are mostly comedy and setup."
+}

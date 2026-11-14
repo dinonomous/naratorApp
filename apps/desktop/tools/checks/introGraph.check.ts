@@ -8,7 +8,18 @@ import assert from 'node:assert/strict'
 import { INTRO } from '../../main/features/video/intro.config'
 import { createIntroGraph, scenePanels } from '../../main/features/video/introGraph'
 import { normalizeScript, type IntroBeat } from '../../main/features/video/introScript'
-import type { IntroOutput, PanelDetail } from '../../main/features/video/prompts/intro'
+import { buildWritePrompt, type IntroOutput, type PanelDetail } from '../../main/features/video/prompts/intro'
+import { EMOTIONS } from '../../main/features/narration/pacing/config'
+
+// The write prompt names the emotions the voice can use: narration's own EMOTIONS, never a second list.
+{
+  const writePrompt = buildWritePrompt(
+    { style: 'hook', ask: 'none', firstChapter: 1 },
+    { series: undefined, cast: [], chapters: [{ chapterNumber: 1, panelCount: 1, summary: 's' }], earlier: [], openingLines: [] },
+    { pick: { scene: 's', question: 'q', chapter: 1, fromPanel: 1, toPanel: 1 }, scenePanels: [], earlierPanels: [] },
+  )
+  assert.ok(writePrompt.includes(`emotion is one of ${EMOTIONS.join(', ')}.`), 'the emotion list must come from EMOTIONS')
+}
 
 const detail = (chapterNumber: number, panelIndex: number): PanelDetail => ({
   chapterNumber,

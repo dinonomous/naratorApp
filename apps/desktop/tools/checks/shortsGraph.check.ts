@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { createShortsGraph } from '../../main/features/shorts/graph'
-import { parseWriting, TagSchema } from '../../main/features/shorts/prompts'
+import { buildScopePrompt, parseWriting, TagSchema } from '../../main/features/shorts/prompts'
 
 const ctx = {
   seriesTitle: 'Raising Villains',
@@ -173,5 +173,8 @@ async function main() {
   assert.equal(w.cta, 'Go.')
   assert.equal(w.postCopy, 'hi')
 }
+
+// The scope prompt has no rules section, so it must not point at "the rules below" (the write prompt does have them).
+assert.ok(!buildScopePrompt('SERIES').includes('rules below'), 'the scope prompt points at rules it does not have')
 
 main().then(() => console.log('shortsGraph.check OK'))

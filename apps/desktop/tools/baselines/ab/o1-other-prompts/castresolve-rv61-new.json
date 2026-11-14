@@ -1,0 +1,22 @@
+{"decisions":[
+{"tag":"#1","action":"name","name":"Theon","candidates":[],"description":"mage with a wand who orchestrates the heart-harvesting ambush","evidence":"Solo panels 45, 51, 68 are Theon laughing and explaining; Lianne says 'Theon...?' in panel 42."},
+{"tag":"#2","action":"ignore","name":"","candidates":[],"description":"","evidence":"Unnamed expedition mage."},
+{"tag":"#3","action":"ignore","name":"","candidates":[],"description":"","evidence":"Map-holding expedition member, never named."},
+{"tag":"#4","action":"ask","name":"","candidates":["Sian Crittenia","Lianne Agularus"],"description":"","evidence":"Solo panel 1 is Sian Crittenia but solo panel 25 has Lianne speaking, so the story's name for this group is unclear."},
+{"tag":"#5","action":"name","name":"Sian Crittenia","candidates":[],"description":"","evidence":"Panels 4 and 29 are Sian Crittenia speaking and smiling."},
+{"tag":"#6","action":"ask","name":"","candidates":["Alan Pallatio","Eliban"],"description":"","evidence":"Panel 18 is Alan in a memory, panel 102 is Eliban; the group spans both."},
+{"tag":"#7","action":"ignore","name":"","candidates":[],"description":"","evidence":"Horned demon ruler, unnamed, and an unclear second appearance."},
+{"tag":"#8","action":"ignore","name":"","candidates":[],"description":"a swordsman of the expedition","evidence":"Never named."},
+{"tag":"#9","action":"name","name":"Theon","candidates":[],"description":"","evidence":"Solo panels 43 and 56 are Theon announcing the ruins test and the death seal."},
+{"tag":"#10","action":"ignore","name":"","candidates":[],"description":"","evidence":"Unnamed mage."},
+{"tag":"#11","action":"ignore","name":"","candidates":[],"description":"","evidence":"Unnamed mage."},
+{"tag":"#12","action":"ignore","name":"","candidates":[],"description":"","evidence":"Unnamed mage in the pointed hat."},
+{"tag":"#13","action":"ignore","name":"","candidates":[],"description":"","evidence":"Unnamed mage."},
+{"tag":"#14","action":"name","name":"Anderde","candidates":[],"description":"","evidence":"Narration in panel 101 calls the screaming figure Anderde."},
+{"tag":"#15","action":"ignore","name":"","candidates":[],"description":"her quiet companion","evidence":"Single appearance, unnamed."},
+{"tag":"#16","action":"name","name":"Lianne Agularus","candidates":[],"description":"","evidence":"Panel 7: Alan addresses Lianne and she answers; she is the only other face."},
+{"tag":"#17","action":"ignore","name":"","candidates":[],"description":"one of the mercenaries","evidence":"Never named."},
+{"tag":"#18","action":"ignore","name":"","candidates":[],"description":"a shackled prisoner","evidence":"Prisoner never named before the possession."},
+{"tag":"#19","action":"name","name":"Anderde","candidates":[],"description":"","evidence":"Panel 95: 'I, Anderde' is said by the solo face."},
+{"tag":"#20","action":"ignore","name":"","candidates":[],"description":"","evidence":"Single panel, unnamed."}
+]}

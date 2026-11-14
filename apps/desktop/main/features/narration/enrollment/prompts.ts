@@ -70,6 +70,20 @@ useful as who is.
 Return one decision per tag. EVERY tag must appear exactly once, groups and extra tags, including
 the ones you are ignoring — omitted tags make the response invalid.`
 
+/**
+ * Last in the user message, after the data: the one rule a truncated answer breaks, restated where rules are
+ * followed (plan 33: a rule stated only before a long block is the one that goes missing).
+ */
+export const RESOLVE_GROUPS_TAIL = `Before you answer: every tag in the chapter above (groups and extra tags) has exactly one decision, including the ones you ignore.`
+
+/** The call's two messages: the rules as `system`, the chapter as tagged data, the tail last. */
+export function buildResolveGroupsPrompt(state: unknown): { system: string; user: string } {
+  return {
+    system: RESOLVE_GROUPS_SYSTEM,
+    user: `<chapter>\n${JSON.stringify(state, null, 1)}\n</chapter>\n\n${RESOLVE_GROUPS_TAIL}`,
+  }
+}
+
 export const ResolveGroupsSchema = z.object({
   decisions: z.array(
     z.object({

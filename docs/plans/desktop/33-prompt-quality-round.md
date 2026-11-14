@@ -20,7 +20,7 @@ expects no real gain), D5 keep 20.
 | V4 text cast sheet | Not started |
 | V5 vision system split | **Done** |
 | V7 OCR cleanup | Not started |
-| O1 other prompts | Not started (thumbnail, intro, shorts, memory) |
+| O1 other prompts | **Done 2026-11-14, deliberately small.** Audited all five; one structure fix (castResolve) and two wording fixes. See "O1 outcome" |
 
 **Round 1, committed 2026-11-13: P0, P1, V1, P2, V2, V5, P3 and P4.** Measured on RV ch30 (one sample per prompt). The
 texts are in `tools/baselines/ab/rv-ch30/sonnet/` and `…/haiku/`.
@@ -158,6 +158,26 @@ It shows the prompt and the facts are sound. It does not show the production mod
 2. Guessed names stay while they are right. ch61 had none wrong. Revisit only when a wrong guess shows up.
 3. The narration prompt work is closed.
 
+## O1 outcome, 2026-11-14
+
+The audit rule was "change only where the audit finds a real conflict". It found little. In this database these prompts
+have run 4-6 times each (thumbnail hook, thumbnail prompt, intro) and about 100 times for castResolve, and none of
+their failures trace to the prompt: the ones on record are OpenRouter credit errors. The thumbnail text is also about
+14 KB, not 32 KB (the rest of that file is comments). Eval tool: `tools/evals/thumbnail-hook-ab.ts`. Baselines:
+`tools/baselines/ab/o1-other-prompts/`.
+
+| Prompt | Finding | Done |
+|---|---|---|
+| castResolve | `RESOLVE_GROUPS_SYSTEM` was named as a system message but sent inside the user text, ahead of the data. That leaves the "every tag must appear" rule at the front of a long JSON block, the position the narration A/Bs showed goes unfollowed. | **Fixed.** Rules go as `system`, the chapter in `<chapter>`, a one-line tail last (`buildResolveGroupsPrompt`). Wording moved, not changed. 20-group check on RV ch61, two runs per version: all 20 tags answered every time, and old-vs-old agreement (16/20) is as low as old-vs-new (16-17/20), so quality is neutral |
+| Thumbnail hook pick, shortlist | Rubric first, 36 KB of data last. The code's own comment records a recency failure from an earlier range, worked around with `chapterPeaks`. | **Not changed.** Baseline on RV ch55-60 (the biggest moment is in the FIRST chapter): both Sonnet runs filled all six `chapterPeaks` and picked it. At the ceiling there is nothing to improve. Revisit only on a wrong pick from the production model |
+| Thumbnail writer, review, edit, fix | Rules and the safety limits already come last; no series examples | No change. Added a check that the edit and fix prompts still carry all four safety limits (they are worded separately in three places) |
+| Intro | Emotion list was hard-coded; the project rule is that the set is narration's `EMOTIONS`, never a second list. Rules and output shape already come last, no examples | **Fixed** (drift guard: the list was identical today) |
+| Shorts | Scope prompt said "the rules below" and has none. Rules-first order is covered by the code's own check-and-revise loop | **Fixed** the wording. Structure unchanged |
+| Memory | Small (2.8 KB), rules already last, no conflict | No change |
+
+Not done on purpose: moving the intro, shorts and thumbnail rules into `system`. Their rules sit LAST in the user
+message, which is where the measured lesson says they are followed, so a split would move them away from it.
+
 ## Remaining work: implementation plan
 
 No paid calls anywhere below. Narration and vision runs go through Sonnet over the MCP harness, and A/Bs through the
@@ -169,7 +189,7 @@ No paid calls anywhere below. Narration and vision runs go through Sonnet over t
 | R2 | V7 OCR cleanup | M | high on the roadmap, medium on today's video | the local OCR model |
 | R3 | V2 live check | none | medium | the next chapter with name cards |
 | R4 | V4 text cast sheet | S-M | medium | R3's result |
-| R5 | O1 other prompts | M | low-medium | last |
+| R5 | O1 other prompts | M | low-medium | **done 2026-11-14** |
 
 **R1. Custom style polish.** Three small pieces; commit them together.
 - **Person clash.** "Third person, interior peaks" asks for present-tense inner lines, which fights a past-tense custom
@@ -197,8 +217,7 @@ figure is named without a hand fix. ch61 had none, so it did not test this.
 The looks line may need writing first, since `character_notes` describe the story, not the looks. Verify against
 `speaker_labels` on ch29 and ch30.
 
-**R5. O1 other prompts.** Audit first, change only where the audit finds a real conflict. Order by size: thumbnail
-(32 KB, the most calls per range), then intro (14 KB), shorts (10 KB), castResolve (6 KB), the memory prompt.
+**R5. O1 other prompts.** Done. See "O1 outcome" above.
 
 **Also waiting on the user:**
 - Mad Demon is on the custom v3 style now; say if it should go back to Riot.
