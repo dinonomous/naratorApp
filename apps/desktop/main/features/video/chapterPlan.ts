@@ -3,7 +3,7 @@ import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import type { AudioResult, NarrationResult } from '~/shared/db/schema'
-import { planClips, type ClipPlan } from './clipPlan'
+import { hasBbox, planClips, type ClipPlan } from './clipPlan'
 
 /**
  * The chapter's clip plan read from the DB — the seconds the RENDER produces,
@@ -35,7 +35,7 @@ export function chapterClipPlan(chapterId: number): {
       emotion: narration.get(panel.id)?.emotion ?? null,
       audioDurationSeconds: audio.get(panel.id)?.durationSeconds ?? null,
       appliedPause: audio.get(panel.id)?.appliedPause ?? null,
-      hasBbox: panel.bboxX1 !== null && panel.bboxY1 !== null && panel.bboxX2 !== null && panel.bboxY2 !== null,
+      hasBbox: hasBbox(panel),
       effect: panel.videoEffect,
     })),
   )

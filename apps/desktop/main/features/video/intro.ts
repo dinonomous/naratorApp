@@ -13,6 +13,7 @@ import { panelRef, parsePanelRef } from '~/features/thumbnail/prompts'
 import { storySummaries } from '~/features/thumbnail/thumbnail'
 import type { Chapter, Panel } from '~/shared/db/schema'
 import { INTRO } from './intro.config'
+import { hasBbox } from './clipPlan'
 import { normalizeScript, type AllowedPanels, type IntroAsk, type IntroBeat, type IntroScript, type IntroStyle } from './introScript'
 import { createIntroGraph } from './introGraph'
 import type { IntroOutput, PanelDetail } from './prompts/intro'
@@ -23,8 +24,6 @@ import type { IntroOutput, PanelDetail } from './prompts/intro'
  * Nothing is voiced or rendered here; introRender.ts does that at preview/render time. This file is the
  * wiring: the DB reads and the model the graph is handed.
  */
-
-const hasBbox = (p: Panel) => p.bboxX1 !== null && p.bboxY1 !== null && p.bboxX2 !== null && p.bboxY2 !== null
 
 /** The chapters a "previously" recap draws on: the last few before the range that have a story summary. */
 function recapChapters(seriesSlug: string, firstChapter: number): { chapter: Chapter; summary: string }[] {

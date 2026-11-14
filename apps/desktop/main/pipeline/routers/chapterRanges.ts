@@ -22,7 +22,7 @@ import { offsetCues, type SubtitleCue } from '~/features/video/srt'
 import { chapterSubtitleCues, saveSrtFile } from '~/features/video/subtitles'
 import { probeDuration } from '~/shared/media/ffmpeg'
 import { withUsageScope } from '~/shared/llm/usageTracker'
-import { renderRange } from '../rangeRender'
+import { cancelRangeRender, renderRange } from '../rangeRender'
 import type { Chapter, ChapterRange } from '~/shared/db/schema'
 
 function requireChapterRange(id: number): ChapterRange {
@@ -230,6 +230,8 @@ export const chapterRangesRouter = router({
     await renderRange(range, chapters)
     return withUrl(requireChapterRange(rangeId))
   }),
+
+  cancelRender: publicProcedure.input(z.number()).mutation(({ input: rangeId }) => cancelRangeRender(rangeId)),
 
   // A fresh AI image for THIS range alone: its own narration decides the hook,
   // its own panels are the art reference, and `label` is baked into the image

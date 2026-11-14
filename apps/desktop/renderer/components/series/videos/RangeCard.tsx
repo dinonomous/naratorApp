@@ -1,5 +1,18 @@
-import { useState } from 'react'
-import { Captions, Clapperboard, Download, ImagePlus, Loader2, Play, RefreshCw, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
+import { useRef, useState } from 'react'
+import {
+  Captions,
+  Clapperboard,
+  Download,
+  ImagePlus,
+  Loader2,
+  Play,
+  RefreshCw,
+  Sparkles,
+  Square,
+  Trash2,
+  Upload,
+  Wand2,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { reportError } from '@/lib/report'
 import { Badge } from '@/components/ui/badge'
@@ -192,13 +205,24 @@ export function RangeCard({
     }
   }
 
+  const stopped = useRef(false)
   const renderRange = async () => {
+    stopped.current = false
     try {
       await rendering.track(r.id, () => getTrpc().chapterRanges.render.mutate(r.id))
-      await onChanged()
       toast.success('Range video rendered')
     } catch (err) {
-      reportError('Failed to render range', err)
+      if (!stopped.current) reportError('Failed to render range', err)
+    } finally {
+      await onChanged()
+    }
+  }
+  const stopRender = async () => {
+    stopped.current = true
+    try {
+      await getTrpc().chapterRanges.cancelRender.mutate(r.id)
+    } catch (err) {
+      reportError('Failed to stop the render', err)
     }
   }
 
@@ -271,15 +295,18 @@ export function RangeCard({
               {r.chapterNumbers.length} chapter{r.chapterNumbers.length === 1 ? '' : 's'}
             </p>
           </div>
-          <Button
-            size="sm"
-            variant={r.status === 'complete' ? 'secondary' : 'default'}
-            onClick={renderRange}
-            disabled={rendering.isPending(r.id) || r.status === 'rendering'}
-          >
-            {rendering.isPending(r.id) || r.status === 'rendering' ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            {r.status === 'complete' ? 'Re-render' : 'Render'}
-          </Button>
+          {rendering.isPending(r.id) || r.status === 'rendering' ? (
+            <Button size="sm" variant="secondary" onClick={stopRender}>
+              <Loader2 className="animate-spin" />
+              <Square className="fill-current" />
+              Stop
+            </Button>
+          ) : (
+            <Button size="sm" variant={r.status === 'complete' ? 'secondary' : 'default'} onClick={renderRange}>
+              <RefreshCw />
+              {r.status === 'complete' ? 'Re-render' : 'Render'}
+            </Button>
+          )}
         </div>
 
         <div className="flex items-center gap-1">

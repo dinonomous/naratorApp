@@ -1,9 +1,18 @@
 import fsp from 'fs/promises'
 import { createWorkLimiter } from '~/shared/workLimiter'
+import { runWithConcurrencyLimit } from './renderConcurrency'
 import { performanceProfile } from '~/shared/settings/performance'
 import { videoEncodeSettings } from '~/core/config'
 import { tmpFile } from '~/shared/storage'
-import { CONCURRENT_FFMPEG_FLAGS, CONCURRENT_FFMPEG_OUTPUT_FLAGS, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
+import {
+  AAC_192K,
+  CONCURRENT_FFMPEG_FLAGS,
+  CONCURRENT_FFMPEG_OUTPUT_FLAGS,
+  FASTSTART,
+  FFMPEG_QUIET,
+  probeStreams,
+  runFfmpeg,
+} from '~/shared/media/ffmpeg'
 import { correctedGainDb, limiterFilter, limiterGainDb, masterFilter, measureLoudness, MIX_LEVELS } from '~/shared/media/loudness'
 import type { RawImage } from '~/shared/media/rawImage'
 import { FPS, OUT_H, OUT_W } from './kenBurnsGeometry'
@@ -160,10 +169,7 @@ export async function mixAudioLayers(
 ): Promise<void> {
   await runFfmpeg(
     [
-      '-y',
-      '-hide_banner',
-      '-v',
-      'error',
+      ...FFMPEG_QUIET,
       '-i',
       chapterVideoPath,
       ...layerPaths.flatMap((p) => ['-i', p]),
@@ -175,14 +181,10 @@ export async function mixAudioLayers(
       '[aout]',
       '-c:v',
       'copy',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '192k',
+      ...AAC_192K,
       // amix runs to its longest input; the picture decides where the file ends.
       '-shortest',
-      '-movflags',
-      '+faststart',
+      ...FASTSTART,
       outputPath,
     ],
     { signal },
@@ -206,10 +208,7 @@ export async function masterVideoAudio(videoPath: string, signal?: AbortSignal):
   const write = (filter: string) =>
     runFfmpeg(
       [
-        '-y',
-        '-hide_banner',
-        '-v',
-        'error',
+        ...FFMPEG_QUIET,
         '-i',
         videoPath,
         '-map',
@@ -220,14 +219,10 @@ export async function masterVideoAudio(videoPath: string, signal?: AbortSignal):
         'copy',
         '-af',
         filter,
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
+        ...AAC_192K,
         '-ar',
         info?.sampleRate ?? '44100',
-        '-movflags',
-        '+faststart',
+        ...FASTSTART,
         mastered,
       ],
       { signal },
@@ -271,37 +266,62 @@ export async function masterVideoAudio(videoPath: string, signal?: AbortSignal):
  * exactly this canvas, see kenBurnsGeometry.ts), and that filter needs matching
  * frame dimensions across every input or the render fails outright.
  */
-export async function renderEndCredits(backgroundVideoPath: string, narrationAudioPath: string, outputPath: string): Promise<void> {
+export async function renderEndCredits(
+  backgroundVideoPath: string,
+  narrationAudioPath: string,
+  outputPath: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const { preset, crf } = videoEncodeSettings()
-  await runFfmpeg([
-    '-y',
-    '-stream_loop',
-    '-1',
-    '-i',
-    backgroundVideoPath,
-    '-i',
-    narrationAudioPath,
-    '-filter_complex',
-    `[0:v:0]scale=w=${OUT_W}:h=${OUT_H}:force_original_aspect_ratio=decrease,` +
-      `pad=${OUT_W}:${OUT_H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${FPS}[v]`,
-    '-map',
-    '[v]',
-    '-map',
-    '1:a:0',
-    '-shortest',
-    '-c:v',
-    'libx264',
-    '-threads:v',
-    String(performanceProfile().cpuThreads),
-    '-preset',
-    preset,
-    '-crf',
-    String(crf),
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
-    outputPath,
-  ])
-  await masterVideoAudio(outputPath)
+  await runFfmpeg(
+    [
+      '-y',
+      '-stream_loop',
+      '-1',
+      '-i',
+      backgroundVideoPath,
+      '-i',
+      narrationAudioPath,
+      '-filter_complex',
+      `[0:v:0]scale=w=${OUT_W}:h=${OUT_H}:force_original_aspect_ratio=decrease,` +
+        `pad=${OUT_W}:${OUT_H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${FPS}[v]`,
+      '-map',
+      '[v]',
+      '-map',
+      '1:a:0',
+      '-shortest',
+      '-c:v',
+      'libx264',
+      '-threads:v',
+      String(performanceProfile().cpuThreads),
+      '-preset',
+      preset,
+      '-crf',
+      String(crf),
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      outputPath,
+    ],
+    { signal },
+  )
+  await masterVideoAudio(outputPath, signal)
+}
+
+/**
+ * One clip per item, as many at once as there are ffmpeg slots (app-wide, so two chapters rendering split them).
+ * `spec(item, i)` describes clip `i`; it runs inside the slot, so a crop and its layers are not prepared far
+ * ahead of the encode. The first failure stops scheduling and the active clips finish before it is thrown.
+ */
+export function renderClips<T>(
+  items: T[],
+  signal: AbortSignal | undefined,
+  spec: (item: T, i: number) => Promise<PanelClipSpec>,
+  onClip?: () => void,
+): Promise<void> {
+  return runWithConcurrencyLimit(items, performanceProfile().ffmpegSlots, async (item, i) => {
+    await renderPanelClip(() => spec(item, i), signal)
+    onClip?.()
+  })
 }

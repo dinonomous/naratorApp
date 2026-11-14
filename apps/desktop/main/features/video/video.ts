@@ -1,8 +1,4 @@
 import fsp from 'fs/promises'
-import { isCancelled } from '~/shared/cancel'
-import { config } from '~/core/config'
-import { performanceProfile } from '~/shared/settings/performance'
-import * as seriesRepo from '~/shared/db/repository/series'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
@@ -12,24 +8,18 @@ import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import { resolvePath, tmpFile } from '~/shared/storage'
 import { measureLoudness, voiceCorrection } from '~/shared/media/loudness'
 import { replaceAsset } from '~/shared/storage/lifecycle'
-import { runWithConcurrencyLimit } from './renderConcurrency'
-import { planClips, type PlannedClip } from './clipPlan'
+import { hasBbox, planClips, type PlannedClip } from './clipPlan'
 import { buildScene } from './scene'
 import { cleanedPanelRawWithStatus } from '~/features/cleaning/clean'
 import { ensurePanelAudioWithStatus } from '~/features/tts/ttsSynth'
 import { reconcileDerivedCache } from '~/shared/storage/cache'
-import { masterVideoAudio, mixAudioLayers, renderPanelClip } from './videoRender'
-import { ffmpegConcat, rebuildFullRecapVideo } from './videoConcat'
+import { masterVideoAudio, mixAudioLayers, renderClips } from './videoRender'
+import { ffmpegConcat } from './videoConcat'
 import { appWatermark, prepareWatermark } from './watermarkRender'
 import { watermarkKey } from './watermark'
 import { mixFilterGraph, type AudioLayerClip } from './audioMix'
 import type { StageRunContext } from '~/pipeline/types'
 import type { Panel } from '~/shared/db/schema'
-
-/**
- * Every input is read straight from its own repository
- * (panels/narration_results/audio_results), like every other stage.
- */
 
 interface ValidPanel {
   panel: Panel
@@ -69,15 +59,13 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
       console.warn(`[video] Skipping panel ${panel.panelIndex}: no narration result`)
       continue
     }
-    // Empty narration means the narration stage already judged this panel a
-    // hold-frame/duplicate/no-new-beat (see CHANNEL_DNA_CORE's PANEL SKIP
-    // rule) — planClips drops it. Checked before `ensurePanelAudio` so a panel
-    // that's getting cut doesn't pay for a wasted re-synthesis first.
+    // Empty narration means the narration stage judged this panel a hold-frame or duplicate beat, and
+    // planClips drops it. Checked before `ensurePanelAudio` so a cut panel doesn't pay for a re-synthesis first.
     if (!narrationResult.text.trim()) continue
     // With no stored crop, an unusable panel is one with no bbox to cut.
     // Caught here rather than in the render worker, where it would fail (and
     // retry) the whole stitch.
-    if (panel.bboxX1 === null || panel.bboxY1 === null || panel.bboxX2 === null || panel.bboxY2 === null) {
+    if (!hasBbox(panel)) {
       console.warn(`[video] Skipping panel ${panel.panelIndex}: no bbox`)
       continue
     }
@@ -100,7 +88,7 @@ async function collectValidPanels(chapterId: number, signal?: AbortSignal): Prom
       audioPath,
       narration: narrationResult.text,
       emotion: narrationResult.emotion,
-      duration: audio.durationSeconds ?? 0,
+      duration: audio.durationSeconds, // null → planClips estimates it, rather than cutting the line to 0.05s
       pause: audio.appliedPause ?? 0,
     })
   }
@@ -194,22 +182,20 @@ async function renderChapterVideo(
   outputPath: string,
   watermark: { path: string; x: number; y: number } | null,
   signal: AbortSignal,
-  onProgress?: (current: number, total: number, restoredClean: number) => void,
+  /** Called after each finished clip, with how many are done and how many derived frames had to be restored. */
+  onClip: (completed: number, restoredClean: number) => void,
+  /** Called as each step after the clips starts: 0 = join, 1 = mix, 2 = master. */
+  onStep: (index: number, label: string) => void,
 ): Promise<void> {
   const clipPaths: string[] = new Array(valid.length)
   let completed = 0
   let restoredClean = 0
   try {
-    // As many in flight as there are ffmpeg slots, so a clip's crop and layers aren't prepared far ahead of
-    // its encode. The slots themselves are app-wide (shared/media/ffmpeg.ts): two chapters share them.
-    await runWithConcurrencyLimit(valid, performanceProfile().ffmpegSlots, async (vp, i) => {
-      const clipPath = tmpFile('.mp4')
-      clipPaths[i] = clipPath
-
-      const audioFadeInS = i === 0 ? 0.06 : 0
-      const audioFadeOutS = i === valid.length - 1 ? 0.08 : 0
-
-      await renderPanelClip(async () => {
+    await renderClips(
+      valid,
+      signal,
+      async (vp, i) => {
+        clipPaths[i] = tmpFile('.mp4')
         const cleaned = await cleanedPanelRawWithStatus(vp.panel, signal)
         if (cleaned.restored) restoredClean++
         const image = cleaned.image
@@ -222,20 +208,21 @@ async function renderChapterVideo(
           // The clip's own timing, minus the pause renderPanelClip adds back.
           audioDurationSeconds: vp.clip.duration - vp.clip.pause,
           pause: vp.clip.pause,
-          audioFadeInS,
-          audioFadeOutS,
-          outputPath: clipPath,
+          audioFadeInS: i === 0 ? 0.06 : 0,
+          audioFadeOutS: i === valid.length - 1 ? 0.08 : 0,
+          outputPath: clipPaths[i],
           watermark,
           signal,
         }
-      }, signal)
+      },
+      () => onClip(++completed, restoredClean),
+    )
 
-      completed++
-      onProgress?.(completed, valid.length, restoredClean)
-    })
-
+    onStep(0, 'Joining clips')
     await ffmpegConcat(clipPaths, outputPath, signal)
+    onStep(1, 'Mixing sound')
     await applyAudioLayers(chapterId, outputPath, signal)
+    onStep(2, 'Mastering audio')
     await masterVideoAudio(outputPath, signal)
   } finally {
     for (const p of clipPaths) {
@@ -250,113 +237,50 @@ export async function videoStage(ctx: StageRunContext): Promise<void> {
   if (valid.length === 0) return
   ctx.signal.throwIfAborted()
 
+  // The bar counts the clips, then the three steps after them (join, mix, master), then the save.
+  const steps = valid.length + 3
   const restoredAudio = collected.restoredAudio
   ctx.onProgress?.(
     0,
-    valid.length,
+    steps,
     restoredAudio
       ? `Restored ${restoredAudio} missing audio file${restoredAudio === 1 ? '' : 's'}; 0/${valid.length} clips`
       : `0/${valid.length} clips`,
   )
 
-  // Once per chapter, before the first clip and outside the retries: a broken setting fails here in
-  // milliseconds. The key stored with the video is the mark actually burned in.
+  // Once per chapter, before the first clip: a broken setting fails here in milliseconds. The key stored with the video is the mark actually burned in.
   const mark = appWatermark()
   const markKey = watermarkKey(mark)
   const watermark = await prepareWatermark(mark)
 
-  let lastError: unknown
-  let succeeded = false
+  const tmpChapterVideo = tmpFile('.mp4')
   try {
-    for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
-      ctx.signal.throwIfAborted()
-      const tmpChapterVideo = tmpFile('.mp4')
-      try {
-        await renderChapterVideo(ctx.chapterId, valid, tmpChapterVideo, watermark, ctx.signal, (current, total, restoredClean) => {
-          const restored = restoredAudio + restoredClean
-          ctx.onProgress?.(
-            current,
-            total,
-            `${current}/${total} clips${restored ? ` · restored ${restored} derived input${restored === 1 ? '' : 's'}` : ''}`,
-          )
-        })
+    await renderChapterVideo(
+      ctx.chapterId,
+      valid,
+      tmpChapterVideo,
+      watermark,
+      ctx.signal,
+      (completed, restoredClean) => {
+        const restored = restoredAudio + restoredClean
+        ctx.onProgress?.(
+          completed,
+          steps,
+          `${completed}/${valid.length} clips${restored ? ` · restored ${restored} derived input${restored === 1 ? '' : 's'}` : ''}`,
+        )
+      },
+      (index, label) => ctx.onProgress?.(valid.length + index, steps, label),
+    )
 
-        const oldVideoAssetId = chaptersRepo.getChapter(ctx.chapterId)?.videoAssetId
-        await replaceAsset(oldVideoAssetId, tmpChapterVideo, (newAssetId) => {
-          chaptersRepo.updateChapter(ctx.chapterId, { videoAssetId: newAssetId, videoWatermark: markKey, status: 'complete' })
-        })
-        succeeded = true
-        // Best effort only: a completed video is durable even if cache maintenance fails.
-        void reconcileDerivedCache()
-        break
-      } catch (err) {
-        if (isCancelled(err)) throw err
-        lastError = err
-        if (attempt === config.pipelineMaxRetries) {
-          console.warn(`[video] Failed to stitch video after ${attempt} attempts:`, err)
-        } else {
-          console.warn(`[video] Retry video stitch (${attempt}/${config.pipelineMaxRetries}):`, err)
-        }
-      } finally {
-        await fsp.rm(tmpChapterVideo, { force: true }).catch(() => {})
-      }
-    }
-  } finally {
-    if (watermark) await fsp.rm(watermark.path, { force: true }).catch(() => {})
-  }
-
-  // Rethrow rather than return. Returning normally here made the pipeline mark
-  // the stage `done` after every attempt had failed — the run reported success,
-  // the UI showed a green stage, and the chapter simply had no video. A stage
-  // that produced nothing has failed, and the job row should say so.
-  if (!succeeded) {
-    throw new Error(`Video stitch failed after ${config.pipelineMaxRetries} attempts: ${String(lastError)}`)
-  }
-  await rebuildFullRecap(ctx.seriesSlug, ctx.signal)
-}
-
-/**
- * "Every chapter that currently has a rendered video" is the `chapters` table's
- * `videoAssetId` column, already ordered by chapter number.
- */
-export function rebuildFullRecap(seriesSlug: string, signal?: AbortSignal): Promise<void> {
-  // One rebuild per series at a time. Two chapters finishing together each read every chapter's video
-  // path, then spent minutes measuring them; the other chapter's replaceAsset deleted a file in the
-  // middle of that list (ffmpeg 254, "No such file"). Queued, each rebuild reads paths after the last one is done.
-  const prev = recapRebuilds.get(seriesSlug) ?? Promise.resolve()
-  const next = prev.then(
-    () => rebuildFullRecapNow(seriesSlug, signal),
-    () => rebuildFullRecapNow(seriesSlug, signal),
-  )
-  const tail = next.catch(() => {})
-  recapRebuilds.set(seriesSlug, tail)
-  void tail.then(() => {
-    if (recapRebuilds.get(seriesSlug) === tail) recapRebuilds.delete(seriesSlug)
-  })
-  return next
-}
-
-const recapRebuilds = new Map<string, Promise<void>>()
-
-async function rebuildFullRecapNow(seriesSlug: string, signal?: AbortSignal): Promise<void> {
-  signal?.throwIfAborted()
-  const chaptersWithVideo = chaptersRepo
-    .listChaptersBySeries(seriesSlug)
-    .filter((c) => c.videoAssetId)
-    .sort((a, b) => a.chapterNumber - b.chapterNumber)
-  if (chaptersWithVideo.length === 0) return
-
-  const paths = chaptersWithVideo.map((c) => resolvePath(c.videoAssetId!)).filter((p): p is string => !!p)
-  if (paths.length === 0) return
-
-  const tmpPath = tmpFile('.mp4')
-  try {
-    await rebuildFullRecapVideo(paths, tmpPath, signal)
-
-    await replaceAsset(seriesRepo.getSeries(seriesSlug)?.fullRecapAssetId, tmpPath, (newAssetId) => {
-      seriesRepo.updateSeries(seriesSlug, { fullRecapAssetId: newAssetId })
+    ctx.onProgress?.(steps, steps, 'Saving')
+    const oldVideoAssetId = chaptersRepo.getChapter(ctx.chapterId)?.videoAssetId
+    await replaceAsset(oldVideoAssetId, tmpChapterVideo, (newAssetId) => {
+      chaptersRepo.updateChapter(ctx.chapterId, { videoAssetId: newAssetId, videoWatermark: markKey, status: 'complete' })
     })
+    // Best effort only: a completed video is durable even if cache maintenance fails.
+    void reconcileDerivedCache().catch((err) => console.warn('[video] derived-cache maintenance failed:', err))
   } finally {
-    await fsp.rm(tmpPath, { force: true }).catch(() => {})
+    await fsp.rm(tmpChapterVideo, { force: true }).catch(() => {})
+    if (watermark) await fsp.rm(watermark.path, { force: true }).catch(() => {})
   }
 }

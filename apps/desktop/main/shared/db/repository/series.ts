@@ -10,6 +10,11 @@ export function getSeries(slug: string): Series | undefined {
   return getDb().select().from(series).where(eq(series.slug, slug)).get()
 }
 
+/** Startup: a recap still 'rendering' was cut off by a quit or crash (it runs in this process), so it can never finish. */
+export function reclaimInterruptedRecaps(): number {
+  return getDb().update(series).set({ fullRecapStatus: 'failed' }).where(eq(series.fullRecapStatus, 'rendering')).run().changes
+}
+
 export function listSeries(): Series[] {
   return getDb().select().from(series).all()
 }

@@ -36,7 +36,7 @@ OPTIONAL_STAGES = { 'clean' }                // runs only while the series has i
 | `narration` | [narration](./stages/narration.md) | `vision_results`, cast, story memory | `narration_results` (`text` + `template`), `chapter_tags`, then castResolve, then `chapter_summaries`, `story_state` |
 | `tts` | [tts](./stages/tts.md) | `narration_results`, the series' voice profile | `audio_results` + scratch wav in `storage/tmp` |
 | `clean` (optional) | [cleaning](./stages/cleaning.md) | panels that became clips, `panel_bubbles`, `panel_faces` | nothing in the DB: the cleaned-frame cache under `storage/cache/clean/` |
-| `video` | [video](./stages/video.md) | panels, narration, audio, `audio_layers`, cleaned frames, the watermark setting | chapter video asset, `artifacts`, `chapters.videoAssetId/videoWatermark/status='complete'`, series `full_recap` |
+| `video` | [video](./stages/video.md) | panels, narration, audio, `audio_layers`, cleaned frames, the watermark setting | chapter video asset, `chapters.videoAssetId/videoWatermark/status='complete'` |
 
 Not in the list, by design:
 
@@ -165,7 +165,7 @@ A **range** (`chapter_ranges` row, `chapterIdsJson`) groups already-rendered cha
 | `saveSrt(id)` | Concatenates each chapter's cues shifted by the *measured* video length of the chapters before it (and of the intro, whose own cues lead); adds an outro cue only when the rendered file actually has a segment after the chapters. Refused when the intro changed after the video was rendered (`videoIntroKey !== introKey`). Native save dialog. |
 | `update` | Also takes the intro fields: `introEnabled`, `introStyle`, `introAsk`, and the creator's edited beats (checked by `normalizeScript` against the range as it is now; a line that would be dropped is refused with the reason). |
 
-The per-chapter `video` stage ends by calling `rebuildFullRecap(seriesSlug)` (all chapters with a video, in order) into the series `full_recap` artifact; `chapters.remove` calls it too and also drops emptied ranges.
+The series' full recap is not rebuilt by the `video` stage or by `chapters.remove`. `fullRecap.render` (`pipeline/recapRender.ts`) builds it on request, `fullRecap.cancel` stops it, and `fullRecap.status` reports `idle|rendering|complete|failed` plus whether it is out of date. Range renders and the recap share `pipeline/renderLock.ts`: one render per range or series at a time, and `chapterRanges.cancelRender` / `fullRecap.cancel` stop it; a Stop leaves the previous video in place.
 
 ## Gotchas
 

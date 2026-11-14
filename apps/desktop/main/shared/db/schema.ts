@@ -101,9 +101,15 @@ export const series = sqliteTable('series', {
   // and main/features/video/videoRender.ts::renderEndCredits. One per series, not per
   // range: it's a reusable channel asset, the outro line is what's per-range.
   endCreditsAssetId: text('end_credits_asset_id').references(() => assets.id),
-  // Every chapter with a video, concatenated in order (features/video/video.ts rebuildFullRecap).
-  // Rebuilt after each chapter render. Lived in the dropped `artifacts` table until plan 24.
+  // Every chapter with a video, joined in order (pipeline/recapRender.ts). Built on request, never as a side effect
+  // of a chapter render. Lived in the dropped `artifacts` table until plan 24.
   fullRecapAssetId: text('full_recap_asset_id').references(() => assets.id),
+  // 'rendering' only while this process builds it (startup reclaims one a quit cut off). The key names the chapter
+  // videos the recap was built from (features/video/recapPlan.ts), so a differing key = out of date.
+  fullRecapStatus: text('full_recap_status', { enum: ['idle', 'rendering', 'complete', 'failed'] })
+    .notNull()
+    .default('idle'),
+  fullRecapKey: text('full_recap_key'),
   genre: text('genre').notNull().default(''),
   defaultTone: text('default_tone').notNull().default(''),
   userHints: text('user_hints').notNull().default(''),

@@ -4,6 +4,7 @@ import { filesRouter } from '~/features/library/routers/files'
 import { seriesRouter } from '~/features/library/routers/series'
 import { chaptersRouter } from '~/features/library/routers/chapters'
 import { chapterRangesRouter } from '~/pipeline/routers/chapterRanges'
+import { fullRecapRouter } from '~/pipeline/routers/fullRecap'
 import { shortsRouter } from '~/pipeline/routers/shorts'
 import { shortsWriterRouter } from '~/features/shorts/router'
 import { charactersRouter } from '~/features/cast/router'
@@ -35,6 +36,7 @@ export const appRouter = router({
   series: seriesRouter,
   chapters: chaptersRouter,
   chapterRanges: chapterRangesRouter,
+  fullRecap: fullRecapRouter,
   shorts: mergeRouters(shortsRouter, shortsWriterRouter),
   characters: charactersRouter,
   panels: panelsRouter,

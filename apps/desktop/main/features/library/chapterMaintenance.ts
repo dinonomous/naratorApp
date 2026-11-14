@@ -85,9 +85,7 @@ export async function clearDownstreamOutputs(
  *
  * Order is load-bearing throughout: results before panels, the chapter row
  * before the assets it references, so nothing is ever deleted while a live row
- * still points at it. `rebuildFullRecap` is deliberately NOT called here — a
- * caller removing the whole series does not want the recap rebuilt N times on
- * its way to deleting it.
+ * still points at it. The full recap is never rebuilt here (it is built only on request).
  */
 export async function deleteChapterCascade(chapterId: number): Promise<void> {
   const chapter = chaptersRepo.getChapter(chapterId)

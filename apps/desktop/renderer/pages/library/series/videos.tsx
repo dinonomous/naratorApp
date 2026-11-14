@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Play, Stamp } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Loader2, Play, RefreshCw, Square, Stamp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PageBody, Section } from '@/components/layout/Page'
 import { SeriesLayout, type SeriesContext } from '@/components/series/SeriesLayout'
@@ -9,6 +9,7 @@ import { useChapterRanges } from '@/hooks/useChapterRanges'
 import { useRunRefresh } from '@/hooks/useRunRefresh'
 import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
+import { reportError } from '@/lib/report'
 
 /**
  * What gets uploaded: chapter videos joined into upload-length videos, and the
@@ -23,8 +24,6 @@ function Videos({ slug, series }: SeriesContext) {
   const { ranges, loading, refetch } = useChapterRanges(slug)
   // The video stage is what makes a chapter eligible for a range.
   useRunRefresh(slug, refetch, refetchChapters)
-  const [recapOpen, setRecapOpen] = useState(false)
-  const rendered = chapters.filter((c) => c.videoUrl).length
   // A chapter video carries the watermark it was rendered with; a changed setting leaves it out of date.
   const { data: mark } = useQuery(() => getTrpc().video.watermark.get.query(), [], null)
   const staleMark = mark ? chapters.filter((c) => c.videoUrl && (c.videoWatermark ?? '') !== mark.key) : []
@@ -44,23 +43,7 @@ function Videos({ slug, series }: SeriesContext) {
             </p>
           </div>
         )}
-        {series.fullRecapUrl && (
-          <div className="overflow-hidden rounded-xl border bg-card">
-            <div className="flex items-center gap-3 px-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="font-medium text-primary">Full recap</p>
-                <p className="text-[12px] text-muted-foreground">
-                  All {rendered} rendered chapters in one video. Rebuilt whenever a chapter video changes.
-                </p>
-              </div>
-              <Button size="sm" variant="secondary" onClick={() => setRecapOpen((v) => !v)}>
-                <Play className="fill-current" />
-                {recapOpen ? 'Hide' : 'Play'}
-              </Button>
-            </div>
-            {recapOpen && <video src={series.fullRecapUrl} controls autoPlay className="aspect-video w-full bg-black" />}
-          </div>
-        )}
+        <FullRecap slug={slug} />
 
         <Section title={`Videos · ${ranges.length}`}>
           <ChapterRangesSection
@@ -74,6 +57,84 @@ function Videos({ slug, series }: SeriesContext) {
         </Section>
       </div>
     </PageBody>
+  )
+}
+
+/** The series' one video of every rendered chapter. Built on request: joining copies the streams, so it takes seconds. */
+function FullRecap({ slug }: { slug: string }) {
+  const { data: recap, refetch } = useQuery(() => getTrpc().fullRecap.status.query(slug), [slug], null)
+  const [open, setOpen] = useState(false)
+  const stopping = useRef(false)
+  const busy = recap?.status === 'rendering'
+
+  // Another tab or a restart may leave it rendering; follow it until it stops.
+  useEffect(() => {
+    if (!busy) return
+    const timer = setInterval(refetch, 2000)
+    return () => clearInterval(timer)
+  }, [busy, refetch])
+
+  if (!recap || recap.rendered === 0) return null
+
+  const render = async () => {
+    stopping.current = false
+    const done = getTrpc().fullRecap.render.mutate(slug)
+    setTimeout(refetch, 300) // the row says 'rendering' as soon as it starts
+    try {
+      await done
+    } catch (err) {
+      if (!stopping.current) reportError('Failed to build the full recap', err)
+    } finally {
+      refetch()
+    }
+  }
+  const stop = async () => {
+    stopping.current = true
+    try {
+      await getTrpc().fullRecap.cancel.mutate(slug)
+    } catch (err) {
+      reportError('Failed to stop the full recap', err)
+    }
+  }
+
+  const note = busy
+    ? `Joining ${recap.rendered} chapter video${recap.rendered === 1 ? '' : 's'}…`
+    : !recap.url
+      ? `Not built yet. Joins all ${recap.rendered} rendered chapters into one video.`
+      : recap.status === 'failed'
+        ? 'The last build failed; this is the previous one.'
+        : recap.stale
+          ? 'Out of date: chapter videos have changed since it was built.'
+          : `All ${recap.rendered} rendered chapters in one video.`
+
+  return (
+    <div className="overflow-hidden rounded-xl border bg-card">
+      <div className="flex items-center gap-3 px-4 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-primary">Full recap</p>
+          <p className="text-[12px] text-muted-foreground">{note}</p>
+        </div>
+        {recap.url && !busy && (
+          <Button size="sm" variant="secondary" onClick={() => setOpen((v) => !v)}>
+            <Play className="fill-current" />
+            {open ? 'Hide' : 'Play'}
+          </Button>
+        )}
+        {busy ? (
+          <Button size="sm" variant="secondary" onClick={stop}>
+            <Loader2 className="animate-spin" />
+            <Square className="fill-current" />
+            Stop
+          </Button>
+        ) : (
+          <Button size="sm" variant="secondary" onClick={render}>
+            <RefreshCw />
+            {recap.url ? 'Re-render' : 'Render'}
+          </Button>
+        )}
+      </div>
+      {open && recap.url && !busy && <video src={recap.url} controls autoPlay className="aspect-video w-full bg-black" />}
+    </div>
   )
 }
 

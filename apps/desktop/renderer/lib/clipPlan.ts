@@ -1,5 +1,5 @@
 import type { RouterOutputs } from './trpcTypes'
-import { planClips } from '~/features/video/clipPlan'
+import { hasBbox, planClips } from '~/features/video/clipPlan'
 
 type Panel = RouterOutputs['panels']['listForChapter'][number]
 
@@ -13,7 +13,7 @@ export function planPanelClips(panels: Panel[]) {
       emotion: p.emotion,
       audioDurationSeconds: p.durationSeconds,
       appliedPause: p.appliedPause,
-      hasBbox: p.bboxX1 !== null && p.bboxY1 !== null && p.bboxX2 !== null && p.bboxY2 !== null,
+      hasBbox: hasBbox(p),
       effect: p.videoEffect,
     })),
   )

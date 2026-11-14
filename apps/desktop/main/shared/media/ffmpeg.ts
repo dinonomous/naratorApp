@@ -136,6 +136,13 @@ export interface StreamInfo {
   channels: string
 }
 
+/** The opening arguments every render shares: overwrite the output, say nothing but errors. */
+export const FFMPEG_QUIET = ['-y', '-hide_banner', '-v', 'error'] as const
+/** Delivery audio. */
+export const AAC_192K = ['-c:a', 'aac', '-b:a', '192k'] as const
+/** Moves the index to the front so a file starts playing before it is fully loaded. */
+export const FASTSTART = ['-movflags', '+faststart'] as const
+
 /**
  * Video and audio stream parameters, split so they can be judged separately.
  *
@@ -162,7 +169,8 @@ export async function probeStreams(filePath: string, signal?: AbortSignal): Prom
       sampleRate: String(audio.sample_rate),
       channels: String(audio.channels),
     }
-  } catch {
+  } catch (err) {
+    console.warn(`[ffmpeg] probeStreams: unreadable ffprobe output for ${filePath}:`, err)
     return null
   }
 }

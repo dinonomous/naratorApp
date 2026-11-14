@@ -391,6 +391,9 @@ main/
                       # `pausedAfter`, run-complete carries it as `stage`, and the next
                       # run resumes at the following stage. The UI draws each stop as a
                       # horizontal squiggle (`.squiggle`): where a person steps in.
+    renderLock.ts     # one render per key + its Stop, for renders that run inside a tRPC mutation (recap, ranges)
+    recapRender.ts    # the series' full recap, on request (Videos tab): stream-copies every chapter video, no re-encode.
+                      #   fullRecapStatus/Key on `series`; startup reclaims one a quit cut off. Never a side effect of a chapter render.
     rangeRender.ts    # a range's video: [intro] + chapter videos + [end credits]. Orchestration, so it lives
                       #   here; startup reclaims a range left `rendering` by a quit (repository/chapterRanges.ts)
     routers/          # pipeline.ts (run, runChunk, reset, cancel, events), jobs.ts,

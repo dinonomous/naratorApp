@@ -12,6 +12,10 @@
  */
 import { resolveEffect, type VideoEffect } from './effects'
 
+/** A panel with all four crop edges set can be cut into a clip; without them there is nothing to crop. */
+export const hasBbox = (p: { bboxX1: number | null; bboxY1: number | null; bboxX2: number | null; bboxY2: number | null }): boolean =>
+  p.bboxX1 !== null && p.bboxY1 !== null && p.bboxX2 !== null && p.bboxY2 !== null
+
 /** Fade-in duration for a transition into `emotion` — how abrupt the cut feels. */
 function getTransition(emotion: string): number {
   switch (emotion) {

@@ -1,7 +1,5 @@
 import fsp from 'fs/promises'
 import { createHash } from 'node:crypto'
-import { runWithConcurrencyLimit } from './renderConcurrency'
-import { performanceProfile } from '~/shared/settings/performance'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
@@ -19,7 +17,7 @@ import { isCompleteIntro, introEffect, normalizeScript, parseIntroScript, type A
 import { buildScene } from './scene'
 import type { SubtitleCue } from './srt'
 import { ffmpegConcat } from './videoConcat'
-import { masterVideoAudio, renderPanelClip } from './videoRender'
+import { masterVideoAudio, renderClips } from './videoRender'
 import { watermarkKey } from './watermark'
 import { appWatermark, prepareWatermark } from './watermarkRender'
 
@@ -102,32 +100,30 @@ export async function ensureIntroVideo(range: ChapterRange, allowed: AllowedPane
       clips[i] = tmpFile('.mp4')
     }
 
-    await runWithConcurrencyLimit(voiced, performanceProfile().ffmpegSlots, async (v, i) => {
-      await renderPanelClip(async () => {
-        const panel = panelsRepo.getPanel(v.beat.panelId)
-        const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
-        if (!image) throw new Error(`Intro line "${v.beat.text}": its panel could not be cropped`)
-        return {
-          image,
-          scene: buildScene(image.width, image.height, {
-            duration: INTRO.beatPadSeconds + v.seconds,
-            emotion: emotionForKenBurns(v.beat.emotion),
-            direction: i % 2 === 0 ? 'left-right' : 'right-left',
-            zoomDirection: 'in',
-            // Hard cuts: the cadence is the point of a hook.
-            crossfadeDur: 0,
-            effect: introEffect(v.beat.part, indexInPart[i]),
-          }),
-          audioPath: v.path,
-          audioDurationSeconds: v.seconds,
-          pause: INTRO.beatPadSeconds,
-          audioFadeInS: 0,
-          audioFadeOutS: i === voiced.length - 1 ? 0.08 : 0,
-          outputPath: clips[i],
-          watermark,
-          signal,
-        }
-      }, signal)
+    await renderClips(voiced, signal, async (v, i) => {
+      const panel = panelsRepo.getPanel(v.beat.panelId)
+      const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
+      if (!image) throw new Error(`Intro line "${v.beat.text}": its panel could not be cropped`)
+      return {
+        image,
+        scene: buildScene(image.width, image.height, {
+          duration: INTRO.beatPadSeconds + v.seconds,
+          emotion: emotionForKenBurns(v.beat.emotion),
+          direction: i % 2 === 0 ? 'left-right' : 'right-left',
+          zoomDirection: 'in',
+          // Hard cuts: the cadence is the point of a hook.
+          crossfadeDur: 0,
+          effect: introEffect(v.beat.part, indexInPart[i]),
+        }),
+        audioPath: v.path,
+        audioDurationSeconds: v.seconds,
+        pause: INTRO.beatPadSeconds,
+        audioFadeInS: 0,
+        audioFadeOutS: i === voiced.length - 1 ? 0.08 : 0,
+        outputPath: clips[i],
+        watermark,
+        signal,
+      }
     })
 
     await ffmpegConcat(clips, out, signal)
@@ -150,7 +146,8 @@ export function introCues(range: ChapterRange): SubtitleCue[] {
   try {
     const cues = JSON.parse(range.introCues ?? '[]')
     return Array.isArray(cues) ? cues : []
-  } catch {
+  } catch (err) {
+    console.warn(`[intro] range ${range.id}: stored intro cues unreadable, treating as none:`, err)
     return []
   }
 }

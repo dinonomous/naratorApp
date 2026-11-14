@@ -7,7 +7,7 @@ import * as seriesRepo from '~/shared/db/repository/series'
 import * as shortsRepo from '~/shared/db/repository/shorts'
 import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
 import { effectiveTrim } from '~/shared/media/panelImage'
-import { runFfmpeg } from '~/shared/media/ffmpeg'
+import { AAC_192K, FASTSTART, FFMPEG_QUIET, runFfmpeg } from '~/shared/media/ffmpeg'
 import { levelGain, measureLoudness } from '~/shared/media/loudness'
 import { encodeWavPCM16 } from '~/shared/media/wav'
 import { resolvePath, tmpFile } from '~/shared/storage'
@@ -23,9 +23,8 @@ import { voiceProfileFor } from '~/features/tts/voiceSettings'
 import { mixFilterGraph, type AudioLayerClip } from '~/features/video/audioMix'
 import { VERTICAL } from '~/features/video/kenBurnsGeometry'
 import { buildScene } from '~/features/video/scene'
-import { runWithConcurrencyLimit } from '~/features/video/renderConcurrency'
 import { ffmpegConcat } from '~/features/video/videoConcat'
-import { masterVideoAudio, mixAudioLayers, renderPanelClip } from '~/features/video/videoRender'
+import { masterVideoAudio, mixAudioLayers, renderClips } from '~/features/video/videoRender'
 import { watermarkKey } from '~/features/video/watermark'
 import { appWatermark, prepareWatermark } from '~/features/video/watermarkRender'
 import type { Short } from '~/shared/db/schema'
@@ -90,10 +89,7 @@ async function muxVoice(
   const { preset, crf } = videoEncodeSettings()
   await runFfmpeg(
     [
-      '-y',
-      '-hide_banner',
-      '-v',
-      'error',
+      ...FFMPEG_QUIET,
       '-i',
       picture,
       ...(captions ? ['-f', 'concat', '-safe', '0', '-i', captions] : []),
@@ -122,14 +118,10 @@ async function muxVoice(
             String(VERTICAL.fps),
           ]
         : ['-c:v', 'copy']),
-      '-c:a',
-      'aac',
-      '-b:a',
-      '192k',
+      ...AAC_192K,
       '-t',
       seconds.toFixed(3),
-      '-movflags',
-      '+faststart',
+      ...FASTSTART,
       out,
     ],
     { signal },
@@ -165,7 +157,7 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
 
     const profile = voiceProfileFor(row.seriesSlug)
 
-    // 3a. Music facts first: they are part of the key.
+    // 2. Music facts first: they are part of the key.
     const analysis = row.musicAssetId ? await ensureAnalysis(row.musicAssetId) : null
     const beats = analysis ? storedBeats(analysis) : null
     const musicPath = row.musicAssetId ? resolvePath(row.musicAssetId) : null
@@ -194,7 +186,7 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
       `${tag}: render start, key ${key}, ${script.sentences.length} sentences, ${script.sentences.reduce((n, s) => n + s.shots.length, 0)} shots`,
     )
 
-    // 2. The voice, once, and where each script word falls in it.
+    // 3. The voice, once, and where each script word falls in it.
     const language = getLanguage(DEFAULT_LANGUAGE)
     const voice = voiceText(script)
     const aligned = await synthesizeAligned(voice.text, { profile, speed: SHORTS.voice.speed * row.voiceSpeed, signal })
@@ -204,7 +196,7 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
       `voiced ${voice.words.length} words in ${voiceSeconds.toFixed(2)} s, ${aligned.words ? `${aligned.words.length} aligned` : 'NO alignment (estimated word times)'}`,
     )
 
-    // 3b. The timeline.
+    // 4. The timeline.
     const music: MusicInput | undefined = sync ? { beats: beats!.beats, bpm: beats!.bpm, dropSeconds: dropSeconds! } : undefined
     const timeline = buildTimeline(script, spans, voiceSeconds, music)
     console.log(
@@ -215,49 +207,47 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
           : ', no music sync'),
     )
 
-    // 4. The voice with its silences, as one wav.
+    // 5. The voice with its silences, as one wav.
     const voiceWav = tmp('.wav')
     await fsp.writeFile(voiceWav, encodeWavPCM16(spliceSilence(aligned.samples, aligned.sampleRate, timeline.splices), aligned.sampleRate))
     const voiceLoudness = await measureLoudness(voiceWav, signal)
     console.log(`${tag}: voice ${voiceLoudness.integratedLufs ?? '?'} LUFS, true peak ${voiceLoudness.truePeakDb ?? '?'} dBTP`)
 
-    // 5. One video-only clip per shot, on whole frames.
+    // 6. One video-only clip per shot, on whole frames.
     const mark = await prepareWatermark(appWatermark(), VERTICAL)
     if (mark) temps.push(mark.path)
     const frames = shotFrames(timeline.shots, timeline.durationSeconds, VERTICAL.fps)
     const clips = timeline.shots.map(() => tmp('.mp4'))
-    await runWithConcurrencyLimit(timeline.shots, performanceProfile().ffmpegSlots, async (shot, i) => {
-      await renderPanelClip(async () => {
-        const panel = panelsRepo.getPanel(shot.panelId)
-        const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
-        if (!image) throw new Error(`Shot ${i + 1}: panel ${shot.panelId} could not be cropped from its chapter image`)
-        return {
-          image,
-          scene: buildScene(image.width, image.height, {
-            duration: frames[i] / VERTICAL.fps,
-            emotion: 'neutral',
-            direction: i % 2 === 0 ? 'left-right' : 'right-left',
-            zoomDirection: 'in',
-            crossfadeDur: 0,
-            effect: shot.effect,
-            flash: shot.flash,
-            frame: VERTICAL,
-          }),
-          outputPath: clips[i],
-          watermark: mark,
-          signal,
-        }
-      }, signal)
+    await renderClips(timeline.shots, signal, async (shot, i) => {
+      const panel = panelsRepo.getPanel(shot.panelId)
+      const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
+      if (!image) throw new Error(`Shot ${i + 1}: panel ${shot.panelId} could not be cropped from its chapter image`)
+      return {
+        image,
+        scene: buildScene(image.width, image.height, {
+          duration: frames[i] / VERTICAL.fps,
+          emotion: 'neutral',
+          direction: i % 2 === 0 ? 'left-right' : 'right-left',
+          zoomDirection: 'in',
+          crossfadeDur: 0,
+          effect: shot.effect,
+          flash: shot.flash,
+          frame: VERTICAL,
+        }),
+        outputPath: clips[i],
+        watermark: mark,
+        signal,
+      }
     })
     lap(`${clips.length} clips rendered`)
 
-    // 6. Concat. ffmpegConcat takes the demuxer's `-c copy` path, which needs no audio stream at all (its
+    // 7. Concat. ffmpegConcat takes the demuxer's `-c copy` path, which needs no audio stream at all (its
     // re-encode fallback's `-c:a aac` is ignored when there is none); probeStreams is not involved.
     const picture = tmp('.mp4')
     await ffmpegConcat(clips, picture, signal)
     await Promise.all(clips.map((p) => fsp.rm(p, { force: true }).catch(() => {})))
 
-    // 7. Captions and voice onto the picture; that is the voice-only export, and the music's base.
+    // 8. Captions and voice onto the picture; that is the voice-only export, and the music's base.
     const captions = await renderCaptionList(script, timeline.words, timeline.durationSeconds, temps)
     lap(captions ? 'captions drawn' : 'no captions (no words)')
     const voiceOnly = tmp('.mp4')
@@ -302,7 +292,7 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
       )
     }
 
-    // 8. Master both and store. With no music the two are the same file.
+    // 9. Master both and store. With no music the two are the same file.
     await masterVideoAudio(voiceOnly, signal)
     if (withMusic !== voiceOnly) await masterVideoAudio(withMusic, signal)
     lap('mastered')
