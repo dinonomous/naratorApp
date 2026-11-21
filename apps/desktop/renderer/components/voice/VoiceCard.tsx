@@ -9,8 +9,8 @@ import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 import { reportError } from '@/lib/report'
-import { describeVoice, profileProblem, type VoiceProfile } from '~/features/tts/voiceProfile'
-import { ENGINE_META } from '~/features/tts/engines/meta'
+import { profileProblem, voiceSummary, type VoiceProfile } from '~/features/tts/voiceProfile'
+import { ENGINE_SPECS } from '~/features/tts/engines/specs'
 import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
 import { VoiceProfileEditor } from './VoiceProfileEditor'
 
@@ -19,15 +19,10 @@ const SOURCES = [
   { id: 'custom', label: 'Own voice', icon: BookOpen },
 ] as const
 
-/** What a profile sounds like: the voice's name, then accent or model, engine and speed. */
-function voiceSummary(p: VoiceProfile): { name: string; detail: string } {
-  const engine = ENGINE_META[p.engine].name
-  const speed = `${p.speed.toFixed(2)}×`
-  if (p.engine === 'kokoro') {
-    const { name, kind } = describeVoice(p.kokoro.baseVoice)
-    return { name, detail: `${kind} · ${engine} · ${speed}` }
-  }
-  return { name: p.openrouter.voice || 'No voice chosen', detail: `${p.openrouter.model || 'no model'} · ${engine} · ${speed}` }
+/** What a profile sounds like: the voice's name, then its kind or model, engine and speed. */
+function cardSummary(p: VoiceProfile): { name: string; detail: string } {
+  const { name, detail } = voiceSummary(p)
+  return { name, detail: `${detail} · ${ENGINE_SPECS[p.engine].name} · ${p.speed.toFixed(2)}×` }
 }
 
 /**
@@ -60,7 +55,7 @@ export function VoiceCard({ seriesSlug, onSaved, collapsible }: { seriesSlug?: s
   const dirty = !followsDefault && JSON.stringify(draft) !== JSON.stringify(saved)
   // The rule the API and the TTS stage enforce: the editor shows it at the field, and Save waits for it.
   const problem = followsDefault ? null : profileProblem(draft, getLanguage(DEFAULT_LANGUAGE))
-  const { name, detail } = voiceSummary(followsDefault ? data.app : draft)
+  const { name, detail } = cardSummary(followsDefault ? data.app : draft)
 
   const run = async (what: string, action: () => Promise<unknown>) => {
     setSaving(true)

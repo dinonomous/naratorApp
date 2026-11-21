@@ -31,6 +31,11 @@ export const REMOTE_PROVIDERS = {
     auth: (key) => ({ 'api-subscription-key': key }),
     timeoutMs: () => envMs('SARVAM_TIMEOUT_MS', 300_000),
   },
+  elevenlabs: {
+    baseUrl: () => 'https://api.elevenlabs.io',
+    auth: (key) => ({ 'xi-api-key': key }),
+    timeoutMs: () => 120_000,
+  },
 } satisfies Partial<Record<Provider, RemoteProvider>>
 
 export type RemoteProviderId = keyof typeof REMOTE_PROVIDERS

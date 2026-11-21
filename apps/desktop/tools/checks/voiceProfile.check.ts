@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict'
 import { EMOTIONS } from '../../main/features/narration/pacing/config'
 import { applyChunkPacing } from '../../main/features/narration/pacing/pacing'
-import {
-  DEFAULT_VOICE_PROFILE,
-  KOKORO_VOICES,
-  describeVoice,
-  normalizeProfile,
-  profileKey,
-  profileProblem,
-} from '../../main/features/tts/voiceProfile'
-import { ENGINE_IDS, ENGINE_META } from '../../main/features/tts/engines/meta'
+import { DEFAULT_VOICE_PROFILE, normalizeProfile, profileKey, profileProblem, voiceSummary } from '../../main/features/tts/voiceProfile'
+import { ENGINE_SPECS, PROFILE_ENGINES } from '../../main/features/tts/engines/specs'
+import { KOKORO_VOICES, describeVoice } from '../../main/features/tts/engines/kokoro/spec'
+import { lineStability } from '../../main/features/tts/engines/elevenlabs/spec'
 import { DEFAULT_LANGUAGE, getLanguage } from '../../main/shared/language'
 
 // The default profile IS the hardcoded pacing it replaced: every emotion x intensity x line length
@@ -116,23 +111,52 @@ assert.equal(
   null,
 )
 
-// Every engine speaks English, and each lists (sarvam is no profile choice yet, so the engine is set directly) the languages it can speak.
-for (const id of ENGINE_IDS) {
-  assert.ok(ENGINE_META[id].languages.includes('en'), `${id} lists en`)
-  assert.equal(
-    profileProblem({ ...normalizeProfile({ openrouter: { model: 'm', voice: 'v' } }), engine: id as 'kokoro' }, en),
-    null,
-    `${id} speaks English`,
-  )
+// Every engine speaks English, and each lists the languages it can speak.
+const chosen = { openrouter: { model: 'm', voice: 'v' }, elevenlabs: { voiceId: 'v' } }
+for (const id of PROFILE_ENGINES) {
+  assert.ok(ENGINE_SPECS[id].languages.includes('en'), `${id} lists en`)
+  assert.equal(profileProblem({ ...normalizeProfile(chosen), engine: id }, en), null, `${id} speaks English`)
 }
 // A language the engine does not list is refused, naming the engine and the language. (A made-up spec: the
 // registry holds English only.)
 const other = { ...en, code: 'xx', name: 'Testish' }
-for (const id of ENGINE_IDS) {
+for (const id of PROFILE_ENGINES) {
   assert.equal(
-    profileProblem({ ...normalizeProfile({ openrouter: { model: 'm', voice: 'v' } }), engine: id as 'kokoro' }, other),
-    `${ENGINE_META[id].name} can't speak Testish. Choose a voice engine that can.`,
+    profileProblem({ ...normalizeProfile(chosen), engine: id }, other),
+    `${ENGINE_SPECS[id].name} can't speak Testish. Choose a voice engine that can.`,
   )
 }
+
+// ElevenLabs (plan 35): the block is clamped, a voice is required, the voice's name is not audible.
+{
+  const p = normalizeProfile({ engine: 'elevenlabs', elevenlabs: { voiceId: ' abc ', voiceName: 'George', stability: 7, style: 'x' } })
+  assert.deepEqual(p.elevenlabs, {
+    model: 'eleven_multilingual_v2',
+    voiceId: 'abc',
+    voiceName: 'George',
+    stability: 1,
+    similarity: 0.75,
+    style: 0,
+  })
+  assert.match(profileProblem(normalizeProfile({ engine: 'elevenlabs' }), en)!, /ElevenLabs voice/)
+  assert.match(
+    profileProblem(normalizeProfile({ engine: 'elevenlabs', elevenlabs: { model: ' ', voiceId: 'v' } }), en)!,
+    /ElevenLabs model/,
+  )
+  assert.equal(profileProblem(p, en), null)
+  assert.equal(profileKey(p), profileKey({ ...p, elevenlabs: { ...p.elevenlabs, voiceName: 'Renamed' } }), 'a rename is not audible')
+  assert.notEqual(profileKey(p), profileKey({ ...p, elevenlabs: { ...p.elevenlabs, voiceId: 'other' } }))
+  assert.equal(profileKey(DEFAULT_VOICE_PROFILE), profileKey({ ...DEFAULT_VOICE_PROFILE, elevenlabs: p.elevenlabs }), 'unused block')
+  assert.deepEqual(voiceSummary(p), { name: 'George', detail: 'eleven_multilingual_v2' })
+
+  // Emotion lowers stability (more expressive), never below 0 or above the resting value; v3 snaps to its presets.
+  const s = p.elevenlabs.stability === 1 ? { ...p.elevenlabs, stability: 0.5 } : p.elevenlabs
+  assert.equal(lineStability(s, 0), 0.5)
+  assert.ok(Math.abs(lineStability(s, 1) - 0.2) < 1e-9)
+  assert.equal(lineStability(s, 5), lineStability(s, 1), 'tension is clamped to 0-1')
+  assert.equal(lineStability({ ...s, model: 'eleven_v3' }, 0.3), 0.5)
+  assert.equal(lineStability({ ...s, model: 'eleven_v3', stability: 0.2 }, 1), 0)
+}
+assert.deepEqual(voiceSummary(DEFAULT_VOICE_PROFILE), { name: 'Adam', detail: 'American male' })
 
 console.log('voiceProfile.check: ok')

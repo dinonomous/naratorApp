@@ -143,11 +143,12 @@ export function createRemoteCaller(deps: RemoteDeps, policy: RetryPolicy = { att
       }
 
       if (!response.ok) {
+        const body = await response.text().catch(() => '')
         const error = new RemoteError(
           req.provider,
-          kindForStatus(response.status),
+          kindForStatus(response.status, body),
           response.status,
-          `${label} ${response.status}: ${vendorMessage(await response.text().catch(() => ''))}`,
+          `${label} ${response.status}: ${vendorMessage(body)}`,
         )
         if (RETRYABLE.has(response.status) && attempt < policy.attempts) {
           const delay = retryAfterMs(response.headers.get('retry-after'), deps.now()) ?? backoff(attempt)

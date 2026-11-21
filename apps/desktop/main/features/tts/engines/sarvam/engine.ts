@@ -1,8 +1,8 @@
 import { config } from '~/core/config'
 import { decodeWavPCM16 } from '~/shared/media/wav'
 import { remoteCall } from '~/shared/remote'
-import { speakInChunks } from './chunked'
-import { SAMPLE_RATE, type SpeechEngine } from './types'
+import { speakInChunks } from '../chunked'
+import { SAMPLE_RATE, type SpeechEngine } from '../types'
 
 /**
  * Bulbul v3 over Sarvam's REST TTS, through the remote transport (timeout, retry, shared 429 cooldown and a
@@ -48,6 +48,7 @@ function requestSpeech(text: string, language: string, pace: number, signal?: Ab
 
 export const sarvamEngine: SpeechEngine = {
   id: 'sarvam',
+  billed: true,
   synthesize: ({ text, speed, language }, signal) =>
     speakInChunks(
       text,

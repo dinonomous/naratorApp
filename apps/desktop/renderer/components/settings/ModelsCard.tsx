@@ -92,7 +92,7 @@ function ModelRow({
         <Select
           value={draft.provider}
           // A model id means nothing on another provider, so switching clears it.
-          onValueChange={(provider) => setDraft({ ...draft, provider: provider as Provider, model: '' })}
+          onValueChange={(provider) => setDraft({ ...draft, provider: provider as ModelChoice['provider'], model: '' })}
         >
           <SelectTrigger className="h-8 w-36 text-xs">
             <SelectValue />

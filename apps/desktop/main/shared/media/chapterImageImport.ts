@@ -1,12 +1,11 @@
 import fsp from 'fs/promises'
-import path from 'path'
 import type { Chapter } from '../db/schema'
 import { commitChapterImageImport, type ChapterImportValues, type PublishedChapterImage } from '../db/repository/chapterImages'
 import { listAssetUsage } from '../db/repository/assetUsage'
 import { getChapterByNumber } from '../db/repository/chapters'
 import { deleteAsset, importFile } from '../storage'
 import { detachAsset } from '../storage/lifecycle'
-import { storageDirs } from '../storage/paths'
+import { panelAudioFiles, storageDirs } from '../storage/paths'
 import { prepareChapterStrips, type PreparedChapterImage } from './chapterImagePrepare'
 import { chapterImageIdentity } from './chapterImageSource'
 
@@ -49,7 +48,8 @@ export async function importChapterImages(values: ChapterImportValues, files: re
         if (usage.has(id)) continue
         await detachAsset(id).catch((error) => console.warn(`[chapter import] could not clean detached asset ${id}:`, error))
       }
-      for (const id of result.panelIds) await fsp.rm(path.join(storageDirs().tmp, `panel-${id}.wav`), { force: true }).catch(() => {})
+      for (const id of result.panelIds)
+        for (const file of Object.values(panelAudioFiles(id))) await fsp.rm(file, { force: true }).catch(() => {})
     } catch (error) {
       console.warn('[chapter import] source published; deferred cleanup failed:', error)
     }

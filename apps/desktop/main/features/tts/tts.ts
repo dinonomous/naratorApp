@@ -1,7 +1,10 @@
 import { config } from '~/core/config'
+import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { DEFAULT_LANGUAGE } from '~/shared/language'
 import { synthesizePanelAudioWithRetry } from './ttsSynth'
+import { engineFor } from './engines'
+import { voiceProfileFor } from './voiceSettings'
 import type { StageRunContext } from '~/pipeline/types'
 
 /**
@@ -27,8 +30,12 @@ export async function ttsStage(ctx: StageRunContext): Promise<void> {
   let completed = 0
   let failed = 0
 
+  // Reading order. An engine capped at one line at a time (ElevenLabs) voices the chapter in exactly this order, so
+  // each panel can stitch to the one before it.
   const queue = [...narrationRows]
-  const workers = Math.max(1, Math.min(config.ttsParallelWorkers, queue.length))
+  // An online engine may take fewer lines at once than the machine could send (its plan's concurrency limit).
+  const engineCap = engineFor(voiceProfileFor(chaptersRepo.getChapter(ctx.chapterId)?.seriesSlug)).maxConcurrent ?? Infinity
+  const workers = Math.max(1, Math.min(config.ttsParallelWorkers, engineCap, queue.length))
 
   await Promise.all(
     Array.from({ length: workers }, async () => {
@@ -43,6 +50,7 @@ export async function ttsStage(ctx: StageRunContext): Promise<void> {
             intensity: nr.intensity,
           },
           ctx.signal,
+          true,
         ).catch((err) => {
           // Fatal for the stage (setup, key, credit): the other workers stop at their next pick instead of meeting it too.
           queue.length = 0

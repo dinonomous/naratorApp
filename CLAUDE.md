@@ -228,13 +228,18 @@ main/
                       #   not stored by narration; audio_results.voice carries the profile key, so audio voiced with
                       #   older settings is stale and ensurePanelAudio re-voices it (a video re-render picks it up).
                       #   UI: renderer/components/voice/ (Settings → Narrator voice; chapter page → TTS view).
-                      # engines/ — the SpeechEngine port (types.ts) + adapters (kokoro, openrouter, sarvam) + the
-                      #   registry (index.ts engineFor). meta.ts (import-free) = each engine's name, note and capabilities;
-                      #   the editor shows sections by capability (blend), never by id. SAMPLE_RATE / SPEED_RANGE in types.ts.
+                      # engines/ — one folder per engine (plan 35): <id>/spec.ts = the import-free settings half (EngineSpec:
+                      #   defaults, normalize, problem, audible, label, summary, leans), <id>/engine.ts = the SpeechEngine. specs.ts
+                      #   + index.ts are the two registries; renderer/components/voice/engines/<id>.tsx is its editor part. No code
+                      #   outside an engine's folder branches on its id. SAMPLE_RATE / SPEED_RANGE in types.ts.
                       #   synthesizeWaveform is the one gate: a profile with a profileProblem never reaches an engine. Output is always
                       #   24 kHz mono. Sarvam is reached only via TTS_PROVIDER=sarvam (not a profile choice yet).
                       #   kokoro — local ONNX via the piscina pool, free, the only engine that BLENDS voices.
                       #   openrouter — /audio/speech over remoteCall; speed applied locally (ffmpeg atempo).
+                      #   elevenlabs — /v1/text-to-speech over remoteCall, credits per character; emotion lowers stability. One at a time,
+                      #   in reading order: each panel stitches to its neighbours (continuity.ts: their request ids from
+                      #   audio_results.speech_request_ids while under 2 h old and current, else their text).
+                      #   A `billed` engine's panel wav is KEPT in storage/voice/ (tmp is wiped at startup = paying again).
                       #   sarvam — Bulbul v3 over remoteCall, paid per character, NO blending.
                       # Every engine returns a 24 kHz Waveform, which is why nothing downstream of
                       # ttsSynth knows which one spoke. Online engines are why ttsStage caps its own
@@ -467,7 +472,7 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   tts ↔ narration (`synthesizePanelAudio` for refresh); video → tts (`ensurePanelAudio`, and the series'
   voice profile for the range intro); vision → narration (`groupLabels`: the `#N` drawn on an unnamed face);
   cast → narration (`renderChapterNarration`: naming a face group re-renders its chapter's name tag);
-  music → video (`planClips`); library → video/sources/tts (recap rebuild, scraping, a wav path);
+  music → video (`planClips`); library → video/sources (recap rebuild, scraping);
   video → cleaning (`cleanedPanelRaw`); video → thumbnail (`narrowRange`, `spread`, `panelRef`, `storySummaries`: the range
   intro narrows a range the way the thumbnail does); library → cleaning (`cleanKey`/`cleanMode` for the monitor URL);
   library → chunking (`frameChapter`: a resized panel box is re-framed by the frame model);
@@ -613,7 +618,9 @@ loads media by **URL, never over IPC** (no serializing big files).
     clip timing); the wav sits in `storage/tmp` at `panelAudioPath(panelId)`
     and `ensurePanelAudio()` re-synthesizes from `narration_results` whenever
     it's missing. So the video stage still works after a restart — it just
-    re-runs Kokoro for that chapter first.
+    re-runs Kokoro for that chapter first. A billed voice's wav (ElevenLabs,
+    OpenRouter, Sarvam) is the exception: kept in `storage/voice/`, since
+    re-voicing it costs money (`shared/storage/paths.ts` `panelAudioFiles`).
 - **Why an http server, not a `media://` custom protocol:** a custom scheme is
   rejected with `net::ERR_UNKNOWN_URL_SCHEME` when loaded cross-origin from the
   Next dev server's http origin. `127.0.0.1` is trustworthy (no mixed-content

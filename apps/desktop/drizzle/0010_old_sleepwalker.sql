@@ -1,0 +1,1 @@
+ALTER TABLE `audio_results` ADD `speech_request_ids` text;

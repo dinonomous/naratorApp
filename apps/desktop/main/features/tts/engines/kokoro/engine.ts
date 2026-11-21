@@ -1,6 +1,6 @@
 import { runKokoroInference } from '~/ml/workerPool'
 import type { KokoroSynthOutput } from '~/ml/workers/kokoro.worker'
-import type { SpeechEngine } from './types'
+import type { SpeechEngine } from '../types'
 
 /** Local Kokoro through its piscina pool: free, offline, and the only engine that mixes two voices by emotion. */
 export const kokoroEngine: SpeechEngine = {

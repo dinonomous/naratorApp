@@ -1,5 +1,5 @@
 import { config } from '~/core/config'
-import { getApiKey, PROVIDER_LABELS, type ModelInfo, type Provider } from '~/shared/settings'
+import { getApiKey, PROVIDER_LABELS, type LlmProvider, type ModelInfo, type Provider } from '~/shared/settings'
 import { parseGeminiModels, parseOpenRouterModels, parseSarvamModels } from './catalogParse'
 
 /**
@@ -33,7 +33,7 @@ async function getJson(provider: Provider, url: string, headers: Record<string, 
   throw new Error(`${label} model list failed: ${detail}`)
 }
 
-async function fetchCatalog(provider: Provider): Promise<ModelInfo[]> {
+async function fetchCatalog(provider: LlmProvider): Promise<ModelInfo[]> {
   if (provider === 'openrouter') {
     const base = config.openrouterBaseUrl.replace(/\/$/, '')
     return parseOpenRouterModels(await getJson(provider, `${base}/models?output_modalities=all`))
@@ -58,7 +58,7 @@ async function fetchCatalog(provider: Provider): Promise<ModelInfo[]> {
   return models
 }
 
-export function listModels(provider: Provider, refresh = false): Promise<ModelInfo[]> {
+export function listModels(provider: LlmProvider, refresh = false): Promise<ModelInfo[]> {
   let entry = refresh ? undefined : cache.get(provider)
   if (!entry) {
     entry = fetchCatalog(provider)

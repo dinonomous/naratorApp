@@ -1,20 +1,23 @@
 import fs from 'fs'
 import fsp from 'fs/promises'
-import path from 'path'
 import { isCancelled } from '~/shared/cancel'
+import { clamp } from '~/shared/math'
 import { config } from '~/core/config'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
+import * as panelsRepo from '~/shared/db/repository/panels'
 import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '~/shared/language'
 import { applyChunkPacing } from '~/features/narration/pacing/pacing'
 import { expandTitlesForSpeech, transformProsody } from './ttsText'
-import { SAMPLE_RATE, SPEED_RANGE, VoiceSetupError, engineFor, type Waveform } from './engines'
+import { SAMPLE_RATE, SPEED_RANGE, VoiceSetupError, engineFor } from './engines'
+import type { SpeechContext, SpokenAudio } from './engines/types'
+import { speechContext, type ChapterLine } from './continuity'
 import { RemoteError } from '~/shared/remote'
 import { cleanNarrationText } from '~/features/narration/prompts/common'
 import { tmpFile } from '~/shared/storage'
-import { storageDirs } from '~/shared/storage/paths'
+import { panelAudioFiles } from '~/shared/storage/paths'
 import { encodeWavPCM16 } from '~/shared/media/wav'
-import { DEFAULT_VOICE_PROFILE, profileKey, profileProblem, type VoiceProfile } from './voiceProfile'
+import { DEFAULT_VOICE_PROFILE, profileKey, profileProblem, voiceDetail, type VoiceProfile } from './voiceProfile'
 import { voiceProfileFor, voiceProfileForPanel } from './voiceSettings'
 import { alignerFor, type WordTiming } from '~/features/subtitles/align'
 
@@ -29,6 +32,9 @@ import { alignerFor, type WordTiming } from '~/features/subtitles/align'
  * and `ensurePanelAudio()` re-synthesizes it whenever it's gone. Nothing
  * accumulates, and the old "leaked orphaned.wav" failure mode can't exist
  * because there's no stored file to leak.
+ *
+ * Except for a billed engine (`billed`: ElevenLabs, OpenRouter, Sarvam): its wav is kept in `storage/voice/`
+ * under the same name, because re-voicing on demand after every restart would pay for the chapter again.
  */
 
 /**
@@ -63,7 +69,8 @@ async function synthesizeWaveform(
   profile: VoiceProfile,
   language: LanguageSpec,
   signal?: AbortSignal,
-): Promise<Waveform> {
+  context?: SpeechContext,
+): Promise<SpokenAudio> {
   const problem = profileProblem(profile, language)
   if (problem) throw new VoiceSetupError(`${problem} (Narrator voice: the chapter's TTS view, or Settings)`)
   const transformed = spokenText(text, language)
@@ -72,7 +79,7 @@ async function synthesizeWaveform(
   signal?.throwIfAborted()
 
   const [lo, hi] = SPEED_RANGE
-  return engineFor(profile).synthesize({ text: transformed, speed: Math.min(hi, Math.max(lo, speed)), tension, language, profile }, signal)
+  return engineFor(profile).synthesize({ text: transformed, speed: clamp(speed, lo, hi), tension, language, profile, context }, signal)
 }
 
 /**
@@ -82,12 +89,7 @@ async function synthesizeWaveform(
 function voiceLabel(profile: VoiceProfile): string {
   const engine = engineFor(profile).id
   // Sarvam's speaker and model are env settings, not profile fields, so they go in the label themselves.
-  const detail =
-    engine === 'sarvam'
-      ? `${config.sarvamTtsModel}/${config.sarvamTtsSpeaker}`
-      : engine === 'kokoro'
-        ? `${profile.kokoro.baseVoice}+${profile.kokoro.emotionVoice}`
-        : profile.openrouter.model
+  const detail = engine === 'sarvam' ? `${config.sarvamTtsModel}/${config.sarvamTtsSpeaker}` : voiceDetail(profile)
   return `${engine}:${detail}:${profileKey(profile)}`
 }
 
@@ -106,9 +108,10 @@ export function isCurrentVoice(label: string | undefined, profile: VoiceProfile)
   )
 }
 
-/** Scratch path of a panel's synthesized wav — derived from the id, so no column stores it. */
-export function panelAudioPath(panelId: number): string {
-  return path.join(storageDirs().tmp, `panel-${panelId}.wav`)
+/** Where a panel's wav lives — derived from the id, so no column stores it: scratch, or kept for a billed voice. */
+function panelAudioPath(panelId: number, billed: boolean): string {
+  const { scratch, kept } = panelAudioFiles(panelId)
+  return billed ? kept : scratch
 }
 
 /**
@@ -131,9 +134,10 @@ export interface EnsuredPanelAudio {
 
 /** Same recovery as ensurePanelAudio, with an honest outcome for pipeline progress. */
 export async function ensurePanelAudioWithStatus(panelId: number, signal?: AbortSignal): Promise<EnsuredPanelAudio> {
-  const wavPath = panelAudioPath(panelId)
+  const profile = voiceProfileForPanel(panelId)
+  const wavPath = panelAudioPath(panelId, !!engineFor(profile).billed)
   // A wav from older voice settings is as good as missing: the video must carry the voice the user chose.
-  if (fs.existsSync(wavPath) && isCurrentVoice(audioResultsRepo.getLatestAudioResult(panelId)?.voice, voiceProfileForPanel(panelId))) {
+  if (fs.existsSync(wavPath) && isCurrentVoice(audioResultsRepo.getLatestAudioResult(panelId)?.voice, profile)) {
     return { path: wavPath, restored: false }
   }
 
@@ -170,18 +174,23 @@ async function synthesizeMissingPanelAudio(panelId: number, wavPath: string, sig
   return fs.existsSync(wavPath) ? wavPath : null
 }
 
-/** Synthesizes one panel's WAV into scratch and records its `audio_results` row. */
-export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortSignal): Promise<void> {
+/**
+ * Synthesizes one panel's WAV and records its `audio_results` row. `chapterRun`: the TTS stage is re-voicing the
+ * whole chapter in order, so the panels after this one are about to be replaced and are not stitched to.
+ */
+export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortSignal, chapterRun = false): Promise<void> {
   const profile = voiceProfileForPanel(input.panelId)
+  const engine = engineFor(profile)
   const pacing = applyChunkPacing(input.emotion, input.intensity, input.narration, profile)
   const language = getLanguage(input.language)
-  const { samples, sampleRate } = await synthesizeWaveform(
+  const { samples, sampleRate, requestIds } = await synthesizeWaveform(
     input.narration,
     pacing.voiceSpeed,
     pacing.voiceTension,
     profile,
     language,
     signal,
+    engine.continuity ? chapterContext(input, profile, language, chapterRun) : undefined,
   )
   const aligned = await alignSpoken(samples, sampleRate, spokenText(input.narration, language), language, signal)
   const isCurrent = () => {
@@ -199,7 +208,10 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
     signal?.throwIfAborted()
     if (!isCurrent()) return
     // Publish bytes and metadata without yielding to a concurrent text edit.
-    fs.renameSync(tmpPath, panelAudioPath(input.panelId))
+    const billed = !!engine.billed
+    fs.renameSync(tmpPath, panelAudioPath(input.panelId, billed))
+    // The other place may still hold this panel's audio from the voice used before (billed <-> free).
+    fs.rmSync(panelAudioPath(input.panelId, !billed), { force: true })
     audioResultsRepo.insertAudioResult({
       panelId: input.panelId,
       narrationResultId: input.narrationResultId,
@@ -208,10 +220,39 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
       appliedPause: pacing.voicePause,
       durationSeconds: samples.length / sampleRate,
       ...aligned,
+      speechRequestIds: requestIds ? JSON.stringify(requestIds) : null,
     })
   } finally {
     await fsp.rm(tmpPath, { force: true })
   }
+}
+
+/**
+ * The chapter around a panel, for an engine that stitches lines together (continuity.ts picks what is sent). A
+ * neighbour's request ids count only for audio of its current words in the current voice: anything else is
+ * stale and will be re-voiced, so stitching to it would join this line to audio that is about to go.
+ */
+function chapterContext(
+  input: TtsChunkInput,
+  profile: VoiceProfile,
+  language: LanguageSpec,
+  chapterRun: boolean,
+): SpeechContext | undefined {
+  const chapterId = panelsRepo.getPanel(input.panelId)?.chapterId
+  if (chapterId === undefined) return undefined
+  const audio = new Map(audioResultsRepo.listLatestAudioResultsByChapter(chapterId).map((a) => [a.panelId, a]))
+  const lines = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, input.language).map((nr): ChapterLine => {
+    const a = audio.get(nr.panelId)
+    const reusable = a?.speechRequestIds && a.narrationResultId === nr.id && isCurrentVoice(a.voice, profile)
+    return {
+      panelId: nr.panelId,
+      spoken: spokenText(nr.panelId === input.panelId ? input.narration : nr.text, language),
+      requestIds: reusable ? (JSON.parse(a.speechRequestIds!) as string[]) : [],
+      // SQLite's current_timestamp is UTC without a zone.
+      voicedAtMs: a ? new Date(`${a.createdAt.replace(' ', 'T')}Z`).getTime() : null,
+    }
+  })
+  return speechContext(lines, input.panelId, Date.now(), { stitchAfter: !chapterRun })
 }
 
 let warnedUnavailable = false
@@ -320,11 +361,11 @@ export async function synthesizeAdHocAudio(
  * three instant retries just spend the same 429 three times. Costs a local
  * failure a couple of seconds it was never going to need anyway.
  */
-export async function synthesizePanelAudioWithRetry(input: TtsChunkInput, signal?: AbortSignal): Promise<boolean> {
+export async function synthesizePanelAudioWithRetry(input: TtsChunkInput, signal?: AbortSignal, chapterRun = false): Promise<boolean> {
   for (let attempt = 1; attempt <= config.pipelineMaxRetries; attempt++) {
     signal?.throwIfAborted()
     try {
-      await synthesizePanelAudio(input, signal)
+      await synthesizePanelAudio(input, signal, chapterRun)
       return true
     } catch (err) {
       if (isCancelled(err)) throw err

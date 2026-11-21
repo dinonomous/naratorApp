@@ -472,6 +472,7 @@ export const audioResults = sqliteTable(
     // (`storage/tmp`, cleared on startup) via ttsSynth.ts::panelAudioPath.
     // Panel audio is an intermediate — the chapter video is the artifact that
     // keeps it — so it gets re-synthesized on demand instead of stored.
+    // A billed voice's wav is the exception: it sits in `storage/voice/`, kept.
     // The pause TTS actually applied (derived from narration_results.voicePause,
     // with its own override when narration is empty) — this + durationSeconds,
     // not narration_results.duration, are what the video stage consumes for
@@ -482,6 +483,12 @@ export const audioResults = sqliteTable(
     wordTimings: text('word_timings'),
     /** Model tag of the aligner that produced `wordTimings` (null = not aligned). */
     aligner: text('aligner'),
+    /**
+     * JSON string[]: the vendor's ids for the requests that voiced this audio, in order (ElevenLabs only, plan 35).
+     * A neighbouring panel voiced later stitches to them; null = the engine gives none. They expire after two
+     * hours on the vendor's side, which is why `created_at` is read with them (features/tts/continuity.ts).
+     */
+    speechRequestIds: text('speech_request_ids'),
     ...timestamps,
   },
   (t) => [index('audio_results_panel_id_idx').on(t.panelId)],

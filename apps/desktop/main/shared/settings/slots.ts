@@ -6,13 +6,19 @@
  * judge a model against the SAME requirements.
  */
 
-export const PROVIDERS = ['gemini', 'openrouter', 'sarvam'] as const
+/** The providers that serve models to the slots below. */
+export const LLM_PROVIDERS = ['gemini', 'openrouter', 'sarvam'] as const
+export type LlmProvider = (typeof LLM_PROVIDERS)[number]
+
+/** Every provider that holds a key in Settings → Providers: the model providers, and speech-only vendors. */
+export const PROVIDERS = [...LLM_PROVIDERS, 'elevenlabs'] as const
 export type Provider = (typeof PROVIDERS)[number]
 
 export const PROVIDER_LABELS: Record<Provider, string> = {
   gemini: 'Gemini',
   openrouter: 'OpenRouter',
   sarvam: 'Sarvam',
+  elevenlabs: 'ElevenLabs',
 }
 
 export const THINKING_LEVELS = ['off', 'low', 'medium', 'high'] as const
@@ -57,7 +63,7 @@ export const MODEL_SLOTS = {
     label: 'General',
     purpose: 'Tag pass, story memory, outro, cast resolve, thumbnail hook — text reasoning against a schema.',
     needs: { structured: true },
-    providers: PROVIDERS,
+    providers: LLM_PROVIDERS,
     // The thumbnail hook is a ~180-beat ranking over ~18k tokens: on
     // gemini-3.5-flash-lite it skipped the range's actual peak for whatever sat
     // at the end of the context (2026-08-29). Don't put a lite tier here.
@@ -70,7 +76,7 @@ export const MODEL_SLOTS = {
     label: 'Narrate (prose)',
     purpose: 'Writes the narration itself. Plain prose, so any text model works — pick it for how it writes.',
     needs: {},
-    providers: PROVIDERS,
+    providers: LLM_PROVIDERS,
     // Off: this is the slot most likely to run a creative finetune, and most
     // (cydonia, unslopnemo, euryale) don't implement `reasoning`. OpenRouter's
     // require_parameters then filters out every host and the call fails as a
@@ -98,7 +104,7 @@ export type ModelSlot = keyof typeof MODEL_SLOTS
 export const SLOT_IDS = Object.keys(MODEL_SLOTS) as ModelSlot[]
 
 export interface ModelChoice {
-  provider: Provider
+  provider: LlmProvider
   model: string
   thinking: Thinking
 }

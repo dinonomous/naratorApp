@@ -14,7 +14,7 @@ import { EMOTIONS } from '~/features/narration/pacing/config'
 import { normalizeProfile, profileProblem, type VoiceProfile } from './voiceProfile'
 import { appVoiceProfile, seriesVoiceProfile, setAppVoiceProfile, setSeriesVoiceProfile, voiceProfileFor } from './voiceSettings'
 import { isCurrentVoice, synthesizeAdHocAudio } from './ttsSynth'
-import { listSpeechModels } from './engines'
+import { listElevenLabsCatalog, listSpeechModels } from './engines'
 
 /** Shape-checked here; every value is then clamped by normalizeProfile, the one gate a profile passes. */
 const profileInput = z.custom<VoiceProfile>((v) => typeof v === 'object' && v !== null && !Array.isArray(v), 'not a voice profile')
@@ -40,6 +40,11 @@ let lastPreview: string | undefined
 export const ttsRouter = router({
   /** OpenRouter's speech models and each one's voices, for the editor's pickers. Not billed; cached per session. */
   speechModels: publicProcedure.input(z.object({ refresh: z.boolean().optional() })).query(({ input }) => listSpeechModels(input.refresh)),
+
+  /** ElevenLabs' speech models and the account's voice library, for the editor's pickers. Not billed; cached per session. */
+  elevenlabsCatalog: publicProcedure
+    .input(z.object({ refresh: z.boolean().optional() }))
+    .query(({ input }) => listElevenLabsCatalog(input.refresh)),
 
   /** The app default, and the series' own profile (null = follows the default). */
   profile: publicProcedure.input(z.object({ seriesSlug: z.string().optional() })).query(({ input }) => ({

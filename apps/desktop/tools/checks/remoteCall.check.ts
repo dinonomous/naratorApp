@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createRemoteCaller, retryAfterMs, type RemoteDeps, type RemoteUsage } from '../../main/shared/remote/call'
-import { RemoteError } from '../../main/shared/remote/errors'
+import { RemoteError, kindForStatus, vendorMessage } from '../../main/shared/remote/errors'
 
 /** A fake vendor: answers from a script, records what was asked, sleeps on a fake clock. */
 function harness(script: Array<(init: RequestInit) => Response | Promise<Response>>) {
@@ -143,6 +143,13 @@ async function main() {
   assert.equal(retryAfterMs(null, 0), null)
   assert.equal(retryAfterMs('9999', 0), 120_000, 'capped')
   assert.equal(retryAfterMs(new Date(10_000).toUTCString(), 0), 10_000)
+  // ElevenLabs answers an empty balance with a 401 and nests its reason in `detail` (plan 35).
+  const quota = JSON.stringify({ detail: { status: 'quota_exceeded', message: 'This request exceeds your quota.' } })
+  assert.equal(kindForStatus(401, quota), 'quota', 'quota_exceeded is a top-up, not a bad key')
+  assert.equal(kindForStatus(401, JSON.stringify({ detail: { status: 'invalid_api_key', message: 'Invalid API key' } })), 'auth')
+  assert.equal(kindForStatus(401), 'auth')
+  assert.equal(vendorMessage(quota), 'This request exceeds your quota.')
+  assert.equal(vendorMessage(JSON.stringify({ detail: 'plain' })), 'plain')
 
   console.log('remoteCall.check: ok')
 }

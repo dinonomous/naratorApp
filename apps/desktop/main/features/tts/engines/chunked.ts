@@ -10,13 +10,15 @@ export async function speakInChunks(
   text: string,
   lang: LanguageSpec,
   maxChars: number,
-  speak: (piece: string) => Promise<Waveform>,
+  /** `pieces` is the whole split, so a stitching engine can pass a piece's neighbours as context. */
+  speak: (piece: string, index: number, pieces: string[]) => Promise<Waveform>,
   signal?: AbortSignal,
 ): Promise<Waveform> {
   const parts: Waveform[] = []
-  for (const piece of splitForTts(text, maxChars, lang)) {
+  const pieces = splitForTts(text, maxChars, lang)
+  for (const [index, piece] of pieces.entries()) {
     signal?.throwIfAborted()
-    parts.push(await speak(piece))
+    parts.push(await speak(piece, index, pieces))
   }
   const samples = new Float32Array(parts.reduce((n, p) => n + p.samples.length, 0))
   let at = 0

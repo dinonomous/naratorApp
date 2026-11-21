@@ -1,5 +1,4 @@
 import fsp from 'fs/promises'
-import { panelAudioPath } from '~/features/tts/ttsSynth'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
@@ -14,12 +13,13 @@ import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import { deleteAsset } from '~/shared/storage'
+import { panelAudioFiles } from '~/shared/storage/paths'
 import { detachAsset } from '~/shared/storage/lifecycle'
 import type { Job } from '~/shared/db/schema'
 
 /**
- * Deletes every vision/narration/audio result for one panel, plus its scratch
- * wav. Order matters: audio_results references narration_results, so it goes
+ * Deletes every vision/narration/audio result for one panel, plus its wav
+ * (scratch or kept). Order matters: audio_results references narration_results, so it goes
  * first.
  *
  * Shared by chapter reset/delete (main/features/library/routers/chapters.ts) and
@@ -32,7 +32,7 @@ export async function clearPanelResults(panelId: number): Promise<void> {
   // makes deleting the panel row fail on the constraint.
   panelFacesRepo.deleteByPanel(panelId)
   audioResultsRepo.deleteByPanel(panelId)
-  await fsp.rm(panelAudioPath(panelId), { force: true }).catch(() => {})
+  for (const file of Object.values(panelAudioFiles(panelId))) await fsp.rm(file, { force: true }).catch(() => {})
   narrationResultsRepo.deleteByPanel(panelId)
 }
 

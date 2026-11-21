@@ -5,6 +5,7 @@ import {
   clearApiKey,
   isProviderAllowed,
   MODEL_SLOTS,
+  LLM_PROVIDERS,
   PROVIDER_LABELS,
   PROVIDERS,
   SLOT_IDS,
@@ -20,6 +21,8 @@ import { PERFORMANCE_LABELS, PERFORMANCE_MODES, performanceMode, performanceProf
 import { forgetCatalog, listModels } from './modelCatalog'
 
 const provider = z.enum(PROVIDERS)
+/** A provider that serves models (Settings → Models); speech-only vendors hold a key and nothing else. */
+const llmProvider = z.enum(LLM_PROVIDERS)
 const slot = z.enum(SLOT_IDS as [ModelSlot, ...ModelSlot[]])
 
 /**
@@ -45,7 +48,7 @@ export const settingsRouter = router({
     .input(
       z.object({
         slot,
-        provider,
+        provider: llmProvider,
         model: z.string().trim().min(1),
         thinking: z.enum(THINKING_LEVELS),
       }),
@@ -63,7 +66,7 @@ export const settingsRouter = router({
 
   /** The provider's model list — see modelCatalog.ts for caching and key use. */
   models: publicProcedure
-    .input(z.object({ provider, refresh: z.boolean().optional() }))
+    .input(z.object({ provider: llmProvider, refresh: z.boolean().optional() }))
     .query(({ input }) => listModels(input.provider, input.refresh)),
 
   /** Settings → Performance: the mode, and what each mode means on THIS machine (its slot count follows the cores). */

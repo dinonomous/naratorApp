@@ -116,7 +116,7 @@ Sarvam's chat API is OpenAI-compatible, so it reuses `ChatOpenAI` with `baseURL=
 - `SARVAM_MAX_TOKENS` default 96,000: the cap covers reasoning plus answer and is shared with the prompt (`prompt + max_tokens <= 128000`), so 128000 itself is never valid. A batch that hits the cap comes back empty, not short.
 - `SARVAM_TIMEOUT_MS` default 300,000: unbounded, one hung request stalled a chapter for 82 minutes; a legitimate batch measured 277 s.
 - No `provider` routing applies (it serves its own model). Latency is high (~17 s for a trivial structured call at `low`).
-- The Sarvam TTS engine (`features/tts/engines/sarvam.ts`) goes through `remoteCall`, which reads the same key, and is a separate, paid, per-character call ([TTS](stages/tts.md)).
+- The Sarvam TTS engine (`features/tts/engines/sarvam/engine.ts`) goes through `remoteCall`, which reads the same key, and is a separate, paid, per-character call ([TTS](stages/tts.md)).
 
 ### Gemini specifics
 
@@ -126,7 +126,7 @@ What does **not** carry across providers: `thinkingConfig` is Gemini-only; `with
 
 ## Online vendors over HTTP (`shared/remote`)
 
-Plan 20. Every plain-HTTP call to an online vendor (image generation, speech, the speech-model catalog) goes through `remoteCall`. LangChain chat stays on `LLMService`, whose retry ladder is chat-specific; the two share the vendor list (`slots.ts` `PROVIDERS`), the keys and `Cooldown`.
+Plan 20. Every plain-HTTP call to an online vendor (image generation, speech, the speech-model catalog) goes through `remoteCall`. LangChain chat stays on `LLMService`, whose retry ladder is chat-specific; the two share the vendor list (`slots.ts` `PROVIDERS`), the keys and `Cooldown`. `PROVIDERS` is every vendor with a key in Settings → Providers; `LLM_PROVIDERS` is the subset that serves models to the slots, so a speech-only vendor (ElevenLabs) gets a key row and is never offered as a model.
 
 - **Key and gate:** `getApiKey(provider)`, so the sign-in gate for paid calls applies. A missing key throws before anything is sent and is not booked.
 - **Timeout** per vendor (`providers.ts`: OpenRouter 180 s, Sarvam `SARVAM_TIMEOUT_MS`), merged with the caller's Stop signal.

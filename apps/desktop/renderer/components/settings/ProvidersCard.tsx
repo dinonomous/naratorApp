@@ -61,10 +61,10 @@ function ProviderRow({ provider, status, onChange }: { provider: Provider; statu
     }, `${label} key saved`)
 
   // Gemini's model list needs the key, so loading it is a real check. The
-  // other two list publicly, so the same call would prove nothing about the key.
+  // others list publicly, so the same call would prove nothing about the key.
   const check = () =>
     run(async () => {
-      const models = await getTrpc().settings.models.query({ provider, refresh: true })
+      const models = await getTrpc().settings.models.query({ provider: 'gemini', refresh: true })
       toast.success(`${label} accepted the key — ${models.length} models`)
     })
 

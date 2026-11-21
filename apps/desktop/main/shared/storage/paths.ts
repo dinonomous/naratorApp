@@ -30,14 +30,24 @@ export function storageDirs() {
     media: path.join(root, 'media'), // originals (persist + back up)
     cache: path.join(root, 'cache'), // derived: thumbnails, transcodes (regenerable)
     tmp: path.join(root, 'tmp'), // scratch (cleared on startup)
+    voice: path.join(root, 'voice'), // panel audio from a billed voice: kept, since re-voicing it costs money
   }
 }
 
 export function ensureDirs(): void {
   const d = storageDirs()
-  for (const dir of [d.media, d.cache, d.tmp]) {
+  for (const dir of [d.media, d.cache, d.tmp, d.voice]) {
     fs.mkdirSync(dir, { recursive: true })
   }
+}
+
+/**
+ * Every place a panel's wav may sit: scratch for a free voice, `voice/` for a billed one (features/tts/ttsSynth.ts
+ * picks). Here, not in tts, so code that deletes panels (shared/media, library) can reach both.
+ */
+export function panelAudioFiles(panelId: number): { scratch: string; kept: string } {
+  const d = storageDirs()
+  return { scratch: path.join(d.tmp, `panel-${panelId}.wav`), kept: path.join(d.voice, `panel-${panelId}.wav`) }
 }
 
 export function kindFromMime(mime: string): AssetKind {

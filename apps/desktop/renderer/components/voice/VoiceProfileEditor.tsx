@@ -1,65 +1,34 @@
 import {
   Blend,
-  Boxes,
   ChevronDown,
-  CircleAlert,
-  Cloud,
-  Cpu,
   Gauge,
   Loader2,
-  Mic,
   Play,
   RotateCcw,
   Server,
   SlidersHorizontal,
-  Spline,
   Square,
   Timer,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
-import { Segmented } from '@/components/ui/segmented'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { useQuery } from '@/hooks/useQuery'
 import { useClipPlayer, type ClipState } from '@/hooks/useClipPlayer'
 import { emotionLook } from '@/lib/emotions'
 import { getTrpc } from '@/lib/trpc'
 import { cn } from '@/lib/utils'
-import type { RouterOutputs } from '@/lib/trpcTypes'
 // Import-free main modules: the voice list, defaults, limits, engine capabilities and pacing table are the backend's own.
-import {
-  DEFAULT_VOICE_PROFILE,
-  KOKORO_VOICES,
-  PROFILE_ENGINES,
-  VOICE_LIMITS,
-  describeVoice,
-  profileProblem,
-  type ProfileEngine,
-  type VoiceProfile,
-} from '~/features/tts/voiceProfile'
-import { ENGINE_META } from '~/features/tts/engines/meta'
+import { DEFAULT_VOICE_PROFILE, VOICE_LIMITS, profileProblem, voiceLeans, type VoiceProfile } from '~/features/tts/voiceProfile'
+import { ENGINE_SPECS, PROFILE_ENGINES } from '~/features/tts/engines/specs'
 import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
 import { EMOTIONS, PACING, type EmotionPacing, type PacingEmotion } from '~/features/narration/pacing/config'
-
-const ENGINE_ICON: Record<ProfileEngine, LucideIcon> = { kokoro: Cpu, openrouter: Cloud }
-const MIX_OPTIONS = [
-  { id: 'on', label: 'On' },
-  { id: 'off', label: 'Off' },
-] as const
-
-/** Kokoro's voices under "American female", "American male", … in list order. */
-const VOICE_GROUPS = Object.entries(
-  KOKORO_VOICES.reduce<Record<string, string[]>>((groups, id) => {
-    ;(groups[describeVoice(id).kind] ??= []).push(id)
-    return groups
-  }, {}),
-)
+import { engineUi } from './engines'
+import { Field, Range } from './fields'
 
 /**
  * The narrator's voice. What most people change (engine, voice, speed) is all that shows; pauses, the voice mix
- * and per-emotion pacing sit behind "Fine-tune". Sections follow what the engine can DO (ENGINE_META), never its
- * name. Controlled: the parent saves. Every play button speaks the UNSAVED draft.
+ * and per-emotion pacing sit behind "Fine-tune". Each engine draws its own rows (./engines); the shared ones
+ * follow what the voice can do (its spec), never the engine's name. Controlled: the parent saves. Every play button speaks the UNSAVED draft.
  */
 export function VoiceProfileEditor({
   value,
@@ -71,16 +40,21 @@ export function VoiceProfileEditor({
   disabled?: boolean
 }) {
   const player = useClipPlayer()
-  const canBlend = ENGINE_META[value.engine].blend
-  const blend = canBlend && value.kokoro.mix
+  const ui = engineUi(value.engine)
+  // The emotion rows' lean column, when an emotion's lean reaches this voice (Kokoro's mix, ElevenLabs' stability).
+  const lean = voiceLeans(value) ? (ui.leanLabel ?? 'Voice lean') : null
   // A clip voiced with the old settings stops the moment one changes, so the next ▶ is always the current draft.
   const draftKey = JSON.stringify(value)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => player.stop(), [draftKey])
   const set = (patch: Partial<VoiceProfile>) => onChange({ ...value, ...patch })
-  const setKokoro = (patch: Partial<VoiceProfile['kokoro']>) => set({ kokoro: { ...value.kokoro, ...patch } })
-  const setEmotion = (emotion: PacingEmotion, row: EmotionPacing) => set({ emotions: { ...value.emotions, [emotion]: row } })
   const problem = profileProblem(value, getLanguage(DEFAULT_LANGUAGE))
+  const section = {
+    value: value[value.engine],
+    onChange: (patch: Partial<VoiceProfile[typeof value.engine]>) => set({ [value.engine]: { ...value[value.engine], ...patch } }),
+    problem,
+  }
+  const setEmotion = (emotion: PacingEmotion, row: EmotionPacing) => set({ emotions: { ...value.emotions, [emotion]: row } })
   const canSpeak = !problem
   const preview = (emotion: PacingEmotion) =>
     player.toggle(emotion, async () => (await getTrpc().tts.preview.mutate({ profile: value, emotion })).url)
@@ -90,9 +64,9 @@ export function VoiceProfileEditor({
   return (
     <fieldset disabled={disabled} className="max-w-2xl space-y-4 disabled:opacity-60">
       <Field icon={Server} label="Engine">
-        <div role="radiogroup" aria-label="Engine" className="grid grid-cols-2 gap-2">
+        <div role="radiogroup" aria-label="Engine" className="grid grid-cols-3 gap-2">
           {PROFILE_ENGINES.map((id) => {
-            const Icon = ENGINE_ICON[id]
+            const Icon = engineUi(id).icon
             const selected = value.engine === id
             return (
               <button
@@ -108,8 +82,8 @@ export function VoiceProfileEditor({
               >
                 <Icon className={cn('mt-0.5 size-4 shrink-0', selected ? 'text-primary' : 'text-muted-foreground')} />
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-medium text-primary">{ENGINE_META[id].name}</span>
-                  <span className="block text-[12px] text-muted-foreground">{ENGINE_META[id].note}</span>
+                  <span className="block text-[13px] font-medium text-primary">{ENGINE_SPECS[id].name}</span>
+                  <span className="block text-[12px] text-muted-foreground">{ENGINE_SPECS[id].note}</span>
                 </span>
               </button>
             )
@@ -117,21 +91,7 @@ export function VoiceProfileEditor({
         </div>
       </Field>
 
-      {value.engine === 'kokoro' ? (
-        <Field icon={Mic} label="Voice">
-          <div className="flex gap-2">
-            <VoiceSelect label="Voice" value={value.kokoro.baseVoice} onChange={(baseVoice) => setKokoro({ baseVoice })} />
-            {listen}
-          </div>
-        </Field>
-      ) : (
-        <OpenRouterVoice
-          value={value.openrouter}
-          onChange={(patch) => set({ openrouter: { ...value.openrouter, ...patch } })}
-          listen={listen}
-          problem={problem}
-        />
-      )}
+      <ui.Voice {...section} listen={listen} />
 
       <Field icon={Gauge} label="Speed" hint="The whole narration: 1.5× makes the video about a third shorter.">
         <Range
@@ -148,7 +108,9 @@ export function VoiceProfileEditor({
         <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 py-2.5 outline-none select-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-details-marker]:hidden">
           <SlidersHorizontal className="size-4 text-muted-foreground" />
           <span className="text-[13px] font-medium text-primary">Fine-tune</span>
-          <span className="truncate text-[12px] text-muted-foreground">Pauses{canBlend && ', voice mix'} and each emotion&apos;s pace</span>
+          <span className="truncate text-[12px] text-muted-foreground">
+            Pauses{ui.tuning && `, ${ui.tuning.label}`} and each emotion&apos;s pace
+          </span>
           <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
         </summary>
         <div className="space-y-4 border-t p-3">
@@ -162,55 +124,20 @@ export function VoiceProfileEditor({
               onChange={(pause) => set({ pause })}
             />
           </Field>
-          {canBlend && (
-            <Field
-              icon={Blend}
-              label="Voice mix"
-              hint={blend ? undefined : 'Every line in the main voice; emotion shapes only pace and pauses.'}
-            >
-              <Segmented
-                label="Voice mix"
-                value={value.kokoro.mix ? 'on' : 'off'}
-                options={MIX_OPTIONS}
-                onChange={(id) => setKokoro({ mix: id === 'on' })}
-                disabled={disabled}
-              />
-            </Field>
-          )}
-          {blend && (
-            <>
-              <Field icon={Mic} label="Emotion voice" hint="Charged lines lean toward this voice.">
-                <VoiceSelect
-                  label="Emotion voice"
-                  value={value.kokoro.emotionVoice}
-                  onChange={(emotionVoice) => setKokoro({ emotionVoice })}
-                />
-              </Field>
-              <Field icon={Spline} label="Mix curve" hint="Lower reaches the emotion voice sooner.">
-                <Range
-                  label="Mix curve"
-                  value={value.kokoro.blendPower}
-                  range={VOICE_LIMITS.blendPower}
-                  step={0.1}
-                  format={(v) => v.toFixed(1)}
-                  onChange={(blendPower) => setKokoro({ blendPower })}
-                />
-              </Field>
-            </>
-          )}
+          {ui.tuning && <ui.tuning.Rows {...section} listen={null} />}
 
           <div role="table" aria-label="Pacing per emotion" className="space-y-0.5 pt-1">
             <div
               role="row"
               className={cn(
                 'grid items-center gap-3 px-1.5 pb-1 text-[11px] text-muted-foreground',
-                blend ? 'grid-cols-[7rem_1fr_1fr_1fr_4rem]' : 'grid-cols-[7rem_1fr_1fr_4rem]',
+                lean ? 'grid-cols-[7rem_1fr_1fr_1fr_4rem]' : 'grid-cols-[7rem_1fr_1fr_4rem]',
               )}
             >
               <span role="columnheader">Emotion</span>
               <ColumnHead icon={Gauge} label="Pace" />
               <ColumnHead icon={Timer} label="Pause" />
-              {blend && <ColumnHead icon={Blend} label="Voice lean" />}
+              {lean && <ColumnHead icon={Blend} label={lean} />}
               <span />
             </div>
             {EMOTIONS.map((emotion) => (
@@ -218,7 +145,7 @@ export function VoiceProfileEditor({
                 key={emotion}
                 emotion={emotion}
                 row={value.emotions[emotion]}
-                blend={blend}
+                lean={lean}
                 play={
                   <PlayButton
                     compact
@@ -277,13 +204,14 @@ function withPeakPause(row: EmotionPacing, seconds: number): EmotionPacing {
 function EmotionRow({
   emotion,
   row,
-  blend,
+  lean,
   play,
   onChange,
 }: {
   emotion: PacingEmotion
   row: EmotionPacing
-  blend: boolean
+  /** The lean column's name, or null when this voice has none. */
+  lean: string | null
   play: React.ReactNode
   onChange: (row: EmotionPacing) => void
 }) {
@@ -294,7 +222,7 @@ function EmotionRow({
       role="row"
       className={cn(
         'grid items-center gap-3 rounded-lg px-1.5 py-1 hover:bg-fill',
-        blend ? 'grid-cols-[7rem_1fr_1fr_1fr_4rem]' : 'grid-cols-[7rem_1fr_1fr_4rem]',
+        lean ? 'grid-cols-[7rem_1fr_1fr_1fr_4rem]' : 'grid-cols-[7rem_1fr_1fr_4rem]',
       )}
     >
       <span role="rowheader" className="flex items-center gap-2 text-[13px] capitalize">
@@ -324,10 +252,10 @@ function EmotionRow({
         format={(v) => (v ? `${v.toFixed(2)}s` : 'none')}
         onChange={(v) => onChange(withPeakPause(row, v))}
       />
-      {blend && (
+      {lean && (
         <Range
           slim
-          label={`${emotion} voice lean`}
+          label={`${emotion} ${lean.toLowerCase()}`}
           value={row.tension}
           range={VOICE_LIMITS.tension}
           step={0.01}
@@ -397,171 +325,11 @@ function PlayButton({
   )
 }
 
-type SpeechModels = RouterOutputs['tts']['speechModels']
-
-/** Model and voice for OpenRouter, from its speech catalog: only models with named voices, and a voice is required. */
-function OpenRouterVoice({
-  value,
-  onChange,
-  listen,
-  problem,
-}: {
-  value: VoiceProfile['openrouter']
-  onChange: (patch: Partial<VoiceProfile['openrouter']>) => void
-  listen: React.ReactNode
-  problem: string | null
-}) {
-  const { data: models, loading, error } = useQuery<SpeechModels>(() => getTrpc().tts.speechModels.query({}), [], [])
-  const voices = models.find((m) => m.id === value.model)?.voices ?? []
-  if (error)
-    return (
-      <Field icon={Boxes} label="Model">
-        <p className="pt-1.5 text-[12px] text-destructive">
-          Couldn&apos;t load OpenRouter&apos;s speech models. Check the OpenRouter key under Providers.
-        </p>
-      </Field>
-    )
-  return (
-    <>
-      <Field icon={Boxes} label="Model">
-        <Select value={value.model || undefined} onValueChange={(model) => onChange({ model, voice: '' })} disabled={loading}>
-          <SelectTrigger className="w-full" aria-label="Model">
-            <SelectValue placeholder={loading ? 'Loading models…' : 'Choose a model'} />
-          </SelectTrigger>
-          <SelectContent>
-            {models.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                {m.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <Field icon={Mic} label="Voice" error={problem}>
-        <div className="flex gap-2">
-          <Select value={value.voice || undefined} onValueChange={(voice) => onChange({ voice })} disabled={!value.model}>
-            <SelectTrigger className="w-full" aria-label="Voice">
-              <SelectValue placeholder={value.model ? 'Choose a voice' : 'Choose a model first'} />
-            </SelectTrigger>
-            <SelectContent>
-              {voices.map((v) => (
-                <SelectItem key={v} value={v}>
-                  {v}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {listen}
-        </div>
-      </Field>
-    </>
-  )
-}
-
-function VoiceSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  const { name, kind } = describeVoice(value)
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="w-full" aria-label={label}>
-        <SelectValue>
-          {name} <span className="text-muted-foreground">· {kind}</span>
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {VOICE_GROUPS.map(([kind, ids]) => (
-          <SelectGroup key={kind}>
-            <SelectLabel>{kind}</SelectLabel>
-            {ids.map((id) => (
-              <SelectItem key={id} value={id}>
-                {describeVoice(id).name}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        ))}
-      </SelectContent>
-    </Select>
-  )
-}
-
-/** A label (with its icon) and its control, so every row lines up on one edge. `error` replaces the hint. */
-export function Field({
-  icon: Icon,
-  label,
-  hint,
-  error,
-  children,
-}: {
-  icon: LucideIcon
-  label: string
-  hint?: string
-  error?: string | null
-  children: React.ReactNode
-}) {
-  return (
-    <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-[13px]">
-      <span className="flex h-8 items-center gap-2 text-muted-foreground">
-        <Icon className="size-3.5 shrink-0" />
-        {label}
-      </span>
-      <div className="min-w-0 space-y-1">
-        {children}
-        {error ? (
-          <p className="flex items-center gap-1.5 text-[12px] text-destructive">
-            <CircleAlert className="size-3.5 shrink-0" />
-            {error}
-          </p>
-        ) : (
-          hint && <p className="text-[12px] text-muted-foreground">{hint}</p>
-        )}
-      </div>
-    </div>
-  )
-}
-
 function ColumnHead({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
   return (
     <span role="columnheader" className="flex items-center gap-1.5">
       <Icon className="size-3" />
       {label}
     </span>
-  )
-}
-
-/** A slider with its value beside it; `slim` is the table-cell size. */
-export function Range({
-  label,
-  value,
-  range: [min, max],
-  step,
-  format,
-  onChange,
-  slim,
-}: {
-  label: string
-  value: number
-  range: readonly [number, number]
-  step: number
-  format: (v: number) => string
-  onChange: (v: number) => void
-  slim?: boolean
-}) {
-  return (
-    <div className={cn('flex items-center', slim ? 'gap-2' : 'h-8 gap-3')}>
-      <input
-        type="range"
-        aria-label={label}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="h-1.5 w-full min-w-0 cursor-pointer accent-primary disabled:cursor-not-allowed"
-      />
-      <span
-        className={cn('shrink-0 text-right font-mono tabular-nums', slim ? 'w-11 text-[11px] text-muted-foreground' : 'w-12 text-[12px]')}
-      >
-        {format(value)}
-      </span>
-    </div>
   )
 }

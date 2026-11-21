@@ -2,6 +2,7 @@ import * as settingsRepo from '../db/repository/appSettings'
 import { openSecret, sealSecret, type StoredSecret } from './secrets'
 import { DEFAULT_PERFORMANCE_MODE, isPerformanceMode, setPerformanceMode, type PerformanceMode } from './performance'
 import {
+  LLM_PROVIDERS,
   MODEL_SLOTS,
   PROVIDER_LABELS,
   PROVIDERS,
@@ -32,9 +33,9 @@ function readChoice(slot: ModelSlot): ModelChoice | null {
   const raw = settingsRepo.getSetting(modelKey(slot))
   if (!raw) return null
   const parsed = JSON.parse(raw) as Partial<ModelChoice>
-  if (!parsed.model || !PROVIDERS.includes(parsed.provider as Provider)) return null
+  if (!parsed.model || !(LLM_PROVIDERS as readonly unknown[]).includes(parsed.provider)) return null
   const thinking = THINKING_LEVELS.includes(parsed.thinking as ModelChoice['thinking']) ? parsed.thinking! : 'off'
-  return { provider: parsed.provider as Provider, model: parsed.model, thinking }
+  return { provider: parsed.provider as ModelChoice['provider'], model: parsed.model, thinking }
 }
 
 export class SettingsError extends Error {}
