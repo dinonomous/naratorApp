@@ -31,6 +31,18 @@ export function replaceForPanel(panelId: number, rows: Omit<NewPanelBubble, 'pan
   })
 }
 
+/**
+ * The panel's faces were cleared (a chapter reset), so its detection must run again: castId treats a current
+ * `bubblesModel` with no face rows as "detected, found no face" and skips it. Keeps the auto frame and the
+ * text-only verdict, which describe pixels that did not move.
+ */
+export function clearDetection(panelId: number): void {
+  getDb().transaction((tx) => {
+    tx.delete(panelBubbles).where(eq(panelBubbles.panelId, panelId)).run()
+    tx.update(panels).set({ bubblesModel: null }).where(eq(panels.id, panelId)).run()
+  })
+}
+
 /** The crop changed (`panels.updateBbox`): bubbles and the auto frame described pixels that moved. */
 export function clearForPanel(panelId: number): void {
   getDb().transaction((tx) => {

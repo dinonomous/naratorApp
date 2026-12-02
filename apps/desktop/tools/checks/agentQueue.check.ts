@@ -5,9 +5,10 @@
 import assert from 'node:assert/strict'
 import { z } from 'zod'
 import { CancelledError } from '../../main/shared/cancel'
-import { checkJson, checkText, createAgentQueue, currentAgent, withAgentScope } from '../../main/shared/llm/agentQueue'
+import { CLAIM_STALE_MS, checkJson, checkText, createAgentQueue, currentAgent, withAgentScope } from '../../main/shared/llm/agentQueue'
 import { toMcpContent } from '../../main/mcp/content'
 import { McpToolError, toToolError } from '../../main/mcp/errors'
+import { workAhead } from '../../main/mcp/workAhead'
 
 async function main() {
   let clock = 1_000_000
@@ -114,6 +115,27 @@ async function main() {
   q.submit(secondReq.request.id, 'narrated')
   await second
 
+  // Worker claims: parallel vision workers each get their own batch; no worker id keeps the oldest-first rule.
+  const v1 = text('vision')
+  const v2 = text('vision')
+  const a = (await q.next(['vision'], 0, undefined, 'w1'))!
+  const b = (await q.next(['vision'], 0, undefined, 'w2'))!
+  assert.notEqual(a.request.id, b.request.id, 'two workers get different requests')
+  assert.equal((await q.next(['vision'], 0, undefined, 'w1'))!.request.id, a.request.id, 'a worker gets its own claim back')
+  assert.equal(await q.next(['vision'], 0, undefined, 'w3'), null, 'a third worker finds both held')
+  assert.equal((await q.next(['vision'], 0))!.request.id, a.request.id, 'no worker id: the oldest, claims ignored')
+  assert.deepEqual(
+    q.list().map((r) => r.worker),
+    ['w1', 'w2'],
+    'list_requests shows who holds each',
+  )
+  clock += CLAIM_STALE_MS
+  assert.equal((await q.next(['vision'], 0, undefined, 'w3'))!.request.id, a.request.id, 'a stale claim is takeable by anyone')
+  assert.equal((await q.next(['vision'], 0, undefined, 'w1'))!.request.id, b.request.id, 'w1 lost it to w3, takes the stale other')
+  q.submit(a.request.id, 'a')
+  q.submit(b.request.id, 'b')
+  await Promise.all([v1, v2])
+
   // Server switched off: everything waiting fails.
   const orphan = q.enqueue({ label: 'outro', slot: 'general', output: { kind: 'text' }, parts: [], validate: checkText, attempts: 1 })
   q.rejectAll('switched off')
@@ -154,6 +176,47 @@ async function main() {
     details: { issues: [`a: ${zodErr!.issues[0].message}`] },
   })
   assert.deepEqual(toToolError(new Error('boom')), { code: 'INTERNAL', message: 'boom' })
+
+  // A caller that takes only some kinds (a vision subagent) is never handed another kind, even an older one, and
+  // hears "done" once its chapter is past those kinds, not after waiting out narration (2026-11-12: a vision-only
+  // Haiku run was handed and answered a narrate batch).
+  const olderNarrate = text('narrate')
+  const newerVision = text('vision')
+  const visionOnly = (await q.next(['vision'], 0))!
+  assert.equal(visionOnly.request.label, 'vision', 'labels skip an older request of another kind')
+  q.submit(visionOnly.request.id, 'v')
+  q.submit((await q.next(undefined, 0))!.request.id, 'n')
+  assert.deepEqual(await Promise.all([olderNarrate, newerVision]), [
+    { value: 'n', model: undefined },
+    { value: 'v', model: undefined },
+  ])
+
+  const ch = { seriesSlug: 's', chapterNumber: 7 }
+  const ahead = (labels: string[] | undefined, lastStage: string | undefined, waiting: string[] = []) =>
+    workAhead({
+      waiting: waiting.map((label) => ({ label, scope: ch })),
+      runs: [{ ...ch, lastStage }],
+      runningTasks: 0,
+      chapter: ch,
+      labels,
+    })
+  const narration = ['narrate', 'tag', 'castResolve', 'summary']
+  assert.equal(ahead(['vision'], 'castId'), true, 'vision still to come')
+  assert.equal(ahead(['vision'], 'vision'), true)
+  assert.equal(ahead(['vision'], 'narration'), false, 'past vision: done for a vision-only caller')
+  assert.equal(ahead(undefined, 'narration'), true, 'an unfiltered caller still waits for narration')
+  assert.equal(ahead(narration, 'vision'), true, 'narration kinds wait through vision')
+  assert.equal(ahead(narration, 'tts'), false)
+  assert.equal(ahead(['vision'], 'narration', ['vision']), true, 'a vision request still waiting (tail retry) counts')
+  assert.equal(ahead(['vision'], 'narration', ['narrate']), false, 'a waiting request of another kind does not')
+  assert.equal(ahead(['intro'], 'narration'), true, 'an unknown kind waits through every model stage, as before')
+  assert.equal(ahead(['intro'], 'tts'), false)
+  assert.equal(ahead(['vision'], undefined), true, 'a run that has not reported a stage yet')
+  assert.equal(
+    workAhead({ waiting: [], runs: [{ ...ch, chapterNumber: 8 }], runningTasks: 0, chapter: ch, labels: ['vision'] }),
+    false,
+    "another chapter's run is not this caller's work",
+  )
 
   console.log('agentQueue.check: ok')
 }

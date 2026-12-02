@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { StagePane } from '../StagePane'
-import { RawImageBboxCanvas } from '../canvas/RawImageBboxCanvas'
+import { RawImageBboxCanvas, type CastRefresh } from '../canvas/RawImageBboxCanvas'
 import { FramingEditor } from '../framing/FramingEditor'
 import { getTrpc } from '@/lib/trpc'
 import { reportError } from '@/lib/report'
@@ -29,12 +29,14 @@ export function ChunkView({
   panels,
   characters,
   onPanelsChanged,
+  onCastRefresh,
   onClose,
 }: {
   chapter: Chapter | null
   panels: Panel[]
   characters: CastMember[]
   onPanelsChanged: () => void | Promise<void>
+  onCastRefresh?: (run: CastRefresh) => void
   onClose: () => void
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('canvas')
@@ -124,6 +126,7 @@ export function ChunkView({
           panels={panels}
           characters={characters}
           onPanelsChanged={onPanelsChanged}
+          onCastRefresh={onCastRefresh}
           className="rounded-none border-0"
           side
         />

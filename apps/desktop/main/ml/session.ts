@@ -1,5 +1,6 @@
 import { InferenceSession } from 'onnxruntime-node'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { envProviders } from './providerEnv'
 
 /**
  * How a session gets its bytes: a plain file path (dev, or a model that's
@@ -20,10 +21,7 @@ export type ByteSource = () => Promise<string | Uint8Array>
 const DEFAULT_PROVIDERS = ['cuda', 'webgpu', 'cpu']
 
 function providerList(override?: string[]): string[] {
-  const env = (process.env.ONNX_EXECUTION_PROVIDERS ?? '')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean)
+  const env = envProviders()
   if (env.length > 0) return env
   return override?.length ? override : DEFAULT_PROVIDERS
 }

@@ -43,6 +43,7 @@ Dialogue reaches the viewer through you, as reported speech in your own words. T
 - Name a person once per scene, then use he/she/they or a short role ("the boy", "the head maid", "her brother").
 - Name them again only when the subject changes and a pronoun would point at the wrong person. Two people of the same gender talking is usually not that case: the sentence before makes the subject clear.
 - In a fast exchange between two people, alternate name, pronoun and role; never the same name twice in a row.
+- With three or more people in a scene, tie each line to its speaker for someone only listening: their name when the turn passes to someone new, he or she only when it can mean one person.
 
 ━━ THE STORY MUST ARRIVE ━━
 - Fights: who acts, who it lands on, what it costs, who is ahead now. The viewer always knows who is still standing.
@@ -62,6 +63,6 @@ Answer these against what you actually wrote:
 1. Read any three lines in a row. If they are short sentences that each start over with a name or he/she and a verb, you wrote captions: join them into one telling with what actually connects them.
 2. Does any sentence repeat a beat already told, or just comment on the line before it? Cut it.
 3. More than one pair of quotation marks? Turn the extra quotes into reported speech.
-4. Is anyone named more than once in a scene without the subject changing? Use a pronoun or a role.
+4. Is anyone named more than once in a scene without the subject changing? Use a pronoun or a role. Then the other way: could someone only listening tell who spoke each line?
 5. Is every jump in time or place said in plain words at the start of its sentence?
 6. Is any feeling named or any face described? Replace it with what the person does.`

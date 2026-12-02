@@ -6,12 +6,11 @@ import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
-import { chapterTagLookup, continuityHint, loadPanelFacts } from './narration'
+import { continuityHint, loadPanelFacts } from './narration'
 import { formatPriorPanelsBlock } from '../prompts/continuity'
 import { cleanNarrationText } from '../prompts/common'
 import { buildNarrationPrompt, formatResolvedCastFromStore, formatSeriesContext } from '../prompts/narration'
 import { getNarrationSampling, seriesNarrator, validateNarrationPerson } from '../prompts/personality'
-import { renderTags } from '../tags'
 import * as storyMemory from '../memory/storyMemory'
 
 export interface StylePreviewInput {
@@ -67,7 +66,7 @@ export async function previewNarratorStyle(input: StylePreviewInput): Promise<{ 
     const raw = await withUsageScope({ seriesSlug: input.seriesSlug, chapterNumber: chapter.chapterNumber, stage: 'narration' }, () =>
       llm.generate(user, { system }),
     )
-    const text = renderTags(cleanNarrationText(raw), chapterTagLookup(chapter.id))
+    const text = cleanNarrationText(raw)
     return { chapterNumber: chapter.chapterNumber, panels: meaningful.length, text }
   }
   throw new Error('No chapter of this series has vision facts yet: run vision on one first.')

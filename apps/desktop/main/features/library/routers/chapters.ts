@@ -4,11 +4,8 @@ import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
-import * as panelsRepo from '~/shared/db/repository/panels'
-import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
-import * as jobsRepo from '~/shared/db/repository/jobs'
-import { clearPanelResults, deleteChapterCascade } from '../chapterMaintenance'
+import { deleteChapterCascade } from '../chapterMaintenance'
 import { scrapeChapter } from '~/features/sources'
 import { deleteAsset } from '~/shared/storage'
 import { importChapterImages } from '~/shared/media/chapterImageImport'
@@ -27,7 +24,7 @@ const withUrl = (c: Chapter) => ({
   summary: chapterSummariesRepo.getLatestChapterSummary(c.id, 'story')?.text ?? null,
 })
 
-function requireChapter(id: number) {
+export function requireChapter(id: number) {
   const chapter = chaptersRepo.getChapter(id)
   if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${id}` })
   return chapter

@@ -1,5 +1,16 @@
 import assert from 'node:assert/strict'
-import { codexApproved, findStopHook, stopHookAdvice, withStopHook, withoutStopHook, type HookSettings } from '../../main/mcp/stopHook'
+import {
+  HOOK_INPUT,
+  codexApproved,
+  findStopHook,
+  ownsAny,
+  stopHookAdvice,
+  stopHookOutdated,
+  transcriptOwns,
+  withStopHook,
+  withoutStopHook,
+  type HookSettings,
+} from '../../main/mcp/stopHook'
 
 // The Stop hook goes into a harness's OWN settings file, next to the user's other hooks: add and remove ours, never theirs.
 const theirs: HookSettings = {
@@ -35,5 +46,27 @@ assert.equal(
 assert.equal(stopHookAdvice('codex', 'on'), null)
 assert.match(stopHookAdvice('codex', 'needs-approval')!, /\/hooks/)
 assert.match(stopHookAdvice('claude-code', 'off')!, /Reconnect on Claude Code/)
+
+// The hook runs in every session of the harness, so it passes the stopping session's transcript and stop_check blocks
+// only the session that owns the run (2026-12-02: an unrelated training session was told to answer a ch60 run).
+const ours = added.hooks!.Stop![1].hooks![0]
+assert.deepEqual(ours.input, HOOK_INPUT, 'the hook passes the transcript path')
+assert.equal(stopHookOutdated(added), false)
+const old: HookSettings = {
+  hooks: { Stop: [{ hooks: [{ type: 'command' }, { type: 'mcp_tool', server: 'narrator', tool: 'stop_check' }] }] },
+}
+assert.equal(stopHookOutdated(old), true, 'a hook from before HOOK_INPUT is outdated')
+const upgraded = withStopHook(old)
+assert.deepEqual(findStopHook(upgraded), [0, 1], 'upgraded in place: Codex approval indices unchanged')
+assert.equal(stopHookOutdated(upgraded), false)
+assert.deepEqual(upgraded.hooks!.Stop![0].hooks![0], { type: 'command' }, 'their hook in the same group untouched')
+assert.match(stopHookAdvice('codex', 'outdated')!, /Reconnect on Codex.*\/hooks/)
+
+const runId = '9bf1d276-fdb2-4ea9-a9fb-18ba59c6414a'
+assert.equal(ownsAny(`{"runId":"${runId}"}`, [runId]), true, 'the session that started the run')
+assert.equal(ownsAny('{"tool":"Bash"}', [runId]), false, 'any other session stops normally')
+assert.equal(transcriptOwns(undefined, [runId]), false, 'old hook, no transcript: never block')
+assert.equal(transcriptOwns('/etc/passwd', ['root']), false, 'only the harnesses’ own transcript folders are read')
+assert.equal(transcriptOwns('relative/path.jsonl', [runId]), false)
 
 console.log('stopHook.check.ts: all assertions passed')

@@ -15,6 +15,23 @@ function model(chunks: unknown[] = valid) {
 async function main() {
   const phases = createNarrationPhases({ narrate: model(), tag: model() }, new AbortController().signal, quiet)
   assert.equal(await phases.narrate({ prompt: 'p' }), draft)
+
+  // A telling that repeats a name is sent back once, with its own text; the second answer stands, fixed or not.
+  for (const [answers, expected] of [
+    [['Alan says nothing. Alan sits down.', 'Alan says nothing. He sits down.'], 'Alan says nothing. He sits down.'],
+    [['Alan says nothing. Alan sits down.', 'Alan waits. Alan sits.', 'never asked'], 'Alan waits. Alan sits.'],
+  ] as const) {
+    const prompts: string[] = []
+    const repeating = {
+      generate: async (prompt: string) => (prompts.push(prompt), answers[prompts.length - 1]),
+      generateParsed: async <T>() => ({}) as T,
+    }
+    const p = createNarrationPhases({ narrate: repeating, tag: model() }, new AbortController().signal, quiet)
+    assert.equal(await p.narrate({ prompt: 'facts', people: ['Alan'] }), expected)
+    assert.equal(prompts.length, 2, 'one revision at most')
+    assert.ok(prompts[1].startsWith('facts') && prompts[1].includes(`<your_telling>\n${answers[0]}`) && /"Alan"/.test(prompts[1]))
+  }
+
   const result = await phases.tag(input)
   assert.deepEqual(
     result.chunks.map((c) => c.narration),
@@ -131,10 +148,9 @@ async function main() {
   }
   assert.throws(() => narrationBatches(facts, new Set(facts.map((f) => f.panelId)), 20), /no artwork/)
   assert.throws(() => narrationBatches(facts, new Set(), 0), /positive integer/)
-  const prose = '{#3|the man before the gate} waits, and then he leaves.'
+  const prose = 'The man before the gate waits, and then he leaves.'
   const segments = splitIntoSegments(prose)
   assert.equal(joinSegments(segments, 1, segments.length), prose)
-  assert.ok(segments.every((s) => (s.match(/\{/g) ?? []).length === (s.match(/\}/g) ?? []).length))
   console.log('graph.check.ts: narration phases and batches passed')
 }
 void main().catch((error) => {

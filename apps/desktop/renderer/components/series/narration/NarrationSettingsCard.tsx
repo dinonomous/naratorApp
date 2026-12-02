@@ -198,7 +198,7 @@ export function NarrationSettingsCard({ slug, series, onSaved }: { slug: string;
               </span>
             </div>
             <p className="text-[12px] text-muted-foreground">
-              The app&apos;s own rules (what the narrator is given, name tags, plain text for the voice) always apply on top. An empty style
+              The app&apos;s own rules (what the narrator is given, how people are named, plain text for the voice) always apply on top. An empty style
               narrates as Witness.
             </p>
             <div className="flex items-center gap-2">

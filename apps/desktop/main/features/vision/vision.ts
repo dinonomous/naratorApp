@@ -2,6 +2,7 @@ import fsp from 'fs/promises'
 import { config } from '~/core/config'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
 import { LLMService, type ContentPart } from '~/shared/llm/llmService'
+import { currentAgent } from '~/shared/llm/agentQueue'
 import { PANEL_VISION_SYSTEM, PanelVisionBatchSchema, buildBatchParts, type PanelVisionOut, type TextLine } from './panelVision'
 import { createVisionGraph, placeholderFacts, planBatches, type EncodedPanel, type VisionFacts } from './graph'
 import { panelCropFile } from '~/shared/media/panelImage'
@@ -21,8 +22,8 @@ const MAX_FAILED_PANEL_SHARE = 0.25
 
 /**
  * Who a face is, as the vision model is told: its name, or — for an unnamed face castId put in a group nobody
- * has decided yet — the group's chapter-local label (`#3`). Vision writes that label as the speaker, and the
- * narrator turns it into a name tag (plan 18, in git history). Ignored groups are scenery: no tag.
+ * has decided yet — the group's chapter-local label (`#3`). Vision writes that label as the speaker; the narrator
+ * describes that person in words and castResolve names the group from the narration. Ignored groups are scenery: no label.
  */
 function chapterFaceLabeller(chapterId: number): (face: { name: string | null; groupId: number | null }) => string | null {
   const groups = faceGroupsRepo.listByChapter(chapterId).map(({ group }) => group)
@@ -115,8 +116,11 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
   // The OCR lines also go into the batches as text, in their place in the sequence: they explain the art around them.
   const texts = read.map((pf) => ({ panelId: pf.panelId, text: pf.characterDialogue ?? '' }))
   const batches = planBatches(rest, config.panelVisionBatchSize, texts)
+  // An agent harness answers with parallel workers (mcp/prompts.ts), so every batch is asked at once; nothing is
+  // billed per request there. API runs keep the configured cap (rate limits).
+  const concurrency = currentAgent() ? batches.length : config.visionConcurrency
   console.log(
-    `[Vision Stage] ${panels.length} panels (${read.length} text-only, read by OCR), ${rest.length} in ${batches.length} batches, ${config.visionConcurrency} at a time`,
+    `[Vision Stage] ${panels.length} panels (${read.length} text-only, read by OCR), ${rest.length} in ${batches.length} batches, ${concurrency} at a time`,
   )
   let done = read.length
   ctx.onProgress?.(done, panels.length, `${done}/${panels.length} panels`)
@@ -145,7 +149,7 @@ export async function visionStage(ctx: StageRunContext): Promise<void> {
     },
     onRetry: (count) => ctx.onProgress?.(done, panels.length, `retrying ${count} failed batch(es)`),
     logger: console,
-    concurrency: config.visionConcurrency,
+    concurrency,
     signal: ctx.signal,
   })
 

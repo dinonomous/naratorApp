@@ -209,7 +209,16 @@ export default function ChapterWorkspacePage() {
   const renderView = (stage: ChapterStage) => {
     switch (stage) {
       case 'chunk':
-        return <ChunkView chapter={chapter} panels={panels} characters={characters} onPanelsChanged={refetchPanels} onClose={close} />
+        return (
+          <ChunkView
+            chapter={chapter}
+            panels={panels}
+            characters={characters}
+            onPanelsChanged={refetchPanels}
+            onCastRefresh={pipeline.follow}
+            onClose={close}
+          />
+        )
       case 'castId': {
         // castId writes the groups (and the boxes the dev label editors start from); narration's side step names them.
         const castKey = ['castId', 'narration'].map((st) => pipeline.stages.find((s) => s.stage === st)?.status).join('|')

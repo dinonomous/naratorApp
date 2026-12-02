@@ -87,7 +87,7 @@ const BARE_BRACKET_RE = /\[([^\]]+)\](?!\()/g
 /** Story memory's chapter references (`[ch12]`, `[ch3–9]`, storyMemory.ts): removed whole, never read out as "ch12". */
 const CHAPTER_TAG_RE = /\s*\[ch\s?\d+(?:\s?[–-]\s?\d+)?\]/gi
 const ASTERISK_RE = /\*+([^*]+)\*+/g
-/** A tag the prompt's XML-style blocks taught the model (`<style>`, `</panel_facts>`). Letters and underscores only, so `{#3|…}` and `{n1|…}` never match. */
+/** A tag the prompt's XML-style blocks taught the model (`<style>`, `</panel_facts>`). Letters and underscores only. */
 const STRAY_TAG_RE = /<\/?[A-Za-z_]+>/g
 
 /** Strip TTS-hostile markup and stray artifacts from narration before persist/TTS. */

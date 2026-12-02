@@ -1,6 +1,7 @@
 import type { InteropZodType } from '@langchain/core/utils/types'
 import { cleanNarrationText } from '../prompts/common'
 import { buildTagPrompt, joinSegments, splitIntoSegments, TagBatchSchema, type NarrationPanelFacts } from '../prompts/narration'
+import { repetitionProblem } from './repeatedNames'
 
 interface NarrationLLM {
   generate(prompt: string, options?: { system?: string }): Promise<string>
@@ -62,12 +63,33 @@ export function createNarrationPhases(
   logger: { log(message: string): void } = console,
 ) {
   return {
-    async narrate(input: { prompt: string; system?: string }): Promise<string> {
+    /**
+     * `people` = every name that can appear in this batch. A telling that repeats a name or description where a
+     * pronoun would be clear (repeatedNames.ts) is sent back ONCE with its own text and the exact problem; the
+     * second answer stands either way, so a stubborn model costs one call, never the chapter.
+     */
+    async narrate(input: { prompt: string; system?: string; people?: string[] }): Promise<string> {
       signal.throwIfAborted()
-      const text = cleanNarrationText(await llms.narrate.generate(input.prompt, { system: input.system }))
-      signal.throwIfAborted()
-      if (!text.trim()) throw new Error('Narration returned no prose for a batch with story facts.')
+      const ask = async (prompt: string) => {
+        const text = cleanNarrationText(await llms.narrate.generate(prompt, { system: input.system }))
+        signal.throwIfAborted()
+        if (!text.trim()) throw new Error('Narration returned no prose for a batch with story facts.')
+        return text
+      }
+      let text = await ask(input.prompt)
       logger.log(`[Narration Stage] narrate output:\n${text}`)
+      const problem = repetitionProblem(text, input.people ?? [])
+      if (problem) {
+        logger.log(`[Narration Stage] repetition, revising once: ${problem}`)
+        text = await ask(
+          `${input.prompt}\n\n<your_telling>\n${text}\n</your_telling>\n\n` +
+            `Your telling above was sent back: ${problem}\nReturn the whole telling again with only that fixed. ` +
+            'Every other sentence stays as you wrote it.',
+        )
+        logger.log(`[Narration Stage] narrate output (revised):\n${text}`)
+        const still = repetitionProblem(text, input.people ?? [])
+        if (still) logger.log(`[Narration Stage] repetition left after the revision, kept: ${still}`)
+      }
       return text
     },
     async tag(input: TagInput): Promise<{ chunks: NarrativeChunk[] }> {

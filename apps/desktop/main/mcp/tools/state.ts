@@ -1,7 +1,6 @@
 import { app } from 'electron'
 import { z } from 'zod'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
-import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
@@ -10,7 +9,6 @@ import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { agentQueue } from '~/shared/llm/agentQueue'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
 import { panelCropCachedFile } from '~/shared/media/panelImage'
-import { MARK_CLOSE, MARK_OPEN } from '~/features/narration/tags'
 import { findActiveRunForChapter, listActiveRuns } from '~/pipeline/jobRunner'
 import { OPTIONAL_STAGES, STAGE_ORDER, type ChapterStage } from '~/pipeline/types'
 import type { McpBlock } from '../content'
@@ -155,8 +153,7 @@ export const stateTools = [
   defineTool({
     name: 'list_chapters',
     title: 'List chapters',
-    description:
-      "A series' chapters with each stage's status, the stage a run would start at, open name questions, and whether a run is active.",
+    description: "A series' chapters with each stage's status, the stage a run would start at, and whether a run is active.",
     input: z.object({ slug }),
     kind: 'read',
     run: async ({ slug }) => {
@@ -171,7 +168,6 @@ export const stateTools = [
             panels: c.panelCount,
             stages: s,
             nextStage: STAGE_ORDER.find((stage) => inPlay(stage) && s[stage] !== 'done') ?? null,
-            openQuestions: chapterTagsRepo.countQuestions(c.id),
             hasVideo: Boolean(c.videoAssetId),
             running: Boolean(findActiveRunForChapter(slug, c.chapterNumber)),
           }
@@ -184,8 +180,8 @@ export const stateTools = [
     name: 'get_chapter_status',
     title: 'Chapter status',
     description:
-      "One chapter's stages (status, times, error), the stage a run would start at, what it is paused for " +
-      '(name-questions: answer_tags), and its active run. reviewStop "castId" means the last run stopped for a ' +
+      "One chapter's stages (status, times, error), the stage a run would start at, " +
+      'and its active run. reviewStop "castId" means the last run stopped for a ' +
       'face review; when the user asks for the run, start it (that is the sign-off). Check before start_chapter_run.',
     input: z.object({ slug, chapterNumber }),
     kind: 'read',
@@ -194,18 +190,14 @@ export const stateTools = [
       const stages = await caller().pipeline.status({ seriesSlug: slug, chapterNumber })
       const activeRun = findActiveRunForChapter(slug, chapterNumber) ?? null
       const next = nextStage(stages)
-      const questions = chapterTagsRepo.countQuestions(chapter.id)
       const castIdDone = stages.find((s) => s.stage === 'castId')?.status === 'done'
-      // Only open name questions block a run. The castId stop has no "reviewed" flag to clear: like the
-      // app's own Run button, starting the next run IS the sign-off, so it is reported, never a pause.
-      const pausedFor = activeRun ? null : questions > 0 ? 'name-questions' : null
+      // The castId stop has no "reviewed" flag to clear: like the app's own Run button, starting the next run
+      // IS the sign-off, so it is reported, never a pause.
       const reviewStop = !activeRun && castIdDone && next === 'vision' ? 'castId' : null
       return {
         stages,
         nextStage: next,
-        pausedFor,
         reviewStop,
-        openQuestions: questions,
         activeRun,
         ...waitingOnYou({ slug, chapterNumber }),
       }
@@ -264,27 +256,6 @@ export const stateTools = [
       })
       if (!images) return { panels: rows }
       return blocks([{ type: 'text', text: JSON.stringify({ panels: rows }) }, ...(await panelImages(panels))])
-    },
-  }),
-
-  defineTool({
-    name: 'list_chapter_tags',
-    title: 'Name tags and questions',
-    description:
-      'A chapter\'s name tags: who each #N / nN tag is, open questions (status "question") with candidates and evidence, and the lines each appears in (the tag in **bold**). Answer with answer_tags.',
-    input: z.object({ slug, chapterNumber }),
-    kind: 'read',
-    run: async ({ slug, chapterNumber }) => {
-      const chapter = requireChapter(slug, chapterNumber)
-      const bold = (line: string) => line.split(MARK_OPEN).join('**').split(MARK_CLOSE).join('**')
-      return {
-        tags: (await caller().chapterTags.list(chapter.id)).map(({ appearances, hasFace, resolvedBy, ...tag }) => ({
-          ...tag,
-          hasFace,
-          resolvedBy,
-          appearances: appearances.map((a) => ({ panelIndex: a.panelIndex, line: bold(a.line) })),
-        })),
-      }
     },
   }),
 

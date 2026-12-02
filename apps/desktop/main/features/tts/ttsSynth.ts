@@ -7,7 +7,7 @@ import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '~/shared/language'
-import { applyChunkPacing } from '~/features/narration/pacing/pacing'
+import { applyChunkPacing, smoothSpeeds } from '~/features/narration/pacing/pacing'
 import { expandTitlesForSpeech, transformProsody } from './ttsText'
 import { SAMPLE_RATE, SPEED_RANGE, VoiceSetupError, engineFor } from './engines'
 import type { SpeechContext, SpokenAudio } from './engines/types'
@@ -108,6 +108,31 @@ export function isCurrentVoice(label: string | undefined, profile: VoiceProfile)
   )
 }
 
+/**
+ * Every voiced panel's speed in a chapter: its emotion's pace, eased against the panels before it (smoothSpeeds),
+ * so the voice never lurches between two panels. Worked out from the narration rows, never from audio already
+ * made, so voicing one panel alone gives the same speed as voicing the whole chapter.
+ */
+export function chapterVoiceSpeeds(chapterId: number, language: string, profile: VoiceProfile): Map<number, number> {
+  const rows = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, language).filter((n) => n.text.trim())
+  const speeds = smoothSpeeds(rows.map((n) => applyChunkPacing(n.emotion, n.intensity, n.text, profile).voiceSpeed))
+  return new Map(rows.map((n, i) => [n.panelId, speeds[i]]))
+}
+
+function panelVoiceSpeed(panelId: number, language: string, profile: VoiceProfile): number | undefined {
+  const chapterId = panelsRepo.getPanel(panelId)?.chapterId
+  return chapterId === undefined ? undefined : chapterVoiceSpeeds(chapterId, language, profile).get(panelId)
+}
+
+/**
+ * Whether stored audio still matches what would be voiced now: same voice settings, and the speed the chapter's
+ * pacing gives it today. A neighbour's emotion edit can change this panel's eased speed, which the voice label alone misses.
+ */
+export function isCurrentAudio(audio: { voice: string; speed: number } | undefined, profile: VoiceProfile, speed: number | undefined): boolean {
+  if (!audio || !isCurrentVoice(audio.voice, profile)) return false
+  return speed === undefined || Math.abs(audio.speed - speed) < 0.005
+}
+
 /** Where a panel's wav lives — derived from the id, so no column stores it: scratch, or kept for a billed voice. */
 function panelAudioPath(panelId: number, billed: boolean): string {
   const { scratch, kept } = panelAudioFiles(panelId)
@@ -137,7 +162,8 @@ export async function ensurePanelAudioWithStatus(panelId: number, signal?: Abort
   const profile = voiceProfileForPanel(panelId)
   const wavPath = panelAudioPath(panelId, !!engineFor(profile).billed)
   // A wav from older voice settings is as good as missing: the video must carry the voice the user chose.
-  if (fs.existsSync(wavPath) && isCurrentVoice(audioResultsRepo.getLatestAudioResult(panelId)?.voice, profile)) {
+  const current = isCurrentAudio(audioResultsRepo.getLatestAudioResult(panelId), profile, panelVoiceSpeed(panelId, DEFAULT_LANGUAGE, profile))
+  if (fs.existsSync(wavPath) && current) {
     return { path: wavPath, restored: false }
   }
 
@@ -182,6 +208,7 @@ export async function synthesizePanelAudio(input: TtsChunkInput, signal?: AbortS
   const profile = voiceProfileForPanel(input.panelId)
   const engine = engineFor(profile)
   const pacing = applyChunkPacing(input.emotion, input.intensity, input.narration, profile)
+  pacing.voiceSpeed = panelVoiceSpeed(input.panelId, input.language, profile) ?? pacing.voiceSpeed
   const language = getLanguage(input.language)
   const { samples, sampleRate, requestIds } = await synthesizeWaveform(
     input.narration,

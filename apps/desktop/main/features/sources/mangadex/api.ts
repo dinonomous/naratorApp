@@ -20,6 +20,28 @@ export interface MangaDexChapter {
 }
 
 const NETWORK_RETRIES = 3
+const API = 'https://api.mangadex.org'
+const SITE = 'https://mangadex.org'
+const CONTENT_RATINGS = ['safe', 'suggestive']
+const titleUrl = (id: string) => `${SITE}/title/${id}`
+
+type Locales = Record<string, string>
+interface Relationship {
+  type: string
+  attributes?: { fileName?: string; name?: string }
+}
+/** The slice of a manga entry this file reads. */
+interface Entry {
+  id?: string
+  attributes?: { title?: Locales }
+  relationships?: Relationship[]
+}
+/** The slice of a feed (chapter) entry this file reads. */
+interface FeedEntry {
+  id?: string
+  attributes?: { title?: string; externalUrl?: string; chapter?: string; publishAt?: string }
+}
+type SearchResult = { id: string; title: string; coverUrl: string; publicUrl: string }
 
 /**
  * GET that retries when the connection itself fails (ECONNRESET / "socket hang
@@ -39,21 +61,15 @@ async function get(url: string, params?: QueryParams): Promise<any> {
   }
 }
 
-/**
- * Extract English title from MangaDex's locale-keyed title object.
- * Falls back to the first available value if English is not present.
- */
-function getTitle(titleObj: Record<string, string>): string {
+/** English title, else the first locale present. */
+function getTitle(titleObj?: Locales): string {
   if (typeof titleObj !== 'object' || titleObj === null) {
     return ''
   }
   return titleObj.en || Object.values(titleObj)[0] || ''
 }
 
-/**
- * Extract English description from MangaDex's locale-keyed description object.
- * Falls back to the first available value if English is not present.
- */
+/** English description, else the first locale present. */
 function getDescription(descObj: Record<string, string> | undefined): string {
   if (!descObj || typeof descObj !== 'object') {
     return ''
@@ -61,10 +77,7 @@ function getDescription(descObj: Record<string, string> | undefined): string {
   return descObj.en || Object.values(descObj)[0] || ''
 }
 
-/**
- * Build cover URL from MangaDex's cover_art relationship.
- */
-function extractCoverUrl(mangaId: string, relationships: any[]): string {
+function extractCoverUrl(mangaId: string, relationships?: Relationship[]): string {
   if (!Array.isArray(relationships)) {
     return ''
   }
@@ -75,10 +88,7 @@ function extractCoverUrl(mangaId: string, relationships: any[]): string {
   return `https://uploads.mangadex.org/covers/${mangaId}/${coverArt.attributes.fileName}.256.jpg`
 }
 
-/**
- * Extract author from MangaDex's author/artist relationships.
- */
-function extractAuthor(relationships: any[]): string | null {
+function extractAuthor(relationships?: Relationship[]): string | null {
   if (!Array.isArray(relationships)) {
     return null
   }
@@ -92,22 +102,13 @@ function extractAuthor(relationships: any[]): string | null {
   return null
 }
 
-/**
- * Extract genres (tags) from MangaDex's tags array.
- */
-function extractGenres(tags: any[]): string[] {
+function extractGenres(tags?: { attributes?: { name?: Locales } }[]): string[] {
   if (!Array.isArray(tags)) {
     return []
   }
-  return tags
-    .filter((tag) => tag && tag.attributes && tag.attributes.name)
-    .map((tag) => tag.attributes.name.en || Object.values(tag.attributes.name)[0] || '')
-    .filter((name) => name.length > 0)
+  return tags.map((tag) => getTitle(tag?.attributes?.name)).filter((name) => name.length > 0)
 }
 
-/**
- * Map MangaDex status to the standardized state enum.
- */
 function mapStatus(status: string | null | undefined): 'ONGOING' | 'FINISHED' | null {
   if (!status) return null
   const lower = status.toLowerCase()
@@ -116,13 +117,26 @@ function mapStatus(status: string | null | undefined): 'ONGOING' | 'FINISHED' | 
   return null
 }
 
-export async function searchMangaDex(query: string): Promise<{ id: string; title: string; coverUrl: string; publicUrl: string }[]> {
-  const url = 'https://api.mangadex.org/manga'
+/** Manga entries as list rows; entries with no id, attributes or title are dropped. */
+function toResults(data: Entry[]): SearchResult[] {
+  return data
+    .filter((item): item is Entry & { id: string } => Boolean(item?.id && item.attributes))
+    .map((item) => ({
+      id: item.id,
+      title: getTitle(item.attributes?.title),
+      coverUrl: extractCoverUrl(item.id, item.relationships),
+      publicUrl: titleUrl(item.id),
+    }))
+    .filter((r) => r.title.length > 0)
+}
+
+export async function searchMangaDex(query: string): Promise<SearchResult[]> {
+  const url = `${API}/manga`
   const params = {
     limit: 20,
     title: query,
     'includes[]': 'cover_art',
-    'contentRating[]': ['safe', 'suggestive'],
+    'contentRating[]': CONTENT_RATINGS,
   }
 
   log.info(`[mangadex] Searching: ${query}`)
@@ -133,26 +147,18 @@ export async function searchMangaDex(query: string): Promise<{ id: string; title
     return []
   }
 
-  const results = body.data
-    .filter((item: any) => item && item.id && item.attributes)
-    .map((item: any) => ({
-      id: item.id,
-      title: getTitle(item.attributes.title),
-      coverUrl: extractCoverUrl(item.id, item.relationships),
-      publicUrl: `https://mangadex.org/title/${item.id}`,
-    }))
-    .filter((r: any) => r.title.length > 0)
+  const results = toResults(body.data)
 
   log.info(`[mangadex] Found ${results.length} results`)
   return results
 }
 
-export async function getMangaDexRanking(): Promise<{ id: string; title: string; coverUrl: string; publicUrl: string }[]> {
-  const url = 'https://api.mangadex.org/manga'
+export async function getMangaDexRanking(): Promise<SearchResult[]> {
+  const url = `${API}/manga`
   const params = {
     limit: 20,
     'includes[]': 'cover_art',
-    'contentRating[]': ['safe', 'suggestive'],
+    'contentRating[]': CONTENT_RATINGS,
     'order[followedCount]': 'desc',
   }
 
@@ -164,22 +170,14 @@ export async function getMangaDexRanking(): Promise<{ id: string; title: string;
     return []
   }
 
-  const results = body.data
-    .filter((item: any) => item && item.id && item.attributes)
-    .map((item: any) => ({
-      id: item.id,
-      title: getTitle(item.attributes.title),
-      coverUrl: extractCoverUrl(item.id, item.relationships),
-      publicUrl: `https://mangadex.org/title/${item.id}`,
-    }))
-    .filter((r: any) => r.title.length > 0)
+  const results = toResults(body.data)
 
   log.info(`[mangadex] Found ${results.length} popular titles`)
   return results
 }
 
 export async function getMangaDexSeries(id: string): Promise<MangaDexSeries> {
-  const url = `https://api.mangadex.org/manga/${id}`
+  const url = `${API}/manga/${id}`
   const params = {
     'includes[]': ['artist', 'author', 'cover_art'],
   }
@@ -207,7 +205,7 @@ export async function getMangaDexSeries(id: string): Promise<MangaDexSeries> {
     id,
     title,
     coverUrl,
-    publicUrl: `https://mangadex.org/title/${id}`,
+    publicUrl: titleUrl(id),
     author,
     description,
     genres,
@@ -216,17 +214,17 @@ export async function getMangaDexSeries(id: string): Promise<MangaDexSeries> {
 }
 
 export async function getMangaDexChapters(id: string): Promise<MangaDexChapter[]> {
-  const url = `https://api.mangadex.org/manga/${id}/feed`
+  const url = `${API}/manga/${id}/feed`
   const params = {
     limit: 500,
     'order[chapter]': 'asc',
     'translatedLanguage[]': 'en',
-    'contentRating[]': ['safe', 'suggestive'],
+    'contentRating[]': CONTENT_RATINGS,
   }
 
   log.info(`[mangadex] Fetching chapters: ${id}`)
   // The feed is paged (500 max per request); long series have more entries than that.
-  const feed: any[] = []
+  const feed: FeedEntry[] = []
   for (let offset = 0; ; offset += params.limit) {
     const body = await get(url, { ...params, offset })
     const page = body?.data
@@ -237,7 +235,7 @@ export async function getMangaDexChapters(id: string): Promise<MangaDexChapter[]
 
   // External chapters are links to another site (e.g. a publisher's reader);
   // MangaDex hosts no images for them, so they can't be imported.
-  const hosted = feed.filter((item: any) => item && item.id && item.attributes && !item.attributes.externalUrl)
+  const hosted = feed.filter((item) => item?.id && item.attributes && !item.attributes.externalUrl)
   const external = feed.length - hosted.length
   if (hosted.length === 0 && external > 0) {
     throw new Error(
@@ -245,13 +243,12 @@ export async function getMangaDexChapters(id: string): Promise<MangaDexChapter[]
     )
   }
 
-  const chapters = hosted.map((item: any) => {
-    const attributes = item.attributes
+  const chapters = hosted.map((item): MangaDexChapter => {
+    const attributes = item.attributes!
     const number = attributes.chapter ? parseFloat(attributes.chapter) : 0
-    const isNaN = Number.isNaN(number)
     return {
-      id: item.id,
-      number: isNaN ? 0 : number,
+      id: item.id!,
+      number: Number.isNaN(number) ? 0 : number,
       title: attributes.title || '',
       publishAtMillis: attributes.publishAt ? Date.parse(attributes.publishAt) : 0,
     }
@@ -262,7 +259,7 @@ export async function getMangaDexChapters(id: string): Promise<MangaDexChapter[]
   // first copy the feed lists.
   // ponytail: first-listed wins; prefer the group already used for this series if the copies differ in quality.
   const seen = new Set<number>()
-  const unique = chapters.filter((c: MangaDexChapter) => !seen.has(c.number) && seen.add(c.number))
+  const unique = chapters.filter((c) => !seen.has(c.number) && seen.add(c.number))
   if (unique.length < chapters.length) {
     log.info(`[mangadex] Dropped ${chapters.length - unique.length} duplicate upload(s) of the same chapter number`)
   }
@@ -272,7 +269,7 @@ export async function getMangaDexChapters(id: string): Promise<MangaDexChapter[]
 }
 
 export async function getMangaDexChapterImageUrls(chapterId: string): Promise<string[]> {
-  const url = `https://api.mangadex.org/at-home/server/${chapterId}`
+  const url = `${API}/at-home/server/${chapterId}`
 
   log.info(`[mangadex] Fetching chapter images: ${chapterId}`)
   const body = await get(url)

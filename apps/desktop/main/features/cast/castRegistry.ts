@@ -14,12 +14,6 @@ import type { CastMember } from '~/shared/db/schema'
  * and this module does the byte/db work behind that decision.
  */
 
-/** Below this the crop is mush once it's upscaled to the reference size. */
-const MIN_FACE_PX = 24
-
-/** Gemini boxes hug the head; a little air makes a better reference image. */
-const FACE_MARGIN = 0.12
-
 /**
  * Crops a face out of a chapter's raw image and upserts the cast member by name.
  * Shared by the pipeline's auto-enrollment and the renderer's drag-a-box flow

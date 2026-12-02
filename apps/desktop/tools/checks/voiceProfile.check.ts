@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EMOTIONS } from '../../main/features/narration/pacing/config'
-import { applyChunkPacing } from '../../main/features/narration/pacing/pacing'
+import { applyChunkPacing, smoothSpeeds } from '../../main/features/narration/pacing/pacing'
 import { DEFAULT_VOICE_PROFILE, normalizeProfile, profileKey, profileProblem, voiceSummary } from '../../main/features/tts/voiceProfile'
 import { ENGINE_SPECS, PROFILE_ENGINES } from '../../main/features/tts/engines/specs'
 import { KOKORO_VOICES, describeVoice } from '../../main/features/tts/engines/kokoro/spec'
@@ -158,5 +158,16 @@ for (const id of PROFILE_ENGINES) {
   assert.equal(lineStability({ ...s, model: 'eleven_v3', stability: 0.2 }, 1), 0)
 }
 assert.deepEqual(voiceSummary(DEFAULT_VOICE_PROFILE), { name: 'Adam', detail: 'American male' })
+
+// Panel-to-panel speed: the measured worst drop (1.08 -> 0.82) eases down over several panels, never more than one
+// step at a cut, at any slider level; speeds already within a step are left exactly as they were.
+for (const slider of [1, 1.2, 0.7]) {
+  const raw = [1.08, 0.82, 0.82, 0.82, 0.82, 0.82, 0.82, 0.82, 1.1].map((s) => s * slider)
+  const eased = smoothSpeeds(raw, 0.05)
+  for (let i = 1; i < eased.length; i++) assert.ok(Math.abs(eased[i] / eased[i - 1] - 1) <= 0.05 + 0.01, `step ${i} at ${slider}x: ${eased}`)
+  assert.ok(Math.abs(eased[7] - 0.82 * slider) < 0.01, `a long sad run reaches its own pace: ${eased}`)
+}
+assert.deepEqual(smoothSpeeds([0.96, 0.94, 0.96, 0.98], 0.05), [0.96, 0.94, 0.96, 0.98])
+assert.deepEqual(smoothSpeeds([]), [])
 
 console.log('voiceProfile.check: ok')

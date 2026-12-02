@@ -13,7 +13,7 @@ import { panelAudioUrl, tmpAudioUrl } from '~/shared/storage/server'
 import { EMOTIONS } from '~/features/narration/pacing/config'
 import { normalizeProfile, profileProblem, type VoiceProfile } from './voiceProfile'
 import { appVoiceProfile, seriesVoiceProfile, setAppVoiceProfile, setSeriesVoiceProfile, voiceProfileFor } from './voiceSettings'
-import { isCurrentVoice, synthesizeAdHocAudio } from './ttsSynth'
+import { chapterVoiceSpeeds, isCurrentAudio, synthesizeAdHocAudio } from './ttsSynth'
 import { listElevenLabsCatalog, listSpeechModels } from './engines'
 
 /** Shape-checked here; every value is then clamped by normalizeProfile, the one gate a profile passes. */
@@ -80,6 +80,7 @@ export const ttsRouter = router({
     if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `Chapter ${input.chapterId} not found` })
     const profile = voiceProfileFor(chapter.seriesSlug)
     const audio = new Map(audioResultsRepo.listLatestAudioResultsByChapter(input.chapterId).map((a) => [a.panelId, a]))
+    const speeds = chapterVoiceSpeeds(input.chapterId, DEFAULT_LANGUAGE, profile)
     const lines = narrationResultsRepo
       .listLatestNarrationResultsByChapter(input.chapterId, DEFAULT_LANGUAGE)
       .filter((n) => n.text.trim())
@@ -93,7 +94,7 @@ export const ttsRouter = router({
           intensity: n.intensity,
           durationSeconds: a?.durationSeconds ?? null,
           voiced: Boolean(a),
-          stale: Boolean(a) && !isCurrentVoice(a!.voice, profile),
+          stale: Boolean(a) && !isCurrentAudio(a, profile, speeds.get(n.panelId)),
           audioUrl: a ? panelAudioUrl(n.panelId, a.id) : null,
         }
       })

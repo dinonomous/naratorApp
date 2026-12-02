@@ -1,6 +1,7 @@
 import fsp from 'fs/promises'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
+import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
@@ -9,7 +10,6 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as chapterImagesRepo from '~/shared/db/repository/chapterImages'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
-import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as audioLayersRepo from '~/shared/db/repository/audioLayers'
 import { deleteAsset } from '~/shared/storage'
@@ -31,6 +31,8 @@ export async function clearPanelResults(panelId: number): Promise<void> {
   // Must go with the rest: panel_faces FKs into panels, so leaving these behind
   // makes deleting the panel row fail on the constraint.
   panelFacesRepo.deleteByPanel(panelId)
+  // With the faces gone, the panel is not "detected, no face": castId must look at it again.
+  panelBubblesRepo.clearDetection(panelId)
   audioResultsRepo.deleteByPanel(panelId)
   for (const file of Object.values(panelAudioFiles(panelId))) await fsp.rm(file, { force: true }).catch(() => {})
   narrationResultsRepo.deleteByPanel(panelId)
@@ -56,8 +58,6 @@ export async function clearDownstreamOutputs(
   // Before the panel loop: clearPanelResults drops panel_faces, and a group
   // whose faces are gone is junk that also blocks deleting the chapter.
   faceGroupsRepo.deleteForChapter(chapterId)
-  // The narration they name is cleared below.
-  chapterTagsRepo.deleteByChapter(chapterId)
   for (const panel of panelsRepo.listPanelsByChapter(chapterId)) {
     await clearPanelResults(panel.id)
   }
@@ -102,7 +102,6 @@ export async function deleteChapterCascade(chapterId: number): Promise<void> {
   }
   scenesRepo.deleteByChapter(chapterId)
   chapterSummariesRepo.deleteByChapter(chapterId)
-  chapterTagsRepo.deleteByChapter(chapterId)
   // Placed SFX/ambience go with the chapter. Their assets are freed here
   // rather than left to the startup orphan sweep, same as the video below.
   for (const layer of audioLayersRepo.deleteByChapter(chapterId)) {

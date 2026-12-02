@@ -6,7 +6,6 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
-import * as castRepo from '~/shared/db/repository/castMembers'
 import { embeddingModel, refreshSeriesEmbeddings } from './faceEmbedding'
 import { groupFaces } from './faceGroups'
 import {
@@ -116,18 +115,22 @@ export async function castIdStage(
   const identify = async (panel: Panel): Promise<void> => {
     if (ctx.signal.aborted) return
     try {
-      // Bubbles from this panel's own detection pass, when there is one: no second inference.
       let found: Detected | undefined
       // The panel's pixels, cut at most once per iteration (detection, bubbles and framing all want them).
       let cropMemo: Promise<RawImage | null> | undefined
       const getCrop = () => (cropMemo === undefined ? (cropMemo = chapter.crop(panel)) : cropMemo)
       // What the auto frame reads: the faces and bubble boxes as they stand AFTER this run's writes.
       let faceBoxes: Box[] = []
-      let bubbleBoxes: Box[] | undefined
-      // Bubbles AND free text: what decides a panel is only lettering (shared/media/textOnlyPanel.ts).
-      let textBoxes: Box[] = []
       const cachedRows = cached.get(panel.id)
       const previous = reusableFaces(cachedRows)
+      // The chunk canvas may move this box while the model runs: a result for the old crop must not be written,
+      // or it would mark the new crop as detected. The save cleared the markers, so the next run detects it.
+      const unmoved = () => {
+        const now = panelsRepo.getPanel(panel.id)
+        const same =
+          now?.bboxX1 === panel.bboxX1 && now?.bboxY1 === panel.bboxY1 && now?.bboxX2 === panel.bboxX2 && now?.bboxY2 === panel.bboxY2
+        if (!same) throw new PanelMovedError()
+      }
 
       if (previous) {
         // Same boxes as last run: RE-IDENTIFY in place. Only an unnamed face
@@ -157,6 +160,10 @@ export async function castIdStage(
       } else if (!detect) {
         // Re-identification only: nothing reusable here to name (bubbles are handled below).
         faceBoxes = cachedRows ?? []
+      } else if (!cachedRows?.length && panel.bubblesModel === bubblesTag) {
+        // Detected before and found no face: the same pass that wrote the bubbles looked for faces. Only a moved or
+        // new box (its marker cleared) or a newer model is worth the inference.
+        faceBoxes = []
       } else {
         // New boxes, so new rows: whatever was keyed on the old ones described
         // faces that no longer exist. Without a gallery every face is a box
@@ -166,6 +173,7 @@ export async function castIdStage(
         const detected = found?.faces ?? []
         faceBoxes = detected.map((f) => f.box)
         const matches = detected.map((face) => (gallery ? nameFace(face, gallery) : { box: face.box, detectConf: face.detectConf }))
+        unmoved()
         panelFacesRepo.replaceForPanel(
           panel.id,
           matches.map((match, i) => toRow(match, detected[i])),
@@ -175,64 +183,15 @@ export async function castIdStage(
         named += matches.filter((m) => m.name).length
       }
 
-      // Bubbles (the framing input) are a separate marker from faces: `panels.bubblesModel` says
-      // whether THIS detector vintage ran, so a panel with zero bubbles is not re-detected every run.
-      // A panel whose faces were reused (or `!detect`) pays one inference, once, and keeps ONLY the
-      // bubbles: existing face rows, names and groups are never touched ("new runs only").
-      if (panel.bubblesModel !== bubblesTag && !ctx.signal.aborted) {
-        if (!found) {
-          const image = await getCrop()
-          if (image) {
-            const { bubble, text_free } = await detectPanel(image, ctx.signal)
-            found = { faces: [], bubbles: { bubble, text_free }, width: image.width, height: image.height }
-          }
-        }
-        if (found && !ctx.signal.aborted) {
-          const { bubbles, width, height } = found
-          const rows = [
-            ...toBubbleRows('bubble', bubbles.bubble, width, height),
-            ...toBubbleRows('text_free', bubbles.text_free, width, height),
-          ]
-          panelBubblesRepo.replaceForPanel(panel.id, rows, bubblesTag)
-          textBoxes = rows
-          bubbleBoxes = rows.filter((r) => r.kind === 'bubble')
-        }
-      } else {
-        const stored = storedBubbles.get(panel.id) ?? []
-        textBoxes = stored
-        bubbleBoxes = stored.filter((r) => r.kind === 'bubble')
-      }
-
-      // Only lettering? Decided once the bubbles are known, and kept (`textOnly` null = not decided): the
-      // chapter canvas shows it at the review stop, vision reads such a panel with OCR. Only a panel
-      // with no face and some text needs its pixels looked at.
-      let textOnly = panel.textOnly
-      if (textOnly == null && bubbleBoxes && !ctx.signal.aborted) {
-        const candidate = faceBoxes.length === 0 && textBoxes.length > 0
-        const image = candidate ? await getCrop() : null
-        if (!candidate || image) {
-          textOnly = !!image && isTextOnlyPanel(image, 0, textBoxes)
-          panelsRepo.updatePanelTextOnly(panel.id, textOnly)
-        }
-      }
-
-      // Auto frame (features/cast/framing.ts): `autoTrimBbox` null = not computed. Runs on the stored boxes,
-      // so tuning the rule later needs only that column cleared, never the model. Only kind 'bubble' feeds it.
-      if (panel.autoTrimBbox == null && bubbleBoxes && !ctx.signal.aborted) {
-        const image = await getCrop()
-        if (image) {
-          // A text-only panel is read by OCR and never becomes a clip, so it gets no frame search: full panel.
-          const box = textOnly
-            ? [0, 0, image.width, image.height]
-            : frame(
-                { width: image.width, height: image.height, gray: toGray(image), faces: faceBoxes, bubbles: bubbleBoxes },
-                { ...castConfig.framing, minFacePx: castConfig.minFacePx },
-              )
-          panelsRepo.updatePanelAutoTrimBbox(panel.id, JSON.stringify(box))
-        }
-      }
+      const bubbles = await readBubbles(panel, found, getCrop, bubblesTag, storedBubbles.get(panel.id) ?? [], ctx.signal, unmoved)
+      const textOnly = await decideTextOnly(panel, faceBoxes, bubbles, getCrop, ctx.signal, unmoved)
+      await autoFrame(panel, textOnly, faceBoxes, bubbles, getCrop, ctx.signal, unmoved)
     } catch (err) {
       ctx.signal.throwIfAborted()
+      if (err instanceof PanelMovedError) {
+        console.log(`[Cast ID] panel ${panel.panelIndex}: box changed during the run, left for the next one`)
+        return void ctx.onProgress?.(++done, panels.length, `${done}/${panels.length} panels, ${named} named`)
+      }
       // One unreadable panel shouldn't cost the whole chapter's identifications.
       console.warn(`[Cast ID] panel ${panel.panelIndex}: ${(err as Error).message}`)
     }
@@ -402,6 +361,104 @@ function nameByConsensus(panelIds: number[], mean: Float32Array, groupSim: numbe
   }
   return named
 }
+
+type Crop = () => Promise<RawImage | null>
+
+/** A panel's bubbles AND free text: what decides it is only lettering. `bubbleBoxes` alone feeds the frame; undefined = not read. */
+interface PanelBubbles {
+  textBoxes: Box[]
+  bubbleBoxes: Box[] | undefined
+}
+
+/**
+ * Bubbles (the framing input) are a separate marker from faces: `panels.bubblesModel` says whether THIS detector
+ * vintage ran, so a panel with zero bubbles is not re-detected every run. A panel whose faces were reused (or
+ * `!detect`) pays one inference, once, and keeps ONLY the bubbles: existing face rows, names and groups are never
+ * touched ("new runs only").
+ */
+async function readBubbles(
+  panel: Panel,
+  found: Detected | undefined,
+  getCrop: Crop,
+  tag: string,
+  stored: (Box & { kind: string })[],
+  signal: AbortSignal,
+  unmoved: () => void,
+): Promise<PanelBubbles> {
+  if (panel.bubblesModel === tag) return { textBoxes: stored, bubbleBoxes: stored.filter((r) => r.kind === 'bubble') }
+  if (signal.aborted) return { textBoxes: [], bubbleBoxes: undefined }
+  // Bubbles from this panel's own detection pass, when there is one: no second inference.
+  let detections = found
+  if (!detections) {
+    const image = await getCrop()
+    if (image) {
+      const { bubble, text_free } = await detectPanel(image, signal)
+      detections = { faces: [], bubbles: { bubble, text_free }, width: image.width, height: image.height }
+    }
+  }
+  if (!detections || signal.aborted) return { textBoxes: [], bubbleBoxes: undefined }
+  const { bubbles, width, height } = detections
+  const rows = [...toBubbleRows('bubble', bubbles.bubble, width, height), ...toBubbleRows('text_free', bubbles.text_free, width, height)]
+  unmoved()
+  panelBubblesRepo.replaceForPanel(panel.id, rows, tag)
+  return { textBoxes: rows, bubbleBoxes: rows.filter((r) => r.kind === 'bubble') }
+}
+
+/**
+ * Only lettering? Decided once the bubbles are known, and kept (`textOnly` null = not decided): the chapter canvas
+ * shows it at the review stop, vision reads such a panel with OCR. Only a panel with no face and some text needs
+ * its pixels looked at.
+ */
+async function decideTextOnly(
+  panel: Panel,
+  faceBoxes: Box[],
+  { textBoxes, bubbleBoxes }: PanelBubbles,
+  getCrop: Crop,
+  signal: AbortSignal,
+  unmoved: () => void,
+): Promise<boolean | null> {
+  let textOnly = panel.textOnly
+  if (textOnly == null && bubbleBoxes && !signal.aborted) {
+    const candidate = faceBoxes.length === 0 && textBoxes.length > 0
+    const image = candidate ? await getCrop() : null
+    if (!candidate || image) {
+      textOnly = !!image && isTextOnlyPanel(image, 0, textBoxes)
+      unmoved()
+      panelsRepo.updatePanelTextOnly(panel.id, textOnly)
+    }
+  }
+  return textOnly
+}
+
+/**
+ * Auto frame (features/cast/framing.ts): `autoTrimBbox` null = not computed. Runs on the stored boxes, so tuning the
+ * rule later needs only that column cleared, never the model. Only kind 'bubble' feeds it.
+ */
+async function autoFrame(
+  panel: Panel,
+  textOnly: boolean | null,
+  faceBoxes: Box[],
+  { bubbleBoxes }: PanelBubbles,
+  getCrop: Crop,
+  signal: AbortSignal,
+  unmoved: () => void,
+): Promise<void> {
+  if (panel.autoTrimBbox != null || !bubbleBoxes || signal.aborted) return
+  const image = await getCrop()
+  if (!image) return
+  // A text-only panel is read by OCR and never becomes a clip, so it gets no frame search: full panel.
+  const box = textOnly
+    ? [0, 0, image.width, image.height]
+    : frame(
+        { width: image.width, height: image.height, gray: toGray(image), faces: faceBoxes, bubbles: bubbleBoxes },
+        { ...castConfig.framing, minFacePx: castConfig.minFacePx },
+      )
+  unmoved()
+  panelsRepo.updatePanelAutoTrimBbox(panel.id, JSON.stringify(box))
+}
+
+/** A panel's box moved while castId worked on it (castIdStage's `unmoved`): its result is for pixels that are gone. */
+class PanelMovedError extends Error {}
 
 type Detected = Awaited<ReturnType<typeof detectAndEmbedFaces>> & { width: number; height: number }
 

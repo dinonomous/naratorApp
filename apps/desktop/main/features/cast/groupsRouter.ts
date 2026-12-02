@@ -8,9 +8,9 @@ import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
-import { mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
+import { panelUrl } from '~/shared/storage/server'
 import * as castRepo from '~/shared/db/repository/castMembers'
-import { autoResolveChapter, nameGroup, syncGroupTag } from './castResolve'
+import { autoResolveChapter, nameGroup } from './castResolve'
 import { exportChapterVectors } from './exportVectors'
 import { groupChapterFaces } from './castIdentify'
 import { embeddingModel } from './faceEmbedding'
@@ -97,7 +97,6 @@ export const groupsRouter = router({
     )
     .mutation(async ({ input }) => {
       const memberId = await nameGroup(input, 'human')
-      syncGroupTag(input.groupId, castRepo.getCastMember(memberId)?.name ?? null)
       return withUrl(requireCharacter(memberId))
     }),
 
@@ -112,7 +111,6 @@ export const groupsRouter = router({
       throw new TRPCError({ code: 'NOT_FOUND', message: `No such face group: ${groupId}` })
     }
     faceGroupsRepo.markIgnored(groupId, 'human')
-    syncGroupTag(groupId, null)
     return true
   }),
 

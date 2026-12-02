@@ -23,7 +23,6 @@ import { setDb } from '../../main/shared/db/connection'
 import { adoptSquashedBaseline, carryFullRecaps, PRE_SQUASH_HEAD } from '../../main/shared/db/baseline'
 import * as castRepo from '../../main/shared/db/repository/castMembers'
 import * as summaryRepo from '../../main/shared/db/repository/chapterSummaries'
-import * as tagsRepo from '../../main/shared/db/repository/chapterTags'
 import * as notesRepo from '../../main/shared/db/repository/characterNotes'
 import * as visionRepo from '../../main/shared/db/repository/visionResults'
 import * as narrationRepo from '../../main/shared/db/repository/narrationResults'
@@ -88,7 +87,7 @@ sqlite.exec(`
 `)
 
 // ── latest vision result per panel, in panel order ─────────────────────────
-// Was 1 + N queries (a getLatestVisionResult per panel); now one statement, so
+// Was 1 + N queries (one per panel); now one statement, so
 // the correlated MAX(id) has to reproduce "newest row wins" exactly.
 const vision = visionRepo.listLatestVisionResultsByChapter(1)
 assert.deepEqual(
@@ -100,10 +99,6 @@ assert.deepEqual(
   vision.map((r) => r.panelIndex),
   [1, 2, 3, 4],
 )
-// Agrees with the single-panel function it has to stay consistent with.
-for (const r of vision) {
-  assert.equal(r.id, visionRepo.getLatestVisionResult(r.panelId)!.id)
-}
 assert.equal(visionRepo.listLatestVisionResultsByChapter(2).length, 1, 'other chapters unaffected')
 assert.equal(visionRepo.listLatestVisionResultsByChapter(999).length, 0, 'unknown chapter -> empty')
 
@@ -182,7 +177,6 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
       VALUES (900,900,900,1.0);
     INSERT INTO panel_faces (id,panel_id,x1,y1,x2,y2,name) VALUES (900,900,0,0,1,1,'Ghost');
     INSERT INTO chapter_summaries (id,chapter_id,type,text) VALUES (900,900,'detailed','t');
-    INSERT INTO chapter_tags (id,chapter_id,tag) VALUES (900,900,'#1');
     INSERT INTO cast_members (id,series_slug,name) VALUES (900,'${seriesSlug}','Ghost');
     INSERT INTO cast_member_refs (id,cast_member_id,asset_id,label,chapter_number)
       VALUES (900,900,'a-face','face',1);
@@ -206,7 +200,6 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
   }
   scenesRepo.deleteByChapter(900)
   summaryRepo.deleteByChapter(900)
-  tagsRepo.deleteByChapter(900)
   jobsRepo.deleteByEntity('chapter', '900')
   chaptersRepo.deleteChapter(900)
   rangesRepo.deleteChapterRange(900)
@@ -227,7 +220,6 @@ assert.deepEqual(castRepo.aliasesOf(castRepo.getCastMember(2)!), ['ok'], 'non-st
     'audio_results',
     'panel_faces',
     'chapter_summaries',
-    'chapter_tags',
     'cast_members',
     'cast_member_refs',
     'character_notes',
@@ -268,14 +260,6 @@ assert.deepEqual(
 )
 assert.deepEqual(chaptersRepo.listChaptersByIds([]), [])
 assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 8, 9), [], 'range outside the series')
-
-// Addressed by chapter NUMBER — replaced a getChapterByNumber + getLatest pair,
-// so it must agree with the per-chapter-id function.
-assert.equal(summaryRepo.getLatestByChapterNumber('s', 1, 'story'), 'ch1-new')
-assert.equal(summaryRepo.getLatestByChapterNumber('s', 1, 'story'), summaryRepo.getLatestChapterSummary(1, 'story')!.text)
-assert.equal(summaryRepo.getLatestByChapterNumber('s', 4, 'story'), '', 'chapter exists, no summary')
-assert.equal(summaryRepo.getLatestByChapterNumber('s', 99, 'story'), '', 'no such chapter')
-assert.equal(summaryRepo.getLatestByChapterNumber('other', 1, 'story'), 'otherseries', 'series-scoped')
 
 // ── character notes, as of a chapter (plan 31) ────────────────────────────
 // What the narrator knows about someone going into chapter N is the latest note from a chapter BEFORE N, so a
@@ -327,7 +311,7 @@ assert.equal(summaryRepo.getLatestByChapterNumber('other', 1, 'story'), 'otherse
   visionRepo.insertVisionResult({ panelId, scene: 'rerun-1' })
   visionRepo.insertVisionResult({ panelId, scene: 'rerun-2' })
   assert.equal(countIn('vision_results', 'panel_id', panelId), 1, 'vision must replace, not append')
-  assert.equal(visionRepo.getLatestVisionResult(panelId)!.scene, 'rerun-2')
+  assert.equal(visionRepo.listLatestVisionResultsByChapter(1).find((r) => r.panelId === panelId)!.scene, 'rerun-2')
 
   // narration + audio: audio FKs into narration with no cascade, so replacing
   // narration while a wav row points at it is the case that would throw.
@@ -1084,22 +1068,12 @@ assert.deepEqual(
     INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (80001,80002,80001,1);
     INSERT INTO cast_members (id,series_slug,name) VALUES (80001,'narration-audit','Alan');
   `)
-  const oldTags = [{ tag: '#1', description: 'the mage', status: 'open' as const }]
-  narrationRepo.replaceChapterNarration(80002, 'en', [{ panelId: 80001, text: 'Old name.' }], oldTags)
+  narrationRepo.replaceChapterNarration(80002, 'en', [{ panelId: 80001, text: 'Old name.' }])
   const old = narrationRepo.getLatestNarrationResult(80001, 'en')!
   audioRepo.insertAudioResult({ panelId: 80001, narrationResultId: old.id, durationSeconds: 1 })
-  assert.throws(() => narrationRepo.replaceChapterNarration(80002, 'en', [{ panelId: -1, text: 'Invalid.' }], []))
-  assert.deepEqual(
-    tagsRepo.listByChapter(80002).map((t) => t.tag),
-    ['#1'],
-  )
+  assert.throws(() => narrationRepo.replaceChapterNarration(80002, 'en', [{ panelId: -1, text: 'Invalid.' }]))
   assert.equal(narrationRepo.getLatestNarrationResult(80001, 'en')?.text, 'Old name.')
   assert.ok(audioRepo.getLatestAudioResult(80001), 'failed publication preserves prior audio')
-
-  narrationRepo.updateTexts([{ id: old.id, text: 'Alan.' }])
-  assert.equal(audioRepo.getLatestAudioResult(80001), undefined, 'renaming invalidates cached audio metadata')
-  assert.equal(jobsRepo.getLatestJob('chapter', '80002', 'tts')?.status, 'pending')
-  assert.equal(jobsRepo.getLatestJob('chapter', '80002', 'video')?.status, 'pending')
 
   const edit = narrationRepo.saveNarrationEdit(80002, { panelId: 80001, text: 'Edited.' })
   assert.equal(edit.narration.text, 'Edited.')

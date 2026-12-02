@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { failureReason, httpGet, HttpStatusError, retryAfterMs } from '../../main/features/sources/shared/http'
+import { failureReason, httpGet, HttpStatusError } from '../../main/features/sources/shared/http'
 
 async function politeness() {
   let active = 0
@@ -58,11 +58,6 @@ async function politeness() {
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }
-
-  assert.equal(retryAfterMs('7'), 7000)
-  assert.equal(retryAfterMs(new Date(10_000).toUTCString(), 4_000), 6000, 'an HTTP date counts from now')
-  assert.equal(retryAfterMs('soon'), null)
-  assert.equal(retryAfterMs(null), null)
 }
 
 async function main() {

@@ -9,10 +9,8 @@
 
 export interface GroupState {
   id: number
-  /** The group's chapter-local label: what vision wrote as the speaker and the narration as `{#3|…}`. */
+  /** The group's chapter-local label: what vision wrote for this person (`#3`). */
   tag: string
-  /** The narrator's description of this person, when it tagged them. */
-  description: string
   faceCount: number
   /** Every panel index this person was detected in. */
   panels: number[]
@@ -31,25 +29,15 @@ export interface PanelState {
   groupsPresent: string[]
 }
 
-/** A tag the narrator wrote for someone with no face group (`n1`, or a `#N` that matches no undecided group). */
-export interface ExtraTagState {
-  tag: string
-  description: string
-  panels: number[]
-}
-
 export interface ResolutionState {
   knownCast: { name: string; description: string }[]
   groups: GroupState[]
-  extraTags: ExtraTagState[]
   panels: PanelState[]
 }
 
-/** `groupId` is null for an extra tag: it names text only, never a face. */
 export type Decision =
-  | { tag: string; groupId: number | null; action: 'name'; name: string; description: string; evidence: string }
-  | { tag: string; groupId: number | null; action: 'ask'; candidates: string[]; evidence: string }
-  | { tag: string; groupId: number | null; action: 'ignore'; evidence: string }
+  | { tag: string; groupId: number; action: 'name'; name: string; description: string; evidence: string }
+  | { tag: string; groupId: number; action: 'ignore'; evidence: string }
 
 /**
  * Builds the model's whole view of the chapter. Pure: every input is passed in,
@@ -61,8 +49,7 @@ export type Decision =
  */
 export function buildResolutionState(input: {
   knownCast: { name: string; description: string }[]
-  groups: { id: number; tag: string; description?: string; faceIds: number[]; panelIndexes: number[] }[]
-  extraTags?: ExtraTagState[]
+  groups: { id: number; tag: string; faceIds: number[]; panelIndexes: number[] }[]
   /** Faces per panel index, for the solo test and co-present names. */
   facesByPanel: Map<number, { id: number; name: string | null }[]>
   narrationByPanel: Map<number, string>
@@ -71,14 +58,12 @@ export function buildResolutionState(input: {
   const groups: GroupState[] = input.groups.map((g) => ({
     id: g.id,
     tag: g.tag,
-    description: g.description ?? '',
     faceCount: g.faceIds.length,
     panels: [...new Set(g.panelIndexes)].sort((a, b) => a - b),
     soloPanels: [...new Set(g.panelIndexes)].filter((p) => (input.facesByPanel.get(p) ?? []).length === 1).sort((a, b) => a - b),
   }))
 
-  const extraTags = input.extraTags ?? []
-  const wanted = new Set([...groups.flatMap((g) => g.panels), ...extraTags.flatMap((t) => t.panels)])
+  const wanted = new Set(groups.flatMap((g) => g.panels))
   const panels: PanelState[] = [...wanted]
     .sort((a, b) => a - b)
     .map((index) => {
@@ -94,31 +79,23 @@ export function buildResolutionState(input: {
       }
     })
 
-  return { knownCast: input.knownCast, groups, extraTags, panels }
+  return { knownCast: input.knownCast, groups, panels }
 }
 
 /** Reject incomplete answers before any decision is applied; omission is not an explicit ignore. */
 export function reconcileDecisions(state: ResolutionState, raw: { decisions?: unknown }): Decision[] {
-  const groupOf = new Map<string, number | null>([
-    ...state.groups.map((g) => [g.tag, g.id] as const),
-    ...state.extraTags.map((t) => [t.tag, null] as const),
-  ])
+  const groupOf = new Map(state.groups.map((g) => [g.tag, g.id] as const))
   const byTag = new Map<string, Decision>()
   const list = Array.isArray(raw.decisions) ? raw.decisions : []
 
   for (const entry of list as Record<string, unknown>[]) {
     const tag = String(entry?.tag ?? '').trim()
     if (!groupOf.has(tag) || byTag.has(tag)) throw new Error(`Unknown or duplicate cast decision: ${tag}`)
-    const groupId = groupOf.get(tag) ?? null
+    const groupId = groupOf.get(tag)!
     const name = String(entry?.name ?? '').trim()
     const evidence = String(entry?.evidence ?? '').trim()
-    const candidates = [
-      ...new Set((Array.isArray(entry?.candidates) ? entry.candidates : []).map((c) => String(c).trim()).filter(Boolean)),
-    ].slice(0, 4)
     if (entry?.action === 'name' && name) {
       byTag.set(tag, { tag, groupId, action: 'name', name, description: String(entry?.description ?? '').trim(), evidence })
-    } else if (entry?.action === 'ask' && candidates.length >= 2) {
-      byTag.set(tag, { tag, groupId, action: 'ask', candidates, evidence })
     } else if (entry?.action === 'ignore') {
       byTag.set(tag, { tag, groupId, action: 'ignore', evidence })
     } else {

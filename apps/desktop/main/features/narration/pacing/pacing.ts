@@ -1,4 +1,5 @@
 import { PACING, type EmotionPacing } from './config'
+import { clamp } from '../../../shared/math'
 
 /**
  * Backend pacing: TTS speed, voice tension and pre-roll pause from emotion +
@@ -19,10 +20,6 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, n))
-}
-
 /**
  * The user's side of pacing: overall coefficients and per-emotion rows (features/tts/voiceProfile.ts
  * holds the full profile; this is the part pacing reads, structurally, so narration needn't import tts).
@@ -35,6 +32,20 @@ export interface PacingProfile {
 }
 
 const DEFAULT_PACING_PROFILE: PacingProfile = { speed: 1, pause: 1, emotions: PACING.emotion }
+
+/**
+ * A chapter's voice speeds in reading order, each kept within `maxStep` of the one before it, so emotion
+ * eases the pace up or down over a few panels instead of jumping at a cut. Relative, so the profile's speed
+ * slider doesn't change how gentle it is.
+ */
+export function smoothSpeeds(speeds: number[], maxStep: number = PACING.maxSpeedStep): number[] {
+  const out: number[] = []
+  for (const speed of speeds) {
+    const prev = out[out.length - 1]
+    out.push(prev === undefined ? speed : round2(clamp(speed, prev * (1 - maxStep), prev * (1 + maxStep))))
+  }
+  return out
+}
 
 export function applyChunkPacing(
   emotion: string,

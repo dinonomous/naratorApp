@@ -116,6 +116,11 @@ export function AgentsCard() {
                   <TriangleAlert className="size-3" /> approve the Stop hook: type /hooks in Codex
                 </Badge>
               )}
+              {h.installed && h.connected && h.stopHook === 'outdated' && (
+                <Badge variant="warning" title="An older hook that no longer keeps the agent working. Reconnect to update it.">
+                  <TriangleAlert className="size-3" /> Stop hook outdated: reconnect
+                </Badge>
+              )}
               {h.installed && h.connected && h.stopHook === 'off' && (
                 <Badge variant="secondary" title="Without it the agent may stop mid-run. Reconnect to add it.">
                   Stop hook off

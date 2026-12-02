@@ -38,6 +38,11 @@ export function usePipelineRun(seriesSlug: string, chapterNumber: number, option
   const [runId, setRunId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const subRef = useRef<{ unsubscribe: () => void } | null>(null)
+  // Background castId runs after a box edit (`follow`): they end with their own toast, not "paused for review".
+  const boxRunsRef = useRef(new Set<string>())
+  // A box edit during a run: main starts a castId run when that one ends, and this page follows it.
+  const followNextRef = useRef(false)
+  const attachRef = useRef<(id: string) => void>(() => {})
 
   // Callers pass an object literal, so its identity changes every render.
   // Holding it in a ref keeps `attach` stable — otherwise the mount effect
@@ -85,7 +90,16 @@ export function usePipelineRun(seriesSlug: string, chapterNumber: number, option
       subRef.current = null
       setRunning(false)
       finalToast?.()
-      void refreshStatus() // never rejects: it reports its own failure
+      // never rejects: it reports its own failure. A run already going (the castId run main queued for a box
+      // edit made during the last one) is adopted, so its progress shows here too.
+      void refreshStatus().then((live) => {
+        if (!live) return
+        if (followNextRef.current) boxRunsRef.current.add(live.runId)
+        followNextRef.current = false
+        setRunId(live.runId)
+        setRunning(true)
+        attachRef.current(live.runId)
+      })
     },
     [refreshStatus],
   )
@@ -119,8 +133,11 @@ export function usePipelineRun(seriesSlug: string, chapterNumber: number, option
             } else if (event.type === 'run-complete') {
               // A stage on run-complete means the run stopped at a review checkpoint.
               const paused = event.stage
+              const boxRun = boxRunsRef.current.delete(event.runId)
               stop(() => {
-                if (paused) {
+                if (boxRun) {
+                  toast.success(`Chapter ${chapterNumber}: changed panels framed and checked for faces`)
+                } else if (paused) {
                   toast.info(`Chapter ${chapterNumber}: ${STAGE_INFO[paused].label} done — paused for review`, {
                     description: 'Check the result, then press Continue.',
                   })
@@ -146,6 +163,28 @@ export function usePipelineRun(seriesSlug: string, chapterNumber: number, option
       )
     },
     [stop, chapterNumber],
+  )
+
+  attachRef.current = attach
+
+  /**
+   * Follows the background castId run a chunk-canvas save started (main's pipeline.refreshCastId): the Cast ID
+   * tile shows its progress like any run. Only that tile moves; the later stages keep their state.
+   */
+  const follow = useCallback(
+    ({ runId: id, queued }: { runId: string; queued: boolean }) => {
+      if (queued) {
+        followNextRef.current = true
+        return
+      }
+      boxRunsRef.current.add(id)
+      setError(null)
+      setRunId(id)
+      setRunning(true)
+      setStages((prev) => prev.map((s) => (s.stage === 'castId' ? { ...s, status: 'running', current: 0, total: undefined } : s)))
+      attach(id)
+    },
+    [attach],
   )
 
   // Re-attach on mount: if this chapter is already running (started here before
@@ -256,6 +295,7 @@ export function usePipelineRun(seriesSlug: string, chapterNumber: number, option
     runId,
     start,
     startChunk,
+    follow,
     cancel,
     refreshStatus,
   }

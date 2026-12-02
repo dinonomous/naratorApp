@@ -99,6 +99,12 @@ export const PACING = {
   pauseCap: 0.55,
 
   /**
+   * Most a panel's voice speed may differ from the panel before it, as a fraction (0.05 = 5%). Emotion still moves
+   * the speed, but over a few panels: a jump straight from 1.08 to 0.82 (24%) sounded like the voice breaking.
+   */
+  maxSpeedStep: 0.05,
+
+  /**
    * A panel with no narration. These no longer reach video (see video.ts's
    * collectValidPanels), so this is effectively informational.
    */

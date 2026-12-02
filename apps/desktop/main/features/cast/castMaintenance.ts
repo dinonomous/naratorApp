@@ -1,5 +1,6 @@
 import log from '~/core/logger'
 import * as castRepo from '~/shared/db/repository/castMembers'
+import * as notesRepo from '~/shared/db/repository/characterNotes'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import { deleteAsset } from '~/shared/storage'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
@@ -67,6 +68,8 @@ export async function mergeCastMembers(seriesSlug: string, winnerId: number, los
 
   // The loser's name, and anything that already resolved to it, must keep
   // resolving — that is the whole point of merging rather than deleting.
+  // deleteCastMember cascades the loser's character notes, so they move first (the story keeps who they were).
+  notesRepo.moveNotes(loserId, winnerId)
   castRepo.addAlias(winnerId, loser.name)
   for (const alias of castRepo.aliasesOf(loser)) castRepo.addAlias(winnerId, alias)
 

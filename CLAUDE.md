@@ -165,9 +165,9 @@ main/
                       #   top-left letterbox on 114, 0-255)
   features/           # one folder per pipeline stage / domain
     chunking/         # chunk.ts — panel detection stage: 4000 px windows, then pickPanels joins them (plan 14).
-                      #   frame.ts — the frame model (frame_detector.onnx, training/framing) writes `autoTrimBbox` for every
-                      #   panel without a hand frame: at the end of chunking, on a box resize, and from the Frames tab's
-                      #   Auto-frame. No model -> nothing written, and castId's framing.ts rule fills the null as before.
+                      #   frame.ts — the frame model (frame_detector.onnx, int8, CPU only, training/framing) writes `autoTrimBbox`
+                      #   for every panel without a hand frame: DURING chunking (a panel is framed once `settledPanels` says
+                      #   no later window can change it), on a box resize, and from the Frames tab's Auto-frame. No model -> nothing written, and castId's framing.ts rule fills the null as before.
                       #   combine.ts holds decodeYolox (used) and v1's combineWindows (rejected, eval:chunk only)
     vision/           # vision.ts + panelVision.ts (prompt) + graph.ts: a chapter's batches fan out
                       #   concurrently (LangGraph Send, VISION_CONCURRENCY). Batches never see
@@ -195,13 +195,14 @@ main/
                       #   call writes them (memory/prompt.ts). Narration tab + MCP edit them via `narration.memory.*`.
                       # enrollment/ (castResolve's prompt, state and group resolution — castResolve runs as
                       # narration's side step in pipeline/run.ts, not as a stage; it toasts what it named)
-                      # tags.ts — NAME TAGS (docs/plans/desktop/18): unnamed face groups are drawn as `#N` for
-                      #   vision, the narrator writes `{#3|the scarred man}` / its own `{n1|…}`, narration_results
-                      #   keeps that as `template` and `text` is rendered (name, else description). castResolve
-                      #   decides every tag (name / ignore / ask → `chapter_tags`); an open question pauses the run
-                      #   after narration (runStages `pauseAfter`) until answered in the Narration view
-                      #   (pipeline/routers/chapterTags.ts). Story memory is written AFTER castResolve, from rendered
-                      #   text (finalizeNarrationMemory) — no tag ever leaves its chapter.
+                      # tags.ts — `groupLabels`: unnamed face groups are drawn as `#N` for vision. The narrator never
+                      #   writes `#N` (name tags were removed 2026-12-02: rendering a description per mention is what
+                      #   repeated "the older uniformed superior"). It names whom the story/memory names, otherwise
+                      #   describes once, then a pronoun. castResolve then names groups from that narration + vision,
+                      #   for the NEXT chapter only; it never edits this chapter's text.
+                      # generation/repeatedNames.ts — the listener check (pure): a batch that opens sentence after
+                      #   sentence on one name, or repeats a description, is sent back ONCE (phases.ts narrate).
+                      #   Calibrated on the stored narration: ~9% of batches flag. tools/checks/repeatedNames.check.ts.
     cast/             # castIdentify.ts (castId stage), castResolve.ts, faceMatch/faceGroups/faceVector/
                       # faceEmbedding.ts (CLIP), castRegistry.ts, castMaintenance.ts, exportVectors.ts,
                       # faceIndex.ts — THE in-memory face index every matcher reads (`loadGallery` with hub scores,
@@ -471,7 +472,6 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   `resolveChapterGroups`, the `VisionPanelFacts` type) are read by tts, music, video, vision and cast;
   tts ↔ narration (`synthesizePanelAudio` for refresh); video → tts (`ensurePanelAudio`, and the series'
   voice profile for the range intro); vision → narration (`groupLabels`: the `#N` drawn on an unnamed face);
-  cast → narration (`renderChapterNarration`: naming a face group re-renders its chapter's name tag);
   music → video (`planClips`); library → video/sources (recap rebuild, scraping);
   video → cleaning (`cleanedPanelRaw`); video → thumbnail (`narrowRange`, `spread`, `panelRef`, `storySummaries`: the range
   intro narrows a range the way the thumbnail does); library → cleaning (`cleanKey`/`cleanMode` for the monitor URL);
@@ -481,7 +481,7 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
   chunking → library (`clearPanelResults`);
   shorts → video (`cleanLine`, `resolveEffect`, `chapterClipPlan`, `renderTextPng`: a short's script, panels and captions
   use the long video's helpers); shorts → narration (`threadsAsOf`,
-  `firstSentence`, `renderBareTags`, `chapterTagLookup`: the writer's tag step and brief); models → account (`apiFetch`, `onAccountChange` — the
+  `firstSentence`, `renderBareTags`, `chapterGroupNames`: the writer's tag step and brief); models → account (`apiFetch`, `onAccountChange` — the
   model download store needs a signed-in session the same way telemetry does). Add to this list
   deliberately or not at all. When a
   helper gains its THIRD feature consumer, move it into `shared/`.

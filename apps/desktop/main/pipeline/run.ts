@@ -12,22 +12,37 @@ import { ttsStage } from '~/features/tts/tts'
 import { videoStage } from '~/features/video/video'
 import { cleanStage } from '~/features/cleaning/cleanStage'
 import { getSeries } from '~/shared/db/repository/series'
-import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
+import { listPanelsByChapter } from '~/shared/db/repository/panels'
+import { frameChapter } from '~/features/chunking/frame'
 
 export type { RunOptions, RunResult, StageEventCallback, StageEventPhase } from './runStages'
 
 // The registry grows through face groups: castId writes them, castResolve names
 // them from the prose, and a human can still correct either in the chapter page.
 const handlers: Record<Stage, StageHandler> = {
-  castId: castIdStage,
+  // A box moved or drawn in the chunk canvas has no frame and no detection yet (the save leaves both to this run,
+  // so it returns at once). The frame model goes first: castId's rule only fills a frame the model could not draw.
+  castId: async (ctx) => {
+    const unframed = listPanelsByChapter(ctx.chapterId)
+      .filter((p) => p.bubblesModel == null && p.autoTrimBbox == null)
+      .map((p) => p.id)
+    if (unframed.length > 0) {
+      await frameChapter(ctx.chapterId, {
+        panelIds: unframed,
+        signal: ctx.signal,
+        onProgress: (current, total) => ctx.onProgress?.(current, total, `framing ${current}/${total} changed panels`),
+      }).catch((err) => {
+        ctx.signal.throwIfAborted()
+        console.warn(`[castId] frame model skipped for chapter ${ctx.chapterId}: ${err instanceof Error ? err.message : String(err)}`)
+      })
+    }
+    await castIdStage(ctx)
+  },
   vision: visionStage,
-  // castResolve rides on narration: it reads the narration just written, decides
-  // this chapter's name tags, and enrols names for the NEXT chapter's castId, so it finishes within the stage
-  // that feeds it instead of waiting behind tts and video. It never fails the
-  // stage — see castResolveStage. Composed here because pipeline/ is the only
-  // layer allowed to know both features.
-  // Then story memory, written from the RENDERED text: after castResolve, so a name it found is in the
-  // summary and no `{#3}` tag leaves the chapter (plan 18, in git history).
+  // castResolve rides on narration: it reads the narration just written (where the narrator connected names to
+  // people) and enrols names for the NEXT chapter's castId, so it finishes within the stage that feeds it instead
+  // of waiting behind tts and video. It never fails the stage — see castResolveStage. Composed here because
+  // pipeline/ is the only layer allowed to know both features. Then story memory, from the same text.
   narration: async (ctx) => {
     await narrationStage(ctx)
     await castResolveStage(ctx)
@@ -47,8 +62,6 @@ export function runChapterPipeline(seriesSlug: string, chapterNumber: number, op
       track,
       withScope: withUsageScope,
       enabled: (stage, slug) => stageEnabled(stage, getSeries(slug)),
-      // A name question waits on a person: nothing voices the chapter until it is answered.
-      pauseAfter: (stage, chapterId) => stage === 'narration' && chapterTagsRepo.countQuestions(chapterId) > 0,
     },
     seriesSlug,
     chapterNumber,

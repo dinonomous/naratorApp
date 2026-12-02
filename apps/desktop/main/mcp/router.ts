@@ -2,11 +2,12 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import { connect, connectCommand, disconnect, harnessStatus } from './connect'
+import { HARNESSES } from './stopHook'
 import { getToken, rotateToken, serverStatus, setEnabled, startAgentServer, stopAgentServer } from './server'
 
 /** Settings → Agents: the on/off switch and one Connect row per harness. */
 
-const harness = z.enum(['claude-code', 'codex'])
+const harness = z.enum(HARNESSES)
 
 export const mcpRouter = router({
   status: publicProcedure.query(async () => {

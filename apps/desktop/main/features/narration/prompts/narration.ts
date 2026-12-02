@@ -5,7 +5,6 @@ import { HOUSE_STYLE_CHECK } from './houseStyle'
 import { EMOTIONS } from '../pacing/config'
 import type { PanelFactsLike } from './continuity'
 import { getNarrationStyle, getNarrationStyleCheck, validateNarrationPerson, type CustomStyle } from './personality'
-import { braceSpans } from '../tags'
 // Relative, not ~/: tools/checks run this under plain node.
 import { DEFAULT_LANGUAGE, getLanguage, type LanguageSpec } from '../../../shared/language'
 import { segmentBoundary } from '../../../shared/language/text'
@@ -53,10 +52,7 @@ export const TagBatchSchema = z.object({
 export function splitIntoSegments(text: string, lang: LanguageSpec = getLanguage(DEFAULT_LANGUAGE)): string[] {
   const t = text.trim()
   if (!t) return []
-  // Never inside a name tag: its description is a phrase ("the man before the gate") the boundary would split.
-  const spans = braceSpans(t)
-  const inTag = (i: number) => spans.some(([a, b]) => i > a && i < b)
-  const cuts = [0, ...[...t.matchAll(segmentBoundary(lang))].filter((m) => !inTag(m.index)).map((m) => m.index + m[0].length)]
+  const cuts = [0, ...[...t.matchAll(segmentBoundary(lang))].map((m) => m.index + m[0].length)]
   return cuts.map((start, i) => t.slice(start, cuts[i + 1] ?? t.length)).filter((seg) => seg.trim())
 }
 
@@ -124,21 +120,12 @@ export interface NarrationPanelFacts extends PanelFactsLike {
   skipReason?: string | null
 }
 
-/**
- * Vision's `#3` for an unnamed person, shown to the narrator already in tag form (`{#3}`). The rule to write tags
- * sits ~20k characters up in the contract, which a model loses by the facts (measured: GLM 5.3 wrote "the
- * glasses boy" for `#10`); the syntax next to the data is what it copies.
- */
-export function tagFacts(text: string): string {
-  return text.replace(/(?<![{\w])#(\d+)\b/g, '{#$1}')
-}
-
 function toFactsLine(pf: NarrationPanelFacts): string {
   const parts = [`Panel ${pf.panelId}`]
-  if (pf.scene) parts.push(`Scene: ${tagFacts(pf.scene)}`)
-  if (pf.continuity) parts.push(`Continuity: ${tagFacts(pf.continuity)}`)
-  if (pf.environment) parts.push(`Environment: ${tagFacts(pf.environment)}`)
-  if (pf.characterDialogue) parts.push(`Dialogue: ${tagFacts(pf.characterDialogue)}`)
+  if (pf.scene) parts.push(`Scene: ${pf.scene}`)
+  if (pf.continuity) parts.push(`Continuity: ${pf.continuity}`)
+  if (pf.environment) parts.push(`Environment: ${pf.environment}`)
+  if (pf.characterDialogue) parts.push(`Dialogue: ${pf.characterDialogue}`)
   if (pf.extractionFailed) parts.push(`(extraction failed${pf.skipReason ? `: ${pf.skipReason}` : ''})`)
   return parts.join('. ')
 }
@@ -216,7 +203,7 @@ Match these spellings exactly when one of them appears. The list is built up ove
 usually incomplete — often missing the character the chapter is actually about — so it is not the
 limit of who you may name.`,
     ),
-    tagged('story_so_far', `Pick up mid-beat if earned.\n${memoryBlock}`),
+    tagged('story_so_far', `What the viewer has already been told. Pick up mid-beat if earned.\n${memoryBlock}`),
     tagged('character_notes', characterBlock),
   ]
   if (priorBlock) blocks.push(tagged('prior_panels', priorBlock))

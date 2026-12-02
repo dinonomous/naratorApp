@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm'
+import { and, eq, getTableColumns, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { panels, visionResults, type NewVisionResult, type VisionResult } from '../schema'
 
@@ -23,10 +23,6 @@ export function insertVisionResult(values: NewVisionResult): VisionResult {
   })
 }
 
-export function getLatestVisionResult(panelId: number): VisionResult | undefined {
-  return getDb().select().from(visionResults).where(eq(visionResults.panelId, panelId)).orderBy(desc(visionResults.id)).limit(1).get()
-}
-
 /** No asset to clean up first — vision_results has no assetId column. */
 export function deleteByPanel(panelId: number): void {
   getDb().delete(visionResults).where(eq(visionResults.panelId, panelId)).run()
@@ -36,10 +32,10 @@ export function deleteByPanel(panelId: number): void {
  * Latest vision result per panel for a chapter, in panel order. Panels with no
  * result yet are omitted.
  *
- * One statement. This used to run `getLatestVisionResult` in a loop — 1 + N
+ * One statement. This used to run a one-panel query in a loop — 1 + N
  * queries, so a 120-panel chapter paid 121 round trips on every narration run
  * just to read its own inputs. The correlated MAX(id) picks the newest row per
- * panel, matching `getLatestVisionResult`'s `ORDER BY id DESC LIMIT 1`.
+ * panel, matching the old one-panel query's `ORDER BY id DESC LIMIT 1`.
  */
 export function listLatestVisionResultsByChapter(chapterId: number): (VisionResult & { panelIndex: number })[] {
   return getDb()

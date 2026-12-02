@@ -6,6 +6,7 @@
  * sent — an overlay drawn at native size shrinks with it, and a 6px label is
  * worse than no tag. imageEncoding.ts composites at the size actually sent.
  */
+import { clamp01 } from '../math'
 
 export interface FaceTag {
   /** Normalized 0..1, relative to the panel's own width/height. */
@@ -45,8 +46,6 @@ export function panelFacesToTags(panel: PanelBbox, faces: NamedFaceBox[]): FaceT
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
-
-const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
 
 /**
  * Returns an SVG the size of the rendered image, or null when there is nothing

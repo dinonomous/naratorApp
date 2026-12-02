@@ -4,6 +4,7 @@ import path from 'path'
 import Piscina from 'piscina'
 import { modelPath } from './onnx'
 import { runSerialized } from './inferenceQueue'
+import { envProviders } from './providerEnv'
 import { config, castConfig } from '~/core/config'
 import { performanceProfile, type PerformanceMode } from '~/shared/settings/performance'
 import { createWorkLimiter } from '~/shared/workLimiter'
@@ -108,6 +109,10 @@ export function getYoloPool(): Piscina {
 /**
  * The frame model (YOLOX-S, training/framing): one panel crop in, the video frame out. Same YOLOX contract as
  * the panel model, at its own input size, so it reuses yolo.worker.js with its own model and session.
+ * CPU on purpose: the shipped graph is int8 (head kept fp32, training/framing/quantize.py), measured 37 ms a panel
+ * on 8 threads against 45 ms for fp32 on WebGPU, where the int8 graph takes ~800 ms. CPU also skips the
+ * performance mode's per-pass GPU breath (150 ms in balanced), which was most of a panel's time.
+ * docs/training/framing.md "Speed" has the numbers. Run it through `runFrameInference`.
  */
 export function getFramePool(): Piscina {
   if (!framePool) {
@@ -116,7 +121,7 @@ export function getFramePool(): Piscina {
       workerData: {
         model: resolveModel('frame-detector'),
         label: 'frame-detector',
-        tuning: { intraOpNumThreads: performanceProfile().cpuThreads },
+        tuning: { providers: ['cpu'], intraOpNumThreads: performanceProfile().cpuThreads },
       },
       maxThreads: 1,
       ...IDLE_RELEASE,
@@ -275,7 +280,7 @@ const withTtsSlot = createWorkLimiter(effectiveTtsWorkers)
 
 export function runKokoroInference<T>(task: unknown, signal?: AbortSignal): Promise<T> {
   return withTtsSlot(async () => {
-    const providers = (process.env.ONNX_EXECUTION_PROVIDERS ?? '').split(',').filter(Boolean)
+    const providers = envProviders()
     const mayUseGpu = (providers.length ? providers : config.ttsExecutionProviders).some((p) => p.trim().toLowerCase() !== 'cpu')
     const run = () => runWorker<T>(getKokoroPool(), task, 1, signal)
     return mayUseGpu ? runSerialized<T>({ run }, task, 0, signal) : run()
@@ -287,9 +292,15 @@ const withAlignSlot = createWorkLimiter(() => 1)
 export function runAlignmentInference<T>(pool: Piscina, task: unknown, signal?: AbortSignal): Promise<T> {
   return withAlignSlot(async () => {
     const run = () => runWorker<T>(pool, task, performanceProfile().alignThreads, signal)
-    const override = process.env.ONNX_EXECUTION_PROVIDERS?.split(',').some((p) => p.trim() && p.trim().toLowerCase() !== 'cpu')
+    const override = envProviders().some((p) => p !== 'cpu')
     return override ? runSerialized<T>({ run }, task, 0, signal) : run()
   }, signal)
+}
+
+/** The frame model's pass: CPU, so it skips the GPU queue unless ONNX_EXECUTION_PROVIDERS points it at a GPU. */
+export function runFrameInference<T>(task: unknown, signal?: AbortSignal): Promise<T> {
+  const run = () => runWorker<T>(getFramePool(), task, performanceProfile().cpuThreads, signal)
+  return envProviders().some((p) => p !== 'cpu') ? runSerialized<T>({ run }, task, 0, signal) : run()
 }
 
 /** Call on app quit so no worker thread (and its loaded ONNX session) outlives the app. */

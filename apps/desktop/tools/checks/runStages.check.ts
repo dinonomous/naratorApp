@@ -73,21 +73,6 @@ async function main() {
   assert.equal(r.status, 'done')
   assert.equal(r.pausedAfter, undefined)
 
-  // ── a stop decided by the stage's own output (a name question after narration) ──
-  {
-    const q = harness()
-    let asking = true
-    q.deps.pauseAfter = (stage, chapterId) => stage === 'narration' && chapterId === 4 && asking
-    await runStages(q.deps, 's', 4) // castId, then the fixed stop
-    const paused = await runStages(q.deps, 's', 4)
-    assert.deepEqual(q.calls, ['castId', 'vision', 'narration'])
-    assert.equal(paused.pausedAfter, 'narration', 'an open question stops the run before anything voices it')
-    asking = false
-    const resumed = await runStages(q.deps, 's', 4)
-    assert.deepEqual(q.calls.slice(3), ['tts', 'video'], 'answered: the next run resumes after narration')
-    assert.equal(resumed.pausedAfter, undefined)
-  }
-
   // ── everything done: a plain re-run starts over from the first stage ──
   h = harness()
   await runStages(h.deps, 's', 1)

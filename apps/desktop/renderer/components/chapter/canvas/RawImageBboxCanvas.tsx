@@ -60,6 +60,16 @@ function putBoxes(chapterId: number, boxes: Record<number, Box>, ids: number[]) 
   return getTrpc().panels.updateBboxes.mutate({ chapterId, boxes: ids.map((panelId) => ({ panelId, box: boxes[panelId] })) })
 }
 
+/** Saved boxes have no frame or faces yet: main works them out in a background castId run, which `follow` shows. */
+function refreshCast(chapterId: number, follow: ((run: CastRefresh) => void) | undefined) {
+  getTrpc()
+    .pipeline.refreshCastId.mutate({ chapterId })
+    .then(({ runId, queued }) => runId && follow?.({ runId, queued }))
+    .catch((err) => reportError('Boxes saved, but finding faces on them did not start', err))
+}
+
+export type CastRefresh = { runId: string; queued: boolean }
+
 const boxChanges = (n: number) => `${n} box change${n === 1 ? '' : 's'}`
 
 /**
@@ -84,6 +94,7 @@ export function RawImageBboxCanvas({
   activePanelId = null,
   arrowNudge = true,
   onPanelsChanged,
+  onCastRefresh,
   onFaceAssigned,
   onSelectPanel,
   className,
@@ -104,6 +115,8 @@ export function RawImageBboxCanvas({
    */
   arrowNudge?: boolean
   onPanelsChanged: () => void | Promise<void>
+  /** The background castId run a save or an added box started (`queued`: it waits for the chapter's running one). */
+  onCastRefresh?: (run: CastRefresh) => void
   onFaceAssigned?: () => void | Promise<void>
   onSelectPanel?: (panelId: number) => void
   className?: string
@@ -128,6 +141,8 @@ export function RawImageBboxCanvas({
   bboxesRef.current = bboxes
   const onPanelsChangedRef = useRef(onPanelsChanged)
   onPanelsChangedRef.current = onPanelsChanged
+  const onCastRefreshRef = useRef(onCastRefresh)
+  onCastRefreshRef.current = onCastRefresh
   const chapterIdRef = useRef(chapterId)
   chapterIdRef.current = chapterId
 
@@ -143,6 +158,7 @@ export function RawImageBboxCanvas({
       putBoxes(chapterIdRef.current, boxes, ids)
         .then(() => {
           toast.success(`Saved ${boxChanges(ids.length)}`)
+          refreshCast(chapterIdRef.current, onCastRefreshRef.current)
           return onPanelsChangedRef.current()
         })
         .catch((err) => reportError('Failed to save box changes', err))
@@ -303,6 +319,7 @@ export function RawImageBboxCanvas({
     try {
       const result = await getTrpc().panels.add.mutate({ chapterId, bbox: box })
       toast.success(`Added panel #${result.panelIndex}`)
+      refreshCast(chapterId, onCastRefresh)
       setSelected(result.panelId)
       await onPanelsChanged()
     } catch (err) {
@@ -354,6 +371,7 @@ export function RawImageBboxCanvas({
       const saved = new Set(ids.filter((id) => bboxesRef.current[id] === sent[id]))
       setDirty((prev) => new Set([...prev].filter((id) => !saved.has(id))))
       toast.success(`Saved ${boxChanges(ids.length)}`)
+      refreshCast(chapterId, onCastRefresh)
       await onPanelsChanged()
     } catch (err) {
       reportError('Failed to save box changes', err)

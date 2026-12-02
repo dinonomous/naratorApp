@@ -98,28 +98,6 @@ export const actionTools = [
 
   // --- review answers ---------------------------------------------------------------------------------
   defineTool({
-    name: 'answer_tags',
-    title: 'Answer name tags',
-    description:
-      'Answers name tags (see list_chapter_tags): a name, or null for "the story never names them". Re-renders ' +
-      "the chapter's text and rewrites its summary (a model call that comes to you), and re-queues voicing if it " +
-      'was voiced. The reply carries the first model request (a taskId alongside). Refused while the chapter runs.',
-    input: z.object({
-      slug,
-      chapterNumber,
-      answers: z.array(z.object({ tag: z.string().describe('e.g. "#3" or "n1"'), name: z.string().trim().max(80).nullable() })).min(1),
-    }),
-    kind: 'write',
-    run: ({ slug, chapterNumber, answers }, ctx) => {
-      const chapter = requireChapter(slug, chapterNumber)
-      return nextTask(
-        undefined,
-        startTask(`tags:${chapter.id}`, () => asAgent(ctx, () => caller().chapterTags.answer({ chapterId: chapter.id, answers }))),
-      )
-    },
-  }),
-
-  defineTool({
     name: 'name_face_group',
     title: 'Name a face group',
     description:

@@ -11,7 +11,7 @@ max_side: 1280      # panel crops are stored with the long side capped here (the
 jpeg_quality: 92
 
 # Image counts of the dataset version this run expects: src/common.py stops on a mismatch (stale Kaggle mount).
-expect_images: {train: 1449, val: 137, test: 196}
+expect_images: {train: 3645, val: 137, test: 242}
 
 owner: "Dineshwar Nagubothu"
 platform: auto

@@ -13,9 +13,9 @@ import { splitSentences } from '~/shared/language/text'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
-import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
-import { collectTags, groupLabels, parseTags, renderTags, type TagValue } from '../tags'
+import { groupLabels } from '../tags'
+import { speakerNames } from './repeatedNames'
 import { TEXT_ONLY_MODEL } from '~/shared/db/repository/visionResults'
 import * as storyMemory from '../memory/storyMemory'
 import type { StageRunContext } from '~/pipeline/types'
@@ -197,7 +197,9 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
       priorPanelsBlock,
     })
 
-    const narratedText = await narrationPhases.narrate({ prompt, system })
+    // Everyone this batch can name, for the listener check: the cast plus whoever speaks in its facts.
+    const people = [...characterRows.map((c) => c.name), ...speakerNames(meaningful.map((pf) => pf.characterDialogue ?? ''))]
+    const narratedText = await narrationPhases.narrate({ prompt, system, people })
     const words = narratedText.split(/\s+/).length
     log.info(
       `[Narration Stage] Batch ${batchIndex + 1}: ${words} words (target ${Math.round(meaningful.length * config.narrationWordsPerPanel)}).`,
@@ -229,41 +231,25 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
     throw new Error('Duplicate narration panels; nothing was saved.')
   }
 
-  // The chapter's name tags. castResolve decides the open ones next (pipeline/run.ts) and the text is rendered
-  // again then. A `#N` whose group is already decided starts decided — a re-run must not re-ask what a person
-  // answered — and one matching no group (a typo) is kept without a face: it renders as its description.
-  const groupByLabel = chapterGroupsByLabel(ctx.chapterId)
-  const tags = collectTags(finalChunks.map((c) => c.narration))
-  const tagRows = [...tags].map(([tag, description]) => {
-    const group = groupByLabel.get(tag)
-    const name = group?.status === 'named' && group.castMemberId ? (castRepo.getCastMember(group.castMemberId)?.name ?? null) : null
-    return {
-      tag,
-      description,
-      faceGroupId: group?.id ?? null,
-      status: name ? ('named' as const) : group?.status === 'ignored' ? ('nameless' as const) : ('open' as const),
-      name,
-      resolvedBy: group?.resolvedBy ?? null,
-    }
-  })
-  const decidedNames = new Map(tagRows.map((t) => [t.tag, t.name]))
-  const describe = (id: string) => ({ name: decidedNames.get(id), description: tags.get(id) })
-  if (tags.size > 0) console.log(`[Narration Stage] ${tags.size} name tag(s): ${[...tags.keys()].join(', ')}`)
+  saveChapterNarration(ctx.chapterId, finalChunks, panelIndexToDbId)
 
+  console.log(`[Narration Stage] Completed narration stage for ${ctx.seriesSlug} #${ctx.chapterNumber}`)
+}
+
+/** The chapter's narration rows, in one write: the prose as narrate wrote it is the spoken text. */
+function saveChapterNarration(chapterId: number, finalChunks: NarrativeChunk[], panelIndexToDbId: Map<number, number>): void {
   // One write for the whole chapter: anything this run did NOT narrate must not
   // keep the previous run's line (see replaceChapterNarration).
   narrationResultsRepo.replaceChapterNarration(
-    ctx.chapterId,
+    chapterId,
     DEFAULT_LANGUAGE,
     finalChunks.flatMap((chunk) => {
       const panelDbId = panelIndexToDbId.get(chunk.panelId)
       if (!panelDbId) return []
-      const hasTags = parseTags(chunk.narration).length > 0
       return [
         {
           panelId: panelDbId,
-          text: hasTags ? renderTags(chunk.narration, describe) : chunk.narration,
-          template: hasTags ? chunk.narration : null,
+          text: chunk.narration,
           emotion: chunk.emotion,
           intensity: chunk.intensity,
           // Dead column: video reads audio_results.durationSeconds, never this. See schema.ts.
@@ -278,47 +264,25 @@ export async function narrationStage(ctx: StageRunContext): Promise<void> {
         },
       ]
     }),
-    tagRows,
   )
-
-  console.log(`[Narration Stage] Completed narration stage for ${ctx.seriesSlug} #${ctx.chapterNumber}`)
 }
 
-/** The chapter's face groups by their chapter-local label (`#3`) — the number vision saw on the face. */
-function chapterGroupsByLabel(chapterId: number) {
+/** A chapter's face-group labels (`#3`, what vision wrote) → the cast member's name, when the group is named. */
+export function chapterGroupNames(chapterId: number): (label: string) => string | undefined {
   const groups = faceGroupsRepo.listByChapter(chapterId).map(({ group }) => group)
   const labels = groupLabels(groups.map((g) => g.id))
-  return new Map(groups.map((g) => [labels.get(g.id)!, g]))
-}
-
-/** How a chapter's tags render now: decided names, else descriptions. */
-export function chapterTagLookup(chapterId: number): (id: string) => TagValue | undefined {
-  const tags = new Map(chapterTagsRepo.listByChapter(chapterId).map((t) => [t.tag, t]))
-  return (id) => {
-    const t = tags.get(id)
-    return t && { name: t.status === 'named' ? t.name : null, description: t.description }
-  }
+  const names = new Map(
+    groups.flatMap((g) => {
+      const name = g.status === 'named' && g.castMemberId ? castRepo.getCastMember(g.castMemberId)?.name : undefined
+      return name ? [[labels.get(g.id)!, name] as const] : []
+    }),
+  )
+  return (label) => names.get(label)
 }
 
 /**
- * Re-renders a chapter's narration text from its templates and the current tag decisions. Returns how many
- * panels' text changed. A panel with no template (no tags, or a hand edit) is left alone.
- */
-export function renderChapterNarration(chapterId: number): number {
-  const lookup = chapterTagLookup(chapterId)
-  const changed = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE).flatMap((row) => {
-    if (!row.template) return []
-    const text = renderTags(row.template, lookup)
-    return text === row.text ? [] : [{ id: row.id, text }]
-  })
-  narrationResultsRepo.updateTexts(changed)
-  return changed.length
-}
-
-/**
- * Writes what later chapters remember of this one (storyMemory.finalizeChapter), from RENDERED text. Runs after
- * castResolve (pipeline/run.ts), so a name the resolver found is in it, and again when a person answers a name
- * question: every row is this chapter's own, so the re-run simply replaces them.
+ * Writes what later chapters remember of this one (storyMemory.finalizeChapter) from the narration text. Runs after
+ * castResolve (pipeline/run.ts); every row is this chapter's own, so a re-run simply replaces them.
  */
 export async function finalizeNarrationMemory(
   ctx: Pick<StageRunContext, 'chapterId' | 'seriesSlug' | 'chapterNumber' | 'signal'>,

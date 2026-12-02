@@ -19,16 +19,13 @@ import { MIN_BOX_SIZE } from '~/shared/media/panelGeometry'
 import { hasChapterImage } from '~/shared/media/chapterImageSource'
 import { cleanKey, cleanMode } from '~/features/cleaning/clean'
 import { frameChapter } from '~/features/chunking/frame'
+import { clamp } from '~/shared/math'
 
 /** A box in whole image px, at least MIN_BOX_SIZE on each side. */
 const bboxSchema = z
   .object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() })
   .transform((b) => ({ x1: Math.round(b.x1), y1: Math.round(b.y1), x2: Math.round(b.x2), y2: Math.round(b.y2) }))
   .refine((b) => b.x2 - b.x1 >= MIN_BOX_SIZE && b.y2 - b.y1 >= MIN_BOX_SIZE, `A box needs at least ${MIN_BOX_SIZE}px on each side`)
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v))
-}
 
 /** A `[x1,y1,x2,y2]` trim tuple (panelImage's `parseTrimBbox`) as the box object the renderer reads. */
 function asBox(t: [number, number, number, number] | null): { x1: number; y1: number; x2: number; y2: number } | null {
@@ -166,19 +163,12 @@ export const panelsRouter = router({
     return { panelIndex: panel.panelIndex, panelId: panel.id }
   }),
 
-  // The chunk canvas's Save: every moved box in one call (movePanelBoxes says what a move clears and keeps).
+  // The chunk canvas's Save: every moved box in one call (movePanelBoxes says what a move clears and keeps). Only
+  // the rows: the new frame, faces and bubbles come from the castId run the canvas starts next
+  // (pipeline.refreshCastId), in the background, so Save returns at once.
   updateBboxes: publicProcedure
     .input(z.object({ chapterId: z.number(), boxes: z.array(z.object({ panelId: z.number(), box: bboxSchema })).min(1) }))
-    .mutation(async ({ input }) => {
-      const moved = movePanelBoxes(input.chapterId, input.boxes)
-      // The auto frame went with the old crop: the frame model draws it again (a hand frame that survived is kept,
-      // and frameChapter skips it). Without the model, castId's rule fills it later.
-      if (moved.length > 0)
-        await frameChapter(input.chapterId, { panelIds: moved }).catch((err) =>
-          console.warn(`[panels] frame model skipped for chapter ${input.chapterId}: ${err instanceof Error ? err.message : String(err)}`),
-        )
-      return { moved: moved.length }
-    }),
+    .mutation(({ input }) => ({ moved: movePanelBoxes(input.chapterId, input.boxes).length })),
 
   // The Frames tab's Auto-frame: the frame model over every panel without a hand frame (a chapter chunked
   // before the model existed, or after a model update). Hand frames are never touched.

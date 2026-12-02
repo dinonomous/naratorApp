@@ -428,12 +428,6 @@ export const narrationResults = sqliteTable(
     delivery: text('delivery'),
     openHook: text('open_hook'),
     resolvedHook: text('resolved_hook'),
-    /**
-     * The narrator's words with name tags still in them (`{#3|the scarred man}`), from which `text` is
-     * rendered once the chapter's tags are decided (features/narration/tags.ts, docs/plans/desktop/18).
-     * Null = nothing to render: no tags, or a person edited `text` by hand and their words win.
-     */
-    template: text('template'),
     /** ISO 639-1 (shared/language). One panel may hold a row per language; existing rows are English. */
     language: text('language').notNull().default('en'),
     /**
@@ -868,7 +862,7 @@ export type NewPanelFace = typeof panelFaces.$inferInsert
 /**
  * Who a cast member is to the story — what they want, how they stand with the others, their running bit — as of
  * `chapterNumber`. One row per chapter in which the note changed; the note as of chapter N is the latest row
- * before N. Deleted with the member; a merge moves the rows (castRegistry.mergeCastMembers).
+ * before N. Deleted with the member; a merge moves the rows (castMaintenance.mergeCastMembers).
  */
 export const characterNotes = sqliteTable(
   'character_notes',
@@ -904,43 +898,6 @@ export const chapterSummaries = sqliteTable(
 
 export type ChapterSummary = typeof chapterSummaries.$inferSelect
 export type NewChapterSummary = typeof chapterSummaries.$inferInsert
-
-/**
- * The name tags of one chapter's narration (plan 18, in git history): who `{#3}` or `{n1}` is.
- * Rewritten by every narration run; the resolver and the person fill in `name`.
- *
- * `faceGroupId` is a plain integer, not an FK: castId replaces a chapter's undecided groups on every run, and
- * a tag outliving its group must not block that.
- */
-export const chapterTags = sqliteTable(
-  'chapter_tags',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    chapterId: integer('chapter_id')
-      .notNull()
-      .references(() => chapters.id),
-    /** `#3` (a face group's label) or `n1` (the narrator's own). */
-    tag: text('tag').notNull(),
-    /** What the text says when there is no name: the first description the narrator wrote for it. */
-    description: text('description').notNull().default(''),
-    faceGroupId: integer('face_group_id'),
-    /** open = not decided yet; nameless = decided: the story never names them; question = waiting on a person. */
-    status: text('status', { enum: ['open', 'named', 'nameless', 'question'] })
-      .notNull()
-      .default('open'),
-    name: text('name'),
-    /** JSON string[]: the names the resolver offered when it asked. */
-    candidates: text('candidates').notNull().default('[]'),
-    /** The resolver's reason, kept for diagnosis. */
-    evidence: text('evidence').notNull().default(''),
-    resolvedBy: text('resolved_by', { enum: ['human', 'model'] }),
-    ...timestamps,
-  },
-  (t) => [uniqueIndex('chapter_tags_chapter_tag_unique').on(t.chapterId, t.tag)],
-)
-
-export type ChapterTag = typeof chapterTags.$inferSelect
-export type NewChapterTag = typeof chapterTags.$inferInsert
 
 // --- Jobs ---------------------------------------------------------------------
 

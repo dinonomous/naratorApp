@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { createRemoteCaller, retryAfterMs, type RemoteDeps, type RemoteUsage } from '../../main/shared/remote/call'
+import { createRemoteCaller, type RemoteDeps, type RemoteUsage } from '../../main/shared/remote/call'
 import { RemoteError, kindForStatus, vendorMessage } from '../../main/shared/remote/errors'
+import { retryAfterMs } from '../../main/shared/remote/retryAfter'
 
 /** A fake vendor: answers from a script, records what was asked, sleeps on a fake clock. */
 function harness(script: Array<(init: RequestInit) => Response | Promise<Response>>) {
@@ -143,6 +144,10 @@ async function main() {
   assert.equal(retryAfterMs(null, 0), null)
   assert.equal(retryAfterMs('9999', 0), 120_000, 'capped')
   assert.equal(retryAfterMs(new Date(10_000).toUTCString(), 0), 10_000)
+  assert.equal(retryAfterMs(new Date(10_000).toUTCString(), 4_000), 6000, 'an HTTP date counts from now')
+  assert.equal(retryAfterMs(new Date(1_000).toUTCString(), 4_000), 0, 'a date already past is no wait')
+  assert.equal(retryAfterMs('soon', 0), null)
+
   // ElevenLabs answers an empty balance with a 401 and nests its reason in `detail` (plan 35).
   const quota = JSON.stringify({ detail: { status: 'quota_exceeded', message: 'This request exceeds your quota.' } })
   assert.equal(kindForStatus(401, quota), 'quota', 'quota_exceeded is a top-up, not a bad key')

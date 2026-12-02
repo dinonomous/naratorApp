@@ -192,10 +192,8 @@ assert.ok(!built.user.includes(NARRATION_CONTRACT), 'the contract is the system 
   assert.ok(!t.user.includes(TAG_OUTPUT))
 }
 
-// A tag the model echoes from the prompt's XML-style blocks is stripped before TTS; a name tag never is.
+// A tag the model echoes from the prompt's XML-style blocks is stripped before TTS.
 assert.equal(cleanNarrationText('<style>He ran.</style> <panel_facts>She followed.'), 'He ran. She followed.')
-const nameTags = '{#3|the scarred man} nods. {n1|the cloaked figure} waits, then {#3} leaves.'
-assert.equal(cleanNarrationText(nameTags), nameTags)
 assert.equal(cleanNarrationText('Two <b>men</b> at 5 < 6 and 7 > 3.'), 'Two men at 5 < 6 and 7 > 3.')
 // Em dashes become a comma pause: the voice stumbles on them and every model still writes them.
 assert.equal(cleanNarrationText('He waits — then runs.'), 'He waits, then runs.')

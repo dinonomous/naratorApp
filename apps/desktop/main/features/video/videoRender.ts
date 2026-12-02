@@ -18,6 +18,7 @@ import type { RawImage } from '~/shared/media/rawImage'
 import { FPS, OUT_H, OUT_W } from './kenBurnsGeometry'
 import { sceneExpr, transitionFilter, type SceneSpec } from './scene'
 import { renderKenBurnsLayers } from './kenBurnsRender'
+import { OUTPUT_AUDIO_RATE } from './audioMix'
 
 /**
  * ffmpeg evaluates the filter-graph expressions itself at render time — treat
@@ -221,7 +222,7 @@ export async function masterVideoAudio(videoPath: string, signal?: AbortSignal):
         filter,
         ...AAC_192K,
         '-ar',
-        info?.sampleRate ?? '44100',
+        info?.sampleRate ?? String(OUTPUT_AUDIO_RATE),
         ...FASTSTART,
         mastered,
       ],

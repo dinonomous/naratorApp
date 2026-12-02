@@ -44,18 +44,22 @@ const FIXTURES = [
   'no end mark',
 ]
 
-const OLD_BOUNDARY = /(?<=[.!?,])\s+|\s+(?=(?:and|but|so|then|before|until|which|when|because)\b)/gi
+// The old regexes, plus: a title's full stop ("Mr. Han") never ends a sentence.
+const T = '(?<!\\b(?:Mr|Mrs|Ms|Dr|Prof|Jr|Sr)\\.)'
+const OLD_BOUNDARY = new RegExp(`(?<=[.!?,])${T}\\s+|\\s+(?=(?:and|but|so|then|before|until|which|when|because)\\b)`, 'gi')
 for (const f of FIXTURES) {
   assert.deepEqual(
     [...f.matchAll(segmentBoundary(en))].map((m) => [m.index, m[0]]),
     [...f.matchAll(OLD_BOUNDARY)].map((m) => [m.index, m[0]]),
     `boundary: ${f}`,
   )
-  assert.deepEqual(splitSentences(f, en), f.split(/(?<=[.!?])\s+/), `sentences: ${f}`)
-  assert.equal(firstSentence(f, en), f.match(/^.+?[.!?](?=\s|$)/s)?.[0] ?? null, `first sentence: ${f}`)
+  assert.deepEqual(splitSentences(f, en), f.split(new RegExp(`(?<=[.!?])${T}\\s+`)), `sentences: ${f}`)
+  assert.equal(firstSentence(f, en), f.match(new RegExp(`^.+?[.!?]${T}(?=\\s|$)`, 's'))?.[0] ?? null, `first sentence: ${f}`)
   assert.equal(endsSentence(f, en), /[.!?]$/.test(f), `ends: ${f}`)
-  assert.deepEqual(splitForSpeech(f, en), f.split(/(?<=[.!?…])\s+/), `speech sentences: ${f}`)
+  assert.deepEqual(splitForSpeech(f, en), f.split(new RegExp(`(?<=[.!?…])${T}\\s+`)), `speech sentences: ${f}`)
 }
+assert.deepEqual(splitSentences('Upstairs, Davina and Mr. Angelini wait. He sighs.', en), ['Upstairs, Davina and Mr. Angelini wait.', 'He sighs.'])
+assert.equal(firstSentence('Mr. Angelini hires her. She accepts.', en), 'Mr. Angelini hires her.')
 // The ellipsis ends a TTS chunk but not a narration sentence.
 assert.deepEqual(splitForSpeech('A third… and more?', en), ['A third…', 'and more?'])
 assert.deepEqual(splitSentences('A third… and more?', en), ['A third… and more?'])

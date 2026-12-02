@@ -4,7 +4,7 @@ import { app, type BrowserWindow } from 'electron'
 import { sql } from 'drizzle-orm'
 import { getDb, getMigrationsFolder } from '~/shared/db'
 import { mediaUrl } from '~/shared/storage/server'
-import { chapterImageSmoke } from './chapterImageSmoke'
+import { chapterImageSmoke, type CleanedPanelRaw } from './chapterImageSmoke'
 
 /**
  * `--smoke` (see smokeMode.ts): proves a PACKAGED build actually runs. A green `pnpm build` doesn't:
@@ -12,7 +12,7 @@ import { chapterImageSmoke } from './chapterImageSmoke'
  * launch. Checks what a bundle can silently lose, prints ONE JSON line, exits 0/1. No models, no
  * network, no sign-in: those are downloaded or remote, and absent on a CI runner by design.
  */
-export async function runSmoke(win: BrowserWindow, startupError: unknown): Promise<never> {
+export async function runSmoke(win: BrowserWindow, startupError: unknown, cleanedPanelRaw: CleanedPanelRaw): Promise<never> {
   const consoleErrors: string[] = []
   win.webContents.on('console-message', (event) => {
     if (event.level === 'error') consoleErrors.push(event.message.slice(0, 300))
@@ -73,7 +73,7 @@ export async function runSmoke(win: BrowserWindow, startupError: unknown): Promi
     const children = await win.webContents.executeJavaScript('document.getElementById("__next")?.childElementCount ?? 0')
     if (!children) throw new Error('renderer root is empty')
   })
-  await check('chapterImages', () => chapterImageSmoke(win))
+  await check('chapterImages', () => chapterImageSmoke(win, cleanedPanelRaw))
   await check('consoleErrors', () => {
     if (consoleErrors.length) throw new Error(consoleErrors.join(' | '))
   })

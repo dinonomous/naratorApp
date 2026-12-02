@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import { agentQueue, type AgentPart, type AgentRequest, type ChapterFilter } from '~/shared/llm/agentQueue'
 import { listActiveRuns } from '~/pipeline/jobRunner'
-import { MODEL_STAGES, STAGE_ORDER, type Stage } from '~/pipeline/types'
 import { toMcpContent } from '../content'
 import { McpToolError } from '../errors'
-import { blocks, defineTool, runningTaskCount, type ToolOutput } from '../tool'
+import { blocks, defineTool, runningTaskCount, runningTaskIds, type ToolOutput } from '../tool'
+import { transcriptOwns } from '../stopHook'
+import { workAhead } from '../workAhead'
 import { requireChapter } from './state'
 
 /** The model surface: the app's pipeline asks, the harness answers (shared/llm/agentQueue.ts). */
@@ -12,7 +13,9 @@ import { requireChapter } from './state'
 const HOW_TO_ANSWER =
   'Do what the prompt below asks, exactly as a model answering it directly would, then call submit_response ' +
   'with this id. output.kind "text": pass your answer as a string. output.kind "json": pass an object matching ' +
-  'output.schema. Answer it yourself: never hand a request to a subagent, which loses its images and schema. ' +
+  'output.schema. Answer it in the agent that fetched it: never paste or describe a request to another agent (a ' +
+  'subagent), which loses its images and exact schema; a subagent fetches its own with next_request. If you ' +
+  'passed a `worker` id to next_request, pass the same one to submit_response. ' +
   'If you cannot answer, call fail_request with the reason. Never write to the app any other way.'
 
 const agentRuns = () => listActiveRuns().filter((run) => run.startedBy)
@@ -26,23 +29,27 @@ const agentRuns = () => listActiveRuns().filter((run) => run.startedBy)
  * the app's own work and need nobody.
  */
 const CHAIN_WAIT_MS = 50_000 // under Codex's default 60 s MCP tool timeout
-const LAST_MODEL_STAGE = Math.max(...[...MODEL_STAGES].map((stage) => STAGE_ORDER.indexOf(stage)))
 
-/** Whether a model request can still come for this chapter (all agent work when omitted). */
-function modelWorkAhead(chapter?: ChapterFilter): boolean {
-  const mine = (r: { seriesSlug?: string; chapterNumber?: number }) =>
-    !chapter || (r.seriesSlug === chapter.seriesSlug && r.chapterNumber === chapter.chapterNumber)
-  if (agentQueue.list().some((r) => mine(r.scope))) return true
-  if (!chapter && runningTaskCount() > 0) return true
-  return agentRuns().some((run) => mine(run) && (!run.lastStage || STAGE_ORDER.indexOf(run.lastStage as Stage) <= LAST_MODEL_STAGE))
+/** Whether a model request (of these kinds, when given) can still come for this chapter (all agent work when omitted). */
+function modelWorkAhead(chapter?: ChapterFilter, labels?: string[]): boolean {
+  return workAhead({ waiting: agentQueue.list(), runs: agentRuns(), runningTasks: runningTaskCount(), chapter, labels })
 }
 
 const DONE = {
   done: true,
   next:
     'No more model work: the app finishes the rest (voice, cleaning, video) by itself. You can stop. ' +
-    'Read the outcome with get_chapter_status (it may be paused for the user, e.g. name questions) or get_task.',
+    'Read the outcome with get_chapter_status (it may be paused for the user, e.g. the castId review) or get_task.',
 }
+
+/** Done for a caller that takes only some kinds: the run may still need others, from whoever answers them. */
+const doneFor = (labels?: string[]) =>
+  labels?.length
+    ? {
+        done: true,
+        next: `No more ${labels.join(' / ')} requests will come: stop here and report back. Other kinds go to whoever takes them.`,
+      }
+    : DONE
 
 const asTask = (got: { request: AgentRequest; parts: AgentPart[] }, extra: Record<string, unknown> = {}) => {
   const { system, ...request } = got.request // the system text is its own block below, not repeated in the header
@@ -56,12 +63,17 @@ const asTask = (got: { request: AgentRequest; parts: AgentPart[] }, extra: Recor
  * The next task for this chapter: a request as soon as one is ready (up to CHAIN_WAIT_MS), `done` once no model
  * work can come, or `none` when the run is still busy in a model stage after the wait (rare: call next_request).
  */
-export async function nextTask(chapter?: ChapterFilter, extra: Record<string, unknown> = {}): Promise<ToolOutput> {
+export async function nextTask(
+  chapter?: ChapterFilter,
+  extra: Record<string, unknown> = {},
+  labels?: string[],
+  worker?: string,
+): Promise<ToolOutput> {
   const end = Date.now() + CHAIN_WAIT_MS
   for (;;) {
-    const got = await agentQueue.next(undefined, Math.min(5_000, Math.max(0, end - Date.now())), chapter)
+    const got = await agentQueue.next(labels, Math.min(5_000, Math.max(0, end - Date.now())), chapter, worker)
     if (got) return asTask(got, extra)
-    if (!modelWorkAhead(chapter)) return { ...extra, ...DONE }
+    if (!modelWorkAhead(chapter, labels)) return { ...extra, ...doneFor(labels) }
     if (Date.now() >= end)
       return {
         ...extra,
@@ -91,25 +103,35 @@ export const queueTools = [
     description:
       'Returns the oldest model call the app is waiting on: a JSON header with id, label, the expected output, ' +
       'then the prompt itself as text and image blocks in order. It returns the same request until it is answered, ' +
-      'so this is also how you get back a request you were handed before (your turn ended, you lost it). Usually ' +
+      'so this is also how you get back a request you were handed before (your turn ended, you lost it). With a ' +
+      '`worker` id it skips requests another worker took in the last 5 minutes, so parallel workers each get their ' +
+      'own; without one, every caller gets the same oldest request. Usually ' +
       'not needed mid-run: start_chapter_run and submit_response already hand you the next request. Returns ' +
       'done:true when no model work is left. Answer with submit_response.',
     input: z.object({
       waitSeconds: z.number().int().min(0).max(50).default(25).describe('How long to wait for a request to arrive'),
-      labels: z.array(z.string()).optional().describe('Only take these kinds (e.g. ["narrate"]); all kinds when omitted'),
+      labels: z
+        .array(z.string())
+        .optional()
+        .describe('Only take these kinds (e.g. ["vision"]); all kinds when omitted. Pass the same labels to submit_response'),
       chapter: z
         .object({ slug: z.string(), chapterNumber: z.number() })
         .optional()
         .describe("Only take this chapter's requests (a worker dedicated to one run)"),
+      worker: z
+        .string()
+        .max(60)
+        .optional()
+        .describe('Your own id when several agents take the same kinds at once (e.g. "vision-1"): requests another worker holds are skipped'),
     }),
     kind: 'write',
-    run: async ({ waitSeconds, labels, chapter }) => {
+    run: async ({ waitSeconds, labels, chapter, worker }) => {
       // A typo'd slug would match nothing and read as "no work left": the 2026-10-28 Codex run stopped on exactly that.
       if (chapter) requireChapter(chapter.slug, chapter.chapterNumber)
       const only = chapter && { seriesSlug: chapter.slug, chapterNumber: chapter.chapterNumber }
-      const got = await agentQueue.next(labels, waitSeconds * 1000, only)
+      const got = await agentQueue.next(labels, waitSeconds * 1000, only, worker)
       if (got) return asTask(got)
-      if (!modelWorkAhead(only)) return DONE
+      if (!modelWorkAhead(only, labels)) return doneFor(labels)
       return {
         none: true,
         activeRuns: agentRuns(),
@@ -124,16 +146,26 @@ export const queueTools = [
     description:
       'Hands in your answer to a request. The app checks it with the same schema and checks it uses for its own ' +
       'models. Accepted: the reply carries the NEXT request of the same run to answer (or done:true when no model ' +
-      'work is left). Rejected: REJECTED_OUTPUT with the errors and attempts left; fix them and submit the same id.',
+      'work is left), only of the kinds in `labels` when you pass them. Rejected: REJECTED_OUTPUT with the errors ' +
+      'and attempts left; fix them and submit the same id.',
     input: z.object({
       id: z.string().describe('The request id from next_request'),
       output: z
         .union([z.string(), z.record(z.string(), z.unknown())])
         .describe('A string for output.kind "text"; an object matching output.schema for "json"'),
       model: z.string().max(80).optional().describe('The model that wrote the answer, for the usage ledger'),
+      labels: z
+        .array(z.string())
+        .optional()
+        .describe('The kinds you take (the labels you passed to next_request): the next request handed back is one of these'),
+      worker: z
+        .string()
+        .max(60)
+        .optional()
+        .describe('The worker id you passed to next_request, so the next request handed back is one no other worker holds'),
     }),
     kind: 'write',
-    run: async ({ id, output, model }) => {
+    run: async ({ id, output, model, labels, worker }) => {
       const scope = agentQueue.list().find((r) => r.id === id)?.scope
       const result = agentQueue.submit(id, output, model)
       if (!result.accepted) {
@@ -143,7 +175,7 @@ export const queueTools = [
         })
       }
       blocksWithoutProgress = 0
-      return nextTask(scope && chapterOf(scope), { accepted: true })
+      return nextTask(scope && chapterOf(scope), { accepted: true }, labels, worker)
     },
   }),
 
@@ -161,7 +193,7 @@ export const queueTools = [
   defineTool({
     name: 'list_requests',
     title: 'List waiting model requests',
-    description: 'What the app is waiting on from you, without the prompts: id, label, chapter, attempt, whether taken.',
+    description: 'What the app is waiting on from you, without the prompts: id, label, chapter, attempt, and the worker holding it.',
     input: z.object({}),
     kind: 'read',
     run: () => ({ requests: agentQueue.list() }),
@@ -172,10 +204,23 @@ export const queueTools = [
     title: 'May the harness stop?',
     description:
       'For the harness’s Stop hook (type mcp_tool), not for calling yourself. Answers {"decision":"block"} with ' +
-      'the reason while a run you started still has model work ahead, and {} once it has none.',
-    input: z.object({}),
+      'the reason while a run this session started (or a request it was given) still has model work ahead, and {} ' +
+      'otherwise. Every other session on the machine stops normally.',
+    input: z.object({
+      transcript_path: z.string().optional().describe('The stopping session’s transcript, filled in by the hook'),
+    }),
     kind: 'read',
-    run: () => {
+    run: ({ transcript_path }) => {
+      // The hook runs in EVERY session of the harness, so block only the session that owns the work: its transcript
+      // holds the run id it started, a task id, or a request id it was handed. No transcript (an old hook) = no block.
+      const owned = [
+        ...agentRuns()
+          .filter((r) => modelWorkAhead({ seriesSlug: r.seriesSlug, chapterNumber: r.chapterNumber }))
+          .map((r) => r.runId),
+        ...runningTaskIds(),
+        ...agentQueue.list().map((r) => r.id),
+      ]
+      if (!transcriptOwns(transcript_path, owned)) return {}
       if (!modelWorkAhead() || ++blocksWithoutProgress > MAX_BLOCKS_WITHOUT_PROGRESS) return {}
       const runs = agentRuns()
         .map((r) => `${r.seriesSlug} #${r.chapterNumber} (${r.lastStage ?? 'starting'})`)
@@ -184,7 +229,8 @@ export const queueTools = [
         decision: 'block',
         reason:
           `Narrator still needs you${runs ? `: ${runs}` : ''}. Call next_request and answer what it hands you until a ` +
-          'reply says done:true. If you cannot answer, call fail_request.',
+          'reply says done:true (if a subagent of yours is taking some kinds, pass the other kinds as labels, or wait ' +
+          'for it to return). If you cannot answer, call fail_request.',
       }
     },
   }),

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import sharp from 'sharp'
 import type { BrowserWindow } from 'electron'
 import { SMOKE } from './smokeMode'
+import { click, drag, point, scrollTo, waitFor, waitUntil } from './smokeDom'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as chapterImagesRepo from '~/shared/db/repository/chapterImages'
@@ -14,34 +15,53 @@ import { importFile, tmpFile } from '~/shared/storage'
 import { chapterPreviewUrl, chapterRegionUrl, panelUrl } from '~/shared/storage/server'
 import { chapterImageCacheIdentity } from '~/shared/media/chapterImageSource'
 import { chapterPreviewBands, panelCropCachedFile, panelCropRaw } from '~/shared/media/panelImage'
-import { cleanedPanelRaw } from '~/features/cleaning/clean'
+import type { Chapter, Panel } from '~/shared/db/schema'
 
-/** Real packaged HTTP/IPC/renderer checks, restricted to smokeMode's throwaway data. */
-export async function chapterImageSmoke(win: BrowserWindow) {
+const SLUG = 'image-smoke'
+const STRIP_WIDTH = 800
+const LEGACY_WIDTH = 1200
+const CHAPTER_HEIGHT = 9000
+
+/** The text-removed crop (features/cleaning), handed in by main.ts: core/ must not import features/. */
+export type CleanedPanelRaw = (panel: Panel) => Promise<unknown>
+
+interface Fixture {
+  segmented: Chapter
+  legacy: Chapter
+  panel: Panel
+}
+
+async function solidPng(width: number, height: number, background: string): Promise<string> {
+  const file = tmpFile('.png')
+  await sharp({ create: { width, height, channels: 3, background } })
+    .png()
+    .toFile(file)
+  return file
+}
+
+/** A chapter stored as two strips, a legacy single-image chapter, and one panel with faces and a bubble across the seam. */
+async function seedFixture(): Promise<Fixture> {
   assert.ok(SMOKE, 'fixture writes require isolated --smoke userData')
   // Packaged smoke intentionally ships no local model files. Pixel cleaning is
   // covered by its own fixture checks; this verifies the media-server fallback.
-  seriesRepo.insertSeries({ slug: 'image-smoke', title: 'Image smoke', removeText: 'off' })
-  const segmented = chaptersRepo.insertChapter({ seriesSlug: 'image-smoke', chapterNumber: 1 })
+  seriesRepo.insertSeries({ slug: SLUG, title: 'Image smoke', removeText: 'off' })
+  const segmented = chaptersRepo.insertChapter({ seriesSlug: SLUG, chapterNumber: 1 })
   const strips = []
   for (const [stripIndex, offsetY, height, background] of [
     [0, 0, 8000, '#f00000'],
     [1, 8000, 1000, '#0000f0'],
   ] as const) {
-    const file = tmpFile('.png')
-    await sharp({ create: { width: 800, height, channels: 3, background } })
-      .png()
-      .toFile(file)
-    const asset = await importFile(file, 'generated')
-    strips.push({ stripIndex, offsetY, height, width: 800, assetId: asset.id })
+    const asset = await importFile(await solidPng(STRIP_WIDTH, height, background), 'generated')
+    strips.push({ stripIndex, offsetY, height, width: STRIP_WIDTH, assetId: asset.id })
   }
-  chapterImagesRepo.publishChapterImageSource(segmented.id, { width: 800, height: 9000, revision: 'smoke-strips', strips })
-  const legacyFile = tmpFile('.png')
-  await sharp({ create: { width: 1200, height: 9000, channels: 3, background: '#00f000' } })
-    .png()
-    .toFile(legacyFile)
-  const legacyAsset = await importFile(legacyFile, 'generated')
-  const legacy = chaptersRepo.insertChapter({ seriesSlug: 'image-smoke', chapterNumber: 2, rawImageAssetId: legacyAsset.id })
+  chapterImagesRepo.publishChapterImageSource(segmented.id, {
+    width: STRIP_WIDTH,
+    height: CHAPTER_HEIGHT,
+    revision: 'smoke-strips',
+    strips,
+  })
+  const legacyAsset = await importFile(await solidPng(LEGACY_WIDTH, CHAPTER_HEIGHT, '#00f000'), 'generated')
+  const legacy = chaptersRepo.insertChapter({ seriesSlug: SLUG, chapterNumber: 2, rawImageAssetId: legacyAsset.id })
   const scene = scenesRepo.getOrCreateDefaultScene(segmented.id)
   const panel = panelsRepo.insertPanel({
     chapterId: segmented.id,
@@ -49,9 +69,9 @@ export async function chapterImageSmoke(win: BrowserWindow) {
     panelIndex: 1,
     bboxX1: 0,
     bboxY1: 3900,
-    bboxX2: 800,
+    bboxX2: STRIP_WIDTH,
     bboxY2: 8100,
-    width: 800,
+    width: STRIP_WIDTH,
     height: 4200,
     trimBbox: '[20,4050,180,4150]',
   })
@@ -62,10 +82,13 @@ export async function chapterImageSmoke(win: BrowserWindow) {
     { x1: 100, y1: 4130, x2: 160, y2: 4170, best: 'below-storage' },
   ])
   bubblesRepo.replaceForPanel(panel.id, [{ kind: 'bubble', x1: 20, y1: 4050, x2: 180, y2: 4150, conf: 1 }], 'smoke')
-  const currentPanel = panelsRepo.getPanel(panel.id)!
+  return { segmented, legacy, panel: panelsRepo.getPanel(panel.id)! }
+}
+
+/** The media server's preview bands, cross-strip region, refusals and panel crops. Returns the refusal statuses. */
+async function checkMediaServer({ segmented, panel }: Fixture, cleanedPanelRaw: CleanedPanelRaw): Promise<number[]> {
   const revision = chapterImageCacheIdentity(segmented.id)!
-  const statuses: number[] = []
-  for (const band of chapterPreviewBands({ width: 800, height: 9000 })) {
+  for (const band of chapterPreviewBands({ width: STRIP_WIDTH, height: CHAPTER_HEIGHT })) {
     const response = await fetch(chapterPreviewUrl(segmented.id, revision, band.top))
     assert.equal(response.status, 200)
     const meta = await sharp(Buffer.from(await response.arrayBuffer())).metadata()
@@ -79,30 +102,36 @@ export async function chapterImageSmoke(win: BrowserWindow) {
     .toBuffer()
   assert.deepEqual([...pixels.subarray(0, 3)], [240, 0, 0])
   assert.deepEqual([...pixels.subarray(40 * 10 * 3, 40 * 10 * 3 + 3)], [0, 0, 240])
+
   const badToken = new URL(regionUrl)
   badToken.searchParams.set('t', 'invalid')
-  statuses.push((await fetch(badToken)).status)
-  statuses.push((await fetch(chapterPreviewUrl(segmented.id, 'stale', 0))).status)
-  statuses.push((await fetch(chapterPreviewUrl(segmented.id, revision, 1))).status)
-  statuses.push((await fetch(chapterRegionUrl(segmented.id, revision, { left: 0, top: 0, width: -1, height: 1 }))).status)
-  // Clamp first: 800 x 30000 asked of a 9000-high chapter is the whole chapter (21.6 MB), under the 64 MiB budget.
-  // The 413 itself is the region reader's (tools/checks/chapterImage.check.ts).
-  statuses.push((await fetch(chapterRegionUrl(segmented.id, revision, { left: 0, top: 0, width: 800, height: 30000 }))).status)
+  const statuses = [
+    (await fetch(badToken)).status,
+    (await fetch(chapterPreviewUrl(segmented.id, 'stale', 0))).status,
+    (await fetch(chapterPreviewUrl(segmented.id, revision, 1))).status,
+    (await fetch(chapterRegionUrl(segmented.id, revision, { left: 0, top: 0, width: -1, height: 1 }))).status,
+    // Clamp first: 800 x 30000 asked of a 9000-high chapter is the whole chapter (21.6 MB), under the 64 MiB budget.
+    // The 413 itself is the region reader's (tools/checks/chapterImage.check.ts).
+    (await fetch(chapterRegionUrl(segmented.id, revision, { left: 0, top: 0, width: STRIP_WIDTH, height: 30000 }))).status,
+  ]
   assert.deepEqual(statuses, [403, 404, 404, 400, 200])
-  const cleaned = await cleanedPanelRaw(currentPanel)
-  assert.deepEqual(cleaned, await panelCropRaw(currentPanel, { framed: true }))
-  const monitor = await fetch(panelUrl(currentPanel, { framed: true, clean: 'empty-smoke' }))
+
+  assert.deepEqual(await cleanedPanelRaw(panel), await panelCropRaw(panel, { framed: true }))
+  const monitor = await fetch(panelUrl(panel, { framed: true, clean: 'empty-smoke' }))
   assert.equal(monitor.status, 200)
   // removeText is off, so the monitor falls back to the plain framed crop: exactly that cached file.
-  assert.deepEqual(Buffer.from(await monitor.arrayBuffer()), fs.readFileSync((await panelCropCachedFile(currentPanel, { framed: true }))!))
-  const gallery = await fetch(panelUrl(currentPanel))
-  assert.equal(gallery.status, 200)
+  assert.deepEqual(Buffer.from(await monitor.arrayBuffer()), fs.readFileSync((await panelCropCachedFile(panel, { framed: true }))!))
+  assert.equal((await fetch(panelUrl(panel))).status, 200)
+  return statuses
+}
 
+/** Draws a panel across the preview seam in both chapters; its stored box must keep the chapter's own pixel space. */
+async function checkDrawnPanels(win: BrowserWindow, { segmented, legacy }: Fixture) {
   win.setSize(1200, 900)
   const drawn = []
   for (const chapter of [segmented, legacy]) {
-    const width = chapter.id === legacy.id ? 1200 : 800
-    await win.loadURL(`app://./library/chapter?slug=image-smoke&chapter=${chapter.chapterNumber}&stage=chunk`)
+    const width = chapter.id === legacy.id ? LEGACY_WIDTH : STRIP_WIDTH
+    await win.loadURL(`app://./library/chapter?slug=${SLUG}&chapter=${chapter.chapterNumber}&stage=chunk`)
     await waitFor(win, `document.querySelector('[data-chapter-image="${chapter.id}"]')?.clientHeight > 0`, 'chapter canvas')
     await win.webContents.executeJavaScript(`document.querySelector('button[title="Panel (B)"]').click()`)
     await waitFor(win, `document.querySelector('button[title="Panel (B)"]')?.getAttribute('aria-pressed') === 'true'`, 'draw mode')
@@ -113,9 +142,7 @@ export async function chapterImageSmoke(win: BrowserWindow) {
       'visible band images',
     )
     const before = panelsRepo.listPanelsByChapter(chapter.id).length
-    const start = await point(win, 200, 3950, width)
-    const end = await point(win, 400, 4050, width)
-    await drag(win, start, end)
+    await drag(win, await point(win, 200, 3950, width), await point(win, 400, 4050, width))
     try {
       await waitUntil(() => panelsRepo.listPanelsByChapter(chapter.id).length === before + 1, 'drawn panel persistence')
     } catch (error) {
@@ -133,7 +160,12 @@ export async function chapterImageSmoke(win: BrowserWindow) {
     )
     drawn.push({ chapter: chapter.chapterNumber, width, y1: box.bboxY1, y2: box.bboxY2 })
   }
-  await win.loadURL('app://./library/editor?slug=image-smoke&chapter=1')
+  return drawn
+}
+
+/** Each face label opens a popup whose image comes from the right region, on both sides of the preview and strip seams. */
+async function checkFacePopups(win: BrowserWindow, { segmented }: Fixture) {
+  await win.loadURL(`app://./library/editor?slug=${SLUG}&chapter=1`)
   await waitFor(win, 'document.querySelector("[data-chapter-image]")?.clientHeight > 0', 'editor canvas')
   for (const [label, y] of [
     ['above-preview', 3950],
@@ -141,7 +173,7 @@ export async function chapterImageSmoke(win: BrowserWindow) {
     ['above-storage', 7950],
     ['below-storage', 8050],
   ] as const) {
-    await scrollTo(win, y, 800)
+    await scrollTo(win, y, STRIP_WIDTH)
     const position = await win.webContents.executeJavaScript(`(() => {
       const label = Array.from(document.querySelectorAll('span[title]')).find(e => e.textContent === ${JSON.stringify(`(${label})`)});
       if (!label) throw new Error('missing face label');
@@ -157,64 +189,13 @@ export async function chapterImageSmoke(win: BrowserWindow) {
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
     await waitFor(win, `!document.querySelector('img[alt="Detected face preview"]')`, 'close popup')
   }
-  return { httpStatuses: statuses, previewBands: 3, crossStorageRegion: 'exact', cleanedMonitor: 'exact', drawn, facePopups: 4 }
 }
 
-async function waitUntil(test: () => boolean | Promise<boolean>, label: string) {
-  const deadline = Date.now() + 8000
-  while (Date.now() < deadline) {
-    if (await test()) return
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-  throw new Error(`Timed out: ${label}`)
-}
-
-async function waitFor(win: BrowserWindow, expression: string, label: string) {
-  try {
-    await waitUntil(async () => Boolean(await win.webContents.executeJavaScript(expression)), label)
-  } catch (error) {
-    const text = await win.webContents.executeJavaScript('document.body?.innerText?.slice(0, 600) ?? ""').catch(() => '')
-    throw new Error(`${error instanceof Error ? error.message : String(error)}; page: ${text}`)
-  }
-}
-
-async function scrollTo(win: BrowserWindow, y: number, width: number) {
-  await win.webContents.executeJavaScript(`(() => {
-    const scroll = document.querySelector('[data-chapter-scroll]');
-    const page = document.querySelector('[data-chapter-image]');
-    scroll.scrollTop = ${y} * page.getBoundingClientRect().width / ${width} - scroll.clientHeight / 2;
-  })()`)
-  await new Promise((resolve) => setTimeout(resolve, 100))
-}
-
-function point(win: BrowserWindow, x: number, y: number, width: number): Promise<{ x: number; y: number }> {
-  return win.webContents.executeJavaScript(`(() => {
-    const r = document.querySelector('[data-chapter-image]').getBoundingClientRect();
-    return {x: Math.round(r.left + ${x} * r.width / ${width}), y: Math.round(r.top + ${y} * r.width / ${width})};
-  })()`)
-}
-
-function click(win: BrowserWindow, p: { x: number; y: number }) {
-  return win.webContents.executeJavaScript(`(() => {
-    const target = document.elementFromPoint(${p.x}, ${p.y});
-    target?.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: ${p.x}, clientY: ${p.y}, button: 0 }));
-  })()`)
-}
-
-async function drag(win: BrowserWindow, a: { x: number; y: number }, b: { x: number; y: number }) {
-  const move = { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) }
-  const fire = (type: string, point: { x: number; y: number }, buttons: number) =>
-    win.webContents.executeJavaScript(`(() => {
-    const target = document.querySelector('[data-chapter-image]');
-    target.dispatchEvent(new PointerEvent(${JSON.stringify(type)}, {
-      bubbles: true, clientX: ${point.x}, clientY: ${point.y}, button: 0, buttons: ${buttons}, pointerId: 1, pointerType: 'mouse', isPrimary: true,
-    }));
-  })()`)
-  await fire('pointerdown', a, 1)
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  await fire('pointermove', move, 1)
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  await fire('pointermove', b, 1)
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  await fire('pointerup', b, 0)
+/** Real packaged HTTP/IPC/renderer checks, restricted to smokeMode's throwaway data. */
+export async function chapterImageSmoke(win: BrowserWindow, cleanedPanelRaw: CleanedPanelRaw) {
+  const fixture = await seedFixture()
+  const httpStatuses = await checkMediaServer(fixture, cleanedPanelRaw)
+  const drawn = await checkDrawnPanels(win, fixture)
+  await checkFacePopups(win, fixture)
+  return { httpStatuses, previewBands: 3, crossStorageRegion: 'exact', cleanedMonitor: 'exact', drawn, facePopups: 4 }
 }

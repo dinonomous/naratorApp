@@ -1,4 +1,3 @@
-import { config } from '~/core/config'
 import { LLMService } from '~/shared/llm/llmService'
 import { buildOutroPrompt, OutroSchema } from './prompts/outro'
 

@@ -153,6 +153,8 @@ export const isTaskRunning = (key: string): boolean => [...tasks.values()].some(
 
 export const runningTaskCount = (): number => [...tasks.values()].filter((t) => t.status === 'running').length
 
+export const runningTaskIds = (): string[] => [...tasks.entries()].filter(([, t]) => t.status === 'running').map(([id]) => id)
+
 export function getTask(taskId: string): Omit<Task, 'finishedAt'> {
   const task = tasks.get(taskId)
   if (!task) throw new McpToolError('NOT_FOUND', `No task ${taskId} (tasks are kept an hour, and not across a restart)`)

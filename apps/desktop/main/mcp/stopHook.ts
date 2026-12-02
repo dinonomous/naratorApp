@@ -11,14 +11,31 @@ import path from 'node:path'
  */
 
 export const SERVER_NAME = 'narrator'
-export type Harness = 'claude-code' | 'codex'
-export type StopHookState = 'off' | 'needs-approval' | 'on'
+export const HARNESSES = ['claude-code', 'codex'] as const
+export type Harness = (typeof HARNESSES)[number]
+/** 'outdated' = a hook from before it passed the session's transcript: it no longer blocks anyone until reconnected. */
+export type StopHookState = 'off' | 'needs-approval' | 'outdated' | 'on'
 
-type Handler = { type?: string; server?: string; tool?: string }
+/**
+ * What our hook hands stop_check: the stopping session's own transcript. Both harnesses fill `${…}` from the Stop
+ * hook's input (Claude Code and Codex both carry transcript_path). stop_check blocks only a session whose transcript
+ * holds the run it started or a request it was given, so other sessions on the machine are never pulled in.
+ */
+export const HOOK_INPUT = { transcript_path: '${transcript_path}' }
+
+type Handler = { type?: string; server?: string; tool?: string; input?: Record<string, string> }
 type Group = { matcher?: string; hooks?: Handler[] }
 export type HookSettings = { hooks?: Record<string, Group[]> } & Record<string, unknown>
 
 const isOurs = (h: Handler) => h.type === 'mcp_tool' && h.server === SERVER_NAME && h.tool === 'stop_check'
+const OURS: Handler = { type: 'mcp_tool', server: SERVER_NAME, tool: 'stop_check', input: HOOK_INPUT }
+const isCurrent = (h: Handler) => h.input?.transcript_path === HOOK_INPUT.transcript_path
+
+/** Our handler is installed but from before HOOK_INPUT. */
+export function stopHookOutdated(settings: HookSettings): boolean {
+  const at = findStopHook(settings)
+  return Boolean(at) && !isCurrent(settings.hooks!.Stop![at![0]].hooks![at![1]])
+}
 
 /** Where our handler sits under Stop, as [group, handler] (the indices Codex keys its approval by), or null. */
 export function findStopHook(settings: HookSettings): [number, number] | null {
@@ -30,14 +47,17 @@ export function findStopHook(settings: HookSettings): [number, number] | null {
   return null
 }
 
-/** Adds our handler as its own Stop group, leaving every other hook as it was. */
+/** Adds our handler as its own Stop group (or brings an old one up to date in place), leaving every other hook as it was. */
 export function withStopHook(settings: HookSettings): HookSettings {
-  if (findStopHook(settings)) return settings
+  const at = findStopHook(settings)
   const hooks = settings.hooks ?? {}
-  return {
-    ...settings,
-    hooks: { ...hooks, Stop: [...(hooks.Stop ?? []), { hooks: [{ type: 'mcp_tool', server: SERVER_NAME, tool: 'stop_check' }] }] },
+  if (at) {
+    if (!stopHookOutdated(settings)) return settings
+    // Same position: Codex keys its approval by it (the changed hook still needs approving again in /hooks).
+    const Stop = hooks.Stop!.map((g, gi) => (gi !== at[0] ? g : { ...g, hooks: g.hooks!.map((h, hi) => (hi === at[1] ? OURS : h)) }))
+    return { ...settings, hooks: { ...hooks, Stop } }
   }
+  return { ...settings, hooks: { ...hooks, Stop: [...(hooks.Stop ?? []), { hooks: [OURS] }] } }
 }
 
 export function withoutStopHook(settings: HookSettings): HookSettings {
@@ -56,6 +76,11 @@ export function codexApproved(configToml: string, hooksFile: string, [g, h]: [nu
 /** What the harness should tell the user, or null when the hook is on. */
 export function stopHookAdvice(harness: Harness, state: StopHookState): string | null {
   if (state === 'on') return null
+  if (state === 'outdated')
+    return (
+      `Narrator’s Stop hook is an older version that no longer keeps you working: the user presses Reconnect on ${harness === 'codex' ? 'Codex' : 'Claude Code'} ` +
+      `in Narrator → Settings → Agents${harness === 'codex' ? ', then approves the hook again with /hooks in Codex' : ''}.`
+    )
   if (state === 'needs-approval')
     return 'Narrator’s Stop hook is installed but Codex has not approved it: ask the user to type /hooks in Codex and approve it (once).'
   return (
@@ -100,12 +125,15 @@ export function removeStopHook(harness: Harness): void {
 export function stopHookState(harness: Harness): StopHookState {
   const file = hooksFile(harness)
   let at: [number, number] | null
+  let settings: HookSettings
   try {
-    at = findStopHook(read(file))
+    settings = read(file)
+    at = findStopHook(settings)
   } catch {
     return 'off'
   }
   if (!at) return 'off'
+  if (stopHookOutdated(settings)) return 'outdated'
   if (harness === 'claude-code') return 'on'
   try {
     return codexApproved(fs.readFileSync(path.join(codexHome(), 'config.toml'), 'utf8'), file, at) ? 'on' : 'needs-approval'
@@ -114,9 +142,30 @@ export function stopHookState(harness: Harness): StopHookState {
   }
 }
 
+/**
+ * Whether the stopping session owns any of this work: its transcript holds a run id, task id or request id it was
+ * handed. Only transcripts under the harnesses' own folders are read (the path arrives as tool input).
+ */
+export function transcriptOwns(transcriptPath: string | undefined, ids: string[]): boolean {
+  if (!transcriptPath || !ids.length || !path.isAbsolute(transcriptPath)) return false
+  const file = path.resolve(transcriptPath)
+  const roots = [path.join(os.homedir(), '.claude'), codexHome()].map((r) => path.resolve(r) + path.sep)
+  if (!roots.some((root) => file.startsWith(root))) return false
+  let text: string
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch {
+    return false
+  }
+  return ownsAny(text, ids)
+}
+
+export const ownsAny = (transcript: string, ids: string[]): boolean => ids.some((id) => transcript.includes(id))
+
 /** The calling harness's hook, for the tools that report it (get_app_status, start_chapter_run). */
 export function stopHookFor(client: string): { state: StopHookState; advice: string | null } | undefined {
-  if (client !== 'claude-code' && client !== 'codex') return undefined
-  const state = stopHookState(client)
-  return { state, advice: stopHookAdvice(client, state) }
+  const harness = HARNESSES.find((h) => h === client)
+  if (!harness) return undefined
+  const state = stopHookState(harness)
+  return { state, advice: stopHookAdvice(harness, state) }
 }

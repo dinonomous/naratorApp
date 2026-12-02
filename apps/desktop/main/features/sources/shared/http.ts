@@ -1,3 +1,5 @@
+import { retryAfterMs } from '../../../shared/remote/retryAfter'
+
 /** A response that arrived with a non-2xx status — distinct from a connection that failed outright. */
 export class HttpStatusError extends Error {
   constructor(
@@ -50,15 +52,6 @@ async function acquire(host: Host): Promise<() => void> {
     host.waiting = []
     for (const wake of woken) wake()
   }
-}
-
-/** Retry-After as milliseconds: delay-seconds or an HTTP date (RFC 9110 §10.2.3). Null when absent or unreadable. */
-export function retryAfterMs(header: string | null, now = Date.now()): number | null {
-  if (!header) return null
-  const value = header.trim()
-  if (/^\d+$/.test(value)) return Number(value) * 1000
-  const at = Date.parse(value)
-  return Number.isNaN(at) ? null : Math.max(0, at - now)
 }
 
 /**

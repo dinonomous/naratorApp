@@ -124,6 +124,27 @@ export function assetThumbUrl(id: string): string {
   return `${base}/thumb/${encodeURIComponent(id)}?t=${token}`
 }
 
+const notFound = (res: http.ServerResponse): void => void res.writeHead(404).end('not found')
+
+/** A response whose URL carries its own cache key (bbox, revision, asset id), so it never goes stale. */
+function sendImmutable(res: http.ServerResponse, body: Buffer, contentType: string): void {
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': body.length,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+  })
+  res.end(body)
+}
+
+/** Aborts when the client goes away before the response ends, so abandoned renders stop. */
+function abortOnClose(res: http.ServerResponse): AbortSignal {
+  const stop = new AbortController()
+  res.once('close', () => {
+    if (!res.writableEnded) stop.abort()
+  })
+  return stop.signal
+}
+
 async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   res.setHeader('Access-Control-Allow-Origin', '*') // allow fetch() from the renderer
 
@@ -136,21 +157,20 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
   const [, route, key] = /^\/(media|panel|audio|thumb|preview|region|tmpaudio)\/([^/]+)$/.exec(url.pathname) ?? []
   if (route === 'panel')
     return servePanelCrop(res, Number(key), url.searchParams.get('f') === '1', url.searchParams.get('v'), url.searchParams.has('c'))
-  if (route === 'preview') return serveChapterPreview(req, res, Number(key), url.searchParams)
-  if (route === 'region') return serveChapterRegion(req, res, Number(key), url.searchParams)
+  if (route === 'preview') return serveChapterPreview(res, Number(key), url.searchParams)
+  if (route === 'region') return serveChapterRegion(res, Number(key), url.searchParams)
   if (route === 'audio') return servePanelAudio(req, res, Number(key))
   if (route === 'thumb') return serveAssetThumb(res, decodeURIComponent(key))
   if (route === 'tmpaudio') {
     // A fixed name shape, so this can never reach another tmp file (or out of tmp).
     const name = decodeURIComponent(key)
-    if (!/^tts-preview-[0-9a-f-]+\.wav$/.test(name)) return void res.writeHead(404).end('not found')
+    if (!/^tts-preview-[0-9a-f-]+\.wav$/.test(name)) return notFound(res)
     return streamFile(req, res, path.join(storageDirs().tmp, name), 'audio/wav')
   }
 
   const asset = route === 'media' ? getAsset(decodeURIComponent(key)) : undefined
   if (!asset) {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
   return streamFile(req, res, absFromRel(asset.relPath), asset.mime)
 }
@@ -171,8 +191,7 @@ async function servePanelCrop(
 ): Promise<void> {
   const panel = Number.isFinite(panelId) ? panelsRepo.getPanel(panelId) : undefined
   if (!panel || !revision || chapterImageCacheIdentity(panel.chapterId) !== revision) {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
   // Cleaned only when the URL asks for it (`panelUrl`'s `clean`, the editor's monitor). Every other picture is the
   // original crop: castId's cards need the lettering, and this used to blank it everywhere.
@@ -182,31 +201,19 @@ async function servePanelCrop(
     return null
   })
   if (!cropPath || chapterImageCacheIdentity(panel.chapterId) !== revision) {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
   const buf = await fsp.readFile(cropPath)
   if (chapterImageCacheIdentity(panel.chapterId) !== revision) {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
   // Safe to cache forever: `panelUrl` puts the bbox in the query string, so a
   // different crop is a different URL.
-  res.writeHead(200, {
-    'Content-Type': 'image/jpeg',
-    'Content-Length': buf.length,
-    'Cache-Control': 'public, max-age=31536000, immutable',
-  })
-  res.end(buf)
+  sendImmutable(res, buf, 'image/jpeg')
 }
 
 /** Bounded chapter preview; failures remain visible and retryable in the canvas. */
-async function serveChapterPreview(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  chapterId: number,
-  params: URLSearchParams,
-): Promise<void> {
+async function serveChapterPreview(res: http.ServerResponse, chapterId: number, params: URLSearchParams): Promise<void> {
   const revision = params.get('v')
   const top = params.has('y') ? Number(params.get('y')) : NaN
   if (
@@ -216,37 +223,22 @@ async function serveChapterPreview(
     !revision ||
     chapterImageCacheIdentity(chapterId) !== revision
   ) {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
-  const stop = new AbortController()
-  res.once('close', () => {
-    if (!res.writableEnded) stop.abort()
-  })
-  const previewPath = await chapterPreviewBandFile(chapterId, top, revision, stop.signal).catch((err) => {
+  const signal = abortOnClose(res)
+  const previewPath = await chapterPreviewBandFile(chapterId, top, revision, signal).catch((err) => {
     log.warn(`[preview] chapter ${chapterId} failed:`, err)
     return null
   })
   if (!previewPath || chapterImageCacheIdentity(chapterId) !== revision) {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
   const buffer = await fsp.readFile(previewPath)
-  if (chapterImageCacheIdentity(chapterId) !== revision) return void res.writeHead(404).end('not found')
-  res.writeHead(200, {
-    'Content-Type': 'image/jpeg',
-    'Content-Length': buffer.length,
-    'Cache-Control': 'public, max-age=31536000, immutable',
-  })
-  res.end(buffer)
+  if (chapterImageCacheIdentity(chapterId) !== revision) return notFound(res)
+  sendImmutable(res, buffer, 'image/jpeg')
 }
 
-async function serveChapterRegion(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  chapterId: number,
-  params: URLSearchParams,
-): Promise<void> {
+async function serveChapterRegion(res: http.ServerResponse, chapterId: number, params: URLSearchParams): Promise<void> {
   const revision = params.get('v')
   const rect = {
     left: Number(params.get('x')),
@@ -264,16 +256,13 @@ async function serveChapterRegion(
     res.writeHead(400).end('invalid region')
     return
   }
-  if (!revision || chapterImageCacheIdentity(chapterId) !== revision) return void res.writeHead(404).end('not found')
-  const stop = new AbortController()
-  res.once('close', () => {
-    if (!res.writableEnded) stop.abort()
-  })
+  if (!revision || chapterImageCacheIdentity(chapterId) !== revision) return notFound(res)
+  const signal = abortOnClose(res)
   let buffer: Buffer | null
   try {
     // The source clamps to the chapter bounds before enforcing its allocation
     // limit, so a mostly off-image rectangle is allowed when its actual crop is small.
-    buffer = await chapterRegionBuffer(chapterId, rect, revision, stop.signal)
+    buffer = await chapterRegionBuffer(chapterId, rect, revision, signal)
   } catch (error) {
     if (error instanceof Error && error.message.includes('region exceeds 64 MiB')) {
       res.writeHead(413).end('Region exceeds the 64 MiB RGB limit; request a smaller region')
@@ -281,13 +270,8 @@ async function serveChapterRegion(
     }
     throw error
   }
-  if (!buffer || chapterImageCacheIdentity(chapterId) !== revision) return void res.writeHead(404).end('not found')
-  res.writeHead(200, {
-    'Content-Type': 'image/png',
-    'Content-Length': buffer.length,
-    'Cache-Control': 'public, max-age=31536000, immutable',
-  })
-  res.end(buffer)
+  if (!buffer || chapterImageCacheIdentity(chapterId) !== revision) return notFound(res)
+  sendImmutable(res, buffer, 'image/png')
 }
 
 const THUMB_PX = 96
@@ -302,8 +286,7 @@ const THUMB_PX = 96
 async function serveAssetThumb(res: http.ServerResponse, assetId: string): Promise<void> {
   const asset = getAsset(assetId)
   if (!asset || asset.kind !== 'image') {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
 
   const cachePath = path.join(storageDirs().cache, 'thumbs', `${assetId}.jpg`)
@@ -319,17 +302,11 @@ async function serveAssetThumb(res: http.ServerResponse, assetId: string): Promi
     }
     void noteCacheFile(cachePath, 'thumbnail')
   } catch {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
 
   const buf = await fsp.readFile(cachePath)
-  res.writeHead(200, {
-    'Content-Type': 'image/jpeg',
-    'Content-Length': buf.length,
-    'Cache-Control': 'public, max-age=31536000, immutable',
-  })
-  res.end(buf)
+  sendImmutable(res, buf, 'image/jpeg')
 }
 
 async function servePanelAudio(req: http.IncomingMessage, res: http.ServerResponse, panelId: number): Promise<void> {
@@ -340,8 +317,7 @@ async function servePanelAudio(req: http.IncomingMessage, res: http.ServerRespon
       })
     : null
   if (!wavPath) {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
   return streamFile(req, res, wavPath, 'audio/wav')
 }
@@ -351,8 +327,7 @@ async function streamFile(req: http.IncomingMessage, res: http.ServerResponse, a
   try {
     size = (await fsp.stat(abs)).size
   } catch {
-    res.writeHead(404).end('not found')
-    return
+    return notFound(res)
   }
 
   res.setHeader('Content-Type', mime)

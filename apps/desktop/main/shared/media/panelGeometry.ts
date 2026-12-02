@@ -137,6 +137,18 @@ export function standardNms<T extends ScoredBox>(boxes: T[], iouThresh: number):
  * window edge only count where no window saw the panel whole (a panel taller
  * than a window), and there they are joined end to end.
  */
+/**
+ * Mid-scan: the panels `pickPanels` already has final, given every box so far and the top of the next window.
+ * A later window's boxes all start at or below `nextTop`, so a panel ending above it can't be outvoted, joined or
+ * trimmed by them. The one dependency between neighbours (two overlapping panels split the overlap, leaving
+ * `y2 === next.y1`) is why the panel must also end strictly above where the next panel begins: that next panel may
+ * still be replaced. The chunk stage frames these while the scan goes on (tools/checks/settledPanels.check.ts).
+ */
+export function settledPanels(boxes: RawBox[], nextTop: number): Box[] {
+  const panels = pickPanels(boxes)
+  return panels.filter((p, i) => p.y2 <= nextTop && (i + 1 === panels.length || p.y2 < panels[i + 1].y1))
+}
+
 export function pickPanels(boxes: RawBox[]): Box[] {
   const h = (b: Box) => b.y2 - b.y1
   const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))

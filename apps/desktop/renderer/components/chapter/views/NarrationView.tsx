@@ -9,7 +9,6 @@ import { getTrpc } from '@/lib/trpc'
 import { cn } from '@/lib/utils'
 import { emotionLook } from '@/lib/emotions'
 import { StagePane } from '../StagePane'
-import { NameQuestions } from './NameQuestions'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
 type Panel = RouterOutputs['panels']['listForChapter'][number]
@@ -81,7 +80,6 @@ export function NarrationView({
           <div ref={textRef} className="custom-scrollbar min-w-0 flex-1 overflow-y-auto px-10">
             <div className="mx-auto max-w-2xl">
               <div className="flex min-h-[40vh] flex-col justify-end pb-10 pt-8">
-                <NameQuestions chapterId={chapterId} onSaved={onSaved} />
                 {summary && (
                   <>
                     <h3 className="section-label mb-2">Summary</h3>

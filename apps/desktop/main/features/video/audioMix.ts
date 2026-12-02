@@ -9,6 +9,9 @@
  * after the concat, over the whole chapter.
  */
 
+/** Sample rate of every delivered video's audio (Hz): the clips, the joins and the mix all land on it. */
+export const OUTPUT_AUDIO_RATE = 44100
+
 /** One placed sound. `track` is the editor's row and does not affect the mix. */
 export interface AudioLayerClip {
   id: number
@@ -174,7 +177,7 @@ export function mixFilterGraph(layers: AudioLayerClip[], options: MixOptions = {
   }
   if (duck) {
     // The narration is mono 24 kHz, the music stereo 44.1: the compressor wants one format on both inputs.
-    parts.push('[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voice][key]')
+    parts.push(`[0:a]aformat=sample_rates=${OUTPUT_AUDIO_RATE}:channel_layouts=stereo,asplit=2[voice][key]`)
     parts.push(
       `${bed}[key]sidechaincompress=threshold=${duck.threshold}:ratio=${duck.ratio}:attack=${duck.attackMs}:release=${duck.releaseMs}[ducked]`,
     )

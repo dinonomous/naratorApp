@@ -20,7 +20,7 @@ import { splitWords } from '~/features/subtitles/align/tokenize'
 import { spokenText, synthesizeAligned } from '~/features/tts/ttsSynth'
 import { profileKey } from '~/features/tts/voiceProfile'
 import { voiceProfileFor } from '~/features/tts/voiceSettings'
-import { mixFilterGraph, type AudioLayerClip } from '~/features/video/audioMix'
+import { mixFilterGraph, OUTPUT_AUDIO_RATE, type AudioLayerClip } from '~/features/video/audioMix'
 import { VERTICAL } from '~/features/video/kenBurnsGeometry'
 import { buildScene } from '~/features/video/scene'
 import { ffmpegConcat } from '~/features/video/videoConcat'
@@ -31,7 +31,15 @@ import type { Short } from '~/shared/db/schema'
 import { normalizeShortScript, parseShortScript, type ShortScript } from '~/features/shorts/script'
 import { renderCaptionList } from '~/features/shorts/captionRender'
 import { SHORTS } from '~/features/shorts/shorts.config'
-import { buildTimeline, mapScriptWords, shotFrames, spliceSilence, voiceText, type MusicInput } from '~/features/shorts/timeline'
+import {
+  buildTimeline,
+  mapScriptWords,
+  shotFrames,
+  spliceSilence,
+  voiceText,
+  type MusicInput,
+  type Timeline,
+} from '~/features/shorts/timeline'
 
 /**
  * Renders a short (plan 32, S5) to two files: with music, and voice only (for adding a platform's trending
@@ -101,7 +109,7 @@ async function muxVoice(
       '-map',
       captions ? '2:a' : '1:a',
       '-af',
-      `aresample=44100,apad=whole_dur=${seconds.toFixed(3)}`,
+      `aresample=${OUTPUT_AUDIO_RATE},apad=whole_dur=${seconds.toFixed(3)}`,
       ...(captions
         ? [
             '-c:v',
@@ -128,6 +136,134 @@ async function muxVoice(
   )
 }
 
+/** Scratch files of one render: `tmp` makes one, `track` adopts one a helper made; all go when the render ends. */
+interface Scratch {
+  tmp: (ext: string) => string
+  track: (path: string) => void
+}
+
+type Analysis = NonNullable<Awaited<ReturnType<typeof ensureAnalysis>>>
+type Beats = NonNullable<ReturnType<typeof storedBeats>>
+
+/** What syncing the reel to its music needs; null (with the reason logged) when the track, its analysis or a drop is missing. */
+interface MusicSync {
+  analysis: Analysis
+  beats: Beats
+  musicPath: string
+  dropSeconds: number
+}
+
+/** The music's facts come first: they are part of the render key. */
+async function planMusic(row: Short, tag: string): Promise<MusicSync | null> {
+  if (!row.musicAssetId) return null
+  const analysis = await ensureAnalysis(row.musicAssetId)
+  const beats = analysis ? storedBeats(analysis) : null
+  const musicPath = resolvePath(row.musicAssetId)
+  const dropSeconds = row.dropSeconds ?? beats?.drops[0]?.at ?? null
+  if (musicPath && analysis && beats && dropSeconds !== null) return { analysis, beats, musicPath, dropSeconds }
+  console.warn(
+    `${tag}: music not synced (${!musicPath ? 'file missing' : !analysis ? 'no analysis' : 'no drop found and none chosen'}); rendering without it`,
+  )
+  return null
+}
+
+/** The picture alone: one video-only clip per shot, on whole frames, joined by stream copy. */
+async function renderPicture(timeline: Timeline, scratch: Scratch, signal?: AbortSignal): Promise<string> {
+  const mark = await prepareWatermark(appWatermark(), VERTICAL)
+  if (mark) scratch.track(mark.path)
+  const frames = shotFrames(timeline.shots, timeline.durationSeconds, VERTICAL.fps)
+  const clips = timeline.shots.map(() => scratch.tmp('.mp4'))
+  await renderClips(timeline.shots, signal, async (shot, i) => {
+    const panel = panelsRepo.getPanel(shot.panelId)
+    const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
+    if (!image) throw new Error(`Shot ${i + 1}: panel ${shot.panelId} could not be cropped from its chapter image`)
+    return {
+      image,
+      scene: buildScene(image.width, image.height, {
+        duration: frames[i] / VERTICAL.fps,
+        emotion: 'neutral',
+        direction: i % 2 === 0 ? 'left-right' : 'right-left',
+        zoomDirection: 'in',
+        crossfadeDur: 0,
+        effect: shot.effect,
+        flash: shot.flash,
+        frame: VERTICAL,
+      }),
+      outputPath: clips[i],
+      watermark: mark,
+      signal,
+    }
+  })
+  // ffmpegConcat takes the demuxer's `-c copy` path, which needs no audio stream at all (its re-encode
+  // fallback's `-c:a aac` is ignored when there is none); probeStreams is not involved.
+  const picture = scratch.tmp('.mp4')
+  await ffmpegConcat(clips, picture, signal)
+  await Promise.all(clips.map((p) => fsp.rm(p, { force: true }).catch(() => {})))
+  return picture
+}
+
+/** The voice-only reel with the track mixed in: levelled to the voice, ducked under it, and boosted at the drop. */
+async function mixMusic(
+  voiceOnly: string,
+  sync: MusicSync,
+  timeline: Timeline,
+  voiceLufs: number | null,
+  musicLevelDb: number,
+  tag: string,
+  scratch: Scratch,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { analysis, musicPath } = sync
+  const offset = timeline.musicStartSeconds!
+  const start = Math.max(0, -offset)
+  const inPoint = Math.max(0, offset)
+  const trackSeconds = analysis.durationSeconds ?? 0
+  // Never longer than what the file still has or what the reel still needs; faded out at its end.
+  const length = Math.min(trackSeconds > 0 ? trackSeconds - inPoint : Infinity, timeline.durationSeconds - start)
+  const levelled = levelGain(
+    { integratedLufs: analysis.loudnessLufs, truePeakDb: analysis.truePeakDb },
+    'short-music',
+    voiceLufs ?? undefined,
+  )
+  const gain = (levelled ?? MUSIC.gain.fallback) * 10 ** (musicLevelDb / 20)
+  const layer: AudioLayerClip = {
+    id: 1,
+    start,
+    duration: trackSeconds || null,
+    length,
+    offset: inPoint,
+    loopSeconds: null,
+    fade: Math.min(MUSIC.fadeSeconds, length / 3),
+    gain,
+    track: 0,
+    label: null,
+  }
+  const graph = mixFilterGraph([layer], {
+    duck: SHORTS.mix.duck,
+    gainStep: { atSeconds: timeline.dropAtSeconds!, db: SHORTS.mix.dropBoostDb },
+  })!
+  const out = scratch.tmp('.mp4')
+  await mixAudioLayers(voiceOnly, [musicPath], graph, out, signal)
+  console.log(
+    `${tag}: music mixed: reel ${start.toFixed(2)}-${(start + length).toFixed(2)} s from track ${inPoint.toFixed(2)} s, ` +
+      `gain ${gain.toFixed(3)} (${levelled === null ? 'unmeasured, fallback' : `levelled to the voice, ${musicLevelDb >= 0 ? '+' : ''}${musicLevelDb} dB knob`}), ` +
+      `ducked ratio ${SHORTS.mix.duck.ratio}, +${SHORTS.mix.dropBoostDb} dB at ${timeline.dropAtSeconds!.toFixed(2)} s`,
+  )
+  return out
+}
+
+/** An unchanged key with both files still stored means there is nothing to do. */
+function isUpToDate(row: Short, key: string): boolean {
+  return Boolean(
+    row.renderKey === key &&
+    row.status === 'rendered' &&
+    row.videoAssetId &&
+    row.voiceOnlyAssetId &&
+    resolvePath(row.videoAssetId) &&
+    resolvePath(row.voiceOnlyAssetId),
+  )
+}
+
 export async function renderShort(shortId: number, signal?: AbortSignal): Promise<void> {
   const row = shortsRepo.getShort(shortId)
   if (!row) throw new Error(`No such short: ${shortId}`)
@@ -137,11 +273,13 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
   const t0 = Date.now()
   const lap = (what: string) => console.log(`${tag}: ${what} (${((Date.now() - t0) / 1000).toFixed(1)} s in)`)
   const temps: string[] = []
+  const track = (path: string) => void temps.push(path)
   const tmp = (ext: string) => {
     const p = tmpFile(ext)
-    temps.push(p)
+    track(p)
     return p
   }
+  const scratch: Scratch = { tmp, track }
 
   try {
     const series = seriesRepo.getSeries(row.seriesSlug)
@@ -158,26 +296,9 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
     const profile = voiceProfileFor(row.seriesSlug)
 
     // 2. Music facts first: they are part of the key.
-    const analysis = row.musicAssetId ? await ensureAnalysis(row.musicAssetId) : null
-    const beats = analysis ? storedBeats(analysis) : null
-    const musicPath = row.musicAssetId ? resolvePath(row.musicAssetId) : null
-    const dropSeconds = row.dropSeconds ?? beats?.drops[0]?.at ?? null
-    const sync = !!(musicPath && analysis && beats && dropSeconds !== null)
-    if (row.musicAssetId && !sync) {
-      console.warn(
-        `${tag}: music not synced (${!musicPath ? 'file missing' : !analysis ? 'no analysis' : 'no drop found and none chosen'}); rendering without it`,
-      )
-    }
-
-    const key = renderKey(row, script, profileKey(profile), sync ? dropSeconds : null, row.seriesSlug)
-    if (
-      row.renderKey === key &&
-      row.status === 'rendered' &&
-      row.videoAssetId &&
-      row.voiceOnlyAssetId &&
-      resolvePath(row.videoAssetId) &&
-      resolvePath(row.voiceOnlyAssetId)
-    ) {
+    const sync = await planMusic(row, tag)
+    const key = renderKey(row, script, profileKey(profile), sync?.dropSeconds ?? null, row.seriesSlug)
+    if (isUpToDate(row, key)) {
       console.log(`${tag}: unchanged (key ${key}), nothing to render`)
       return
     }
@@ -197,13 +318,13 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
     )
 
     // 4. The timeline.
-    const music: MusicInput | undefined = sync ? { beats: beats!.beats, bpm: beats!.bpm, dropSeconds: dropSeconds! } : undefined
+    const music: MusicInput | undefined = sync ? { beats: sync.beats.beats, bpm: sync.beats.bpm, dropSeconds: sync.dropSeconds } : undefined
     const timeline = buildTimeline(script, spans, voiceSeconds, music)
     console.log(
       `${tag}: timeline ${timeline.durationSeconds.toFixed(2)} s, ${timeline.shots.length} shots, ${timeline.splices.length} splice(s) ` +
         `(+${timeline.splices.reduce((n, s) => n + s.seconds, 0).toFixed(2)} s silence)` +
         (sync
-          ? `, track drop ${dropSeconds!.toFixed(2)} s lands at reel ${timeline.dropAtSeconds!.toFixed(2)} s, music offset ${timeline.musicStartSeconds!.toFixed(2)} s, ${beats!.bpm ?? '?'} BPM`
+          ? `, track drop ${sync.dropSeconds.toFixed(2)} s lands at reel ${timeline.dropAtSeconds!.toFixed(2)} s, music offset ${timeline.musicStartSeconds!.toFixed(2)} s, ${sync.beats.bpm ?? '?'} BPM`
           : ', no music sync'),
     )
 
@@ -213,86 +334,21 @@ export async function renderShort(shortId: number, signal?: AbortSignal): Promis
     const voiceLoudness = await measureLoudness(voiceWav, signal)
     console.log(`${tag}: voice ${voiceLoudness.integratedLufs ?? '?'} LUFS, true peak ${voiceLoudness.truePeakDb ?? '?'} dBTP`)
 
-    // 6. One video-only clip per shot, on whole frames.
-    const mark = await prepareWatermark(appWatermark(), VERTICAL)
-    if (mark) temps.push(mark.path)
-    const frames = shotFrames(timeline.shots, timeline.durationSeconds, VERTICAL.fps)
-    const clips = timeline.shots.map(() => tmp('.mp4'))
-    await renderClips(timeline.shots, signal, async (shot, i) => {
-      const panel = panelsRepo.getPanel(shot.panelId)
-      const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
-      if (!image) throw new Error(`Shot ${i + 1}: panel ${shot.panelId} could not be cropped from its chapter image`)
-      return {
-        image,
-        scene: buildScene(image.width, image.height, {
-          duration: frames[i] / VERTICAL.fps,
-          emotion: 'neutral',
-          direction: i % 2 === 0 ? 'left-right' : 'right-left',
-          zoomDirection: 'in',
-          crossfadeDur: 0,
-          effect: shot.effect,
-          flash: shot.flash,
-          frame: VERTICAL,
-        }),
-        outputPath: clips[i],
-        watermark: mark,
-        signal,
-      }
-    })
-    lap(`${clips.length} clips rendered`)
+    // 6. The picture, one clip per shot.
+    const picture = await renderPicture(timeline, scratch, signal)
+    lap(`${timeline.shots.length} clips rendered`)
 
-    // 7. Concat. ffmpegConcat takes the demuxer's `-c copy` path, which needs no audio stream at all (its
-    // re-encode fallback's `-c:a aac` is ignored when there is none); probeStreams is not involved.
-    const picture = tmp('.mp4')
-    await ffmpegConcat(clips, picture, signal)
-    await Promise.all(clips.map((p) => fsp.rm(p, { force: true }).catch(() => {})))
-
-    // 8. Captions and voice onto the picture; that is the voice-only export, and the music's base.
+    // 7. Captions and voice onto the picture; that is the voice-only export, and the music's base.
     const captions = await renderCaptionList(script, timeline.words, timeline.durationSeconds, temps)
     lap(captions ? 'captions drawn' : 'no captions (no words)')
     const voiceOnly = tmp('.mp4')
     await muxVoice(picture, voiceWav, captions, timeline.durationSeconds, voiceOnly, signal)
 
-    let withMusic = voiceOnly
-    if (sync) {
-      const offset = timeline.musicStartSeconds!
-      const start = Math.max(0, -offset)
-      const inPoint = Math.max(0, offset)
-      const trackSeconds = analysis!.durationSeconds ?? 0
-      // Never longer than what the file still has or what the reel still needs; faded out at its end.
-      const length = Math.min(trackSeconds > 0 ? trackSeconds - inPoint : Infinity, timeline.durationSeconds - start)
-      const levelled = levelGain(
-        { integratedLufs: analysis!.loudnessLufs, truePeakDb: analysis!.truePeakDb },
-        'short-music',
-        voiceLoudness.integratedLufs ?? undefined,
-      )
-      const gain = (levelled ?? MUSIC.gain.fallback) * 10 ** (row.musicLevelDb / 20)
-      const layer: AudioLayerClip = {
-        id: 1,
-        start,
-        duration: trackSeconds || null,
-        length,
-        offset: inPoint,
-        loopSeconds: null,
-        fade: Math.min(MUSIC.fadeSeconds, length / 3),
-        gain,
-        track: 0,
-        label: null,
-      }
-      const graph = mixFilterGraph([layer], {
-        duck: SHORTS.mix.duck,
-        gainStep: { atSeconds: timeline.dropAtSeconds!, db: SHORTS.mix.dropBoostDb },
-      })!
-      withMusic = tmp('.mp4')
-      await mixAudioLayers(voiceOnly, [musicPath!], graph, withMusic, signal)
-      console.log(
-        `${tag}: music mixed: reel ${start.toFixed(2)}-${(start + length).toFixed(2)} s from track ${inPoint.toFixed(2)} s, ` +
-          `gain ${gain.toFixed(3)} (${levelled === null ? 'unmeasured, fallback' : `levelled to the voice, ${row.musicLevelDb >= 0 ? '+' : ''}${row.musicLevelDb} dB knob`}), ` +
-          `ducked ratio ${SHORTS.mix.duck.ratio}, +${SHORTS.mix.dropBoostDb} dB at ${timeline.dropAtSeconds!.toFixed(2)} s`,
-      )
-    }
+    const withMusic = sync
+      ? await mixMusic(voiceOnly, sync, timeline, voiceLoudness.integratedLufs, row.musicLevelDb, tag, scratch, signal)
+      : voiceOnly
 
-    // 9. Master both and store. With no music the two are the same file.
+    // 8. Master both and store. With no music the two are the same file.
     await masterVideoAudio(voiceOnly, signal)
     if (withMusic !== voiceOnly) await masterVideoAudio(withMusic, signal)
     lap('mastered')

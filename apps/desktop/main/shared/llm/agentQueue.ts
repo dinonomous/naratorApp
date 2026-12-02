@@ -16,6 +16,11 @@ import { describeSchemaViolation, extractJson } from './jsonExtract'
  * A request waits until it is answered, declined, cancelled with its run, or the app quits: no lease, no hold, no
  * idle timeout (plan 30, in git history). `next` always hands out the OLDEST waiting request, so a
  * harness that lost one (its turn ended, it restarted) gets the same one back by asking again.
+ *
+ * WORKER CLAIMS: several Claude Code subagents answering one chapter's vision batches at once pass a `worker` id.
+ * Taking a request claims it, so another worker skips it and gets the next one; the same worker asking again gets
+ * its own claim back. A claim older than CLAIM_STALE_MS is takeable by anyone, so a worker that died hides
+ * nothing for long. No worker id (Codex, the serial path) = the plain oldest-first rule, claims ignored.
  */
 
 export interface AgentOwner {
@@ -94,7 +99,12 @@ interface Entry {
   attemptsLeft: number
   resolve: (answer: Answer) => void
   reject: (err: unknown) => void
+  claim?: { worker: string; at: number }
 }
+
+// ponytail: fixed staleness, not a heartbeat. Long enough for one vision batch (~1 min with images); a dead
+// worker's request waits this long before another worker picks it up. A live worker refreshes it by taking again.
+export const CLAIM_STALE_MS = 5 * 60_000
 
 /** Workers on two chapters at once must not answer each other's requests (plan 27; plan 30 in git history carries its rules). */
 export type ChapterFilter = { seriesSlug: string; chapterNumber: number }
@@ -119,11 +129,16 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
   }
 
   /** The oldest waiting request that matches. Answered one at a time, in the order the pipeline asked. */
-  function take(labels?: string[], chapter?: ChapterFilter): { request: AgentRequest; parts: AgentPart[] } | null {
+  function take(labels?: string[], chapter?: ChapterFilter, worker?: string): { request: AgentRequest; parts: AgentPart[] } | null {
     for (const entry of entries.values()) {
       if (labels?.length && !labels.includes(entry.request.label)) continue
       const { seriesSlug, chapterNumber } = entry.request.scope
       if (chapter && (seriesSlug !== chapter.seriesSlug || chapterNumber !== chapter.chapterNumber)) continue
+      if (worker) {
+        const { claim } = entry
+        if (claim && claim.worker !== worker && now() - claim.at < CLAIM_STALE_MS) continue
+        entry.claim = { worker, at: now() }
+      }
       return { request: { ...entry.request }, parts: entry.parts }
     }
     return null
@@ -162,11 +177,19 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
       })
     },
 
-    /** The oldest waiting request (the same one until it is answered). Waits up to `waitMs` for one. `chapter` = only that chapter's. */
-    async next(labels?: string[], waitMs = 0, chapter?: ChapterFilter): Promise<{ request: AgentRequest; parts: AgentPart[] } | null> {
+    /**
+     * The oldest waiting request (the same one until it is answered). Waits up to `waitMs` for one. `chapter` = only
+     * that chapter's. `worker` = skip requests another worker claimed recently, and claim the one returned.
+     */
+    async next(
+      labels?: string[],
+      waitMs = 0,
+      chapter?: ChapterFilter,
+      worker?: string,
+    ): Promise<{ request: AgentRequest; parts: AgentPart[] } | null> {
       const end = Date.now() + waitMs
       for (;;) {
-        const got = take(labels, chapter)
+        const got = take(labels, chapter, worker)
         if (got) return got
         const remaining = end - Date.now()
         if (remaining <= 0) return null
@@ -223,13 +246,15 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
 
     list() {
       const t = now()
-      return [...entries.values()].map(({ request }) => ({
+      return [...entries.values()].map(({ request, claim }) => ({
         id: request.id,
         label: request.label,
         slot: request.slot,
         scope: request.scope,
         attempt: request.attempt,
         waitingSeconds: Math.round((t - request.createdAt) / 1000),
+        /** The worker holding it, while its claim is fresh. */
+        worker: claim && t - claim.at < CLAIM_STALE_MS ? claim.worker : undefined,
       }))
     },
   }

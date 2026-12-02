@@ -51,6 +51,7 @@ was never committed and is lost; plan 30 restates its rules.
 | 28 | [Live updates: the window follows what an agent changes](28-live-updates.md) | MCP edits go through `createCaller` and announce nothing, so open pages go stale; an open chapter page never attaches to an agent-started run | S–M (4 stages) | No |
 | 32 | [Shorts mode: 9:16 recap reels made by the app, written by any model in a few thousand tokens](32-shorts.md) | user request; Short 01 prototype (`docs/shorts/`); a model writes a ≤2k-token script, the app voices, aligns, cuts on beats, captions and mixes | L (10 stages) | No |
 | 33 | [Prompt quality round: app contract under the narrator's voice, vision problem list](33-prompt-quality-round.md) | narration prompt audit 2026-11-12; vision problems from 5 sessions; custom narrator style (future) | L (12 stages, A/B on the bake-off harness, no paid calls) | No |
+| 34 | [Publish to YouTube from the app (desktop-direct)](34-youtube-publishing.md) | user request: upload, thumbnail, subtitles, playlists; OAuth PKCE + loopback straight to Google, no server in the path | L (Y0 yours + 8 stages; quota calls only, no billing) | No |
 | 35 | [ElevenLabs voice, and engines that own their settings](35-elevenlabs-tts.md) | user request: ElevenLabs TTS + a cleaner engine abstraction; per-engine spec (settings) + engine (synthesis) + editor section | M (5 stages; one billed line to verify live) | Built, uncommitted; live API untried |
 
 ## Order

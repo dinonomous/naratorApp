@@ -12,7 +12,6 @@ import {
   narrationResults,
   audioResults,
   chapterSummaries,
-  chapterTags,
   audioLayers,
   chapterRanges,
   jobs,
@@ -162,7 +161,6 @@ export function commitChapterImageImport(
         db.delete(panels).where(eq(panels.chapterId, chapter.id)).run()
         db.delete(scenes).where(eq(scenes.chapterId, chapter.id)).run()
         db.delete(chapterSummaries).where(eq(chapterSummaries.chapterId, chapter.id)).run()
-        db.delete(chapterTags).where(eq(chapterTags.chapterId, chapter.id)).run()
         detachedAssetIds.push(
           ...db
             .delete(audioLayers)

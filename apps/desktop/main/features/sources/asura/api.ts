@@ -1,6 +1,7 @@
 import { httpGet } from '../shared/http'
 import * as cheerio from 'cheerio'
 import log from '~/core/logger'
+import { scraperConfig } from '~/core/config'
 
 /**
  * asurascans.com is an Astro site backed by a public JSON API, so this needs
@@ -42,9 +43,7 @@ interface RawSeries {
   genres?: Array<{ name?: string }>
 }
 
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-}
+const HEADERS = { 'User-Agent': scraperConfig.userAgent }
 
 // `any`: vendor JSON, read defensively by each caller (validating it is audit F-11).
 const getJson = async (url: string): Promise<any> => (await httpGet(url, { headers: HEADERS })).json()

@@ -19,7 +19,7 @@ import { bindElectronStorageRoot } from '~/shared/storage/electronRoot'
 import { setModelSource, shutdownWorkerPools } from '~/ml/workerPool'
 import { killAllFfmpeg } from '~/shared/media/ffmpeg'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
-import { cleanedPanelCachedFile } from '~/features/cleaning/clean'
+import { cleanedPanelCachedFile, cleanedPanelRaw } from '~/features/cleaning/clean'
 import { requireAccountForPaidCall, restoreSession, onAccountChange } from '~/features/account/session'
 import { flush as flushTelemetry, track } from '~/features/account/telemetry'
 import { initModelStore, resolveModelSource } from '~/features/models/store'
@@ -33,6 +33,7 @@ import { TRPCError } from '@trpc/server'
 import { appRouter } from '~/trpc/router'
 import { setCaller as setMcpCaller } from '~/mcp/tool'
 import { isEnabled as isMcpEnabled, startAgentServer, stopAgentServer } from '~/mcp/server'
+import { WEBTOONS_REFERER } from '~/features/sources/shared/imageHeaders'
 
 const isProd = process.env.NODE_ENV === 'production'
 
@@ -59,7 +60,7 @@ if (isProd) {
  */
 function patchWebtoonsCdnReferer(): void {
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['*://webtoon-phinf.pstatic.net/*'] }, (details, callback) => {
-    details.requestHeaders['Referer'] = 'https://www.webtoons.com/'
+    details.requestHeaders['Referer'] = WEBTOONS_REFERER
     callback({ requestHeaders: details.requestHeaders })
   })
 }
@@ -174,7 +175,7 @@ let startupError: unknown = null
     await mainWindow.loadURL(`http://localhost:${port}/home`)
     if (!SMOKE) mainWindow.webContents.openDevTools()
   }
-  if (SMOKE) await runSmoke(mainWindow, startupError)
+  if (SMOKE) await runSmoke(mainWindow, startupError, cleanedPanelRaw)
 })()
 
 app.on('window-all-closed', () => {

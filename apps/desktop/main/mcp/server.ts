@@ -8,7 +8,7 @@ import log from '~/core/logger'
 import * as settingsRepo from '~/shared/db/repository/appSettings'
 import { openSecret, sealSecret, type StoredSecret } from '~/shared/settings/secrets'
 import { agentQueue } from '~/shared/llm/agentQueue'
-import { INSTRUCTIONS, registerPrompts } from './prompts'
+import { instructionsFor, registerPrompts } from './prompts'
 import { register, type ToolDef } from './tool'
 import { actionTools } from './tools/actions'
 import { queueTools } from './tools/queue'
@@ -79,7 +79,7 @@ function harnessName(client: string | null | undefined, userAgent: string | null
 // --- server -------------------------------------------------------------------------------------------
 
 function buildServer(harness: string): McpServer {
-  const mcp = new McpServer({ name: 'narrator', version: app.getVersion() }, { instructions: INSTRUCTIONS })
+  const mcp = new McpServer({ name: 'narrator', version: app.getVersion() }, { instructions: instructionsFor(harness) })
   register(mcp, TOOLS, { harness })
   registerPrompts(mcp)
   return mcp

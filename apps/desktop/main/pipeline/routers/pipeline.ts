@@ -14,6 +14,7 @@ import {
   getRunStatus,
   listActiveRuns,
   onPipelineEvent,
+  startCastIdRefresh,
   startChapterRun,
   startChunkRun,
   type PipelineEvent,
@@ -77,6 +78,15 @@ export const pipelineRouter = router({
     requireSignedIn()
     requireModelsReady()
     return { runId: startChunkRun(input.seriesSlug, input.chapterNumber) }
+  }),
+
+  // After the chunk canvas saves or adds boxes: frame and detect those panels in the background (startCastIdRefresh).
+  refreshCastId: publicProcedure.input(z.object({ chapterId: z.number() })).mutation(({ input }) => {
+    const chapter = chaptersRepo.getChapter(input.chapterId)
+    if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${input.chapterId}` })
+    requireSignedIn()
+    requireModelsReady()
+    return startCastIdRefresh(chapter.seriesSlug, chapter.chapterNumber, chapter.id)
   }),
 
   /**

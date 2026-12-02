@@ -16,6 +16,7 @@ import {
 } from './prompts'
 import { normalizeShortScript, type ShortContext, type ShortScript } from './script'
 import { SHORTS } from './shorts.config'
+import { wordCount } from '../video/introScript'
 
 /**
  * The Shorts writer as a fixed graph (plan 32 S7), the intro graph's shape:
@@ -88,8 +89,6 @@ const ShortsState = Annotation.Root({
 })
 type State = typeof ShortsState.State
 type Update = Partial<State>
-
-const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length
 
 export function createShortsGraph(deps: ShortsGraphDeps) {
   const { general, narrate, logger } = deps

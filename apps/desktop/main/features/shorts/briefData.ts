@@ -9,7 +9,7 @@ import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { DEFAULT_LANGUAGE } from '~/shared/language'
 import { effectiveTrim } from '~/shared/media/panelImage'
 import { firstSentence } from '~/features/narration/memory/context'
-import { chapterTagLookup } from '~/features/narration/generation/narration'
+import { chapterGroupNames } from '~/features/narration/generation/narration'
 import { renderBareTags } from '~/features/narration/tags'
 import { threadsAsOf } from '~/features/narration/memory/storyMemory'
 import { chapterClipPlan } from '~/features/video/chapterPlan'
@@ -53,7 +53,7 @@ export function openBrief(seriesSlug: string) {
     const clip = new Set(plan.clips.map((c) => c.panelId))
     const panels = panelsRepo.listPanelsByChapter(chapter.id).filter((p) => clip.has(p.id) && !p.textOnly)
     const vision = new Map(visionResultsRepo.listLatestVisionResultsByChapter(chapter.id).map((v) => [v.panelIndex, v.scene?.trim() ?? '']))
-    const tags = chapterTagLookup(chapter.id)
+    const names = chapterGroupNames(chapter.id)
     const faces = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
     return panels.map((p) => {
       const box = effectiveTrim(p) ?? ([p.bboxX1, p.bboxY1, p.bboxX2, p.bboxY2] as number[])
@@ -62,7 +62,7 @@ export function openBrief(seriesSlug: string) {
         id: p.id,
         ratio: y2 > y1 ? (x2 - x1) / (y2 - y1) : null,
         faces: [...new Set((faces.get(p.id) ?? []).map((f) => f.name).filter((n): n is string => !!n))],
-        scene: clipWords(renderBareTags(vision.get(p.panelIndex) || narration.get(p.id)?.text || '', tags), SHORTS.writer.sceneWords),
+        scene: clipWords(renderBareTags(vision.get(p.panelIndex) || narration.get(p.id)?.text || '', names), SHORTS.writer.sceneWords),
         narration: clipWords(firstSentence(narration.get(p.id)?.text ?? ''), SHORTS.writer.narrationWords),
       }
     })

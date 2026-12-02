@@ -2,6 +2,7 @@ import { Cooldown } from '../llm/cooldown'
 import { PROVIDER_LABELS, type Provider } from '../settings/slots'
 import { RemoteError, kindForStatus, vendorMessage } from './errors'
 import { REMOTE_PROVIDERS, type RemoteProviderId } from './providers'
+import { retryAfterMs } from './retryAfter'
 
 /**
  * The one way the app calls an online vendor over HTTP (plan 20). Whatever the capability (speech, images,
@@ -184,12 +185,4 @@ export function createRemoteCaller(deps: RemoteDeps, policy: RetryPolicy = { att
       return value
     }
   }
-}
-
-/** `Retry-After` as seconds or an HTTP date; null when absent or unreadable. Capped so a vendor can't park a stage for an hour. */
-export function retryAfterMs(header: string | null, now: number): number | null {
-  if (!header) return null
-  const seconds = Number(header)
-  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - now
-  return Number.isFinite(ms) && ms >= 0 ? Math.min(ms, 120_000) : null
 }

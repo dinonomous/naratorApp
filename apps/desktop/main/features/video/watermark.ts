@@ -6,6 +6,7 @@
  * YouTube's own bottom-right watermark, the captions and the player controls), 60% opacity, EBU 5% margin.
  */
 import { LANDSCAPE, type VideoFrame } from './kenBurnsGeometry'
+import { clampOr } from '../../shared/math'
 
 export const WATERMARK_POSITIONS = [
   'top-left',
@@ -67,9 +68,6 @@ export const POSITION_WARNINGS: Partial<Record<WatermarkPosition, string>> = {
   'bottom-right': "YouTube's own channel watermark and the player controls sit here.",
 }
 
-const clamp = (v: unknown, [lo, hi]: readonly [number, number], fallback: number) =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback
-
 /** Every stored or submitted value passes through here, so a hand-edited row can't reach the render. */
 export function normalizeWatermark(raw: unknown): WatermarkSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof WatermarkSettings, unknown>>
@@ -81,9 +79,9 @@ export function normalizeWatermark(raw: unknown): WatermarkSettings {
     text: typeof r.text === 'string' ? r.text.replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX) : '',
     textColor: typeof r.textColor === 'string' && /^#[0-9a-f]{6}$/i.test(r.textColor) ? r.textColor.toLowerCase() : d.textColor,
     position: WATERMARK_POSITIONS.includes(r.position as WatermarkPosition) ? (r.position as WatermarkPosition) : d.position,
-    size: clamp(r.size, SIZE_RANGE, d.size),
-    opacity: clamp(r.opacity, OPACITY_RANGE, d.opacity),
-    margin: clamp(r.margin, MARGIN_RANGE, d.margin),
+    size: clampOr(r.size, SIZE_RANGE, d.size),
+    opacity: clampOr(r.opacity, OPACITY_RANGE, d.opacity),
+    margin: clampOr(r.margin, MARGIN_RANGE, d.margin),
   }
 }
 

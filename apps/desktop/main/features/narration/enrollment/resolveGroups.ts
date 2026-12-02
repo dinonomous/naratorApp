@@ -7,8 +7,7 @@ import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
-import * as chapterTagsRepo from '~/shared/db/repository/chapterTags'
-import { groupLabels, parseTags } from '../tags'
+import { groupLabels } from '../tags'
 import { buildResolveGroupsPrompt, ResolveGroupsSchema } from './prompts'
 import { buildResolutionState, reconcileDecisions, type Decision } from './state'
 
@@ -34,21 +33,10 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
   const labels = groupLabels(allGroups.map(({ group }) => group.id))
   const unresolved = allGroups.filter(({ group, faces }) => group.status === 'unresolved' && faces.length > 0)
   const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(chapterId, DEFAULT_LANGUAGE)
-  // The template is the evidence: `{#3|…}` says which person a line is about. Rendered text has lost that.
-  const narrationByPanel = new Map(narrationRows.map((n) => [n.panelIndex, n.template ?? n.text]))
-
-  // The chapter's name tags. One whose group is being decided here rides on that group; the rest — the
-  // narrator's own `n1`, or a `#N` with no undecided group behind it — are decided as extra tags.
-  const tags = chapterTagsRepo.listByChapter(chapterId).filter((t) => t.status === 'open')
-  const groupTags = new Set(unresolved.map(({ group }) => labels.get(group.id)))
-  const extraTags = tags
-    .filter((t) => !groupTags.has(t.tag))
-    .map((t) => ({
-      tag: t.tag,
-      description: t.description,
-      panels: [...narrationByPanel].filter(([, text]) => parseTags(text).some((m) => m.id === t.tag)).map(([index]) => index),
-    }))
-  if (unresolved.length === 0 && extraTags.length === 0) return []
+  // The narration is where the narrator connected the dots (a name from <story_so_far>, who a line is about);
+  // lined up per panel with vision's `#3`, it is the evidence for who each group is.
+  const narrationByPanel = new Map(narrationRows.map((n) => [n.panelIndex, n.text]))
+  if (unresolved.length === 0) return []
 
   const facesByPanel = new Map<number, { id: number; name: string | null }[]>()
   for (const [panelId, faces] of panelFacesRepo.listByPanelIds(panels.map((p) => p.id))) {
@@ -65,11 +53,9 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
     groups: unresolved.map(({ group, faces }) => ({
       id: group.id,
       tag: labels.get(group.id) ?? `#${group.id}`,
-      description: tags.find((t) => t.tag === labels.get(group.id))?.description ?? '',
       faceIds: faces.map((f) => f.id),
       panelIndexes: faces.map((f) => indexById.get(f.panelId)).filter((i): i is number => i !== undefined),
     })),
-    extraTags,
     facesByPanel,
     narrationByPanel,
     visionByPanel: new Map(
@@ -98,17 +84,13 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
   const { system, user } = buildResolveGroupsPrompt(state)
   const answer = await llm.generateParsed(user, ResolveGroupsSchema, { system })
   const decisions = reconcileDecisions(state, answer)
-  const named = decisions.filter((d) => d.action !== 'ignore')
-  const asked = decisions.filter((d) => d.action === 'ask')
+  const named = decisions.filter((d) => d.action === 'name')
   log.info(
-    `[Cast Resolve] ${seriesSlug} chapter ${chapterId}: ${state.groups.length} groups + ${state.extraTags.length} extra tags -> ` +
-      `${named.length - asked.length} named, ${asked.length} asked, ${decisions.length - named.length} ignored`,
+    `[Cast Resolve] ${seriesSlug} chapter ${chapterId}: ${state.groups.length} groups -> ` +
+      `${named.length} named, ${decisions.length - named.length} ignored`,
   )
-  // Evidence only for what it decided to name or ask: a wrong name is what needs
+  // Evidence only for what it decided to name: a wrong name is what needs
   // auditing, and printing 40 reasons for "ignore" buries it.
-  for (const d of named) {
-    const what = d.action === 'name' ? `"${d.name}"` : `[${d.candidates.join(' | ')}]`
-    log.info(`[Cast Resolve]   ${d.tag} ${d.action} ${what}${d.evidence ? ` — ${d.evidence}` : ''}`)
-  }
+  for (const d of named) log.info(`[Cast Resolve]   ${d.tag} name "${d.name}"${d.evidence ? ` — ${d.evidence}` : ''}`)
   return decisions
 }

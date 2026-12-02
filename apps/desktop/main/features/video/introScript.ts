@@ -49,7 +49,7 @@ export function cleanLine(text: string): string {
     .trim()
 }
 
-const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length
+export const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length
 
 /** A beat's on-screen length before it is voiced: the spoken estimate plus the pad before the cut. */
 function beatSeconds(text: string): number {

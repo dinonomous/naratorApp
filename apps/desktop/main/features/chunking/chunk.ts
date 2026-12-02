@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 import { getYoloPool, runGpuInference } from '~/ml/workerPool'
 import { chunkerConfig } from '~/core/config'
-import { pickPanels, type Box, type RawBox, type ScoredBox } from '~/shared/media/panelGeometry'
+import { pickPanels, settledPanels, type Box, type RawBox, type ScoredBox } from '~/shared/media/panelGeometry'
 import { decodeImage } from '~/shared/media/rawImage'
 import type { ChapterImageSource } from '~/shared/media/chapterImage'
 import { openChapterImage } from '~/shared/media/chapterImageSource'
@@ -10,7 +10,7 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as jobsRepo from '~/shared/db/repository/jobs'
-import { frameChapter } from './frame'
+import { startChunkFraming } from './frame'
 
 /**
  * Ultralytics' own default per-window NMS threshold — the
@@ -21,12 +21,18 @@ import { frameChapter } from './frame'
  */
 const ULTRALYTICS_DEFAULT_IOU = 0.7
 
-/** */
+type DetectOptions = {
+  signal?: AbortSignal
+  onProgress?: (current: number, total: number, message?: string) => void
+  /** After each window but the last: every box so far, and where the next window starts (see `settledPanels`). */
+  onWindow?: (boxes: RawBox[], nextTop: number) => void
+}
+
 async function slidingWindowDetect(
   imagePath: string | ChapterImageSource,
   imgWidth: number,
   imgHeight: number,
-  options: { signal?: AbortSignal; onProgress?: (current: number, total: number, message?: string) => void } = {},
+  options: DetectOptions = {},
 ): Promise<RawBox[]> {
   const pool = getYoloPool()
   const windowH = chunkerConfig.yoloWindowHeight
@@ -83,6 +89,7 @@ async function slidingWindowDetect(
 
     if (yEnd === imgHeight) break
     y += stride
+    options.onWindow?.(rawBoxes, y)
   }
 
   return rawBoxes
@@ -95,7 +102,7 @@ async function slidingWindowDetect(
  */
 async function detectPanels(
   imagePath: string | ChapterImageSource,
-  options: { signal?: AbortSignal; onProgress?: (current: number, total: number, message?: string) => void } = {},
+  options: DetectOptions = {},
 ): Promise<{ panels: Box[]; width: number; height: number }> {
   const meta = typeof imagePath === 'string' ? await sharp(imagePath, { limitInputPixels: false }).metadata() : imagePath
   const width = meta.width ?? 0
@@ -139,9 +146,26 @@ export async function runChunkStage(
   const job = jobsRepo.createJob({ type: 'chunk', entityType: 'chapter', entityId: String(chapter.id) })
   jobsRepo.markRunning(job.id)
 
+  // Decoded/merged boxes aren't guaranteed to stay within the image — model output can overshoot by a pixel or
+  // two near an edge. Clamped before framing AND at write time, so every later live crop starts from an in-bounds
+  // box and the frames queued during the scan match the boxes stored.
+  const clamp = (b: Box): Box => ({
+    x1: Math.max(0, b.x1),
+    y1: Math.max(0, b.y1),
+    x2: Math.min(source.width, b.x2),
+    y2: Math.min(source.height, b.y2),
+  })
+  // The video frame of every new panel, from the frame model, overlapped with the scan (frame.ts startChunkFraming).
+  const framing = startChunkFraming(source, options.signal)
+
   try {
-    const { panels, width: imgWidth, height: imgHeight } = await detectPanels(source, options)
+    const detected = await detectPanels(source, {
+      ...options,
+      onWindow: (boxes, nextTop) => framing.settle(settledPanels(boxes, nextTop).map(clamp)),
+    })
     options.signal?.throwIfAborted()
+    const panels = detected.panels.map(clamp)
+    const frames = await framing.finish(panels, `${seriesSlug} #${chapterNumber}`)
     // Only a successful detection may discard the previous panels and results.
     if (chapter.panelCount > 0) {
       await clearExistingPanels(chapter.id)
@@ -151,16 +175,7 @@ export async function runChunkStage(
 
     const newPanels = []
     for (let i = 0; i < panels.length; i++) {
-      const box = panels[i]
-      // Decoded/merged boxes aren't guaranteed to stay within the image —
-      // model output can overshoot by a pixel or two near an edge, and
-      // gap-detector regions/global_nms merges can too. Clamp at write time so
-      // every later live crop starts from an in-bounds box.
-      const x1 = Math.max(0, box.x1)
-      const y1 = Math.max(0, box.y1)
-      const x2 = Math.min(imgWidth, box.x2)
-      const y2 = Math.min(imgHeight, box.y2)
-
+      const { x1, y1, x2, y2 } = panels[i]
       newPanels.push({
         chapterId: chapter.id,
         sceneId: scene.id,
@@ -171,20 +186,12 @@ export async function runChunkStage(
         bboxY2: y2,
         width: x2 - x1,
         height: y2 - y1,
+        // null = not framed (no model): castId's rule fills it.
+        autoTrimBbox: frames[i] ? JSON.stringify(frames[i]) : null,
       })
     }
     panelsRepo.insertPanels(newPanels)
     chaptersRepo.updateChapter(chapter.id, { panelCount: newPanels.length, status: 'chunked' })
-
-    // The video frame of every new panel, from the frame model. Never fails the chunk: without the model (or on
-    // an error) the frames stay null and castId's rule fills them, as before the model existed.
-    try {
-      const { framed } = await frameChapter(chapter.id, options)
-      console.info(`[chunk] ${seriesSlug} #${chapterNumber}: ${framed} panels framed by the frame model`)
-    } catch (err) {
-      options.signal?.throwIfAborted()
-      console.warn(`[chunk] frame model skipped, castId's rule will frame: ${err instanceof Error ? err.message : String(err)}`)
-    }
 
     jobsRepo.markDone(job.id)
     console.info(`[chunk] ${seriesSlug} #${chapterNumber}: ${newPanels.length} panels`)
@@ -193,6 +200,7 @@ export async function runChunkStage(
     jobsRepo.markFailed(job.id, err instanceof Error ? err.message : String(err))
     throw err
   } finally {
+    await framing.drain()
     source.close()
   }
 }

@@ -8,6 +8,7 @@ import log from '~/core/logger'
 import { CancelledError } from '~/shared/cancel'
 import { currentAgent } from '~/shared/llm/agentQueue'
 import type { ChapterStage, Stage, StageNotice } from './types'
+import { getLatestJob } from '~/shared/db/repository/jobs'
 
 export interface PipelineEvent {
   type: 'stage-start' | 'stage-progress' | 'stage-done' | 'stage-failed' | 'run-complete' | 'run-cancelled' | 'run-failed' | 'notice'
@@ -141,12 +142,13 @@ function startRun(
     startedBy: currentAgent()?.harness,
   }
   activeRuns.set(runId, run)
+  const at = { runId, seriesSlug, chapterNumber }
   log.info(`[run ${runId.slice(0, 8)}] ${seriesSlug} #${chapterNumber} started${run.startedBy ? ` by ${run.startedBy}` : ''}`)
 
   exec(controller.signal, (stage, phase, error, progress, notices) => {
     // A notice is news, not run state: it must not move lastStage or the counter.
     if (phase === 'notice') {
-      emit({ type: 'notice', runId, seriesSlug, chapterNumber, stage, message: notices?.[0]?.title ?? '', notices })
+      emit({ type: 'notice', ...at, stage, message: notices?.[0]?.title ?? '', notices })
       return
     }
     run.lastStage = stage
@@ -159,16 +161,14 @@ function startRun(
       run.current = 0
       run.total = undefined
       run.message = `${stage} started`
-      emit({ type: 'stage-start', runId, seriesSlug, chapterNumber, stage, message: `${stage} started` })
+      emit({ type: 'stage-start', ...at, stage, message: `${stage} started` })
     } else if (phase === 'progress') {
       run.current = progress?.current
       run.total = progress?.total
       run.message = progress?.message || `${stage} in progress`
       emit({
         type: 'stage-progress',
-        runId,
-        seriesSlug,
-        chapterNumber,
+        ...at,
         stage,
         message: progress?.message || `${stage} in progress`,
         current: progress?.current,
@@ -178,9 +178,9 @@ function startRun(
       run.current = undefined
       run.total = undefined
       run.message = `${stage} done`
-      emit({ type: 'stage-done', runId, seriesSlug, chapterNumber, stage, message: `${stage} done` })
+      emit({ type: 'stage-done', ...at, stage, message: `${stage} done` })
     } else {
-      emit({ type: 'stage-failed', runId, seriesSlug, chapterNumber, stage, message: `${stage} failed`, error })
+      emit({ type: 'stage-failed', ...at, stage, message: `${stage} failed`, error })
     }
   })
     .then((result: RunResult) => {
@@ -198,20 +198,16 @@ function startRun(
         // `stage` on a run-complete names the checkpoint it stopped at, if any.
         emit({
           type: 'run-complete',
-          runId,
-          seriesSlug,
-          chapterNumber,
+          ...at,
           stage: result.pausedAfter,
           message: result.pausedAfter ? `Paused after ${result.pausedAfter} for review` : 'Pipeline complete',
         })
       } else if (result.status === 'cancelled') {
-        emit({ type: 'run-cancelled', runId, seriesSlug, chapterNumber, message: 'Pipeline cancelled' })
+        emit({ type: 'run-cancelled', ...at, message: 'Pipeline cancelled' })
       } else {
         emit({
           type: 'run-failed',
-          runId,
-          seriesSlug,
-          chapterNumber,
+          ...at,
           message: `Pipeline failed at ${result.failedStage}`,
           error: result.error,
         })
@@ -227,13 +223,12 @@ function startRun(
       run.total = undefined
       emit({
         type: 'run-failed',
-        runId,
-        seriesSlug,
-        chapterNumber,
+        ...at,
         message: 'Pipeline failed unexpectedly',
         error: message,
       })
     })
+    .finally(() => startQueuedCastId(seriesSlug, chapterNumber, run.status === 'done'))
 
   return runId
 }
@@ -243,6 +238,38 @@ export function startChapterRun(seriesSlug: string, chapterNumber: number, optio
   return startRun(seriesSlug, chapterNumber, (signal, onStageEvent) =>
     runChapterPipeline(seriesSlug, chapterNumber, { fromStage: options.fromStage, signal, onStageEvent }),
   )
+}
+
+/** Chapters whose boxes changed while a run was going: each gets a castId run once that run ends. */
+const castIdAfterRun = new Set<string>()
+
+/**
+ * Boxes moved or added in the chunk canvas: a castId run frames and detects just those panels (castId skips every
+ * panel it already detected), in the background, with the stage's usual progress. Only for a chapter castId already
+ * finished: before that, the chapter's own run does it. Busy chapter: queued for when its run ends, since that run
+ * read the panels before the save. Returns the run the caller should follow, `queued` when it is the busy one.
+ */
+export function startCastIdRefresh(seriesSlug: string, chapterNumber: number, chapterId: number): { runId: string | null; queued: boolean } {
+  if (getLatestJob('chapter', String(chapterId), 'castId')?.status !== 'done') return { runId: null, queued: false }
+  const active = findActiveRunForChapter(seriesSlug, chapterNumber)
+  if (active) {
+    castIdAfterRun.add(`${seriesSlug}#${chapterNumber}`)
+    return { runId: active.runId, queued: true }
+  }
+  return { runId: startChapterRun(seriesSlug, chapterNumber, { fromStage: 'castId' }), queued: false }
+}
+
+/**
+ * The queued castId run, once the chapter's run has ended. Not after a Stop or a failure: starting work right after
+ * the person stopped it would surprise them, and the panels stay marked undetected for the next castId run.
+ */
+function startQueuedCastId(seriesSlug: string, chapterNumber: number, ok: boolean): void {
+  if (!castIdAfterRun.delete(`${seriesSlug}#${chapterNumber}`) || !ok) return
+  try {
+    startChapterRun(seriesSlug, chapterNumber, { fromStage: 'castId' })
+  } catch (err) {
+    log.warn(`[castId] ${seriesSlug} #${chapterNumber}: queued run for changed boxes did not start:`, err)
+  }
 }
 
 /**

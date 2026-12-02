@@ -6,6 +6,7 @@ import { FPS } from './kenBurnsGeometry'
 import { tmpFile } from '~/shared/storage'
 import { AAC_192K, FASTSTART, FFMPEG_QUIET, probeDuration, probeStreams, runFfmpeg } from '~/shared/media/ffmpeg'
 import { MASTER_LIMITER, MIX_LEVELS, measureLoudness, needsMastering, segmentGainExpr } from '~/shared/media/loudness'
+import { OUTPUT_AUDIO_RATE } from './audioMix'
 
 /**
  * Stitching finished videos together: the chapter's clips into one video, and chapter videos into a recap or a
@@ -181,7 +182,7 @@ export async function concatMastered(storedPaths: string[], outputPath: string, 
         `volume='${segmentGainExpr(segments)}':eval=frame,${MASTER_LIMITER}`,
         ...AAC_192K,
         '-ar',
-        info?.sampleRate ?? '44100',
+        info?.sampleRate ?? String(OUTPUT_AUDIO_RATE),
         ...FASTSTART,
         outputPath,
       ],
@@ -251,7 +252,7 @@ async function concatAligned(chapterVideoPaths: string[], outputPath: string, si
           'copy',
           ...AAC_192K,
           '-ar',
-          '44100',
+          String(OUTPUT_AUDIO_RATE),
           '-ac',
           '2',
           ...FASTSTART,
@@ -276,7 +277,10 @@ async function concatAligned(chapterVideoPaths: string[], outputPath: string, si
     // resampler cannot reliably renegotiate mono<->stereo / 24k<->44.1k mid-graph —
     // that failure is what corrupts the AAC encoder output. Normalizing each audio
     // input to the final output format before concat avoids the renegotiation entirely.
-    const audioNorm = Array.from({ length: n }, (_, i) => `[${i}:a:0]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`).join(';')
+    const audioNorm = Array.from(
+      { length: n },
+      (_, i) => `[${i}:a:0]aformat=sample_rates=${OUTPUT_AUDIO_RATE}:channel_layouts=stereo[a${i}]`,
+    ).join(';')
     const concatSrc = Array.from({ length: n }, (_, i) => `[${i}:v:0][a${i}]`).join('')
     const filtergraph = `${audioNorm};${concatSrc}concat=n=${n}:v=1:a=1[v][a]`
 
@@ -304,7 +308,7 @@ async function concatAligned(chapterVideoPaths: string[], outputPath: string, si
         String(FPS),
         ...AAC_192K,
         '-ar',
-        '44100',
+        String(OUTPUT_AUDIO_RATE),
         '-ac',
         '2',
         ...FASTSTART,

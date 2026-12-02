@@ -30,7 +30,7 @@ import log from '~/core/logger'
 const lookups = new Map<string, Promise<string[] | null>>()
 
 async function fetchProviders(model: string): Promise<string[] | null> {
-  const response = await fetch(`https://openrouter.ai/api/v1/models/${model}/endpoints`, {
+  const response = await fetch(`${config.openrouterBaseUrl.replace(/\/$/, '')}/models/${model}/endpoints`, {
     signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)

@@ -75,24 +75,6 @@ export function listLatestBySeries(
     .all()
 }
 
-/**
- * Latest `type` summary for one chapter addressed by NUMBER rather than id.
- * `chapter_summaries` is keyed by `chapterId`, so callers working from a
- * chapter number used to resolve it themselves with a separate
- * `getChapterByNumber` call first — that lookup is this join.
- */
-export function getLatestByChapterNumber(seriesSlug: string, chapterNumber: number, type: string): string {
-  const row = getDb()
-    .select({ text: chapterSummaries.text })
-    .from(chapterSummaries)
-    .innerJoin(chapters, eq(chapters.id, chapterSummaries.chapterId))
-    .where(and(eq(chapters.seriesSlug, seriesSlug), eq(chapters.chapterNumber, chapterNumber), eq(chapterSummaries.type, type)))
-    .orderBy(desc(chapterSummaries.id))
-    .limit(1)
-    .get()
-  return row?.text ?? ''
-}
-
 /** Re-generation replaces this chapter's entire memory, including hand edits at this chapter. */
 export function replaceChapterMemory(
   chapterId: number,

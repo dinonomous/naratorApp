@@ -16,7 +16,6 @@ import { musicRouter } from '~/features/music/router'
 import { pipelineRouter } from '~/pipeline/routers/pipeline'
 import { scrapersRouter } from '~/features/sources/router'
 import { jobsRouter } from '~/pipeline/routers/jobs'
-import { chapterTagsRouter } from '~/pipeline/routers/chapterTags'
 import { settingsRouter } from '~/features/settings/router'
 import { usageRouter } from '~/features/usage/router'
 import { accountRouter } from '~/features/account/router'
@@ -48,7 +47,6 @@ export const appRouter = router({
   pipeline: pipelineRouter,
   scrapers: scrapersRouter,
   jobs: jobsRouter,
-  chapterTags: chapterTagsRouter,
   settings: settingsRouter,
   usage: usageRouter,
   account: accountRouter,

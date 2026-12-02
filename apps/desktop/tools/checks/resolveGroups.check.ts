@@ -29,20 +29,18 @@ const state = buildResolutionState({
     { id: 1, tag: '#1', faceIds: [10, 11], panelIndexes: [1, 2] },
     { id: 2, tag: '#2', faceIds: [20, 21], panelIndexes: [2, 3] },
   ],
-  extraTags: [{ tag: 'n1', description: 'the cloaked figure', panels: [4] }],
   facesByPanel,
   narrationByPanel: new Map([
     [1, '  She slams the door.  '],
     [2, 'Martha turns.'],
-    [4, '{n1|the cloaked figure} watches.'],
   ]),
   visionByPanel: new Map([[2, { scene: 'A hallway', dialogue: '"Where is she?"' }]]),
 })
 
-// Only panels holding a group or an extra tag. Panel 9 has a face but neither, so it is noise.
+// Only panels holding a group. Panel 9 has a face but no group here, so it is noise.
 assert.deepEqual(
   state.panels.map((p) => p.index),
-  [1, 2, 3, 4],
+  [1, 2, 3],
 )
 
 // Solo panels are where the prose is unambiguous: one face in the panel.
@@ -81,20 +79,18 @@ assert.equal(panel2.dialogue, '"Where is she?"')
 const complete = [
   { tag: '#1', action: 'ignore' },
   { tag: '#2', action: 'name', name: 'Martha', evidence: 'p3' },
-  { tag: 'n1', action: 'ask', candidates: ['Rhea', 'Mara'] },
 ]
 const decisions = reconcileDecisions(state, { decisions: complete })
 assert.deepEqual(
   decisions.map((d) => d.action),
-  ['ignore', 'name', 'ask'],
+  ['ignore', 'name'],
 )
 for (const list of [[], complete.slice(1), [...complete, complete[0]], [...complete, { tag: '#99', action: 'ignore' }]]) {
   assert.throws(() => reconcileDecisions(state, { decisions: list }))
 }
 for (const replacement of [
   { tag: '#1', action: 'name', name: ' ' },
-  { tag: '#1', action: 'ask', candidates: [] },
-  { tag: '#1', action: 'ask', candidates: ['Only one'] },
+  { tag: '#1', action: 'ask', candidates: ['Rhea', 'Mara'] },
 ])
   assert.throws(() => reconcileDecisions(state, { decisions: [replacement, ...complete.slice(1)] }))
 for (const raw of [{}, { decisions: null }, { decisions: 'nope' }]) assert.throws(() => reconcileDecisions(state, raw))

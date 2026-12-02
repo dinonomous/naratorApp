@@ -1,6 +1,7 @@
 import { httpGet } from '../shared/http'
 import * as cheerio from 'cheerio'
 import log from '~/core/logger'
+import { scraperConfig } from '~/core/config'
 
 export interface WebtoonsSeries {
   titleNo: number
@@ -25,7 +26,10 @@ export interface WebtoonsChapter {
 // m.webtoons.com's JS-rendered mobile page, whose markup none of the desktop
 // selectors below match — verified live: search/details return zero results with
 // a mobile UA and work correctly with a desktop one.
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+const USER_AGENT = scraperConfig.userAgent
+const SITE = 'https://webtoons.com'
+const listUrl = (lang: string, titleNo: number) => `${SITE}/${lang}/drama/placeholder/list?title_no=${titleNo}`
+type ListRow = { titleNo: number; title: string; coverUrl: string; publicUrl: string }
 
 const getText = async (url: string): Promise<string> => (await httpGet(url, { headers: { 'User-Agent': USER_AGENT } })).text()
 
@@ -39,7 +43,7 @@ function normalizeLanguageCode(lang: string): string {
 function resolvePageUrl(link: string): string {
   if (link.startsWith('http')) return link
   if (link.startsWith('//')) return 'https:' + link
-  if (link.startsWith('/')) return 'https://webtoons.com' + link
+  if (link.startsWith('/')) return SITE + link
   return link
 }
 
@@ -51,11 +55,11 @@ function resolveImageUrl(src: string): string {
   if (src.includes('phinf')) {
     return 'https://webtoon-phinf.pstatic.net' + src
   }
-  return 'https://webtoons.com' + src
+  return SITE + src
 }
 
 /** Extract a single series from a webtoon list element (used by both search and ranking). */
-function extractWebtoonFromElement($el: any): { titleNo: number; title: string; coverUrl: string; publicUrl: string } | null {
+function extractWebtoonFromElement($el: any): ListRow | null {
   const href = $el.attr('href')
   if (!href) return null
 
@@ -69,7 +73,7 @@ function extractWebtoonFromElement($el: any): { titleNo: number; title: string; 
   const coverSrc = $el.find('img').attr('src')
   const coverUrl = coverSrc ? resolveImageUrl(coverSrc) : ''
 
-  const publicUrl = href.startsWith('http') ? href : `https://webtoons.com${href}`
+  const publicUrl = href.startsWith('http') ? href : `${SITE}${href}`
 
   return {
     titleNo,
@@ -79,47 +83,37 @@ function extractWebtoonFromElement($el: any): { titleNo: number; title: string; 
   }
 }
 
-export async function searchWebtoons(
-  query: string,
-  lang = 'en',
-): Promise<{ titleNo: number; title: string; coverUrl: string; publicUrl: string }[]> {
+/** The rows of a search or ranking page. */
+function listRows($: cheerio.CheerioAPI): ListRow[] {
+  const rows: ListRow[] = []
+  $('.webtoon_list li a, .card_wrap .card_item a').each((_, el) => {
+    const row = extractWebtoonFromElement($(el))
+    if (row) rows.push(row)
+  })
+  return rows
+}
+
+export async function searchWebtoons(query: string, lang = 'en'): Promise<ListRow[]> {
   const normalizedLang = normalizeLanguageCode(lang)
-  const url = `https://webtoons.com/${normalizedLang}/search?keyword=${encodeURIComponent(query)}`
+  const url = `${SITE}/${normalizedLang}/search?keyword=${encodeURIComponent(query)}`
 
   log.info(`[webtoons] Searching: ${query} (lang=${normalizedLang})`)
   const $ = cheerio.load(await getText(url))
 
-  const results: { titleNo: number; title: string; coverUrl: string; publicUrl: string }[] = []
-
-  $('.webtoon_list li a, .card_wrap .card_item a').each((_, el) => {
-    const extracted = extractWebtoonFromElement($(el))
-    if (extracted) {
-      results.push(extracted)
-    }
-  })
+  const results = listRows($)
 
   log.info(`[webtoons] Found ${results.length} results`)
   return results
 }
 
-export async function getWebtoonsRanking(
-  type: 'popular' | 'trending' | 'originals' = 'popular',
-  lang = 'en',
-): Promise<{ titleNo: number; title: string; coverUrl: string; publicUrl: string }[]> {
+export async function getWebtoonsRanking(type: 'popular' | 'trending' | 'originals' = 'popular', lang = 'en'): Promise<ListRow[]> {
   const normalizedLang = normalizeLanguageCode(lang)
-  const url = `https://webtoons.com/${normalizedLang}/ranking/${type}`
+  const url = `${SITE}/${normalizedLang}/ranking/${type}`
 
   log.info(`[webtoons] Fetching ${type} ranking (lang=${normalizedLang})`)
   const $ = cheerio.load(await getText(url))
 
-  const results: { titleNo: number; title: string; coverUrl: string; publicUrl: string }[] = []
-
-  $('.webtoon_list li a, .card_wrap .card_item a').each((_, el) => {
-    const extracted = extractWebtoonFromElement($(el))
-    if (extracted) {
-      results.push(extracted)
-    }
-  })
+  const results = listRows($)
 
   log.info(`[webtoons] Found ${results.length} ${type} titles`)
   return results
@@ -127,7 +121,7 @@ export async function getWebtoonsRanking(
 
 export async function getWebtoonsSeries(titleNo: number, lang = 'en'): Promise<WebtoonsSeries> {
   const normalizedLang = normalizeLanguageCode(lang)
-  const url = `https://webtoons.com/${normalizedLang}/drama/placeholder/list?title_no=${titleNo}`
+  const url = listUrl(normalizedLang, titleNo)
 
   log.info(`[webtoons] Fetching series: titleNo=${titleNo}`)
   const $ = cheerio.load(await getText(url))
@@ -170,7 +164,7 @@ export async function getWebtoonsSeries(titleNo: number, lang = 'en'): Promise<W
     state = 'FINISHED'
   }
 
-  const publicUrl = `https://webtoons.com/${normalizedLang}/drama/placeholder/list?title_no=${titleNo}`
+  const publicUrl = listUrl(normalizedLang, titleNo)
 
   log.info(`[webtoons] Series loaded: ${title} (state=${state})`)
 

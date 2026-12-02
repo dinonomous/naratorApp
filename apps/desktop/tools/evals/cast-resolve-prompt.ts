@@ -22,7 +22,6 @@ import * as schema from '../../main/shared/db/schema'
 import { setDb } from '../../main/shared/db/connection'
 import * as castRepo from '../../main/shared/db/repository/castMembers'
 import * as chaptersRepo from '../../main/shared/db/repository/chapters'
-import * as chapterTagsRepo from '../../main/shared/db/repository/chapterTags'
 import * as faceGroupsRepo from '../../main/shared/db/repository/faceGroups'
 import * as narrationResultsRepo from '../../main/shared/db/repository/narrationResults'
 import * as panelFacesRepo from '../../main/shared/db/repository/panelFaces'
@@ -31,7 +30,7 @@ import * as visionResultsRepo from '../../main/shared/db/repository/visionResult
 import { DEFAULT_LANGUAGE } from '../../main/shared/language'
 import { buildResolveGroupsPrompt } from '../../main/features/narration/enrollment/prompts'
 import { buildResolutionState } from '../../main/features/narration/enrollment/state'
-import { groupLabels, parseTags } from '../../main/features/narration/tags'
+import { groupLabels } from '../../main/features/narration/tags'
 
 const arg = (name: string): string => {
   const i = process.argv.indexOf(`--${name}`)
@@ -59,17 +58,7 @@ if (missing.length) throw new Error(`groups not in this chapter: ${missing.join(
 const labels = groupLabels(allGroups.map(({ group }) => group.id))
 const unresolved = allGroups.filter(({ group, faces }) => (group.status === 'unresolved' || undecided.has(group.id)) && faces.length > 0)
 const narrationRows = narrationResultsRepo.listLatestNarrationResultsByChapter(chapter.id, DEFAULT_LANGUAGE)
-const narrationByPanel = new Map(narrationRows.map((n) => [n.panelIndex, n.template ?? n.text]))
-
-const tags = chapterTagsRepo.listByChapter(chapter.id)
-const groupTags = new Set(unresolved.map(({ group }) => labels.get(group.id)))
-const extraTags = tags
-  .filter((t) => t.status === 'open' && !groupTags.has(t.tag))
-  .map((t) => ({
-    tag: t.tag,
-    description: t.description,
-    panels: [...narrationByPanel].filter(([, text]) => parseTags(text).some((m) => m.id === t.tag)).map(([index]) => index),
-  }))
+const narrationByPanel = new Map(narrationRows.map((n) => [n.panelIndex, n.text]))
 
 const undecidedFaces = new Set(allGroups.filter(({ group }) => undecided.has(group.id)).flatMap(({ faces }) => faces.map((f) => f.id)))
 const facesByPanel = new Map<number, { id: number; name: string | null }[]>()
@@ -99,11 +88,9 @@ const state = buildResolutionState({
   groups: unresolved.map(({ group, faces }) => ({
     id: group.id,
     tag: labels.get(group.id) ?? `#${group.id}`,
-    description: tags.find((t) => t.tag === labels.get(group.id))?.description ?? '',
     faceIds: faces.map((f) => f.id),
     panelIndexes: faces.map((f) => indexById.get(f.panelId)).filter((i): i is number => i !== undefined),
   })),
-  extraTags,
   facesByPanel,
   narrationByPanel,
   visionByPanel: new Map(
@@ -119,6 +106,6 @@ const prompt = `SYSTEM:\n${system}\n\nUSER:\n${user}`
 fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true })
 fs.writeFileSync(outFile, prompt)
 console.log(
-  `${slug} ch${chapterNumber}: ${state.groups.length} groups (${state.groups.map((g) => g.tag).join(' ')}), ${state.extraTags.length} extra tags, ` +
+  `${slug} ch${chapterNumber}: ${state.groups.length} groups (${state.groups.map((g) => g.tag).join(' ')}), ` +
     `${state.knownCast.length} known cast, ${state.panels.length} panels, ${prompt.length} chars -> ${outFile}`,
 )
