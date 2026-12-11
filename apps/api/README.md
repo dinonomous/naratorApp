@@ -58,7 +58,7 @@ guess.
   auth-client call returns, to hand control back to `/oauth2/authorize`.
 - The desktop app must send `resource=<API_ORIGIN>` on both `/authorize` and
   `/token` to get a JWT (not opaque) access token.
-- Refresh rotation has a 30s reuse grace (a racing retry gets the same
+- Refresh rotation has a 300s reuse grace (a racing retry gets the same
   response); outside that window, reuse revokes the whole refresh family.
 - The ban hook (`src/services/auth.ts` `databaseHooks.user.update.after`) revokes
   OAuth tokens — `admin.banUser` alone does not.

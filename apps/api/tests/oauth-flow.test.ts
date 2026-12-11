@@ -248,10 +248,24 @@ describe("native-app OAuth flow (RFC 8252, authorization code + PKCE, loopback)"
     const pair2 = (await refresh1.json()) as { access_token: string; refresh_token: string };
     expect(pair2.refresh_token).not.toBe(tokens.refresh_token);
 
-    // --- replay the OLD refresh token AFTER the 30s reuse window: fails, and revokes the whole family ---
+    // --- 4 min later (inside the 300s reuse window): the OLD token replays the SAME pair ---
     const rotatedAtReal = Date.now();
     vi.useFakeTimers();
-    vi.setSystemTime(rotatedAtReal + 35_000);
+    vi.setSystemTime(rotatedAtReal + 4 * 60_000);
+    const replayInWindow = await tokenRequest({
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+      client_id: CLIENT_ID,
+      resource: API_ORIGIN,
+    });
+    expect(replayInWindow.status).toBe(200);
+    expect(await replayInWindow.json()).toMatchObject({
+      access_token: pair2.access_token,
+      refresh_token: pair2.refresh_token,
+    });
+
+    // --- 6 min later (past the window): fails, and revokes the whole family ---
+    vi.setSystemTime(rotatedAtReal + 6 * 60_000);
 
     const replayOld = await tokenRequest({
       grant_type: "refresh_token",

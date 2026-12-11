@@ -63,8 +63,9 @@ export function createAuth(env: Env) {
         resources: [{ identifier: env.API_ORIGIN, name: "narator-api" }],
         accessTokenExpiresIn: 15 * 60,
         refreshTokenExpiresIn: 30 * DAY,
-        // 30s reuse grace absorbs a client retry racing the rotation; outside it, reuse revokes the whole refresh family.
-        refreshTokenReuseInterval: 30,
+        // 5 min grace: a desktop main process blocked or restarted mid-refresh may retry minutes later, and inside the
+        // window the server replays the same response. Reuse after it revokes the whole refresh family.
+        refreshTokenReuseInterval: 300,
         customAccessTokenClaims: ({ user }) => ({
           [`${env.API_ORIGIN}/plan`]: "free",
           [`${env.API_ORIGIN}/role`]: (user as { role?: string } | null)?.role ?? "user",
