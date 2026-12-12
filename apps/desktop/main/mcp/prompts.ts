@@ -17,7 +17,11 @@ const SUBAGENTS = [
   '- For a chapter run, hand vision to 2-3 parallel worker subagents (Sonnet-class at least, never Haiku): vision asks',
   '  every batch at once, and each worker takes its own. Give each worker the chapter and its own id ("vision-1",',
   '  "vision-2", ...): it calls next_request with labels ["vision"], chapter {slug, chapterNumber} and worker <its id>,',
-  '  answers, and calls submit_response with the same labels and worker, until a reply says done:true, then reports back.',
+  '  answers, and calls submit_response with the same labels and worker. A worker answers at most 3 requests, then returns',
+  '  ONE word: "done" when a reply said done:true, else "more". On "more" spawn a fresh worker with the SAME id, labels and',
+  '  chapter: it gets back the request the last one was handed. (A subagent re-reads its whole conversation every step, so a',
+  '  long-lived worker pays again for every earlier image; short workers cost about half.)',
+  '  Per request a worker uses as few steps as it can: fetch, look at the images, submit.',
   '  Never paste or describe a request to a subagent: it would lose the images and the exact schema.',
   '- While they work, take the other kinds yourself with labels ["narrate","tag","castResolve","summary"] on next_request',
   '  and submit_response. Never call next_request without labels while subagents hold a kind: a caller with no worker',
@@ -26,8 +30,36 @@ const SUBAGENTS = [
   '- Small runs (one intro, outro, thumbnail) are simpler answered yourself, one at a time.',
 ].join('\n')
 
+/** The series job (plan 37 J3): the app starts chapters; the coordinator only spawns workers and reads the job. */
+const JOB_SUBAGENTS = [
+  'Series job (several chapters, a whole series): call start_series_job once. The app then starts every chapter itself, in order: you',
+  'never call start_chapter_run for it, and you (the coordinator) answer no request yourself. Per chapter N, spawn:',
+  '  - 2-3 vision workers (labels ["vision"], chapter {slug, chapterNumber: N}, worker "vision-1", ... as above), and',
+  '  - ONE chapter worker with labels ["chapterKind","faceCheck","frameCheck","narrate","tag","castResolve","summary"], chapter N,',
+  '    worker "chapter-N" (the check kinds come only when the job asks for them; the worker answers whatever comes).',
+  'Each worker calls next_request / submit_response with its labels, chapter and worker id, answers at most 3 requests and returns',
+  '"done" (a reply said done:true for its chapter) or "more"; on "more" spawn a fresh worker with the same id, labels and chapter, as above.',
+  "Subagents cannot spawn subagents, so you spawn them all. Spawn a chapter's workers once get_series_job shows",
+  "that chapter as its step (chunk, classify or run; a worker spawned earlier hears done at once); the next chapter's workers may start while the previous one",
+  "still voices and renders. Between chapters call get_series_job and spawn the next chapter's workers when its step moves on.",
+  'The first reply of start_series_job may carry a request: leave it to the workers.',
+  'When get_series_job shows step kind "range" (target range, after the last chapter), answer its requests yourself, one at a time:',
+  '  labels ["intro","outro","thumbnail:hook","thumbnail:prompt","thumbnail:review"], no chapter, until the job is done.',
+  'When get_series_job says state paused, pausedReason starting "castId review": tell the user the chapter waits for their face check, and stop',
+  '(a paused job does not hold your turn); only if the user already told you to continue past reviews, call resume_series_job and spawn',
+  "that chapter's workers again. Any other pausedReason (sign-in needed, ...) or state failed: tell the user the reason and stop.",
+].join('\n')
+
+const JOB_SERIAL =
+  'Series job (several chapters): call start_series_job once; the app starts every chapter itself, so never call start_chapter_run for it. ' +
+  'Answer each request yourself, as above. A done:true between chapters only means no chapter is running at that moment: call ' +
+  'get_series_job, and while its state is running call next_request again. On state paused with pausedReason starting "castId review" tell the ' +
+  'user the chapter waits for their face check and stop, unless they told you to continue past reviews (then call resume_series_job). ' +
+  'On state failed, tell the user the reason.'
+
 const instructions = (
   answering: string,
+  seriesJob: string,
 ) => `Narrator turns manhwa/webtoon chapters into narrated recap videos. This server lets you read the app's state, change it the way its own editor does, and run its pipeline with YOU as the model.
 
 How a run works: an action (start_chapter_run, generate_intro, generate_outro, generate_thumbnail) starts the app's own pipeline, and its reply hands you the first model request. Answer it and call submit_response: the reply to an accepted answer hands you the NEXT request. Keep going, answer by answer, until a reply says done:true; then the app finishes the rest (voice, video) by itself and you report to the user. A reply with none:true means the app is still working towards the next request: call next_request, which waits for it. The app checks every answer with the same schema and checks it uses for its own models; on REJECTED_OUTPUT fix the listed errors and submit the same id again.
@@ -35,6 +67,7 @@ How a run works: an action (start_chapter_run, generate_intro, generate_outro, g
 Rules:
 - Check state before acting (get_app_status, get_chapter_status). Never start a run on a chapter that is running. A castId reviewStop is only where the last run ended: when the user asks for the run, start it.
 ${answering}
+- ${seriesJob}
 - Do not stop to report between requests: the app cannot wake you. Stop only on done:true.
 - A request waits until it is answered; nothing times out. If you stopped mid-run, or lost a request, call next_request: it hands back the oldest waiting request, including one you were given before. Never cancel and restart a run to get unstuck: that throws away every answer so far.
 - waitingOnYou (in get_app_status and get_chapter_status) lists requests the app is blocked on. Non-empty means the run is waiting for you, not running: call next_request.
@@ -42,12 +75,13 @@ ${answering}
 - Answer as the model the prompt addresses: follow its format, language and voice. Do not add commentary to the output.
 - If you cannot answer (refusal, out of usage), call fail_request with the reason; never leave it hanging.
 - You only change the app through these tools. Never edit its database or files.
-- Several chapters asked for: they run in order, because each one's names and story memory come from the one before. Start the next one as soon as a reply for the current one says done:true (not before): the app voices and renders the finished chapter while you answer the next.
+- Several chapters asked for without a series job: they run in order, because each one's names and story memory come from the one before. Start the next one as soon as a reply for the current one says done:true (not before): the app voices and renders the finished chapter while you answer the next.
 - merge_cast_members cannot be undone: ask the user first.
 - Tell the user when a step bills their OpenRouter key (the thumbnail picture).`
 
 /** The server instructions for this harness (from its User-Agent / Connect header). Codex and unknown harnesses stay serial. */
-export const instructionsFor = (harness: string): string => instructions(harness === 'claude-code' ? SUBAGENTS : SERIAL)
+export const instructionsFor = (harness: string): string =>
+  harness === 'claude-code' ? instructions(SUBAGENTS, JOB_SUBAGENTS) : instructions(SERIAL, JOB_SERIAL)
 
 const WORK_LOOP =
   'Its reply hands you the first request: answer it yourself and call submit_response with its id; the reply to an ' +

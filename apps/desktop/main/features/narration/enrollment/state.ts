@@ -36,7 +36,16 @@ export interface ResolutionState {
 }
 
 export type Decision =
-  | { tag: string; groupId: number; action: 'name'; name: string; description: string; evidence: string }
+  | {
+      tag: string
+      groupId: number
+      action: 'name'
+      name: string
+      description: string
+      evidence: string
+      canonicalName?: string
+      canonicalEvidence?: string
+    }
   | { tag: string; groupId: number; action: 'ignore'; evidence: string }
 
 /**
@@ -95,7 +104,16 @@ export function reconcileDecisions(state: ResolutionState, raw: { decisions?: un
     const name = String(entry?.name ?? '').trim()
     const evidence = String(entry?.evidence ?? '').trim()
     if (entry?.action === 'name' && name) {
-      byTag.set(tag, { tag, groupId, action: 'name', name, description: String(entry?.description ?? '').trim(), evidence })
+      byTag.set(tag, {
+        tag,
+        groupId,
+        action: 'name',
+        name,
+        description: String(entry?.description ?? '').trim(),
+        evidence,
+        canonicalName: String(entry?.canonicalName ?? '').trim(),
+        canonicalEvidence: String(entry?.canonicalEvidence ?? '').trim(),
+      })
     } else if (entry?.action === 'ignore') {
       byTag.set(tag, { tag, groupId, action: 'ignore', evidence })
     } else {

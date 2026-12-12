@@ -51,6 +51,11 @@ function harness(overrides: Partial<Record<Stage, StageHandler>> = {}, cleanOn =
   return { deps, calls, tracked, scopes }
 }
 
+/** Forgets a chapter's jobs so the next run starts fresh. */
+async function resetChapter(chapterId: number) {
+  sqlite.exec(`DELETE FROM jobs WHERE entity_id = '${chapterId}'`)
+}
+
 const latest = (chapterId: number, stage: Stage) => jobsRepo.listLatestJobsForEntity('chapter', String(chapterId), [stage])[0]
 
 async function main() {
@@ -65,6 +70,19 @@ async function main() {
   assert.equal(latest(1, 'castId').status, 'done')
   assert.deepEqual(h.scopes, ['s#1:castId'], 'model calls are booked to the chapter and stage')
   assert.deepEqual(h.tracked, ['stage_completed'])
+
+  // ── C4: a series job's gate passes the castId review: the run goes on to the end, with no pause ──
+  h = harness()
+  r = await runStages(h.deps, 's', 3, { passReview: (stage) => stage === 'castId' })
+  assert.deepEqual(h.calls, ['castId', 'vision', 'narration', 'tts', 'video'])
+  assert.equal(r.pausedAfter, undefined)
+  // ── ...and a gate that does not pass (an unsure face) stops exactly like a hand run ──
+  await resetChapter(3)
+  h = harness()
+  r = await runStages(h.deps, 's', 3, { passReview: () => false })
+  assert.deepEqual(h.calls, ['castId'])
+  assert.equal(r.pausedAfter, 'castId')
+  await resetChapter(3)
 
   // ── the next run resumes AFTER the checkpoint, not from the top ──
   h = harness()

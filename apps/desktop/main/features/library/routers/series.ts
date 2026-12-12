@@ -221,7 +221,7 @@ export const seriesRouter = router({
     const registered: number[] = []
     for (const ch of sourceChapters) {
       if (existingNumbers.has(ch.number)) continue
-      chaptersRepo.insertChapter({ seriesSlug: slug, chapterNumber: ch.number, sourceUrl: ch.viewerUrl })
+      chaptersRepo.insertChapter({ seriesSlug: slug, chapterNumber: ch.number, sourceUrl: ch.viewerUrl, title: ch.title || null })
       // A source may list one number twice; the second must not hit the unique index.
       existingNumbers.add(ch.number)
       registered.push(ch.number)

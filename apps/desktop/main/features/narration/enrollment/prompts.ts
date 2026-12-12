@@ -63,6 +63,10 @@ useful as who is.
    re-run; a wrong name poisons every later chapter's matching. When the prose does not
    name someone, say so rather than reaching for the nearest available name.
 
+8. NORMALLY LEAVE canonicalName EMPTY. Fill it only when a group IS someone in KNOWN CAST under a title or nickname
+   and the story now gives them a proper name: answer with the KNOWN CAST name as before, put the proper name in
+   canonicalName, and quote the line that says it, word for word, in canonicalEvidence. No quote, no canonicalName.
+
 Return one decision per group. EVERY group's tag must appear exactly once, including the ones
 you are ignoring — omitted tags make the response invalid.`
 
@@ -103,6 +107,9 @@ export const ResolveGroupsSchema = z.object({
       description: z.string().default(''),
       /** Why — the panel or line the name came from. Kept for diagnosis. */
       evidence: z.string().default(''),
+      /** A proper name for an existing member now known by a title (plan 37 M1); applied only with a quote. */
+      canonicalName: z.string().default(''),
+      canonicalEvidence: z.string().default(''),
     }),
   ),
 })

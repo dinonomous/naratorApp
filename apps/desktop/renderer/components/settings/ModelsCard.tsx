@@ -23,6 +23,7 @@ import {
   type Provider,
   type Thinking,
 } from '~/shared/settings/slots'
+import type { VisionImageLayout } from '~/shared/media/sheetLayout'
 
 type Settings = RouterOutputs['settings']['get']
 
@@ -162,6 +163,36 @@ function ModelRow({
   )
 }
 
+/** Plan 37 V1(c): how vision sends a batch's panels. Saves on change; read when the next vision stage starts. */
+function VisionLayoutRow({ saved, onChange }: { saved: VisionImageLayout; onChange: () => void }) {
+  const save = async (layout: VisionImageLayout) => {
+    try {
+      await getTrpc().settings.setVisionImageLayout.mutate({ layout })
+      toast.success(`Vision images: ${layout === 'sheet' ? 'one sheet per batch' : 'one image per panel'}`)
+      onChange()
+    } catch (err) {
+      reportError('Vision images', err)
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
+      <span className="font-medium text-primary">Vision images</span>
+      <Select value={saved} onValueChange={(v) => save(v as VisionImageLayout)}>
+        <SelectTrigger className="h-8 w-36 text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="panel">One per panel</SelectItem>
+          <SelectItem value="sheet">Sheet per batch</SelectItem>
+        </SelectContent>
+      </Select>
+      <span className="text-[12px] text-muted-foreground">
+        Sheets put a batch&apos;s panels in one image: about a fifth of the image tokens, smaller text.
+      </span>
+    </div>
+  )
+}
+
 /** One row per pipeline role. A stage whose row is unset fails at its start, naming this page. */
 export function ModelsCard({ settings, onChange }: { settings: Settings; onChange: () => void }) {
   const keySet = Object.fromEntries(Object.entries(settings.keys).map(([p, status]) => [p, status.set && !status.unreadable])) as Record<
@@ -172,7 +203,10 @@ export function ModelsCard({ settings, onChange }: { settings: Settings; onChang
     <Card>
       <CardContent className="divide-y">
         {SLOT_IDS.map((slot) => (
-          <ModelRow key={slot} slot={slot} saved={settings.models[slot]} keySet={keySet} onChange={onChange} />
+          <div key={slot} className="divide-y">
+            <ModelRow slot={slot} saved={settings.models[slot]} keySet={keySet} onChange={onChange} />
+            {slot === 'vision' && <VisionLayoutRow saved={settings.visionImageLayout} onChange={onChange} />}
+          </div>
         ))}
       </CardContent>
     </Card>

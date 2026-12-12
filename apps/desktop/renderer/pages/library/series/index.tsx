@@ -6,6 +6,7 @@ import { Stat, ProgressBar } from '@/components/ui/stat'
 import { PageBody, Section } from '@/components/layout/Page'
 import { SeriesLayout } from '@/components/series/SeriesLayout'
 import { ChapterStateBadge } from '@/components/ChapterStateBadge'
+import { SeriesJobCard } from '@/components/series/SeriesJobCard'
 import { useChapters } from '@/hooks/useChapters'
 import { useCharacters } from '@/hooks/useCharacters'
 import { useSeriesStages } from '@/hooks/useSeriesStages'
@@ -52,6 +53,10 @@ function Overview({ slug }: { slug: string }) {
           <Stat label="Rendered videos" value={rendered.length} />
           <Stat label="Cast" value={characters.length} />
         </div>
+
+        <Section title="Make the video" description="Runs the chapters one after another. A face check pauses it for you.">
+          <SeriesJobCard slug={slug} chapters={withImage} />
+        </Section>
 
         {needsYou.length > 0 && (
           <Section title="Needs you" description="Chapters stopped for a review, failed, or running now.">

@@ -32,6 +32,8 @@ export type BboxPanel = {
   bboxY2: number | null
   /** castId judged it to be only lettering: OCR reads it instead of the vision model. */
   textOnly?: boolean
+  /** Set for an animated panel (plan 36): its frames, which the video loops. */
+  framedAnimationUrl?: string | null
 }
 
 /** A castId face box translated out of its panel's crop space into raw-image pixels. */
@@ -549,6 +551,7 @@ export function RawImageBboxCanvas({
                   index={i}
                   panelIndex={panel.panelIndex}
                   textOnly={panel.textOnly}
+                  animated={!!panel.framedAnimationUrl}
                   box={box}
                   natSize={natSize}
                   selected={selected === panel.id}

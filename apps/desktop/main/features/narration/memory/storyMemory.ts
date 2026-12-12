@@ -13,6 +13,7 @@ import type { CastMember } from '~/shared/db/schema'
 import { LLMService } from '~/shared/llm/llmService'
 import { withUsageScope } from '~/shared/llm/usageTracker'
 import { firstSentence, formatCharacterCards, formatMemoryContext, parseThreads, RETURNING_AFTER } from './context'
+import { applyCorrections, chapterEvidenceText } from './applyCorrections'
 import { buildChapterMemoryPrompt, chapterMemorySchema, MAX_THREADS } from './prompt'
 
 /**
@@ -26,7 +27,7 @@ const { STORY_SUMMARY, STORY_LINE, OPEN_THREADS } = chapterSummariesRepo
 
 /** The memory section of chapter N's narration prompt. */
 export function getNarrationContext(seriesSlug: string, chapterNumber: number): string {
-  const before = (type: string) => chapterSummariesRepo.listLatestBySeries(seriesSlug, type, 0, chapterNumber - 1)
+  const before = (type: string) => chapterSummariesRepo.listLatestBySeries(seriesSlug, type, 0, chapterNumber - 1, true)
   return formatMemoryContext({
     chapterNumber,
     detailChapters: config.narrationMemoryTierChapters,
@@ -38,7 +39,7 @@ export function getNarrationContext(seriesSlug: string, chapterNumber: number): 
 
 /** The open threads as the latest chapter before N left them. */
 export function threadsAsOf(seriesSlug: string, chapterNumber: number): string[] {
-  const rows = chapterSummariesRepo.listLatestBySeries(seriesSlug, OPEN_THREADS, 0, chapterNumber - 1)
+  const rows = chapterSummariesRepo.listLatestBySeries(seriesSlug, OPEN_THREADS, 0, chapterNumber - 1, true)
   return parseThreads(rows.at(-1)?.text)
 }
 
@@ -46,7 +47,7 @@ export function threadsAsOf(seriesSlug: string, chapterNumber: number): string[]
 export function lastLinesBefore(seriesSlug: string, chapterNumber: number): string[] {
   const previous = chaptersRepo
     .listChaptersBySeries(seriesSlug)
-    .filter((c) => c.chapterNumber < chapterNumber)
+    .filter((c) => c.chapterNumber < chapterNumber && c.kind === 'main')
     .sort((a, b) => b.chapterNumber - a.chapterNumber)[0]
   if (!previous) return []
   return narrationResultsRepo
@@ -66,6 +67,7 @@ export function characterCards(seriesSlug: string, members: CastMember[], chapte
   const notes = notesRepo.notesAsOf(
     members.map((m) => m.id),
     chapterNumber,
+    chaptersRepo.fillerNumbers(seriesSlug),
   )
   const lastSeen = notesRepo.lastSeenBefore(
     seriesSlug,
@@ -115,7 +117,7 @@ export async function finalizeChapter(
         chapterNumber,
         narration: narrations.map((n) => `Panel ${n.panelId}: ${n.narration || ''}`).join('\n'),
         threads: threadsAsOf(seriesSlug, chapterNumber),
-        cast: present.map((m) => ({ name: m.name, note: notes.get(m.id)?.note ?? null })),
+        cast: present.map((m) => ({ name: m.name, description: m.description, note: notes.get(m.id)?.note ?? null })),
       }),
       chapterMemorySchema,
     )
@@ -138,6 +140,17 @@ export async function finalizeChapter(
       threads,
       notes: [...updated].map(([castMemberId, note]) => ({ castMemberId, note })),
     })
+    try {
+      applyCorrections(
+        seriesSlug,
+        chapterNumber,
+        memory.corrections ?? [],
+        chapterEvidenceText(chapterId),
+        present.map((m) => m.id),
+      )
+    } catch (err) {
+      console.warn(`[narration] Cast corrections failed for chapter ${chapterNumber}:`, err)
+    }
     const changed = updated.size
     console.log(`[narration] Chapter ${chapterNumber} memory: summary, line, ${threads.length} threads, ${changed} character notes`)
     return true

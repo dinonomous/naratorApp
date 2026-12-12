@@ -83,8 +83,35 @@ export function updateVerdicts(rows: { id: number; name: string | null; best: st
   if (rows.length === 0) return
   const db = getDb()
   db.transaction((tx) => {
-    for (const { id, ...verdict } of rows) tx.update(panelFaces).set(verdict).where(eq(panelFaces.id, id)).run()
+    // A verdict with no name leaves `autoName` alone: what castId once said stays the record of what it said.
+    for (const { id, ...verdict } of rows)
+      tx.update(panelFaces)
+        .set(verdict.name ? { ...verdict, autoName: verdict.name } : verdict)
+        .where(eq(panelFaces.id, id))
+        .run()
   })
+}
+
+/** castId's own name for a face (C1). `setName` never touches it, so a person's retag leaves the record. */
+export function setAutoName(id: number, autoName: string | null): void {
+  getDb().update(panelFaces).set({ autoName }).where(eq(panelFaces.id, id)).run()
+}
+
+/**
+ * Writes `faceCheck`'s verdict on a face (C2): its name too when it is changed, `autoName` never. Deliberately not
+ * `rejectName`: that column is a person's "not this one", which the evals count as ground truth.
+ */
+export function setCheck(
+  id: number,
+  check: { verdict: NonNullable<PanelFace['checkVerdict']>; reason: string; name?: string | null },
+): void {
+  faceDataChanged()
+  const { verdict, reason, name } = check
+  getDb()
+    .update(panelFaces)
+    .set({ checkVerdict: verdict, checkReason: reason, ...(name !== undefined && { name }) })
+    .where(eq(panelFaces.id, id))
+    .run()
 }
 
 /**
@@ -223,4 +250,18 @@ export function countUnnamedFaces(seriesSlug: string): number {
     .where(and(eq(chapters.seriesSlug, seriesSlug), sql`${panelFaces.name} is null`))
     .get()
   return Number(row?.n ?? 0)
+}
+
+/** A chapter's faces the face check (plan 37 C2) left `unsure` and the ones it changed (`retagged`, or untagged as `new`). */
+export function countCheckVerdicts(chapterId: number): { unsure: number; changed: number } {
+  const row = getDb()
+    .select({
+      unsure: sql<number>`coalesce(sum(${panelFaces.checkVerdict} = 'unsure'), 0)`,
+      changed: sql<number>`coalesce(sum(${panelFaces.checkVerdict} in ('retagged', 'new')), 0)`,
+    })
+    .from(panelFaces)
+    .innerJoin(panels, eq(panels.id, panelFaces.panelId))
+    .where(eq(panels.chapterId, chapterId))
+    .get()
+  return { unsure: Number(row?.unsure ?? 0), changed: Number(row?.changed ?? 0) }
 }

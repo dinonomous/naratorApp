@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm'
+import { and, eq, inArray, lt, notInArray, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { chapters, characterNotes, panelFaces, panels, type CharacterNote } from '../schema'
 
@@ -8,12 +8,18 @@ import { chapters, characterNotes, panelFaces, panels, type CharacterNote } from
  */
 
 /** Each member's note as of chapter N: their latest row from a chapter before N. Members with none are absent. */
-export function notesAsOf(memberIds: number[], chapterNumber: number): Map<number, CharacterNote> {
+export function notesAsOf(memberIds: number[], chapterNumber: number, skipChapters: number[] = []): Map<number, CharacterNote> {
   if (memberIds.length === 0) return new Map()
   const rows = getDb()
     .select()
     .from(characterNotes)
-    .where(and(inArray(characterNotes.castMemberId, memberIds), lt(characterNotes.chapterNumber, chapterNumber)))
+    .where(
+      and(
+        inArray(characterNotes.castMemberId, memberIds),
+        lt(characterNotes.chapterNumber, chapterNumber),
+        skipChapters.length ? notInArray(characterNotes.chapterNumber, skipChapters) : undefined,
+      ),
+    )
     .orderBy(characterNotes.chapterNumber, characterNotes.id)
     .all()
   // Ascending, so the last write per member wins.

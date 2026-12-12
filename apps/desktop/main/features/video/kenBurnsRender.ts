@@ -43,6 +43,12 @@ export async function renderKenBurnsLayers(image: RawImage, scene: SceneSpec, bg
   await renderForegroundLayer(cropped, scene.panel, fgOutPath)
 }
 
+/** Only the foreground layer: one per frame of an animated panel (plan 36); the background stays frame one's. */
+export async function renderKenBurnsForeground(image: RawImage, scene: SceneSpec, fgOutPath: string): Promise<void> {
+  const { data, info } = await sharp(image.data, rawInput(image)).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  await renderForegroundLayer({ data, width: info.width, height: info.height, channels: info.channels }, scene.panel, fgOutPath)
+}
+
 /** Draws `scene.background`. One `case` per BackgroundSpec kind — see scene.ts. */
 async function renderBackgroundLayer(source: RawImage, scene: SceneSpec, outPath: string): Promise<void> {
   const bg: BackgroundSpec = scene.background

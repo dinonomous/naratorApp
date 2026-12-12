@@ -156,6 +156,19 @@ export const chapters = sqliteTable(
     // Differs from the current setting = the video is out of date (plan 21).
     videoWatermark: text('video_watermark'),
     sourceUrl: text('source_url'),
+    // The source's chapter title (plan 37 K1); null until pulled with one or backfilled.
+    title: text('title'),
+    // 'filler' = a side story: out of story memory, the order gate, the series job and a range's default chapters.
+    kind: text('kind', { enum: ['main', 'filler'] })
+      .notNull()
+      .default('main'),
+    // 'user' = a person's decision, never overwritten by the classifier.
+    kindSource: text('kind_source', { enum: ['auto', 'user'] })
+      .notNull()
+      .default('auto'),
+    // K2: when the filler check ran (null = not asked yet, so the series job asks once), and why it was unsure (null = sure).
+    kindCheckedAt: text('kind_checked_at'),
+    kindUnsure: text('kind_unsure'),
     rawImageAssetId: text('raw_image_asset_id').references(() => assets.id),
     rawImageWidth: integer('raw_image_width'),
     rawImageHeight: integer('raw_image_height'),
@@ -191,6 +204,33 @@ export const chapterImageStrips = sqliteTable(
   },
   (t) => [uniqueIndex('chapter_image_strips_chapter_index_unique').on(t.chapterId, t.stripIndex)],
 )
+
+/**
+ * An animated source image (a GIF in a webtoon episode). The strips hold one frame of it (`still_frame`), so every still consumer
+ * works unchanged; this row keeps the original file and the chapter rows (px, after the ≤800 resize) it covers.
+ * Which panel is animated is derived from the panel's box overlapping these rows (shared/media/panelAnimation.ts).
+ */
+export const chapterAnimations = sqliteTable(
+  'chapter_animations',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    chapterId: integer('chapter_id')
+      .notNull()
+      .references(() => chapters.id),
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => assets.id),
+    top: integer('top').notNull(),
+    height: integer('height').notNull(),
+    frameCount: integer('frame_count').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    /** The source frame the strips hold: the one most unlike frame 0, since a GIF often opens on an empty frame. */
+    stillFrame: integer('still_frame').notNull().default(0),
+  },
+  (t) => [index('chapter_animations_chapter_idx').on(t.chapterId)],
+)
+
+export type ChapterAnimation = typeof chapterAnimations.$inferSelect
 
 export type ChapterImageStrip = typeof chapterImageStrips.$inferSelect
 export type NewChapterImageStrip = typeof chapterImageStrips.$inferInsert
@@ -245,6 +285,13 @@ export const panels = sqliteTable(
     // "the rule says keep the whole panel" is stored as [0,0,w,h], so "already done" never has to be
     // inferred. Consumers use trimBbox (a hand edit) first and this second; hand trims are never overwritten.
     autoTrimBbox: text('auto_trim_bbox'),
+    // The panel model's own box, JSON [x1, y1, x2, y2] in the chapter image's px, written once by the chunk stage and
+    // never by a hand move (panels.updateBbox*/movePanelBoxes only touch bbox_*). bbox != auto_bbox = a person moved it,
+    // which is the ground truth eval:chunk judges the detector against. Null = chunked before this column, or drawn by hand.
+    autoBbox: text('auto_bbox'),
+    // What `frameCheck` (plan 37 B2) answered: JSON {choice, reason}. null = never asked, so a re-run never pays twice;
+    // 'none' is the report's "a person should look". The frame it chose lives in auto_trim_bbox. Cleared with it.
+    frameCheck: text('frame_check'),
     // The `facebubble@<version>` tag that last detected this panel's bubbles, or null for "not detected
     // yet". A panel with zero bubbles has no panel_bubbles rows to prove the detector ran, and without
     // this marker it would be re-detected every castId run (the trap reusableFaces' comment describes).
@@ -844,6 +891,19 @@ export const panelFaces = sqliteTable(
      * negatives the face-recognition eval has (docs/plans/desktop/08).
      */
     rejectedName: text('rejected_name'),
+    /**
+     * The name castId itself gave (plan 37 C1), kept when a person retags or clears the face: `name` is the final
+     * word, this is the machine's, and the pair is the only record of how often castId is wrong. Null = castId
+     * named nothing here. Set by castId's three naming paths, cleared when its own chapter check withdraws one.
+     */
+    autoName: text('auto_name'),
+    /**
+     * What `faceCheck` (plan 37 C2) decided about this face: 'right' (kept), 'retagged' (name changed to another
+     * candidate), 'new' (untagged: nobody in the cast; re-identify leaves it alone), 'unsure' (left as it is, for the
+     * job report). Null = never asked. 'retagged' and 'new' keep the face out of reference admission.
+     */
+    checkVerdict: text('check_verdict', { enum: ['right', 'retagged', 'new', 'unsure'] }),
+    checkReason: text('check_reason'),
     ...timestamps,
   },
   (t) => [index('panel_faces_panel_id_idx').on(t.panelId), index('panel_faces_group_id_idx').on(t.groupId)],
@@ -954,6 +1014,41 @@ export const jobs = sqliteTable(
 
 export type Job = typeof jobs.$inferSelect
 export type NewJob = typeof jobs.$inferInsert
+
+/**
+ * A series job (plan 37 J1): the INTENT to take a chapter range through the pipeline. Per-chapter progress is never
+ * stored here, it is derived from `chapters` + `jobs` (pipeline/seriesJobPlan.ts), so there is no second copy to drift.
+ * One non-finished (planned|running|paused) job per series, enforced in repository/seriesJobs.ts.
+ */
+export const seriesJobs = sqliteTable(
+  'series_jobs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    seriesSlug: text('series_slug')
+      .notNull()
+      .references(() => series.slug),
+    fromChapter: integer('from_chapter').notNull(),
+    // Null = every chapter registered.
+    toChapter: integer('to_chapter'),
+    // JSON int[]: chapters the user decided to skip (fillers), until the chapter-kind check exists.
+    skipChapters: text('skip_chapters').notNull().default('[]'),
+    state: text('state', { enum: ['planned', 'running', 'paused', 'done', 'failed'] })
+      .notNull()
+      .default('planned'),
+    pausedReason: text('paused_reason'),
+    // The agent harness that started it over MCP ("claude-code", "codex"); null = the app, its model calls use the Settings slots.
+    startedBy: text('started_by'),
+    policy: text('policy').notNull().default('{}'),
+    ...timestamps,
+    updatedAt: text('updated_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+  },
+  (t) => [index('series_jobs_series_slug_idx').on(t.seriesSlug)],
+)
+
+export type SeriesJob = typeof seriesJobs.$inferSelect
+export type NewSeriesJob = typeof seriesJobs.$inferInsert
 
 /**
  * Sound laid over a chapter's timeline — SFX one-shots, an ambience or music

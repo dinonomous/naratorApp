@@ -103,7 +103,7 @@ main/
                       # (electronRoot.ts binds userData/storage from main.ts), so index/lifecycle run in
                       # tools/checks/storage.check.ts against real files + the in-memory DB
       index.ts        # StorageService: importFile / resolvePath / listAssets / deleteAsset / tmpFile
-      server.ts       # localhost http server: /media/<assetId>, /thumb/<assetId>, /panel/<id>,
+      server.ts       # localhost http server: /media/<assetId>, /thumb/<assetId>, /panel/<id>, /panel-anim/<id>,
                       # /preview/<chapterId>, /audio/<panelId>
                       # /audio needs tts's ensurePanelAudio — INJECTED by main.ts via
                       # startMediaServer({ panelAudio }), never imported (shared/ ↛ features/)
@@ -158,6 +158,10 @@ main/
                       #   starts at its OS priority (two chapters rendering share the cap)
       wav.ts          # PCM16 WAV encoding
       panelImage.ts   # live panel crop from the chapter raw image (buffer or scratch file)
+      panelAnimation.ts# animated panels (plan 36), import-free: which GIFs a panel plays (`animationsForPanel`, from its box
+                      #   vs `chapter_animations` rows, never stored), `combineLoops`, `frameAt` (shared by the render and
+                      #   the editor monitor), key-frame picks. The strips hold each GIF's `still_frame`; panelImage.ts
+                      #   `panelAnimationFrames` cuts the frames; video's clipPicture.ts loops them (no text removal)
       panelGeometry.ts# pure geometry: letterbox/NMS/gap split + normalized-box mapping
       rawImage.ts     # decoded-pixel helpers for the detectors. `resizeBilinear` is cv2 INTER_LINEAR byte for
                       #   byte: sharp antialiases on downscale and drifted face boxes up to 9.53px against the
@@ -495,9 +499,9 @@ tsconfig.json         # main-process TS config: `~/*` → main, plus `@/*` → r
 - `tools/evals/` holds the local, no-paid-call evals (`pnpm eval:<name>`); they read a **COPY** of `app.db`,
   never the live file. `eval:facebubble-parity` (TS vs Python, 0.00px), `eval:facebubble` (face recall + the
   `faceMargin` choice; COPY path as argument), `eval:framing` (auto frame vs hand trims, TRAIN/TEST; COPY path
-  as argument), `eval:panel-parity` (the panel model's TS path vs Python), `eval:chunk` (plan 13's gate,
-  written for best.onnx vs v1's combineWindows: needs updating before it judges a new panel model; backs up the dev
-  DB to a temp copy itself). `eval:speaker-agent` (plan 26: a harness's speaker proposals vs `speaker_labels` and the nearest-face guess;
+  as argument; `--choices answers.json` scores a frameCheck's A/B/C/D answers on TEST), `eval:panel-parity` (the panel model's TS path vs Python), `eval:chunk` (the CURRENT panel model path vs the corrected panels of the gate chapters;
+  `-- --corrected answers.json` scores a panelCheck against `panels.auto_bbox` (the detector's box, kept when a hand move
+  changes `bbox`); backs up the dev DB to a temp copy itself). `eval:speaker-agent` (plan 26: a harness's speaker proposals vs `speaker_labels` and the nearest-face guess;
   `list N` picks the panels). `eval:ocr-vision` (local OCR's bubble/caption reading vs Gemini's stored dialogue, as CER;
   COPY path + panel count). `eval:align-timing` (the aligner's word starts vs Kokoro's phoneme durations; needs
   `KOKORO_DUR_MODEL`, loads only the shipped int8 model; never run two model evals at once, the 26 GB dev machine ran out of memory).

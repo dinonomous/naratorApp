@@ -5,12 +5,15 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { OUT_H, OUT_W } from '~/features/video/kenBurnsGeometry'
 import { buildScene, sampleScene } from '~/features/video/scene'
+import { frameAt } from '~/shared/media/panelAnimation'
 import { buildBackdrop, drawScene } from './previewCompositor'
 import { formatTime } from './EditorTimeline'
 import type { PlaybackClip } from './usePlayback'
 
 export interface MonitorClip extends PlaybackClip {
   imageUrl: string | null
+  /** An animated panel's framed frames (a looping WebP); the export loops them over the clip. Null = still. */
+  animationUrl: string | null
   narration: string | null
   /** The panel crop's own pixel size — what the render feeds the geometry. */
   panelWidth: number
@@ -31,6 +34,33 @@ const RESOLUTIONS = [
 /** Cheap LRU-ish caps — enough for the current clip plus what's coming. */
 const BITMAP_CACHE_MAX = 8
 const BACKDROP_CACHE_MAX = 3
+
+/** A decoded animated panel: every frame as a bitmap, and how long each shows. */
+interface Animation {
+  frames: ImageBitmap[]
+  delaysMs: number[]
+}
+
+/** Decodes an animated WebP frame by frame (WebCodecs' ImageDecoder), so the monitor can pick any frame for a time. */
+async function decodeAnimation(url: string): Promise<Animation> {
+  const blob = await fetch(url).then((r) => r.blob())
+  const decoder = new ImageDecoder({ data: blob.stream(), type: blob.type || 'image/webp' })
+  try {
+    await decoder.tracks.ready
+    const count = decoder.tracks.selectedTrack?.frameCount ?? 1
+    const frames: ImageBitmap[] = []
+    const delaysMs: number[] = []
+    for (let i = 0; i < count; i++) {
+      const { image } = await decoder.decode({ frameIndex: i })
+      delaysMs.push((image.duration ?? 100_000) / 1000)
+      frames.push(await createImageBitmap(image))
+      image.close()
+    }
+    return { frames, delaysMs }
+  } finally {
+    decoder.close()
+  }
+}
 
 /** Drops the oldest entries once `map` outgrows `max`. */
 function evict<T>(map: Map<string, T>, max: number, close?: (value: T) => void): void {
@@ -66,6 +96,7 @@ export function ProgramMonitor({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const bitmaps = useRef(new Map<string, ImageBitmap>())
+  const animations = useRef(new Map<string, Animation>())
   const backdrops = useRef(new Map<string, HTMLCanvasElement>())
   const pending = useRef(new Set<string>())
 
@@ -101,6 +132,25 @@ export function ProgramMonitor({
         })
     }
 
+    const wantedAnimations = [clip, clips[currentIndex + 1]].map((c) => c?.animationUrl).filter((u): u is string => !!u)
+    for (const url of wantedAnimations) {
+      if (animations.current.has(url) || pending.current.has(url)) continue
+      pending.current.add(url)
+      decodeAnimation(url)
+        .then((anim) => {
+          pending.current.delete(url)
+          if (cancelled) return anim.frames.forEach((f) => f.close())
+          animations.current.set(url, anim)
+          // Frames are heavy (a bitmap each): hold the current and the next animated clip only.
+          evict(animations.current, 2, (a) => a.frames.forEach((f) => f.close()))
+          setLoadedTick((n) => n + 1)
+        })
+        .catch((err) => {
+          reportError('Monitor could not load an animated panel', err, { toast: false })
+          pending.current.delete(url)
+        })
+    }
+
     return () => {
       cancelled = true
     }
@@ -127,8 +177,13 @@ export function ProgramMonitor({
       return
     }
 
-    const source = bitmaps.current.get(clip.imageUrl)
-    if (!source) {
+    const t = Math.max(0, Math.min(clip.duration, playhead - clip.start))
+    // An animated panel draws the frame the export shows at t (frameAt is the render's own timing); its backdrop, like
+    // the export's, is frame one. Until the frames decode, the still stands in.
+    const anim = clip.animationUrl ? animations.current.get(clip.animationUrl) : undefined
+    const still = anim?.frames[0] ?? bitmaps.current.get(clip.imageUrl)
+    const source = anim ? anim.frames[frameAt(t * 1000, anim.delaysMs)] : still
+    if (!source || !still) {
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, w, h)
       return
@@ -140,24 +195,26 @@ export function ProgramMonitor({
 
     // The backdrop never moves within a clip, so it is built once per
     // clip-and-resolution rather than per frame — the blur is the expensive part.
-    const key = `${clip.panelId}:${clip.imageUrl}:${scale}`
+    const key = `${clip.panelId}:${anim ? clip.animationUrl : clip.imageUrl}:${scale}`
     let backdrop = backdrops.current.get(key)
     if (!backdrop) {
-      backdrop = buildBackdrop(source, scene, scale)
+      backdrop = buildBackdrop(still, scene, scale)
       backdrops.current.set(key, backdrop)
       evict(backdrops.current, BACKDROP_CACHE_MAX)
     }
 
-    const t = Math.max(0, Math.min(clip.duration, playhead - clip.start))
     drawScene(ctx, { scene, frame: sampleScene(scene, t), backdrop, source, scale })
   }, [clip, playhead, scale, showRender, loadedTick])
 
   // Bitmaps are GPU-backed; dropping the component without closing them leaks.
   useEffect(() => {
     const held = bitmaps.current
+    const heldAnimations = animations.current
     return () => {
       for (const bmp of held.values()) bmp.close()
       held.clear()
+      for (const anim of heldAnimations.values()) anim.frames.forEach((f) => f.close())
+      heldAnimations.clear()
     }
   }, [])
 

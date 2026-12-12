@@ -128,7 +128,11 @@ function panelVoiceSpeed(panelId: number, language: string, profile: VoiceProfil
  * Whether stored audio still matches what would be voiced now: same voice settings, and the speed the chapter's
  * pacing gives it today. A neighbour's emotion edit can change this panel's eased speed, which the voice label alone misses.
  */
-export function isCurrentAudio(audio: { voice: string; speed: number } | undefined, profile: VoiceProfile, speed: number | undefined): boolean {
+export function isCurrentAudio(
+  audio: { voice: string; speed: number } | undefined,
+  profile: VoiceProfile,
+  speed: number | undefined,
+): boolean {
   if (!audio || !isCurrentVoice(audio.voice, profile)) return false
   return speed === undefined || Math.abs(audio.speed - speed) < 0.005
 }
@@ -162,7 +166,11 @@ export async function ensurePanelAudioWithStatus(panelId: number, signal?: Abort
   const profile = voiceProfileForPanel(panelId)
   const wavPath = panelAudioPath(panelId, !!engineFor(profile).billed)
   // A wav from older voice settings is as good as missing: the video must carry the voice the user chose.
-  const current = isCurrentAudio(audioResultsRepo.getLatestAudioResult(panelId), profile, panelVoiceSpeed(panelId, DEFAULT_LANGUAGE, profile))
+  const current = isCurrentAudio(
+    audioResultsRepo.getLatestAudioResult(panelId),
+    profile,
+    panelVoiceSpeed(panelId, DEFAULT_LANGUAGE, profile),
+  )
   if (fs.existsSync(wavPath) && current) {
     return { path: wavPath, restored: false }
   }

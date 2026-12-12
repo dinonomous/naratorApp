@@ -2,9 +2,12 @@ import { z } from 'zod'
 import { agentQueue, type AgentPart, type AgentRequest, type ChapterFilter } from '~/shared/llm/agentQueue'
 import { listActiveRuns } from '~/pipeline/jobRunner'
 import { toMcpContent } from '../content'
+import { fitMcpImages } from '../fitImages'
 import { McpToolError } from '../errors'
 import { blocks, defineTool, runningTaskCount, runningTaskIds, type ToolOutput } from '../tool'
-import { transcriptOwns } from '../stopHook'
+import { transcriptJobs, transcriptOwns } from '../stopHook'
+import { listRunningSeriesJobs } from '~/shared/db/repository/seriesJobs'
+import { currentJobStep } from '~/pipeline/seriesJob'
 import { workAhead } from '../workAhead'
 import { requireChapter } from './state'
 
@@ -30,9 +33,23 @@ const agentRuns = () => listActiveRuns().filter((run) => run.startedBy)
  */
 const CHAIN_WAIT_MS = 50_000 // under Codex's default 60 s MCP tool timeout
 
+/**
+ * The chapter an agent's running series job is on, when no run of it exists yet (chunking just ended, the next
+ * chapter is about to start): a chapter-scoped request (chapterKind) can still come, so its worker is not told done.
+ */
+const jobRuns = () =>
+  listRunningSeriesJobs()
+    .filter((job) => job.startedBy)
+    .flatMap((job) => {
+      const step = currentJobStep(job.seriesSlug)
+      if (step?.kind !== 'chunk' && step?.kind !== 'run' && step?.kind !== 'classify') return []
+      const covered = agentRuns().some((r) => r.seriesSlug === job.seriesSlug && r.chapterNumber === step.chapter)
+      return covered ? [] : [{ seriesSlug: job.seriesSlug, chapterNumber: step.chapter }]
+    })
+
 /** Whether a model request (of these kinds, when given) can still come for this chapter (all agent work when omitted). */
 function modelWorkAhead(chapter?: ChapterFilter, labels?: string[]): boolean {
-  return workAhead({ waiting: agentQueue.list(), runs: agentRuns(), runningTasks: runningTaskCount(), chapter, labels })
+  return workAhead({ waiting: agentQueue.list(), runs: [...agentRuns(), ...jobRuns()], runningTasks: runningTaskCount(), chapter, labels })
 }
 
 const DONE = {
@@ -51,11 +68,11 @@ const doneFor = (labels?: string[]) =>
       }
     : DONE
 
-const asTask = (got: { request: AgentRequest; parts: AgentPart[] }, extra: Record<string, unknown> = {}) => {
+const asTask = async (got: { request: AgentRequest; parts: AgentPart[] }, extra: Record<string, unknown> = {}) => {
   const { system, ...request } = got.request // the system text is its own block below, not repeated in the header
   return blocks([
     { type: 'text', text: JSON.stringify({ ...extra, request, howToAnswer: HOW_TO_ANSWER }) },
-    ...toMcpContent(got.parts, system),
+    ...(await fitMcpImages(toMcpContent(got.parts, system))),
   ])
 }
 
@@ -72,7 +89,7 @@ export async function nextTask(
   const end = Date.now() + CHAIN_WAIT_MS
   for (;;) {
     const got = await agentQueue.next(labels, Math.min(5_000, Math.max(0, end - Date.now())), chapter, worker)
-    if (got) return asTask(got, extra)
+    if (got) return await asTask(got, extra)
     if (!modelWorkAhead(chapter, labels)) return { ...extra, ...doneFor(labels) }
     if (Date.now() >= end)
       return {
@@ -122,7 +139,9 @@ export const queueTools = [
         .string()
         .max(60)
         .optional()
-        .describe('Your own id when several agents take the same kinds at once (e.g. "vision-1"): requests another worker holds are skipped'),
+        .describe(
+          'Your own id when several agents take the same kinds at once (e.g. "vision-1"): requests another worker holds are skipped',
+        ),
     }),
     kind: 'write',
     run: async ({ waitSeconds, labels, chapter, worker }) => {
@@ -130,7 +149,7 @@ export const queueTools = [
       if (chapter) requireChapter(chapter.slug, chapter.chapterNumber)
       const only = chapter && { seriesSlug: chapter.slug, chapterNumber: chapter.chapterNumber }
       const got = await agentQueue.next(labels, waitSeconds * 1000, only, worker)
-      if (got) return asTask(got)
+      if (got) return await asTask(got)
       if (!modelWorkAhead(only, labels)) return doneFor(labels)
       return {
         none: true,
@@ -168,6 +187,17 @@ export const queueTools = [
     run: async ({ id, output, model, labels, worker }) => {
       const scope = agentQueue.list().find((r) => r.id === id)?.scope
       const result = agentQueue.submit(id, output, model)
+      if (!result.accepted && result.alreadyAnswered)
+        return nextTask(
+          scope && chapterOf(scope),
+          {
+            accepted: false,
+            alreadyAnswered: true,
+            note: 'The app answered this request with its own API model after no agent called for a while. Nothing to fix: here is what is waiting now.',
+          },
+          labels,
+          worker,
+        )
       if (!result.accepted) {
         throw new McpToolError('REJECTED_OUTPUT', 'The answer did not pass the app’s checks', {
           errors: result.errors,
@@ -204,7 +234,7 @@ export const queueTools = [
     title: 'May the harness stop?',
     description:
       'For the harness’s Stop hook (type mcp_tool), not for calling yourself. Answers {"decision":"block"} with ' +
-      'the reason while a run this session started (or a request it was given) still has model work ahead, and {} ' +
+      'the reason while a run this session started (or a request it was given) still has model work ahead, or a series job it started is running, and {} ' +
       'otherwise. Every other session on the machine stops normally.',
     input: z.object({
       transcript_path: z.string().optional().describe('The stopping session’s transcript, filled in by the hook'),
@@ -220,17 +250,25 @@ export const queueTools = [
         ...runningTaskIds(),
         ...agentQueue.list().map((r) => r.id),
       ]
-      if (!transcriptOwns(transcript_path, owned)) return {}
-      if (!modelWorkAhead() || ++blocksWithoutProgress > MAX_BLOCKS_WITHOUT_PROGRESS) return {}
-      const runs = agentRuns()
-        .map((r) => `${r.seriesSlug} #${r.chapterNumber} (${r.lastStage ?? 'starting'})`)
-        .join(', ')
+      // A series job this session started keeps it open while the job runs: the app has work between requests
+      // (voice, video), and "no request yet" is not "done". Paused (castId review), done and failed jobs release it.
+      const jobs = transcriptJobs(
+        transcript_path,
+        listRunningSeriesJobs().map((j) => j.seriesSlug),
+      )
+      if (!jobs.length && !transcriptOwns(transcript_path, owned)) return {}
+      if ((!jobs.length && !modelWorkAhead()) || ++blocksWithoutProgress > MAX_BLOCKS_WITHOUT_PROGRESS) return {}
+      const runs = [
+        ...jobs.map((j) => `series job ${j}`),
+        ...agentRuns().map((r) => `${r.seriesSlug} #${r.chapterNumber} (${r.lastStage ?? 'starting'})`),
+      ].join(', ')
       return {
         decision: 'block',
         reason:
           `Narrator still needs you${runs ? `: ${runs}` : ''}. Call next_request and answer what it hands you until a ` +
           'reply says done:true (if a subagent of yours is taking some kinds, pass the other kinds as labels, or wait ' +
-          'for it to return). If you cannot answer, call fail_request.',
+          "for it to return). For a series job, read get_series_job and keep the chapters' workers going until it is done or " +
+          'paused. If you cannot answer, call fail_request.',
       }
     },
   }),

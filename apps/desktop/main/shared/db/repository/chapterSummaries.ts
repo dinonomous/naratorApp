@@ -57,6 +57,8 @@ export function listLatestBySeries(
   type: string,
   fromChapter: number,
   toChapter: number,
+  /** Story memory reads only main chapters: a side story's events don't leak into the main line (plan 37 K1). */
+  mainOnly = false,
 ): { chapterNumber: number; text: string }[] {
   return getDb()
     .select({ chapterNumber: chapters.chapterNumber, text: chapterSummaries.text })
@@ -69,6 +71,7 @@ export function listLatestBySeries(
         gte(chapters.chapterNumber, fromChapter),
         lte(chapters.chapterNumber, toChapter),
         IS_LATEST_FOR_CHAPTER,
+        mainOnly ? eq(chapters.kind, 'main') : undefined,
       ),
     )
     .orderBy(chapters.chapterNumber)

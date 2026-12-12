@@ -37,6 +37,19 @@ export async function importChapterImages(values: ChapterImportValues, files: re
         offsetY: strip.offsetY,
       })
     }
+    for (const anim of prepared.animatedSources) {
+      signal?.throwIfAborted()
+      const asset = await importFile(anim.file, 'generated')
+      stagedIds.push(asset.id)
+      ;(source.animations ??= []).push({
+        assetId: asset.id,
+        top: anim.top,
+        height: anim.height,
+        frameCount: anim.frameCount,
+        durationMs: anim.durationMs,
+        stillFrame: anim.stillFrame,
+      })
+    }
     signal?.throwIfAborted()
     importGate(values)
     const result = commitChapterImageImport(values, source, expected)

@@ -4,6 +4,7 @@ import { faceDataChanged } from './faceData'
 import {
   chapters,
   chapterImageStrips,
+  chapterAnimations,
   panels,
   scenes,
   panelFaces,
@@ -17,6 +18,7 @@ import {
   jobs,
   series,
   type ChapterImageStrip,
+  type ChapterAnimation,
   type Chapter,
   type NewChapter,
 } from '../schema'
@@ -26,6 +28,12 @@ export interface PublishedChapterImage {
   height: number
   revision: string
   strips: Array<{ assetId: string; stripIndex: number; width: number; height: number; offsetY: number }>
+  /** Animated source images, in chapter px. Omitted = none. */
+  animations?: Array<{ assetId: string; top: number; height: number; frameCount: number; durationMs: number; stillFrame: number }>
+}
+
+export function listChapterAnimations(chapterId: number): ChapterAnimation[] {
+  return getDb().select().from(chapterAnimations).where(eq(chapterAnimations.chapterId, chapterId)).orderBy(chapterAnimations.top).all()
 }
 
 export function listChapterImageStrips(chapterId: number): ChapterImageStrip[] {
@@ -37,13 +45,21 @@ export function listChapterImageStrips(chapterId: number): ChapterImageStrip[] {
     .all()
 }
 
+/** Deletes the chapter's whole image source (strips + animations); returns their asset ids. */
 export function deleteChapterImageStrips(chapterId: number): string[] {
-  return getDb()
-    .delete(chapterImageStrips)
-    .where(eq(chapterImageStrips.chapterId, chapterId))
-    .returning({ assetId: chapterImageStrips.assetId })
-    .all()
-    .map((r) => r.assetId)
+  const db = getDb()
+  return [
+    ...db
+      .delete(chapterImageStrips)
+      .where(eq(chapterImageStrips.chapterId, chapterId))
+      .returning({ assetId: chapterImageStrips.assetId })
+      .all(),
+    ...db
+      .delete(chapterAnimations)
+      .where(eq(chapterAnimations.chapterId, chapterId))
+      .returning({ assetId: chapterAnimations.assetId })
+      .all(),
+  ].map((r) => r.assetId)
 }
 
 export function publishChapterImageSource(chapterId: number, source: PublishedChapterImage): string[] {
@@ -65,6 +81,18 @@ export function publishChapterImageSource(chapterId: number, source: PublishedCh
     offsetY += strip.height
   }
   if (!Number.isSafeInteger(source.height) || source.height !== offsetY) throw new Error('Invalid chapter image height')
+  for (const a of source.animations ?? [])
+    if (
+      !a.assetId ||
+      a.top < 0 ||
+      a.height < 1 ||
+      a.top + a.height > source.height ||
+      a.frameCount < 2 ||
+      a.durationMs < 1 ||
+      a.stillFrame < 0 ||
+      a.stillFrame >= a.frameCount
+    )
+      throw new Error('Invalid chapter animation')
   return getDb().transaction((db) => {
     const old = db.select().from(chapters).where(eq(chapters.id, chapterId)).get()
     if (!old) throw new Error(`Chapter ${chapterId} not found`)
@@ -76,9 +104,21 @@ export function publishChapterImageSource(chapterId: number, source: PublishedCh
       .all()
       .map((r) => r.assetId)
     if (old.rawImageAssetId) former.push(old.rawImageAssetId)
+    former.push(
+      ...db
+        .delete(chapterAnimations)
+        .where(eq(chapterAnimations.chapterId, chapterId))
+        .returning({ assetId: chapterAnimations.assetId })
+        .all()
+        .map((r) => r.assetId),
+    )
     db.insert(chapterImageStrips)
       .values(source.strips.map((strip) => ({ ...strip, chapterId })))
       .run()
+    if (source.animations?.length)
+      db.insert(chapterAnimations)
+        .values(source.animations.map((a) => ({ ...a, chapterId })))
+        .run()
     db.update(chapters)
       .set({
         rawImageAssetId: null,

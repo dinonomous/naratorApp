@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
-import { series, type NewSeries, type Series } from '../schema'
+import { series, seriesJobs, type NewSeries, type Series } from '../schema'
 
 export function insertSeries(values: NewSeries): Series {
   return getDb().insert(series).values(values).returning().get()
@@ -33,5 +33,6 @@ export function updateSeries(slug: string, values: Partial<Omit<NewSeries, 'slug
  * `series.remove`, which is the only intended caller.
  */
 export function deleteSeries(slug: string): void {
+  getDb().delete(seriesJobs).where(eq(seriesJobs.seriesSlug, slug)).run()
   getDb().delete(series).where(eq(series.slug, slug)).run()
 }

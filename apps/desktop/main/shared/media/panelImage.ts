@@ -4,10 +4,12 @@ import path from 'path'
 import sharp from 'sharp'
 import { randomUUID } from 'crypto'
 import * as panelsRepo from '../db/repository/panels'
-import { tmpFile } from '../storage'
+import { listChapterAnimations } from '../db/repository/chapterImages'
+import { resolvePath, tmpFile } from '../storage'
 import { storageDirs } from '../storage/paths'
 import { noteCacheFile } from '../storage/cache'
 import { rawInput, type RawImage } from './rawImage'
+import { animationsForPanel, combineLoops, frameDelayMs } from './panelAnimation'
 import { openChapterImage, chapterImageCacheIdentity } from './chapterImageSource'
 import { CHAPTER_IMAGE_BYTES, type ChapterImageSource, type PixelRect } from './chapterImage'
 import type { Panel } from '../db/schema'
@@ -100,6 +102,77 @@ export async function panelCropFile(panel: Panel): Promise<string | null> {
   const path = tmpFile('.png')
   await fsp.writeFile(path, buf)
   return path
+}
+
+export interface PanelAnimationFrames {
+  /** `chapter_animations.id`s playing in this panel, for cache keys. */
+  animationIds: number[]
+  /** One entry per frame (see `combineLoops`); their sum is one loop. */
+  delaysMs: number[]
+  /** Frame `k` as the panel crop: the still, with each animation's rows replaced by its frame at that moment. */
+  frame(k: number): Promise<RawImage>
+}
+
+/**
+ * The panel's animation frames (plan 36), or null for a still panel. Same window as `panelCropRaw` (`framed` too).
+ * Every animation the panel holds plays (`animationsForPanel`), on one timeline. Frames decode lazily, one GIF page
+ * at a time, so a long GIF never sits in memory.
+ */
+export async function panelAnimationFrames(
+  panel: Panel,
+  opts: { framed?: boolean; signal?: AbortSignal } = {},
+): Promise<PanelAnimationFrames | null> {
+  const playing = animationsForPanel(panel, listChapterAnimations(panel.chapterId)).flatMap((a) => {
+    const file = resolvePath(a.assetId)
+    if (!file) console.warn(`[panel animation] asset ${a.assetId} is missing; it stays still in panel ${panel.id}`)
+    return file ? [{ ...a, file }] : []
+  })
+  if (!playing.length) return null
+  const source = await openChapterImage(panel.chapterId)
+  if (!source) return null
+  let base: RawImage | null
+  const chapterWidth = source.width
+  const window = cropWindow(panel, source.width, source.height, opts.framed)
+  try {
+    base = window ? await source.readRegion(window, opts.signal) : null
+  } finally {
+    source.close()
+  }
+  if (!window || !base) return null
+  const still = base
+  const delays = await Promise.all(
+    playing.map(async (a) => {
+      const meta = await sharp(a.file).metadata()
+      return Array.from({ length: meta.pages ?? 1 }, (_, i) => frameDelayMs(meta.delay?.[i]))
+    }),
+  )
+  const timeline = combineLoops(delays)
+  return {
+    animationIds: playing.map((a) => a.id),
+    delaysMs: timeline.delaysMs,
+    async frame(k) {
+      const out = Buffer.from(still.data)
+      const row = window.width * still.channels
+      for (const [i, a] of playing.entries()) {
+        const page = timeline.indices[k][i]
+        const y0 = Math.max(window.top, a.top)
+        const y1 = Math.min(window.top + window.height, a.top + a.height)
+        if (y1 <= y0 || page === a.stillFrame) continue // that frame is already in the still
+        opts.signal?.throwIfAborted()
+        // The same normalization the strips got (chapterImagePrepare), so its rows line up with the still.
+        const { data } = await sharp(a.file, { page, limitInputPixels: false })
+          .resize(chapterWidth, a.height, { fit: 'fill' })
+          .flatten({ background: '#ffffff' })
+          .toColourspace('srgb')
+          .removeAlpha()
+          .extract({ left: window.left, top: y0 - a.top, width: window.width, height: y1 - y0 })
+          .raw()
+          .toBuffer({ resolveWithObject: true })
+        for (let y = 0; y < y1 - y0; y++) data.copy(out, (y0 - window.top + y) * row, y * row, (y + 1) * row)
+      }
+      return { data: out, width: still.width, height: still.height, channels: still.channels }
+    },
+  }
 }
 
 /** A chapter session with bounded, asynchronous panel crops. */
@@ -214,6 +287,50 @@ export async function panelCropCachedFile(panel: Panel, opts: { framed?: boolean
   }
 }
 
+/**
+ * An animated panel's framed frames as one looping WebP (plan 36), for the editor's monitor, which decodes it with
+ * ImageDecoder and shows `frameAt(t)`. Null for a still panel. Cached beside the crops (same cache kind), keyed like
+ * them plus the animation, so a moved box or a re-pulled chapter is a new file.
+ */
+export async function panelAnimationCachedFile(panel: Panel): Promise<string | null> {
+  const revision = chapterImageCacheIdentity(panel.chapterId)
+  const playing = animationsForPanel(panel, listChapterAnimations(panel.chapterId))
+  if (!revision || !playing.length) return null
+  const trim = effectiveTrim(panel)
+  const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}${trim ? `_f${trim.join('-')}` : ''}`
+  const cachePath = path.join(
+    storageDirs().cache,
+    'panels',
+    `anim_${panel.id}_${revision}_${playing.map((a) => a.id).join('-')}_${box}.webp`,
+  )
+  if (fs.existsSync(cachePath)) {
+    void noteCacheFile(cachePath, 'panel-crop')
+    return cachePath
+  }
+  return withCropSlot(async () => {
+    if (fs.existsSync(cachePath)) return cachePath
+    const frames = await panelAnimationFrames(panel, { framed: true })
+    if (!frames) return null
+    const first = await frames.frame(0)
+    const stacked = Buffer.alloc(first.data.length * frames.delaysMs.length)
+    for (let k = 0; k < frames.delaysMs.length; k++) (k ? await frames.frame(k) : first).data.copy(stacked, k * first.data.length)
+    await fsp.mkdir(path.dirname(cachePath), { recursive: true })
+    const tmpPath = `${cachePath}.${randomUUID()}.part`
+    try {
+      await sharp(stacked, {
+        raw: { width: first.width, height: first.height * frames.delaysMs.length, channels: first.channels as 3, pageHeight: first.height },
+      })
+        .webp({ delay: frames.delaysMs, loop: 0, quality: GALLERY_JPEG_QUALITY })
+        .toFile(tmpPath)
+      await fsp.rename(tmpPath, cachePath)
+    } finally {
+      await fsp.rm(tmpPath, { force: true })
+    }
+    void noteCacheFile(cachePath, 'panel-crop')
+    return cachePath
+  })
+}
+
 const PREVIEW_MAX_WIDTH = 600
 
 export function chapterPreviewBands(source: Pick<ChapterImageSource, 'width' | 'height'>): Array<{ top: number; height: number }> {
@@ -289,17 +406,6 @@ export async function chapterRegionBuffer(
     if (chapterImageCacheIdentity(source) !== expectedRevision) return null
     const image = await source.readRegion(rect, signal)
     return image ? sharp(image.data, rawInput(image)).png().toBuffer() : null
-  } finally {
-    source.close()
-  }
-}
-
-/** True pixel size of a chapter's raw image — the space every stored bbox is in. */
-export async function chapterRawSize(chapterId: number): Promise<{ width: number; height: number } | null> {
-  const source = await openChapterImage(chapterId)
-  if (!source) return null
-  try {
-    return { width: source.width, height: source.height }
   } finally {
     source.close()
   }

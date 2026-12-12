@@ -14,8 +14,10 @@ import {
   setModelChoice,
   settingsForUi,
   savePerformanceMode,
+  setVisionImageLayout,
   type ModelSlot,
 } from '~/shared/settings'
+import { VISION_IMAGE_LAYOUTS } from '~/shared/media/sheetLayout'
 import { effectiveTtsWorkers } from '~/ml/workerPool'
 import { PERFORMANCE_LABELS, PERFORMANCE_MODES, performanceMode, performanceProfile } from '~/shared/settings/performance'
 import { forgetCatalog, listModels } from './modelCatalog'
@@ -68,6 +70,12 @@ export const settingsRouter = router({
   models: publicProcedure
     .input(z.object({ provider: llmProvider, refresh: z.boolean().optional() }))
     .query(({ input }) => listModels(input.provider, input.refresh)),
+
+  /** Settings → Models: how the vision stage sends a batch's panels (plan 37 V1c). */
+  setVisionImageLayout: publicProcedure.input(z.object({ layout: z.enum(VISION_IMAGE_LAYOUTS) })).mutation(({ input }) => {
+    setVisionImageLayout(input.layout)
+    return input.layout
+  }),
 
   /** Settings → Performance: the mode, and what each mode means on THIS machine (its slot count follows the cores). */
   performance: publicProcedure.query(() => ({

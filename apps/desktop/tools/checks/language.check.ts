@@ -58,7 +58,10 @@ for (const f of FIXTURES) {
   assert.equal(endsSentence(f, en), /[.!?]$/.test(f), `ends: ${f}`)
   assert.deepEqual(splitForSpeech(f, en), f.split(new RegExp(`(?<=[.!?…])${T}\\s+`)), `speech sentences: ${f}`)
 }
-assert.deepEqual(splitSentences('Upstairs, Davina and Mr. Angelini wait. He sighs.', en), ['Upstairs, Davina and Mr. Angelini wait.', 'He sighs.'])
+assert.deepEqual(splitSentences('Upstairs, Davina and Mr. Angelini wait. He sighs.', en), [
+  'Upstairs, Davina and Mr. Angelini wait.',
+  'He sighs.',
+])
 assert.equal(firstSentence('Mr. Angelini hires her. She accepts.', en), 'Mr. Angelini hires her.')
 // The ellipsis ends a TTS chunk but not a narration sentence.
 assert.deepEqual(splitForSpeech('A third… and more?', en), ['A third…', 'and more?'])

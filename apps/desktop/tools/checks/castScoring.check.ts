@@ -27,7 +27,6 @@ import {
   consensusName,
   type PoolFace,
   centreVector,
-  meanVector,
   cosineSim,
   triageFace,
   l2Normalize,
@@ -323,11 +322,6 @@ console.log('castScoring.check.ts OK')
 {
   const dim = 32
   const zero = new Float32Array(dim)
-  const at = (i: number): Float32Array => {
-    const v = new Float32Array(dim)
-    v[i] = 1
-    return v
-  }
   const near = (i: number, j: number): Float32Array => {
     const v = new Float32Array(dim)
     v[i] = 1

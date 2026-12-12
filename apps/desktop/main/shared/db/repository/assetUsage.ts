@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { audioLayers, castMemberRefs, castMembers, chapterRanges, chapters, musicTracks, series, shorts } from '../schema'
-import { chapterImageStrips } from '../schema'
+import { chapterAnimations, chapterImageStrips } from '../schema'
 import { watermarkImageAssetId } from './appSettings'
 
 /**
@@ -85,6 +85,20 @@ export function listAssetUsage(): Map<string, AssetUse[]> {
     push(uses, row.assetId, {
       role: 'chapter-raw-image',
       label: `Chapter ${row.number} image strip ${row.index + 1}`,
+      seriesSlug: row.slug,
+      chapterId: row.chapterId,
+      chapterNumber: row.number,
+    })
+  }
+
+  for (const row of db
+    .select({ assetId: chapterAnimations.assetId, number: chapters.chapterNumber, slug: chapters.seriesSlug, chapterId: chapters.id })
+    .from(chapterAnimations)
+    .innerJoin(chapters, eq(chapters.id, chapterAnimations.chapterId))
+    .all()) {
+    push(uses, row.assetId, {
+      role: 'chapter-raw-image',
+      label: `Chapter ${row.number} animation`,
       seriesSlug: row.slug,
       chapterId: row.chapterId,
       chapterNumber: row.number,

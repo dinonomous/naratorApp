@@ -128,7 +128,11 @@ export const charactersRouter = router({
       }),
     )
     .mutation(({ input: { id, aliases, ...values } }) => {
-      requireCharacter(id)
+      const before = requireCharacter(id)
+      // panel_faces name a member by text: a rename relabels the series' faces, or the member loses them.
+      const renamed = values.name?.trim()
+      if (renamed && renamed.toLowerCase() !== before.name.toLowerCase())
+        panelFacesRepo.renameAcrossSeries(before.seriesSlug, before.name, renamed)
       const patch = aliases ? { ...values, aliases: JSON.stringify([...new Set(aliases.map((a) => a.trim()).filter(Boolean))]) } : values
       return withUrl(castRepo.updateCastMember(id, patch)!)
     }),

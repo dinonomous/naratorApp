@@ -12,6 +12,8 @@ import { instructionsFor, registerPrompts } from './prompts'
 import { register, type ToolDef } from './tool'
 import { actionTools } from './tools/actions'
 import { queueTools } from './tools/queue'
+import { libraryTools } from './tools/library'
+import { seriesJobTools } from './tools/seriesJobs'
 import { shortTools } from './tools/shorts'
 import { speakerTools } from './tools/speakers'
 import { stateTools } from './tools/state'
@@ -29,7 +31,15 @@ const MCP_PATH = '/mcp'
 const TOKEN_KEY = 'mcp.token'
 const ENABLED_KEY = 'mcp.enabled'
 
-const TOOLS = [...stateTools, ...queueTools, ...actionTools, ...speakerTools, ...shortTools] as ToolDef[]
+const TOOLS = [
+  ...stateTools,
+  ...queueTools,
+  ...actionTools,
+  ...seriesJobTools,
+  ...libraryTools,
+  ...speakerTools,
+  ...shortTools,
+] as ToolDef[]
 
 let server: http.Server | null = null
 let port: number | null = null

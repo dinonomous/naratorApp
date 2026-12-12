@@ -7,10 +7,11 @@ import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import { withUsageScope } from '~/shared/llm/usageTracker'
 import { hasChapterImage } from '~/shared/media/chapterImageSource'
+import { applyCorrections, chapterEvidenceText } from '~/features/narration/memory/applyCorrections'
 import { resolveChapterGroups } from '~/features/narration/enrollment/resolveGroups'
 import type { StageNotice, StageRunContext } from '~/pipeline/types'
 import { upsertCharacterFace } from './castRegistry'
-import { loadGallery } from './faceIndex'
+import { loadRankingGallery } from './faceIndex'
 import { admissibleRefs, centroidOf, fromBlob, meanVector, pickReferenceFaces, REFS_PER_IDENTITY } from './faceVector'
 import { isDescriptor } from './prompts'
 
@@ -51,7 +52,8 @@ export async function nameGroup(
   if (faces.length === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Group has no embedded faces' })
 
   const vectorOf = (f: (typeof faces)[number]) => fromBlob(f.embedding as Buffer)
-  const gallery = loadGallery(chapter.seriesSlug)
+  // Ranking gallery: only mean + centroids are read, and hub scores cost seconds of blocked main thread per rebuild.
+  const gallery = loadRankingGallery(chapter.seriesSlug)
   const mean = gallery?.mean ?? meanVector(faces.map(vectorOf))
   // A known identity is topped up, not re-enrolled: ten chapters of a character
   // would otherwise accumulate forty references.
@@ -60,7 +62,9 @@ export async function nameGroup(
   // against `gallery.mean`, which is the same `mean` used below — without a
   // gallery there are no rivals and nothing can be excluded.
   const rivals = (gallery?.entries ?? []).filter((e) => e.name.toLowerCase() !== name.toLowerCase()).map((e) => e.centroid)
-  const trusted = admissibleRefs(faces, vectorOf, centroidOf(faces.map(vectorOf), mean), rivals, mean)
+  // A face faceCheck judged wrongly named (plan 37 C2) is no example of anyone: it is how a poisoned reference gets in.
+  const judged = (f: (typeof faces)[number]) => f.checkVerdict === 'new' || f.checkVerdict === 'retagged'
+  const trusted = admissibleRefs(faces, vectorOf, centroidOf(faces.map(vectorOf), mean), rivals, mean).filter((f) => !judged(f))
 
   const panelIndexOf = new Map(panelsRepo.listPanelsByChapter(group.chapterId).map((p) => [p.id, p.panelIndex]))
   const firstSeenPanel = Math.min(...faces.map((f) => panelIndexOf.get(f.panelId) ?? 0))
@@ -167,6 +171,14 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
         },
         'model',
       )
+      if (known && decision.canonicalName) {
+        applyCorrections(
+          chapter.seriesSlug,
+          chapter.chapterNumber,
+          [{ member: known.name, name: decision.canonicalName, evidence: decision.canonicalEvidence ?? '' }],
+          chapterEvidenceText(chapterId),
+        )
+      }
       const member = castRepo.getCastMember(memberId)
       const description = member?.description.trim() ?? ''
       const entry = members.get(memberId)

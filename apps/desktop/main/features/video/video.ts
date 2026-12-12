@@ -10,7 +10,7 @@ import { measureLoudness, voiceCorrection } from '~/shared/media/loudness'
 import { replaceAsset } from '~/shared/storage/lifecycle'
 import { hasBbox, planClips, type PlannedClip } from './clipPlan'
 import { buildScene } from './scene'
-import { cleanedPanelRawWithStatus } from '~/features/cleaning/clean'
+import { clipPicture } from './clipPicture'
 import { ensurePanelAudioWithStatus } from '~/features/tts/ttsSynth'
 import { reconcileDerivedCache } from '~/shared/storage/cache'
 import { masterVideoAudio, mixAudioLayers, renderClips } from './videoRender'
@@ -196,12 +196,12 @@ async function renderChapterVideo(
       signal,
       async (vp, i) => {
         clipPaths[i] = tmpFile('.mp4')
-        const cleaned = await cleanedPanelRawWithStatus(vp.panel, signal)
-        if (cleaned.restored) restoredClean++
-        const image = cleaned.image
+        const { image, animation, restored } = await clipPicture(vp.panel, signal)
+        if (restored) restoredClean++
         if (!image) throw new Error(`Panel ${vp.panel.panelIndex}: could not crop from the raw image`)
         return {
           image,
+          animation,
           // The same module the editor's program monitor previews from.
           scene: buildScene(image.width, image.height, vp.clip),
           audioPath: vp.audioPath,

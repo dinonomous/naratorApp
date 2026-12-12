@@ -3,6 +3,8 @@ import { dialog } from 'electron'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
+import * as seriesRepo from '~/shared/db/repository/series'
+import { getSource } from '~/features/sources/registry'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import { deleteChapterCascade } from '../chapterMaintenance'
@@ -74,9 +76,10 @@ export const chaptersRouter = router({
   // this is a deliberate, documented v1 simplification (UI_MIGRATION_PLAN.md
   // §2.1) rather than an oversight — a progress-event version can follow later.
   scrapeAndRegister: publicProcedure
-    .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number(), url: z.string() }))
+    .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number(), url: z.string(), title: z.string().optional() }))
     .mutation(async ({ input }) => {
       const result = await scrapeChapter(input.seriesSlug, input.chapterNumber, input.url)
+      if (input.title) chaptersRepo.updateChapter(result.chapterId, { title: input.title })
       return { ...result, chapter: withUrl(requireChapter(result.chapterId)) }
     }),
 
@@ -124,10 +127,17 @@ export const chaptersRouter = router({
     .input(z.object({ seriesSlug: z.string(), chapterNumber: z.number() }))
     .query(({ input }) => withUrl(requireChapterByNumber(input.seriesSlug, input.chapterNumber))),
 
-  update: publicProcedure.input(z.object({ id: z.number(), sourceUrl: z.string().optional() })).mutation(({ input: { id, ...values } }) => {
-    requireChapter(id)
-    return withUrl(chaptersRepo.updateChapter(id, values)!)
-  }),
+  update: publicProcedure
+    .input(z.object({ id: z.number(), sourceUrl: z.string().optional(), kind: z.enum(['main', 'filler']).optional() }))
+    .mutation(({ input: { id, ...values } }) => {
+      requireChapter(id)
+      // A person's (or an agent's) decision: the classifier never overwrites it, and its "unsure" note is answered.
+      const decided = values.kind ? { kindSource: 'user' as const, kindUnsure: null } : {}
+      return withUrl(chaptersRepo.updateChapter(id, { ...values, ...decided })!)
+    }),
+
+  // One-off: titles of chapters registered before titles were stored. Reads the source once; never run at startup.
+  backfillTitles: publicProcedure.input(z.object({ slug: z.string() })).mutation(({ input }) => backfillChapterTitles(input.slug)),
 
   /**
    * Full delete, cascading through panels/scenes/results/jobs and their assets. The series' full recap is not
@@ -143,3 +153,21 @@ export const chaptersRouter = router({
     return true
   }),
 })
+
+/** K1: stores the source's title on every registered chapter that has none (one source read). The series job runs it at start. */
+export async function backfillChapterTitles(slug: string): Promise<{ updated: number }> {
+  const series = seriesRepo.getSeries(slug)
+  if (!series) throw new TRPCError({ code: 'NOT_FOUND', message: `No such series: ${slug}` })
+  if (!series.sourceId || !series.sourceExternalId)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'This series has no linked source to read titles from.' })
+  const titles = new Map((await getSource(series.sourceId).getChapters(series.sourceExternalId)).map((c) => [c.number, c.title]))
+  let updated = 0
+  for (const c of chaptersRepo.listChaptersBySeries(slug)) {
+    const title = titles.get(c.chapterNumber)
+    if (c.title === null && title) {
+      chaptersRepo.updateChapter(c.id, { title })
+      updated++
+    }
+  }
+  return { updated }
+}

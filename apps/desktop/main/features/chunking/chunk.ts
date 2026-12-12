@@ -186,6 +186,7 @@ export async function runChunkStage(
         bboxY2: y2,
         width: x2 - x1,
         height: y2 - y1,
+        autoBbox: JSON.stringify([x1, y1, x2, y2]),
         // null = not framed (no model): castId's rule fills it.
         autoTrimBbox: frames[i] ? JSON.stringify(frames[i]) : null,
       })

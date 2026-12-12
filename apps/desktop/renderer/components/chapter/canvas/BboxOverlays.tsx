@@ -46,6 +46,7 @@ export function PanelBox({
   index,
   panelIndex,
   textOnly,
+  animated,
   box,
   natSize,
   selected,
@@ -58,6 +59,8 @@ export function PanelBox({
 }: {
   /** Only lettering: read by OCR, skipped by the vision model, never a clip. */
   textOnly?: boolean
+  /** An animated panel (a GIF in the episode): vision sees its frames and the video loops them. */
+  animated?: boolean
   /** Position in the panel list, for the colour. */
   index: number
   panelIndex: number
@@ -98,6 +101,7 @@ export function PanelBox({
       >
         {panelIndex}
         {textOnly && <span className="ml-1 font-medium">Text only</span>}
+        {animated && <span className="ml-1 font-medium">Animated</span>}
       </span>
       {selected && idle && (
         <>

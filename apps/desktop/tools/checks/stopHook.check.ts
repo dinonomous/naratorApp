@@ -4,6 +4,7 @@ import {
   codexApproved,
   findStopHook,
   ownsAny,
+  startedJob,
   stopHookAdvice,
   stopHookOutdated,
   transcriptOwns,
@@ -68,5 +69,15 @@ assert.equal(ownsAny('{"tool":"Bash"}', [runId]), false, 'any other session stop
 assert.equal(transcriptOwns(undefined, [runId]), false, 'old hook, no transcript: never block')
 assert.equal(transcriptOwns('/etc/passwd', ['root']), false, 'only the harnesses’ own transcript folders are read')
 assert.equal(transcriptOwns('relative/path.jsonl', [runId]), false)
+
+// A series job holds the session that started or resumed it, matched by slug in the tool call (Claude Code JSON, Codex escaped arguments).
+const cc = '{"type":"tool_use","name":"mcp__narrator__start_series_job","input":{"slug":"mafia-nanny","from":84}}'
+const codex = '{"name":"start_series_job","arguments":"{\\"slug\\":\\"mafia-nanny\\",\\"from\\":84}"}'
+assert.equal(startedJob(cc, 'mafia-nanny'), true)
+assert.equal(startedJob(codex, 'mafia-nanny'), true, 'Codex escapes the quotes of its arguments string')
+assert.equal(startedJob(cc.replace('start_', 'resume_'), 'mafia-nanny'), true)
+assert.equal(startedJob(cc, 'other-series'), false, 'another series')
+assert.equal(startedJob('{"name":"get_series_job","input":{"slug":"mafia-nanny"}}', 'mafia-nanny'), false, 'reading a job does not own it')
+assert.equal(startedJob('start_series_job is a tool; slug mafia-nanny', 'mafia-nanny'), false, 'a mention is not a call')
 
 console.log('stopHook.check.ts: all assertions passed')

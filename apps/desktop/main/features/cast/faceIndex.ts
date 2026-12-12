@@ -62,7 +62,11 @@ function current(seriesSlug: string): Built | null {
 export function loadGallery(seriesSlug: string): Gallery | null {
   const built = current(seriesSlug)
   if (!built) return null
-  built.hubbed ??= withHubScores(built.pool)
+  if (!built.hubbed) {
+    const started = Date.now()
+    built.hubbed = withHubScores(built.pool)
+    console.info(`[faceIndex] ${seriesSlug}: hub scores for ${built.pool.length} faces in ${Date.now() - started}ms`)
+  }
   return { entries: built.entries, mean: built.mean, pool: built.hubbed }
 }
 

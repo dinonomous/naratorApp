@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ScanFace, Trash2 } from 'lucide-react'
+import { Clapperboard, ScanFace, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -89,6 +89,15 @@ export function PanelCard({
         {labelling.overlay}
         {/* Reading order, like the page number of a printed chapter. */}
         <span className="order-tag absolute left-2 top-2">{panel.panelIndex}</span>
+        {panel.framedAnimationUrl && (
+          <span
+            className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+            title="Animated in the episode: vision sees its frames and the video loops them"
+          >
+            <Clapperboard className="size-3" aria-hidden />
+            Animated
+          </span>
+        )}
         {panel.textOnly && (
           <span
             className="absolute right-2 top-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"

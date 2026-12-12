@@ -90,6 +90,7 @@ export default function EditorPage() {
         // video.ts's `panelCropRaw(vp.panel, { framed: true })`) — the monitor
         // has to draw the same pixels or it lies about what gets exported.
         imageUrl: panel.framedImageUrl,
+        animationUrl: panel.framedAnimationUrl,
         narration: panel.narration,
         panelWidth: panel.framedWidth,
         panelHeight: panel.framedHeight,

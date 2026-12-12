@@ -3,6 +3,8 @@ import { track } from '~/features/account/telemetry'
 import { stageEnabled, type Stage, type StageHandler } from './types'
 import { runStages, type RunOptions, type RunResult } from './runStages'
 import { castIdStage } from '~/features/cast/castIdentify'
+import { faceCheckChapter, reconcileDisputes } from '~/features/cast/faceCheck'
+import { frameCheckChapter } from '~/features/cast/frameCheck'
 import { visionStage } from '~/features/vision/vision'
 import { castResolveStage } from '~/features/cast/castResolve'
 import { finalizeNarrationMemory, narrationStage } from '~/features/narration/generation/narration'
@@ -12,10 +14,23 @@ import { ttsStage } from '~/features/tts/tts'
 import { videoStage } from '~/features/video/video'
 import { cleanStage } from '~/features/cleaning/cleanStage'
 import { getSeries } from '~/shared/db/repository/series'
+import { getOpenSeriesJob } from '~/shared/db/repository/seriesJobs'
 import { listPanelsByChapter } from '~/shared/db/repository/panels'
 import { frameChapter } from '~/features/chunking/frame'
 
 export type { RunOptions, RunResult, StageEventCallback, StageEventPhase } from './runStages'
+
+/** The open series job's `policy.faceCheck` (plan 37 C2; C4 decides whether it becomes the default). */
+function faceCheckOn(seriesSlug: string): boolean {
+  const job = getOpenSeriesJob(seriesSlug)
+  return job ? (JSON.parse(job.policy) as { faceCheck?: unknown }).faceCheck === true : false
+}
+
+/** The open series job's `policy.frameCheck` (plan 37 B2): off unless the job asks, since the eval gate is not met yet. */
+function frameCheckOn(seriesSlug: string): boolean {
+  const job = getOpenSeriesJob(seriesSlug)
+  return job ? (JSON.parse(job.policy) as { frameCheck?: unknown }).frameCheck === true : false
+}
 
 // The registry grows through face groups: castId writes them, castResolve names
 // them from the prose, and a human can still correct either in the chapter page.
@@ -37,8 +52,12 @@ const handlers: Record<Stage, StageHandler> = {
       })
     }
     await castIdStage(ctx)
+    // C2, off unless the series job's policy asks: a chapter run by hand, or a re-identify button, never starts a request.
+    if (faceCheckOn(ctx.seriesSlug)) await faceCheckChapter(ctx)
+    if (frameCheckOn(ctx.seriesSlug)) await frameCheckChapter(ctx)
   },
-  vision: visionStage,
+  // C3: the same policy switch as the face check; without it vision's disputes are only logged.
+  vision: (ctx) => visionStage(ctx, faceCheckOn(ctx.seriesSlug) ? { reconcile: (disputes) => reconcileDisputes(ctx, disputes) } : {}),
   // castResolve rides on narration: it reads the narration just written (where the narrator connected names to
   // people) and enrols names for the NEXT chapter's castId, so it finishes within the stage that feeds it instead
   // of waiting behind tts and video. It never fails the stage — see castResolveStage. Composed here because

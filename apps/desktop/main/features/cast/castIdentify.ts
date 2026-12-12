@@ -2,6 +2,8 @@ import { castConfig } from '~/core/config'
 import { openChapter } from '~/shared/media/panelImage'
 import { frame, toGray } from './framing'
 import { isTextOnlyPanel } from '~/shared/media/textOnlyPanel'
+import { animationsForPanel } from '~/shared/media/panelAnimation'
+import { listChapterAnimations } from '~/shared/db/repository/chapterImages'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
@@ -18,7 +20,7 @@ import {
   type DetectedFace,
   type FaceMatch,
 } from './faceMatch'
-import { loadGallery, type Gallery } from './faceIndex'
+import { loadGallery, loadRankingGallery, type Gallery } from './faceIndex'
 import { consensusName, fromBlob, meanVector, toBlob } from './faceVector'
 import type { RawImage } from '~/shared/media/rawImage'
 import type { Box } from '~/shared/media/panelGeometry'
@@ -144,7 +146,7 @@ export async function castIdStage(
         faceBoxes = rows
         const verdicts = gallery
           ? rows.flatMap((row, i) => {
-              if (row.name || !previous[i].embedding) return []
+              if (row.name || !previous[i].embedding || row.checkVerdict === 'new') return []
               if (row.groupId && decidedGroups.has(row.groupId)) return []
               const match = nameFace(previous[i], gallery)
               // A person said "not this one" — never put it back.
@@ -257,6 +259,7 @@ function uncheckNewNames(gallery: Gallery, chapter: number, panelIds: number[], 
   for (const face of all) {
     if (!face.name || !thisRun(face) || fits(face.id, face.name)) continue
     panelFacesRepo.setName(face.id, null)
+    panelFacesRepo.setAutoName(face.id, null)
     undone++
   }
   return undone
@@ -287,7 +290,7 @@ export function groupChapterFaces(seriesSlug: string, chapterId: number, chapter
     )
     const tag = embeddingModel()
     const { groupSim } = operatingPoint()
-    const gallery = loadGallery(seriesSlug)
+    const gallery = loadRankingGallery(seriesSlug) // mean only: no hub scoring
     const ignored = new Set(
       faceGroupsRepo
         .listByChapter(chapterId)
@@ -356,6 +359,7 @@ function nameByConsensus(panelIds: number[], mean: Float32Array, groupSim: numbe
     for (const f of members) {
       if (f.name || (f.groupId && ignored.has(f.groupId)) || panelFacesRepo.isRejected(f, name)) continue
       panelFacesRepo.setName(f.id, name)
+      panelFacesRepo.setAutoName(f.id, name)
       named++
     }
   }
@@ -419,7 +423,9 @@ async function decideTextOnly(
 ): Promise<boolean | null> {
   let textOnly = panel.textOnly
   if (textOnly == null && bubbleBoxes && !signal.aborted) {
-    const candidate = faceBoxes.length === 0 && textBoxes.length > 0
+    // An animated panel is never text-only: vision must see its frames (plan 36).
+    const candidate =
+      faceBoxes.length === 0 && textBoxes.length > 0 && !animationsForPanel(panel, listChapterAnimations(panel.chapterId)).length
     const image = candidate ? await getCrop() : null
     if (!candidate || image) {
       textOnly = !!image && isTextOnlyPanel(image, 0, textBoxes)
@@ -513,6 +519,7 @@ function toRow(match: FaceMatch, face: DetectedFace): Omit<NewPanelFace, 'panelI
     x2: Math.round(match.box.x2),
     y2: Math.round(match.box.y2),
     name: match.name ?? null,
+    autoName: match.name ?? null,
     best: match.best ?? '',
     gap: match.gap ?? 0,
     detectConf: match.detectConf,

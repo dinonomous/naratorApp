@@ -27,7 +27,6 @@ type Panel = RouterOutputs['panels']['listForChapter'][number]
  * whose lit state changed, not the whole chapter.
  */
 export function NarrationView({
-  chapterId,
   seriesSlug,
   chapterNumber,
   summary,
@@ -35,7 +34,6 @@ export function NarrationView({
   onNarrationSaved,
   onClose,
 }: {
-  chapterId: number | undefined
   seriesSlug: string
   chapterNumber: number
   summary: string | null | undefined

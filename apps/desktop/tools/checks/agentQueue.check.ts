@@ -218,6 +218,25 @@ async function main() {
     "another chapter's run is not this caller's work",
   )
 
+  // Plan 37 X0: the check kinds. A chunk run asks panelCheck/chapterKind; castId asks faceCheck/frameCheck.
+  for (const [label, asks, past] of [
+    ['panelCheck', 'chunk', 'castId'],
+    ['chapterKind', 'chunk', 'castId'],
+    ['faceCheck', 'castId', 'vision'],
+    ['frameCheck', 'castId', 'vision'],
+  ]) {
+    assert.equal(ahead([label], asks), true, `${label} can still come while ${asks} runs`)
+    assert.equal(ahead([label], past), false, `${label}: done once past ${asks}`)
+    assert.equal(ahead([label], past, [label]), true, `${label}: a waiting request still counts`)
+  }
+  assert.equal(ahead(['faceCheck'], 'chunk'), true, 'faceCheck waits through chunk')
+  assert.equal(ahead(['vision'], 'chunk'), true, 'a chunk run is ahead of vision')
+  // A running series job's chapter (no stage reported) is not "done" for a chapter-scoped worker, and only for that chapter.
+  const job = { ...ch }
+  const jobAhead = (labels: string[], chapter = ch) => workAhead({ waiting: [], runs: [job], runningTasks: 0, chapter, labels })
+  assert.equal(jobAhead(['chapterKind']), true, 'between chunk and castId the job still owes chapterKind')
+  assert.equal(jobAhead(['chapterKind'], { ...ch, chapterNumber: 9 }), false, "another chapter's worker is not held")
+
   console.log('agentQueue.check: ok')
 }
 

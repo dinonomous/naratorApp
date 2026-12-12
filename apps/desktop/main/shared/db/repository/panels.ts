@@ -52,6 +52,11 @@ export function updatePanelAutoTrimBbox(id: number, autoTrimBbox: string | null)
   return getDb().update(panels).set({ autoTrimBbox }).where(eq(panels.id, id)).returning().get()
 }
 
+/** frameCheck's answer, JSON {choice, reason} (schema `panels.frame_check`). */
+export function updatePanelFrameCheck(id: number, frameCheck: string): void {
+  getDb().update(panels).set({ frameCheck }).where(eq(panels.id, id)).run()
+}
+
 /** The editor's per-panel opt-out from text removal (features/cleaning). */
 export function updatePanelKeepText(id: number, keepText: boolean): Panel | undefined {
   return getDb().update(panels).set({ keepText }).where(eq(panels.id, id)).returning().get()

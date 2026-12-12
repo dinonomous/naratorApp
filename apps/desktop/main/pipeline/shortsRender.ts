@@ -12,7 +12,8 @@ import { levelGain, measureLoudness } from '~/shared/media/loudness'
 import { encodeWavPCM16 } from '~/shared/media/wav'
 import { resolvePath, tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
-import { cleanKey, cleanedPanelRawWithStatus } from '~/features/cleaning/clean'
+import { cleanKey } from '~/features/cleaning/clean'
+import { clipPicture } from '~/features/video/clipPicture'
 import { ensureAnalysis } from '~/features/music/analysis'
 import { MUSIC } from '~/features/music/music.config'
 import { storedBeats } from '~/features/music/beats'
@@ -175,10 +176,11 @@ async function renderPicture(timeline: Timeline, scratch: Scratch, signal?: Abor
   const clips = timeline.shots.map(() => scratch.tmp('.mp4'))
   await renderClips(timeline.shots, signal, async (shot, i) => {
     const panel = panelsRepo.getPanel(shot.panelId)
-    const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
+    const { image, animation } = panel ? await clipPicture(panel, signal) : { image: null, animation: null }
     if (!image) throw new Error(`Shot ${i + 1}: panel ${shot.panelId} could not be cropped from its chapter image`)
     return {
       image,
+      animation,
       scene: buildScene(image.width, image.height, {
         duration: frames[i] / VERTICAL.fps,
         emotion: 'neutral',

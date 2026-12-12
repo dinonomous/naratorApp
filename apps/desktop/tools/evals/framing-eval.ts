@@ -5,6 +5,12 @@
  * Tunes on TRAIN (Mafia Nanny ch2, ch31-36), reports TRAIN and TEST (ch37-40) separately.
  *
  *   pnpm eval:framing /path/to/copy-of-app.db
+ *   pnpm eval:framing /path/to/copy-of-app.db --choices answers.json   (plan 37 B2 gate, TEST only, no tuning)
+ *
+ * `--choices`: a frameCheck's answers as JSON, `{"<panelId>": "A"|"B"|"C"|"D"|"none"}`. The candidates are the rule's own
+ * (framing.ts `collect`), so letters mean the same here as in the app. Scores the chosen frame against the hand trim and
+ * against the auto frame alone on the panels answered. The panels the app WOULD ask about (needsFrameCheck) and their
+ * candidates are written to tools/evals/out/framing-needs.json, which is what an agent answers from.
  */
 import './electronStub'
 import fs from 'node:fs'
@@ -12,7 +18,9 @@ import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import sharp, { type OverlayOptions } from 'sharp'
 import { castConfig } from '../../main/core/config'
-import { frame, toGray, type FrameBox, type FramingConfig } from '../../main/features/cast/framing'
+import { frame, toGray, type FrameBox, type FrameDebug, type FramingConfig } from '../../main/features/cast/framing'
+import { FRAME_CHECK } from '../../main/features/cast/frameCheck.config'
+import { frameAction, needsFrameCheck, type FrameChoice } from '../../main/features/cast/frameCheckPlan'
 import { expandBox } from '../../main/shared/media/panelGeometry'
 import { rawInput } from '../../main/shared/media/rawImage'
 import type { ChapterImageSource } from '../../main/shared/media/chapterImage'
@@ -131,6 +139,12 @@ async function main() {
   const train = items.filter((i) => i.set === 'train')
   const test = items.filter((i) => i.set === 'test')
   console.log(`\nTRAIN ${train.length} panels, TEST ${test.length} panels (${((Date.now() - t0) / 1000).toFixed(0)}s to load)\n`)
+
+  const choicesFile = process.argv.includes('--choices') ? process.argv[process.argv.indexOf('--choices') + 1] : undefined
+  if (choicesFile) {
+    checkChoices(test, pixels, JSON.parse(fs.readFileSync(choicesFile, 'utf8')) as Record<string, FrameChoice>)
+    return
+  }
 
   const run = (set: Item[], cfg: FramingConfig) =>
     set.map((p) => ({
@@ -372,6 +386,66 @@ async function main() {
 
   await contactSheet(worst, path.join(OUT, 'framing-worst.jpg'))
   console.log(`\ncontact sheet: ${path.join(process.cwd(), OUT, 'framing-worst.jpg')}   (total ${((Date.now() - t0) / 1000).toFixed(0)}s)`)
+}
+
+/** B2's gate: a frame-check's choices on held-out panels vs the hand trims, next to the auto frame alone. */
+function checkChoices(test: Item[], pixels: Uint8Array, choices: Record<string, FrameChoice>) {
+  const cfg: FramingConfig = { ...castConfig.framing, minFacePx: castConfig.minFacePx }
+  const needs: Record<number, number[][]> = {}
+  const scored: { auto: number; chosen: number; choice: FrameChoice }[] = []
+  for (const p of test) {
+    const debug: FrameDebug = { collect: { n: FRAME_CHECK.candidates, distinct: FRAME_CHECK.distinct } }
+    const auto = frame(
+      {
+        width: p.width,
+        height: p.height,
+        gray: pixels.subarray(p.offset, p.offset + p.width * p.height),
+        faces: p.faces,
+        bubbles: p.bubbles,
+      },
+      cfg,
+      debug,
+    )
+    const candidates = debug.candidates ?? []
+    if (needsFrameCheck(candidates, p, FRAME_CHECK)) needs[p.panelId] = candidates.map((c) => c.frame)
+    const choice = choices[p.panelId]
+    if (!choice) continue
+    const action = frameAction(
+      choice,
+      candidates.map((c) => c.frame),
+      p,
+    )
+    scored.push({
+      auto: iouFrames(auto, p.trim),
+      chosen: iouFrames(action.kind === 'apply' ? action.frame : auto, p.trim),
+      choice,
+    })
+  }
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(path.join(OUT, 'framing-needs.json'), JSON.stringify(needs))
+  console.log(
+    `TEST ${test.length} panels: ${Object.keys(needs).length} would be asked (list: ${path.join(OUT, 'framing-needs.json')}); ${scored.length} answered, ${scored.filter((s) => s.choice === 'none').length} none`,
+  )
+  if (scored.length === 0) return
+  console.log(
+    row(
+      'answered, auto frame',
+      scored.map((s) => s.auto),
+    ),
+  )
+  console.log(
+    row(
+      'answered, check chose',
+      scored.map((s) => s.chosen),
+    ),
+  )
+  const eps = 1e-9
+  console.log(
+    `better ${scored.filter((s) => s.chosen > s.auto + eps).length}, worse ${scored.filter((s) => s.chosen < s.auto - eps).length}, same ${scored.filter((s) => Math.abs(s.chosen - s.auto) <= eps).length}`,
+  )
+  console.log(
+    `gate: check mean IoU ${f2(stats(scored.map((s) => s.chosen)).mean)} must beat auto ${f2(stats(scored.map((s) => s.auto)).mean)}`,
+  )
 }
 
 /** Hand trim yellow, auto frame magenta, bubbles thin cyan; one cell per panel, 6 x 5. */

@@ -1,4 +1,5 @@
 import fsp from 'fs/promises'
+import path from 'path'
 import { createWorkLimiter } from '~/shared/workLimiter'
 import { runWithConcurrencyLimit } from './renderConcurrency'
 import { performanceProfile } from '~/shared/settings/performance'
@@ -17,7 +18,8 @@ import { correctedGainDb, limiterFilter, limiterGainDb, masterFilter, measureLou
 import type { RawImage } from '~/shared/media/rawImage'
 import { FPS, OUT_H, OUT_W } from './kenBurnsGeometry'
 import { sceneExpr, transitionFilter, type SceneSpec } from './scene'
-import { renderKenBurnsLayers } from './kenBurnsRender'
+import { renderKenBurnsForeground, renderKenBurnsLayers } from './kenBurnsRender'
+import { loopTimeline } from '~/shared/media/panelAnimation'
 import { OUTPUT_AUDIO_RATE } from './audioMix'
 
 /**
@@ -57,6 +59,8 @@ export interface PanelClipSpec {
   audioFadeInS?: number
   audioFadeOutS?: number
   outputPath: string
+  /** An animated panel's frames (plan 36; `image` is frame 0). The foreground loops them; the background stays still. */
+  animation?: { delaysMs: number[]; frame(k: number): Promise<RawImage> } | null
   /** The prepared watermark PNG (watermarkRender.ts), overlaid last so it holds steady through the fade. */
   watermark?: { path: string; x: number; y: number } | null
   signal?: AbortSignal
@@ -78,14 +82,19 @@ async function renderPreparedPanelClip(spec: PanelClipSpec): Promise<void> {
   // .tiff, not .png — see LAYER_FORMAT in kenBurnsRender.ts.
   const bgPath = tmpFile('.tiff')
   const fgPath = tmpFile('.tiff')
+  const frameDir = tmpFile('-frames')
   try {
     await renderKenBurnsLayers(spec.image, spec.scene, bgPath, fgPath)
 
     const duration = spec.scene.duration
     const expr = sceneExpr(spec.scene)
+    const fgInput = spec.animation
+      ? ['-f', 'concat', '-safe', '0', '-i', await animatedForeground(spec, spec.animation, frameDir)]
+      : ['-loop', '1', '-t', String(duration), '-i', fgPath]
 
     let filterComplex =
-      `[1:v]scale=w='${expr.w}':h='${expr.h}':eval=frame:flags=lanczos[fgscaled];` +
+      // fps first: the concat list only has a frame per change, and the zoom below must move every output frame.
+      `[1:v]${spec.animation ? `fps=${spec.scene.frame.fps},` : ''}scale=w='${expr.w}':h='${expr.h}':eval=frame:flags=lanczos[fgscaled];` +
       `[0:v][fgscaled]overlay=x='${expr.x}':y='${expr.y}':eval=frame`
     const fade = transitionFilter(spec.scene)
     if (fade) filterComplex += `,${fade}`
@@ -105,18 +114,15 @@ async function renderPreparedPanelClip(spec: PanelClipSpec): Promise<void> {
     const args = [
       '-y',
       ...CONCURRENT_FFMPEG_FLAGS,
+      // The overlay runs at the background's rate; at ffmpeg's default 25 an animation lands up to 2 frames late.
+      ...(spec.animation ? ['-framerate', String(spec.scene.frame.fps)] : []),
       '-loop',
       '1',
       '-t',
       String(duration),
       '-i',
       bgPath,
-      '-loop',
-      '1',
-      '-t',
-      String(duration),
-      '-i',
-      fgPath,
+      ...fgInput,
       ...(spec.audioPath ? ['-i', spec.audioPath] : []),
       ...(spec.watermark ? ['-loop', '1', '-t', String(duration), '-i', spec.watermark.path] : []),
       '-filter_complex',
@@ -148,7 +154,30 @@ async function renderPreparedPanelClip(spec: PanelClipSpec): Promise<void> {
   } finally {
     await fsp.rm(bgPath, { force: true })
     await fsp.rm(fgPath, { force: true })
+    await fsp.rm(frameDir, { recursive: true, force: true })
   }
+}
+
+/** Renders each animation frame's foreground layer and returns an ffmpeg concat list looping them for the clip. */
+async function animatedForeground(spec: PanelClipSpec, animation: NonNullable<PanelClipSpec['animation']>, dir: string): Promise<string> {
+  await fsp.mkdir(dir, { recursive: true })
+  const files: string[] = []
+  for (let k = 0; k < animation.delaysMs.length; k++) {
+    spec.signal?.throwIfAborted()
+    files.push(path.join(dir, `fg_${k}.tiff`))
+    await renderKenBurnsForeground(await animation.frame(k), spec.scene, files[k])
+  }
+  const quote = (file: string) => `'${file.replace(/'/g, "'\\''")}'`
+  const timeline = loopTimeline(animation.delaysMs, spec.scene.duration)
+  const lines = [
+    'ffconcat version 1.0',
+    ...timeline.flatMap((e) => [`file ${quote(files[e.frame])}`, `duration ${e.durationS.toFixed(3)}`]),
+  ]
+  // The concat demuxer drops the last entry's duration unless the file is listed once more.
+  lines.push(`file ${quote(files[timeline[timeline.length - 1]?.frame ?? 0])}`)
+  const list = path.join(dir, 'frames.txt')
+  await fsp.writeFile(list, lines.join('\n') + '\n')
+  return list
 }
 
 /**

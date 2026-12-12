@@ -33,9 +33,10 @@ export function NewRangeCard({
   const lo = Number(from)
   const hi = Number(to)
   const bounded = from !== '' && to !== '' && lo <= hi
-  const inRange = bounded
-    ? chapters.filter((c) => c.chapterNumber >= lo && c.chapterNumber <= hi).sort((a, b) => a.chapterNumber - b.chapterNumber)
-    : []
+  // Side stories stay out of a range unless someone makes them main (plan 37 K1).
+  const between = bounded ? chapters.filter((c) => c.chapterNumber >= lo && c.chapterNumber <= hi) : []
+  const inRange = between.filter((c) => c.kind === 'main').sort((a, b) => a.chapterNumber - b.chapterNumber)
+  const leftOut = between.length - inRange.length
   const missing = inRange.filter((c) => !c.videoUrl).map((c) => c.chapterNumber)
   const canCreate = inRange.length > 0 && missing.length === 0
   const suggestedLabel = !bounded ? '' : lo === hi ? `Chapter ${lo}` : `Chapters ${lo}-${hi}`
@@ -48,7 +49,7 @@ export function NewRangeCard({
       ? 'No chapters in that range.'
       : missing.length > 0
         ? `${missing.slice(0, 6).join(', ')}${missing.length > 6 ? ` and ${missing.length - 6} more` : ''} ${missing.length === 1 ? 'has' : 'have'} no video yet.`
-        : `${inRange.length} chapter video${inRange.length === 1 ? '' : 's'} ready to join.`
+        : `${inRange.length} chapter video${inRange.length === 1 ? '' : 's'} ready to join${leftOut ? `, ${leftOut} side stor${leftOut === 1 ? 'y' : 'ies'} left out` : ''}.`
 
   const createRange = async () => {
     if (!canCreate) return

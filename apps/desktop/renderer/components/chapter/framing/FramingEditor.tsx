@@ -7,7 +7,7 @@ import { scrollToCenter, useCenteredItem } from '@/hooks/useCenteredItem'
 import { cn } from '@/lib/utils'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
-import { clamp, clientToNat, normalizeBox, boxSize, pct, MIN_BOX_SIZE, type Box, type HandleId, type NatSize } from '../canvas/bboxGeometry'
+import { clamp, clientToNat, normalizeBox, boxSize, MIN_BOX_SIZE, type Box, type HandleId, type NatSize } from '../canvas/bboxGeometry'
 import { PRESETS, applyRatio, boxStyle, centeredBox, nearestPreset, type Preset } from './framingGeometry'
 
 type Panel = RouterOutputs['panels']['listForChapter'][number]

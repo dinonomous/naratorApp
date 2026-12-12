@@ -152,6 +152,7 @@ export function EffectsDialog({
         // first (its wav is scratch, gone after a restart), so playing would wait on TTS.
         audioUrl: null,
         imageUrl: previewPanel.framedPlainUrl,
+        animationUrl: previewPanel.framedAnimationUrl,
         narration: previewPanel.narration,
         panelWidth: previewPanel.framedWidth,
         panelHeight: previewPanel.framedHeight,

@@ -1,5 +1,6 @@
 import * as settingsRepo from '../db/repository/appSettings'
 import { openSecret, sealSecret, type StoredSecret } from './secrets'
+import { DEFAULT_VISION_IMAGE_LAYOUT, VISION_IMAGE_LAYOUTS, type VisionImageLayout } from '../media/sheetLayout'
 import { DEFAULT_PERFORMANCE_MODE, isPerformanceMode, setPerformanceMode, type PerformanceMode } from './performance'
 import {
   LLM_PROVIDERS,
@@ -116,7 +117,7 @@ export function settingsForUi() {
     keys[provider] = { set: Boolean(stored), encrypted: stored?.encrypted ?? false, last4, unreadable }
   }
   const models = Object.fromEntries(SLOT_IDS.map((slot) => [slot, readChoice(slot)])) as Record<ModelSlot, ModelChoice | null>
-  return { keys, models }
+  return { keys, models, visionImageLayout: getVisionImageLayout() }
 }
 
 const PERFORMANCE_KEY = 'app.performance'
@@ -135,4 +136,16 @@ export function savedPerformanceMode(): PerformanceMode {
 export function savePerformanceMode(mode: PerformanceMode): void {
   settingsRepo.setSetting(PERFORMANCE_KEY, JSON.stringify(mode))
   setPerformanceMode(mode)
+}
+
+const VISION_LAYOUT_KEY = 'vision.imageLayout'
+
+/** Plan 37 V1(c). Read when a vision stage starts, so a change applies to the next run with no restart. */
+export function getVisionImageLayout(): VisionImageLayout {
+  const raw = settingsRepo.getSetting(VISION_LAYOUT_KEY)
+  return (VISION_IMAGE_LAYOUTS as readonly string[]).includes(raw ?? '') ? (raw as VisionImageLayout) : DEFAULT_VISION_IMAGE_LAYOUT
+}
+
+export function setVisionImageLayout(layout: VisionImageLayout): void {
+  settingsRepo.setSetting(VISION_LAYOUT_KEY, layout)
 }

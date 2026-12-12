@@ -34,6 +34,11 @@ export function withAgentScope<T>(owner: AgentOwner, fn: () => T): T {
   return ownerStore.run(owner, fn)
 }
 
+/** Runs `fn` as the app itself: an LLMService built inside goes to its slot's provider, not the queue (the J4 API fallback). */
+export function outsideAgentScope<T>(fn: () => T): T {
+  return ownerStore.exit(fn)
+}
+
 /** Set while running work an agent started; every await inside that work keeps it. */
 export function currentAgent(): AgentOwner | undefined {
   return ownerStore.getStore()
@@ -64,6 +69,8 @@ export interface Answer {
   value: unknown
   /** The model the harness says answered, for the usage ledger. */
   model?: string
+  /** Answered by the slot's API model (J4 fallback): that call already wrote its own ledger row. */
+  viaApi?: boolean
 }
 
 export interface EnqueueInput {
@@ -76,12 +83,15 @@ export interface EnqueueInput {
   system?: string
   /** Schema + accept. A rejection goes back to the harness with these errors. */
   validate: (raw: unknown) => Verdict
+  /** Plan 37 J4: asks the slot's API model the same question. Only `answerByFallback` runs it, never the queue itself. */
+  fallback?: () => Promise<{ value: unknown; model?: string }>
   /** Answers tolerated before the call fails, like a model that never matched its schema. */
   attempts: number
   signal?: AbortSignal
 }
 
-export type SubmitResult = { accepted: true } | { accepted: false; errors: string[]; attemptsLeft: number }
+/** `alreadyAnswered`: the J4 fallback got there first. Not an error; the harness just moves on to the next request. */
+export type SubmitResult = { accepted: true } | { accepted: false; errors: string[]; attemptsLeft: number; alreadyAnswered?: true }
 
 export class AgentQueueError extends Error {
   constructor(
@@ -96,6 +106,8 @@ interface Entry {
   request: AgentRequest
   parts: AgentPart[]
   validate: (raw: unknown) => Verdict
+  fallback?: () => Promise<{ value: unknown; model?: string }>
+  fallbackTried?: boolean
   attemptsLeft: number
   resolve: (answer: Answer) => void
   reject: (err: unknown) => void
@@ -117,6 +129,10 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
   const now = options.now ?? Date.now
   const entries = new Map<string, Entry>()
   const waiters = new Set<() => void>()
+  // J4: the last time ANY caller took or answered a request, so "no agent is there" is a whole-server fact.
+  let lastActivity = now()
+  // Ids the fallback answered, so a late submit gets "already answered" (bounded: a stale id past it is plain NOT_FOUND).
+  const fallbackAnswered = new Set<string>()
 
   function wake(): void {
     for (const waiter of [...waiters]) waiter()
@@ -169,6 +185,7 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
           },
           parts: input.parts,
           validate: input.validate,
+          fallback: input.fallback,
           attemptsLeft: Math.max(1, input.attempts),
           resolve: (answer) => (done(), resolve(answer)),
           reject: (err) => (done(), reject(err)),
@@ -189,6 +206,7 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
     ): Promise<{ request: AgentRequest; parts: AgentPart[] } | null> {
       const end = Date.now() + waitMs
       for (;;) {
+        lastActivity = now()
         const got = take(labels, chapter, worker)
         if (got) return got
         const remaining = end - Date.now()
@@ -210,7 +228,9 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
      * tries the same request again, until the attempts run out and the awaiting call fails.
      */
     submit(id: string, raw: unknown, model?: string): SubmitResult {
+      lastActivity = now()
       const entry = entries.get(id)
+      if (!entry && fallbackAnswered.has(id)) return { accepted: false, errors: [], attemptsLeft: 0, alreadyAnswered: true }
       if (!entry)
         throw new AgentQueueError(
           'NOT_FOUND',
@@ -232,8 +252,32 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
       return { accepted: false, errors: verdict.errors, attemptsLeft: entry.attemptsLeft }
     },
 
+    /**
+     * J4: answers a waiting request with its API fallback, once. The answer passes the same `validate` an agent's would.
+     * False = nothing to do (gone, no fallback, already tried) or an agent answered while the call was out; a failed
+     * call or a rejected answer throws, and the request keeps waiting for an agent.
+     */
+    async answerByFallback(id: string): Promise<boolean> {
+      const entry = entries.get(id)
+      if (!entry?.fallback || entry.fallbackTried) return false
+      entry.fallbackTried = true
+      const answer = await entry.fallback()
+      if (entries.get(id) !== entry) return false
+      const verdict = entry.validate(answer.value)
+      if (!verdict.ok) throw new Error(`the API model's answer failed ${entry.request.label}'s check: ${verdict.errors.join('; ')}`)
+      settle(id)
+      fallbackAnswered.add(id)
+      if (fallbackAnswered.size > 200) fallbackAnswered.delete(fallbackAnswered.values().next().value as string)
+      entry.resolve({ value: verdict.value, model: answer.model, viaApi: true })
+      return true
+    },
+
+    /** When a caller last took or answered a request (ms). */
+    lastActivityAt: () => lastActivity,
+
     /** The harness declines (refusal, too large, out of quota): the call fails the way a model failure does. */
     fail(id: string, reason: string): void {
+      lastActivity = now()
       const entry = settle(id)
       if (!entry) throw new AgentQueueError('NOT_FOUND', `No pending request ${id}`)
       entry.reject(new Error(`The agent declined ${entry.request.label}: ${reason}`))
@@ -259,8 +303,6 @@ export function createAgentQueue(options: AgentQueueOptions = {}) {
     },
   }
 }
-
-export type AgentQueue = ReturnType<typeof createAgentQueue>
 
 // --- the checks an answer must pass: the API path's, applied to the harness's answer ------------------
 

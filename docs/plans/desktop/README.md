@@ -53,6 +53,8 @@ was never committed and is lost; plan 30 restates its rules.
 | 33 | [Prompt quality round: app contract under the narrator's voice, vision problem list](33-prompt-quality-round.md) | narration prompt audit 2026-11-12; vision problems from 5 sessions; custom narrator style (future) | L (12 stages, A/B on the bake-off harness, no paid calls) | No |
 | 34 | [Publish to YouTube from the app (desktop-direct)](34-youtube-publishing.md) | user request: upload, thumbnail, subtitles, playlists; OAuth PKCE + loopback straight to Google, no server in the path | L (Y0 yours + 8 stages; quota calls only, no billing) | No |
 | 35 | [ElevenLabs voice, and engines that own their settings](35-elevenlabs-tts.md) | user request: ElevenLabs TTS + a cleaner engine abstraction; per-engine spec (settings) + engine (synthesis) + editor section | M (5 stages; one billed line to verify live) | Built, uncommitted; live API untried |
+| 36 | [Animated panels (GIFs in a chapter)](36-animated-panels.md) | ch100 pull failed on a GIF; keep the animation, show vision the motion, loop it in the video | M (5 stages) | Built, uncommitted; clip render untried on a real chapter |
+| 37 | [Autonomy: "make the video of this series" with no human stop](37-autonomy.md) | ch77–83 MCP runs: logout under load (root-caused), agent-owned chapter order, filler chapters, castId review stop, memory drift, missing MCP tools, chunk/frame checks by request kinds | L (23 stages; L1–L3 first) | Planned |
 
 ## Order
 

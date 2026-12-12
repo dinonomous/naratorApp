@@ -164,7 +164,8 @@ assert.deepEqual(voiceSummary(DEFAULT_VOICE_PROFILE), { name: 'Adam', detail: 'A
 for (const slider of [1, 1.2, 0.7]) {
   const raw = [1.08, 0.82, 0.82, 0.82, 0.82, 0.82, 0.82, 0.82, 1.1].map((s) => s * slider)
   const eased = smoothSpeeds(raw, 0.05)
-  for (let i = 1; i < eased.length; i++) assert.ok(Math.abs(eased[i] / eased[i - 1] - 1) <= 0.05 + 0.01, `step ${i} at ${slider}x: ${eased}`)
+  for (let i = 1; i < eased.length; i++)
+    assert.ok(Math.abs(eased[i] / eased[i - 1] - 1) <= 0.05 + 0.01, `step ${i} at ${slider}x: ${eased}`)
   assert.ok(Math.abs(eased[7] - 0.82 * slider) < 0.01, `a long sad run reaches its own pace: ${eased}`)
 }
 assert.deepEqual(smoothSpeeds([0.96, 0.94, 0.96, 0.98], 0.05), [0.96, 0.94, 0.96, 0.98])

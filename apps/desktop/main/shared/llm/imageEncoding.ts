@@ -2,6 +2,8 @@ import sharp from 'sharp'
 import { buildFaceTagSvg, type FaceTag } from '../media/panelAnnotate'
 
 export interface EncodedImage {
+  /** The same JPEG as `dataUrl`, for callers that composite it (vision's sheet mode). */
+  jpeg: Buffer
   dataUrl: string
   sentWidth: number
   sentHeight: number
@@ -51,6 +53,7 @@ export async function encodePanelImage(imagePath: string, maxPx = 768, faceTags:
     const svg = buildFaceTagSvg(info.width, info.height, faceTags)
     if (!svg) {
       return {
+        jpeg: data,
         dataUrl: `data:image/jpeg;base64,${data.toString('base64')}`,
         sentWidth: info.width,
         sentHeight: info.height,
@@ -62,6 +65,7 @@ export async function encodePanelImage(imagePath: string, maxPx = 768, faceTags:
       .jpeg({ quality: 85 })
       .toBuffer()
     return {
+      jpeg: tagged,
       dataUrl: `data:image/jpeg;base64,${tagged.toString('base64')}`,
       sentWidth: info.width,
       sentHeight: info.height,

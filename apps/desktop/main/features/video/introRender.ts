@@ -6,7 +6,8 @@ import * as seriesRepo from '~/shared/db/repository/series'
 import { effectiveTrim } from '~/shared/media/panelImage'
 import { resolvePath, tmpFile } from '~/shared/storage'
 import { replaceAsset } from '~/shared/storage/lifecycle'
-import { cleanKey, cleanedPanelRawWithStatus } from '~/features/cleaning/clean'
+import { cleanKey } from '~/features/cleaning/clean'
+import { clipPicture } from './clipPicture'
 import { synthesizeAdHocAudio } from '~/features/tts/ttsSynth'
 import { profileKey } from '~/features/tts/voiceProfile'
 import { voiceProfileFor } from '~/features/tts/voiceSettings'
@@ -102,10 +103,11 @@ export async function ensureIntroVideo(range: ChapterRange, allowed: AllowedPane
 
     await renderClips(voiced, signal, async (v, i) => {
       const panel = panelsRepo.getPanel(v.beat.panelId)
-      const image = panel ? (await cleanedPanelRawWithStatus(panel, signal)).image : null
+      const { image, animation } = panel ? await clipPicture(panel, signal) : { image: null, animation: null }
       if (!image) throw new Error(`Intro line "${v.beat.text}": its panel could not be cropped`)
       return {
         image,
+        animation,
         scene: buildScene(image.width, image.height, {
           duration: INTRO.beatPadSeconds + v.seconds,
           emotion: emotionForKenBurns(v.beat.emotion),

@@ -235,13 +235,13 @@ function rect(I: Float64Array, nx: number, i1: number, j1: number, i2: number, j
   return I[j2 * s + i2] - I[j1 * s + i2] - I[j2 * s + i1] + I[j1 * s + i1]
 }
 
-function overlap(a: FrameBox, b: FrameBox): number {
+export function overlap(a: FrameBox, b: FrameBox): number {
   const w = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)
   const h = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1)
   return w > 0 && h > 0 ? w * h : 0
 }
 
-const area = (b: FrameBox) => (b.x2 - b.x1) * (b.y2 - b.y1)
+export const area = (b: FrameBox) => (b.x2 - b.x1) * (b.y2 - b.y1)
 
 /** The largest 16:9 window of the panel, centred on the bubbles, clamped to the panel. */
 function textWindow({ width: W, height: H, bubbles }: FramingInput): Frame {
@@ -255,8 +255,41 @@ function textWindow({ width: W, height: H, bubbles }: FramingInput): Frame {
   return [x1, y1, x1 + w, y1 + h]
 }
 
-/** `debug.textRatio` receives masked / unmasked saliency, the number `textOnlyFrac` is compared with. */
-export function frame(input: FramingInput, cfg: FramingConfig, debug?: { textRatio?: number }): Frame {
+/** A crop the scan scored (higher = better), in the same units as `FramingConfig`'s weights. */
+export interface ScoredFrame {
+  frame: Frame
+  score: number
+}
+
+export interface FrameDebug {
+  textRatio?: number
+  /** Ask for the best `n` crops that differ (IoU under `distinct`); they arrive in `candidates`, best first, the winner slid like `frame`'s result. */
+  collect?: { n: number; distinct: number }
+  candidates?: ScoredFrame[]
+}
+
+/** The top-n scored crops that are visually different from each other, best first. */
+function distinctTop(all: ScoredFrame[], n: number, distinct: number): ScoredFrame[] {
+  const out: ScoredFrame[] = []
+  for (const c of [...all].sort((a, b) => b.score - a.score)) {
+    const [x1, y1, x2, y2] = c.frame
+    const box = { x1, y1, x2, y2 }
+    const close = out.some(({ frame: [a, b, c2, d] }) => {
+      const o = overlap(box, { x1: a, y1: b, x2: c2, y2: d })
+      return o / (area(box) + (c2 - a) * (d - b) - o) >= distinct
+    })
+    if (!close) out.push(c)
+    if (out.length === n) break
+  }
+  return out
+}
+
+/**
+ * `debug.textRatio` receives masked / unmasked saliency, the number `textOnlyFrac` is compared with.
+ * `debug.collect` also returns the runners-up (plan 37 B2: a model picks among them); a panel the rule answers without
+ * a scan (text-only window, no usable content) leaves `candidates` unset: there is nothing to choose between.
+ */
+export function frame(input: FramingInput, cfg: FramingConfig, debug?: FrameDebug): Frame {
   const { width: W, height: H, gray: g } = input
   const full: Frame = [0, 0, W, H]
   const cb = contentBox(g, W, H, cfg, input.bubbles)
@@ -351,6 +384,7 @@ export function frame(input: FramingInput, cfg: FramingConfig, debug?: { textRat
   let best: Frame | null = null
   let bestScore = -Infinity
   let bestKeep = 0
+  const all: ScoredFrame[] = []
   for (const { key, ratio } of PRESETS) {
     const bw = Math.min(cw, ch * ratio)
     const bh = bw / ratio
@@ -393,6 +427,7 @@ export function frame(input: FramingInput, cfg: FramingConfig, debug?: { textRat
             cfg.wFace * faceTerm -
             cfg.wBubble * bubblePenalty -
             cfg.wBlank * blankFrac
+          if (debug?.collect) all.push({ frame: [x1, y1, x2, y2], score })
           if (score > bestScore) {
             bestScore = score
             bestKeep = keep
@@ -402,6 +437,11 @@ export function frame(input: FramingInput, cfg: FramingConfig, debug?: { textRat
       }
     }
   }
+  if (debug?.collect)
+    debug.candidates = distinctTop(all, debug.collect.n, debug.collect.distinct).map((c) => ({
+      ...c,
+      frame: slideOffBubbles(c.frame, bubbles, faces, content),
+    }))
   // 5. No preset holds the faces, or the ratio break (off when keepMin is 0): the content box at its own shape.
   if (!best || bestKeep < cfg.keepMin) return contentOffBubbles(content, input.bubbles, faces)
   // 4. Slide off the bubbles the winner's edges cut through.

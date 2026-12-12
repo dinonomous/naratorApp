@@ -296,6 +296,50 @@ assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 8, 9), [], 'range 
   assert.equal(notesRepo.lastSeenBefore('notes', ['Myaon'], 4).get('myaon'), 1, 'chapter 4 itself does not count')
 }
 
+// ── side stories (plan 37 K1) ──────────────────────────────────────────────
+// A filler is out of story memory, in both directions, and does not count as a gap in the order gate.
+{
+  sqlite.exec(`
+    INSERT INTO series (slug,title) VALUES ('kinds','K');
+    INSERT INTO chapters (id,series_slug,chapter_number,kind,raw_image_revision) VALUES
+      (1960,'kinds',1,'main','r'),(1961,'kinds',2,'filler','r'),(1962,'kinds',3,'main','r'),(1963,'kinds',4,'main','r'),(1964,'kinds',5,'main',NULL);
+    INSERT INTO chapter_summaries (id,chapter_id,type,text) VALUES (1960,1960,'line','main one'),(1961,1961,'line','side two'),(1962,1962,'line','main three');
+    INSERT INTO scenes (id,chapter_id,scene_index) VALUES (1960,1960,0),(1961,1961,0),(1962,1962,0);
+    INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (1960,1960,1960,0),(1961,1961,1961,0),(1962,1962,1962,0);
+    INSERT INTO cast_members (id,series_slug,name) VALUES (1960,'kinds','Kai');
+  `)
+  assert.deepEqual(
+    summaryRepo.listLatestBySeries('kinds', 'line', 0, 9, true).map((r) => r.text),
+    ['main one', 'main three'],
+    'memory reads skip the side story',
+  )
+  assert.equal(summaryRepo.listLatestBySeries('kinds', 'line', 0, 9).length, 3, 'a plain read still sees every chapter')
+  notesRepo.setNote(1960, 1, 'a thief')
+  notesRepo.setNote(1960, 2, 'a cook, in the side story')
+  assert.equal(notesRepo.notesAsOf([1960], 4).get(1960)?.note, 'a cook, in the side story', 'without the skip list the side note leaks')
+  assert.equal(
+    notesRepo.notesAsOf([1960], 4, chaptersRepo.fillerNumbers('kinds')).get(1960)?.note,
+    'a thief',
+    'a side story note is not read',
+  )
+  assert.deepEqual(chaptersRepo.fillerNumbers('kinds'), [2])
+
+  // The order gate: pulled main chapters before N with no narration. Chapter 5 was never pulled, the filler is satisfied.
+  assert.deepEqual(
+    chaptersRepo.unnarratedMainBefore('kinds', 4),
+    [1, 3],
+    'refuses: 1 and 3 have no narration, the side story 2 is not a gap',
+  )
+  sqlite.exec(`INSERT INTO narration_results (id,panel_id,text) VALUES (1960,1960,'n1'),(1961,1962,'n3');`)
+  assert.deepEqual(chaptersRepo.unnarratedMainBefore('kinds', 4), [], 'allows: every earlier main chapter is narrated')
+  assert.deepEqual(
+    chaptersRepo.unnarratedMainBefore('kinds', 6),
+    [4],
+    'a pulled chapter 4 without narration blocks 6, an unpulled 5 does not',
+  )
+  assert.deepEqual(chaptersRepo.unnarratedMainBefore('kinds', 1), [], 'the first chapter has nothing before it')
+}
+
 // ── stage results REPLACE, they never accumulate versions ──────────────────
 // Re-running a stage on a chapter used to append a row per run and only the
 // newest was ever read, so the rest were unreadable dead weight. These pin the

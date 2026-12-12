@@ -3,7 +3,7 @@ import type { BaseMessage } from '@langchain/core/messages'
 import { type InteropZodType } from '@langchain/core/utils/types'
 import { config } from '~/core/config'
 import { getApiKey, getModelChoice, type ModelSlot, type Provider, type Thinking } from '../settings'
-import { agentQueue, checkJson, checkText, currentAgent, jsonSchemaOf, type AgentOwner } from './agentQueue'
+import { agentQueue, checkJson, checkText, currentAgent, jsonSchemaOf, outsideAgentScope, type AgentOwner } from './agentQueue'
 import { Cooldown } from './cooldown'
 import { buildChatModel, pinRouting, type ThinkingLevel } from './providers'
 import { learnOffStep, reasoningForStep, setReasoning, type OffStep } from './reasoning'
@@ -18,7 +18,7 @@ import {
   type StructuredContext,
   type StructuredOptions,
 } from './structured'
-import { currentUsageScope, recordUsage, TokenUsageCallbackHandler, type UsageScope } from './usageTracker'
+import { currentUsageScope, recordUsage, TokenUsageCallbackHandler, withUsageScope, type UsageScope } from './usageTracker'
 
 export type { StructuredOptions } from './structured'
 export type { ThinkingLevel } from './providers'
@@ -248,13 +248,16 @@ export class LLMService {
         signal: this.signal,
         attempts: config.structuredValidationAttempts + 1,
         validate: (raw) => (schema ? checkJson(schema, raw, options.accept) : checkText(raw)),
+        fallback: () => this.viaApi(parts, schema, options),
       })
-      recordUsage({
-        ...usage,
-        model: answer.model ? `${this.model}/${answer.model}` : this.model,
-        ok: true,
-        latencyMs: Date.now() - started,
-      })
+      // The API fallback's own call already wrote its ledger row (with tokens and cost).
+      if (!answer.viaApi)
+        recordUsage({
+          ...usage,
+          model: answer.model ? `${this.model}/${answer.model}` : this.model,
+          ok: true,
+          latencyMs: Date.now() - started,
+        })
       return answer.value
     } catch (err) {
       if (!this.signal?.aborted) {
@@ -263,6 +266,34 @@ export class LLMService {
       }
       throw err
     }
+  }
+
+  /**
+   * Plan 37 J4: the same call on the slot's own provider (the path the app takes with no agent), for the queue's
+   * `answerByFallback`. Built outside the agent scope so it reads the slot's key and model; throws a SettingsError
+   * when the slot has none. Bills the user's key.
+   */
+  private viaApi<T extends Record<string, unknown>>(
+    parts: ContentPart[],
+    schema: InteropZodType<T> | undefined,
+    options: StructuredOptions<T>,
+  ) {
+    const { slot, label, scope, hints } = this.agent!
+    return outsideAgentScope(() =>
+      withUsageScope(scope ?? {}, async () => {
+        const api = new LLMService({
+          slot: slot as ModelSlot,
+          label,
+          signal: this.signal,
+          thinking: hints.thinking as Thinking | undefined,
+          temperature: hints.temperature,
+        })
+        const value = schema
+          ? await api.generateParsedWithContent(parts, schema, options)
+          : await api.generateWithContent(parts, { system: options.system })
+        return { value, model: api.model }
+      }),
+    )
   }
 
   /**

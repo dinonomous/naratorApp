@@ -1,12 +1,13 @@
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { app } from 'electron'
+import { app, powerMonitor } from 'electron'
 import * as settingsRepo from '~/shared/db/repository/appSettings'
 import { openSecret, sealSecret, type StoredSecret } from '~/shared/settings/secrets'
 import { API_URL, AUTH_REQUIRED, OAUTH_CLIENT_ID, WEB_URL } from '~/core/config'
 import log from '~/core/logger'
 import * as oauth from './oauth'
+import { createOfflineRetrier, refreshWithRetry, sessionAllows } from './refresh'
 
 /**
  * The Electron side of the login: account state, the sealed refresh token,
@@ -50,6 +51,9 @@ const REFRESH_MARGIN_MS = 2 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 15_000
 
 const bus = new EventEmitter()
+// A refresh that timed out under a busy loop leaves `offline`; nobody should have to click to leave it.
+const offlineRetrier = createOfflineRetrier({ attempt: () => retry(), isOffline: () => current.state === 'offline' })
+let resumeHooked = false
 
 let deviceId: string | null = null
 let accessToken: string | null = null
@@ -106,6 +110,7 @@ function clearStoredRefreshToken(): void {
 function setState(patch: Partial<typeof current>): void {
   const before = current.state
   current = { ...current, ...patch }
+  offlineRetrier.onState(current.state)
   // The state name and the error, never the email or any token.
   if (current.state !== before || patch.error) log.info(`[account] ${before} -> ${current.state}${patch.error ? `: ${patch.error}` : ''}`)
   bus.emit('change', getStatus())
@@ -191,11 +196,14 @@ async function performRefresh(): Promise<string> {
     throw new oauth.OAuthError('invalid_grant', 'Not signed in')
   }
   try {
-    const tokens = await oauth.refreshTokens({ apiUrl: API_URL, clientId: OAUTH_CLIENT_ID, refreshToken: stored })
-    // Store the rotated refresh token BEFORE resolving, so a crash between
+    // refreshWithRetry stores the rotated refresh token BEFORE resolving, so a crash between
     // "server rotated it" and "we saved it" can't strand the app on a token
     // the server has already revoked as reused.
-    storeRefreshToken(tokens.refresh_token)
+    const tokens = await refreshWithRetry(stored, {
+      readToken: readRefreshToken,
+      storeToken: storeRefreshToken,
+      refresh: (refreshToken) => oauth.refreshTokens({ apiUrl: API_URL, clientId: OAUTH_CLIENT_ID, refreshToken }),
+    })
     accessToken = tokens.access_token
     accessTokenExpiresAt = Date.now() + tokens.expires_in * 1000
     verifiedThisLaunch = true
@@ -230,9 +238,9 @@ export function forceRefresh(): Promise<string> {
   return doRefresh()
 }
 
-/** Start gate for pipeline runs: throws unless signed in (when auth is required). */
+/** Start gate for pipeline runs: throws unless signed in, or offline after a verified sign-in this launch (when auth is required). */
 export function requireSignedIn(): void {
-  if (AUTH_REQUIRED && current.state !== 'signed_in') throw new Error('Sign in to Narator first.')
+  if (!sessionAllows(AUTH_REQUIRED, current.state, verifiedThisLaunch)) throw new Error('Sign in to Narator first.')
 }
 
 /**
@@ -241,7 +249,7 @@ export function requireSignedIn(): void {
  * but offline-since-launch (never verified) still blocks. No offline grace.
  */
 export function requireAccountForPaidCall(): void {
-  if (!AUTH_REQUIRED || current.state === 'signed_in' || (current.state === 'offline' && verifiedThisLaunch)) return
+  if (sessionAllows(AUTH_REQUIRED, current.state, verifiedThisLaunch)) return
   throw new Error('Sign in to Narator first.')
 }
 
@@ -259,6 +267,10 @@ export async function signOutLocally(): Promise<void> {
 /** Restores the session at startup: refresh if a token is stored, `offline`/`signed_out` otherwise. Never throws. */
 export async function restoreSession(): Promise<void> {
   ensureDeviceId()
+  if (!resumeHooked) {
+    resumeHooked = true
+    powerMonitor.on('resume', () => offlineRetrier.nudge())
+  }
   if (!readRefreshToken()) {
     setState({ state: 'signed_out' })
     return

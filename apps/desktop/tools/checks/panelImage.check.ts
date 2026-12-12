@@ -19,7 +19,6 @@ import {
   chapterPreviewBands,
   chapterPreviewBandFile,
   chapterRegionBuffer,
-  chapterRawSize,
   openChapter,
   panelCropBuffer,
   panelCropCachedFile,
@@ -86,7 +85,6 @@ async function main() {
   const full = pixels(10)
   const expected = cropRaw(full, { left: 2, top: 5, width: 12, height: 10 })!
   const framed = cropRaw(full, { left: 3, top: 7, width: 8, height: 7 })!
-  assert.deepEqual(await chapterRawSize(chapter.id), { width: 16, height: 20 })
   assert.deepEqual(await panelCropRaw(panel), expected, 'full panel crosses a storage seam')
   assert.deepEqual(await panelCropRaw(panel, { framed: true }), framed, 'trim stays in full panel coordinates')
   const buffer = await panelCropBuffer(panel)
@@ -194,7 +192,6 @@ async function main() {
     concurrent.every((value) => value === concurrent[0]),
     'concurrent cache writers use unique atomic files',
   )
-  assert.deepEqual(await chapterRawSize(chapter.id), { width: 16, height: 20 })
 
   const replacementPaths = replacement.strips.map((strip) => resolvePath(strip.assetId)!)
   assert.throws(() => chaptersRepo.deleteChapter(chapter.id), /FOREIGN KEY/, 'strip and panel refs prevent out-of-order chapter deletion')

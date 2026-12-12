@@ -2,7 +2,7 @@ import fsp from 'fs/promises'
 import { eq } from 'drizzle-orm'
 import { getDb } from '../db/connection'
 import { assets, audioLayers, castMemberRefs, chapterRanges, chapters, musicTracks, series, shorts } from '../db/schema'
-import { chapterImageStrips } from '../db/schema'
+import { chapterAnimations, chapterImageStrips } from '../db/schema'
 import { cleanupTmp, deleteAsset, importFile, tmpFile } from './index'
 import { reconcileDerivedCache } from './cache'
 import { watermarkImageAssetId } from '../db/repository/appSettings'
@@ -119,6 +119,7 @@ export async function sweepOrphanedAssets(): Promise<{ deleted: number; ids: str
   collect(db.select({ assetId: chapters.videoAssetId }).from(chapters).all())
   collect(db.select({ assetId: chapters.rawImageAssetId }).from(chapters).all())
   collect(db.select({ assetId: chapterImageStrips.assetId }).from(chapterImageStrips).all())
+  collect(db.select({ assetId: chapterAnimations.assetId }).from(chapterAnimations).all())
   collect(db.select({ assetId: chapterRanges.videoAssetId }).from(chapterRanges).all())
   collect(db.select({ assetId: chapterRanges.thumbnailAssetId }).from(chapterRanges).all())
   collect(db.select({ assetId: chapterRanges.introAssetId }).from(chapterRanges).all())

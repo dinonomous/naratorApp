@@ -17,7 +17,7 @@ export const PANEL_VISION_SYSTEM = `
 You extract panel facts for a recap narrator who never sees the page. Everything the viewer learns
 comes from what you write, spoken aloud over the art. Write for a listener, not a reader.
 
-Each panel image is labelled immediately before it. Work in this priority order — when you cannot
+Every panel is labelled with its number (the request says where the labels are). Work in this priority order — when you cannot
 fit everything in, the earlier item wins:
   1. what is SAID, and who says it
   2. what the panel is BUILT AROUND, and the expressions on it
@@ -46,6 +46,9 @@ SORT EVERY PIECE OF TEXT BEFORE WRITING ANYTHING:
   drawn into the art (impact, motion, ambient noise)      -> a sound effect. NOT dialogue — see THE EVENT, NOT THE TEXT.
   sign, label, poster, shop name                          -> setting detail, for environment. NEVER dialogue, and never a person's name.
   name card or caption introducing a figure               -> that figure's NAME (a name set beside or pointing at a figure, often with a title; or a caption like Captain of the Sea Wolf Pirates, "Tertogan"). Not dialogue — report it in scene, see below.
+
+Comic lettering is usually all capitals. Write dialogue in normal sentence case ("Welcome, dear.", never
+"WELCOME, DEAR.").
 
 WHO IS SPEAKING — take the first of these that resolves, then stop:
   1. A green name tag on the face the bubble's tail points to. Use that printed name exactly.
@@ -90,6 +93,8 @@ WHAT THE LINE SAYS:
   - Output English. If the page is in another language, translate it faithfully — keep the register
     (blunt stays blunt, crude stays crude) and add nothing the original did not say.
   - Do not soften, explain, or finish a line the page left hanging.
+
+FACE DISPUTES: only when a drawn name tag contradicts the art or the dialogue (the page addresses that figure by another name, or the tagged face is plainly someone else on the page), add {panel, tag, says} to the optional top-level face_disputes: the panel number, the tag exactly as drawn, and who you think it is. Otherwise leave it out. Still write the line with the tag as drawn.
 
 ━━ THE EVENT, NOT THE TEXT ━━
 Never describe how anything written is drawn — not its font, size, colour, weight, style, position,
@@ -199,8 +204,13 @@ const PanelVisionOutSchema = z.object({
   skip_reason: z.string().catch(''),
 })
 
+/** A drawn name the model thinks is wrong (plan 37 C3). Optional so answers without it still parse. */
+const FaceDisputeSchema = z.object({ panel: z.number(), tag: z.string(), says: z.string() })
+export type FaceDispute = z.infer<typeof FaceDisputeSchema>
+
 export const PanelVisionBatchSchema = z.object({
   panels: z.array(PanelVisionOutSchema),
+  face_disputes: z.array(FaceDisputeSchema).optional(),
 })
 
 /** Input side: `.default()` fields type as optional, hence the `??` in toVisionFacts. */
@@ -217,13 +227,32 @@ export interface BatchInfoItem {
   sentWidth: number
   sentHeight: number
   dataUrl: string | null
+  /** An animated panel's other key frames (plan 36), in playback order; `dataUrl` is the still frame. */
+  laterFrames?: string[]
 }
 
-function buildPreamble(batchInfo: BatchInfoItem[], hasContext: boolean, isChapterOpen: boolean): string {
+/** An animated panel's other frames, straight after its image: told it is ONE panel, and to say what moves. */
+function laterFrameParts(item: BatchInfoItem): PromptPart[] {
+  if (!item.laterFrames?.length) return []
+  return [
+    {
+      type: 'text',
+      text:
+        `--- Panel ${item.panelId}, more frames (the panel is ANIMATED: its image above is one frame, these ` +
+        `${item.laterFrames.length} are others, in playback order). Same panel, so no extra entry; in its scene, say what ` +
+        'appears, moves or changes across the frames. ---',
+    },
+    ...item.laterFrames.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
+  ]
+}
+
+function buildPreamble(batchInfo: BatchInfoItem[], hasContext: boolean, isChapterOpen: boolean, sheet = false): string {
   const blocks: string[] = [
     `You are processing ${batchInfo.length} panel(s) in sequence ` +
       `(panels ${batchInfo[0]?.panelId ?? 0}–${batchInfo[batchInfo.length - 1]?.panelId ?? 0}). ` +
-      'Each panel image is labelled immediately before it — use that label as its panel_id. ' +
+      (sheet
+        ? 'The panels are on ONE sheet image, described below — return each by its panel NUMBER. '
+        : 'Each panel image is labelled immediately before it — use that label as its panel_id. ') +
       'Maintain continuity across all panels in this batch.' +
       (hasContext ? ' The CONTEXT panel comes first and gets no entry.' : ''),
   ]
@@ -240,6 +269,47 @@ function buildPreamble(batchInfo: BatchInfoItem[], hasContext: boolean, isChapte
   }
   blocks.push('Process each panel below.')
   return blocks.join('\n\n')
+}
+
+/** One sheet cell: its drawn label ("P1", "CTX") and the panel number it stands for. */
+export interface SheetCellRef {
+  label: string
+  panelId: number
+}
+
+/**
+ * Sheet mode (plan 37 V1c): the batch's panels are cells of ONE image (features/vision/sheet.ts), so the per-panel
+ * label-then-image adjacency becomes a legend. Same closing instruction and the same output keys: answers stay by panel number.
+ */
+export function buildSheetBatchParts(
+  batchInfo: BatchInfoItem[],
+  sheetDataUrl: string,
+  cells: SheetCellRef[],
+  isChapterOpen: boolean,
+  texts: TextLine[] = [],
+): PromptPart[] {
+  const hasContext = cells.some((c) => c.label === 'CTX')
+  const legend = cells.map((c) =>
+    c.label === 'CTX' ? `CTX = the CONTEXT panel, panel ${c.panelId} (do not return)` : `${c.label} = panel ${c.panelId}`,
+  )
+  const parts: PromptPart[] = [
+    { type: 'text', text: buildPreamble(batchInfo, hasContext, isChapterOpen, true) },
+    {
+      type: 'text',
+      text:
+        '--- SHEET ---\nOne image holds the panels as a grid. Read the cells in the numbered order: left to right, then top to bottom. ' +
+        'Each cell has a yellow label band above its panel (the band is not part of the art).\n' +
+        `${legend.join('\n')}\n` +
+        'The panels are shrunk to fit; look closely at bubble tails and small lettering. Return panel_id as the panel NUMBER, never the cell label.',
+    },
+  ]
+  parts.push({ type: 'image_url', image_url: { url: sheetDataUrl } })
+  for (const item of batchInfo) parts.push(...laterFrameParts(item))
+  for (const { panelId, text } of [...texts].sort((x, y) => x.panelId - y.panelId)) {
+    parts.push({ type: 'text', text: `--- Panel ${panelId} (text only, read for you; no image; return no entry) ---\n${text}` })
+  }
+  parts.push(closingPart(texts.length > 0))
+  return parts
 }
 
 /** `--- Panel N (WxHpx) ---` plus the cues that depend on the panel's position. */
@@ -288,17 +358,22 @@ export function buildBatchParts(
     parts.push({ type: 'text', text: panelLabel(item, idx, hasContext) })
     // The image goes DIRECTLY after its own label — that adjacency is the whole point.
     if (item.dataUrl) parts.push({ type: 'image_url', image_url: { url: item.dataUrl } })
+    if (item.dataUrl) parts.push(...laterFrameParts(item))
   })
   flushText(Infinity)
 
-  parts.push({
+  parts.push(closingPart(texts.length > 0))
+  return parts
+}
+
+function closingPart(hasTexts: boolean): PromptPart {
+  return {
     type: 'text',
     // Ends on the OBJECT shape on purpose. A tail that reads as a list ("one entry per
     // panel", a run of example lines) primes a bare array — minimax returned `[]` after
     // 1,487 reasoning tokens when this was the last thing it read.
     text:
       'Return ONE JSON object with a "panels" array inside it, holding one entry per labelled panel ' +
-      `(none for the CONTEXT panel${texts.length > 0 ? ' or the text-only panels' : ''}). Not a bare array.`,
-  })
-  return parts
+      `(none for the CONTEXT panel${hasTexts ? ' or the text-only panels' : ''}). Not a bare array.`,
+  }
 }

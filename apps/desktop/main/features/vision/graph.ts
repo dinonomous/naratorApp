@@ -26,7 +26,8 @@ export interface VisionFacts extends VisionPanelFacts {
   panelDbId: number
 }
 
-export type EncodedPanel = BatchInfoItem & { panelDbId: number }
+/** `jpeg` is the tagged panel image, kept only in sheet mode (features/vision/sheet.ts composites it). */
+export type EncodedPanel = BatchInfoItem & { panelDbId: number; jpeg?: Buffer }
 
 export interface PanelRef {
   id: number

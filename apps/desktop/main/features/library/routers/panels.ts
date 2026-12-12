@@ -13,8 +13,10 @@ import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as audioResultsRepo from '~/shared/db/repository/audioResults'
 import { clearPanelResults } from '../chapterMaintenance'
 import { movePanelBoxes } from '../panelBoxes'
-import { panelAudioUrl, panelUrl } from '~/shared/storage/server'
+import { panelAnimationUrl, panelAudioUrl, panelUrl } from '~/shared/storage/server'
 import { effectiveTrim, parseTrimBbox } from '~/shared/media/panelImage'
+import { animationsForPanel } from '~/shared/media/panelAnimation'
+import { listChapterAnimations } from '~/shared/db/repository/chapterImages'
 import { MIN_BOX_SIZE } from '~/shared/media/panelGeometry'
 import { hasChapterImage } from '~/shared/media/chapterImageSource'
 import { cleanKey, cleanMode } from '~/features/cleaning/clean'
@@ -47,6 +49,7 @@ export const panelsRouter = router({
     const audioByPanel = new Map(audioResultsRepo.listLatestAudioResultsByChapter(input.chapterId).map((r) => [r.panelId, r]))
     const slug = chaptersRepo.getChapter(input.chapterId)?.seriesSlug
     const series = slug ? seriesRepo.getSeries(slug) : undefined
+    const animations = listChapterAnimations(input.chapterId)
 
     return panels.map((panel) => {
       const vision = visionByPanel.get(panel.id)
@@ -70,6 +73,8 @@ export const panelsRouter = router({
         // The same frame WITHOUT text removal: cached and instant, where the cleaned one may run LaMa on request
         // (seconds per panel when its cache is stale). For previews that only show motion (EffectsDialog).
         framedPlainUrl: panelUrl(panel, { framed: true }),
+        // An animated panel (plan 36): its framed frames as a looping WebP, which the monitor plays. Null = still.
+        framedAnimationUrl: animationsForPanel(panel, animations).length ? panelAnimationUrl(panel) : null,
         keepText: panel.keepText,
         // Whether the series removes text at all (the editor shows the toggle only then), and whether THIS panel is cleaned.
         removeText: series?.removeText ?? 'off',

@@ -146,19 +146,34 @@ export function stopHookState(harness: Harness): StopHookState {
  * Whether the stopping session owns any of this work: its transcript holds a run id, task id or request id it was
  * handed. Only transcripts under the harnesses' own folders are read (the path arrives as tool input).
  */
-export function transcriptOwns(transcriptPath: string | undefined, ids: string[]): boolean {
-  if (!transcriptPath || !ids.length || !path.isAbsolute(transcriptPath)) return false
+function readTranscript(transcriptPath: string | undefined): string | undefined {
+  if (!transcriptPath || !path.isAbsolute(transcriptPath)) return undefined
   const file = path.resolve(transcriptPath)
   const roots = [path.join(os.homedir(), '.claude'), codexHome()].map((r) => path.resolve(r) + path.sep)
-  if (!roots.some((root) => file.startsWith(root))) return false
-  let text: string
+  if (!roots.some((root) => file.startsWith(root))) return undefined
   try {
-    text = fs.readFileSync(file, 'utf8')
+    return fs.readFileSync(file, 'utf8')
   } catch {
-    return false
+    return undefined
   }
-  return ownsAny(text, ids)
 }
+
+export function transcriptOwns(transcriptPath: string | undefined, ids: string[]): boolean {
+  const text = ids.length ? readTranscript(transcriptPath) : undefined
+  return text !== undefined && ownsAny(text, ids)
+}
+
+/** The series (of `slugs`) whose job this transcript started or resumed. */
+export function transcriptJobs(transcriptPath: string | undefined, slugs: string[]): string[] {
+  const text = slugs.length ? readTranscript(transcriptPath) : undefined
+  return text === undefined ? [] : slugs.filter((slug) => startedJob(text, slug))
+}
+
+/** A start_series_job / resume_series_job call for `slug` (Claude Code's JSON input, or Codex's escaped arguments string). */
+export const startedJob = (transcript: string, slug: string): boolean =>
+  new RegExp(`(start|resume)_series_job[\\s\\S]{0,400}?slug\\\\?"\\s*:\\s*\\\\?"${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\\\?"`).test(
+    transcript,
+  )
 
 export const ownsAny = (transcript: string, ids: string[]): boolean => ids.some((id) => transcript.includes(id))
 

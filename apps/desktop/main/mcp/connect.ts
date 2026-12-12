@@ -133,6 +133,17 @@ export async function connect(
   log.info(`[mcp] connected ${harness} → ${url}${opts.stopHook ? ' (+ Stop hook)' : ''}`)
 }
 
+/** Startup: a Claude Code hook the user already opted into, but from an older version, is rewritten in place (Codex needs its own /hooks approval, so it is left). */
+export function upgradeStopHook(): void {
+  try {
+    if (stopHookState('claude-code') !== 'outdated') return
+    installStopHook('claude-code')
+    log.info("[mcp] upgraded Claude Code's Stop hook to the current form")
+  } catch (err) {
+    log.warn("[mcp] could not upgrade Claude Code's Stop hook:", err)
+  }
+}
+
 export async function disconnect(harness: Harness): Promise<void> {
   const bin = findBin(harness)
   if (!bin) return

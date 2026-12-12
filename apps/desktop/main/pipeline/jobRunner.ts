@@ -105,6 +105,8 @@ export function onPipelineEvent(listener: (event: PipelineEvent) => void): () =>
 
 export interface StartChapterRunOptions {
   fromStage?: Stage
+  /** See RunOptions.passReview. */
+  passReview?: (stage: Stage) => boolean
 }
 
 /**
@@ -236,7 +238,7 @@ function startRun(
 /** Starts a chapter pipeline run in the background and returns its runId immediately. */
 export function startChapterRun(seriesSlug: string, chapterNumber: number, options: StartChapterRunOptions = {}): string {
   return startRun(seriesSlug, chapterNumber, (signal, onStageEvent) =>
-    runChapterPipeline(seriesSlug, chapterNumber, { fromStage: options.fromStage, signal, onStageEvent }),
+    runChapterPipeline(seriesSlug, chapterNumber, { fromStage: options.fromStage, passReview: options.passReview, signal, onStageEvent }),
   )
 }
 
@@ -249,7 +251,11 @@ const castIdAfterRun = new Set<string>()
  * finished: before that, the chapter's own run does it. Busy chapter: queued for when its run ends, since that run
  * read the panels before the save. Returns the run the caller should follow, `queued` when it is the busy one.
  */
-export function startCastIdRefresh(seriesSlug: string, chapterNumber: number, chapterId: number): { runId: string | null; queued: boolean } {
+export function startCastIdRefresh(
+  seriesSlug: string,
+  chapterNumber: number,
+  chapterId: number,
+): { runId: string | null; queued: boolean } {
   if (getLatestJob('chapter', String(chapterId), 'castId')?.status !== 'done') return { runId: null, queued: false }
   const active = findActiveRunForChapter(seriesSlug, chapterNumber)
   if (active) {

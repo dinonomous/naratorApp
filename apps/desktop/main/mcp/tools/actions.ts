@@ -9,6 +9,7 @@ import { EMOTIONS } from '~/features/narration/pacing/config'
 import { CUSTOM_STYLE_MAX } from '~/features/narration/prompts/personality'
 import { rebuildMemory } from '~/features/narration/memory/storyMemory'
 import { INTRO_PARTS } from '~/features/video/introScript'
+import { requireSignedIn } from '~/features/account/session'
 import { findActiveRunForChapter } from '~/pipeline/jobRunner'
 import { STAGE_ORDER } from '~/pipeline/types'
 import { McpToolError } from '../errors'
@@ -31,7 +32,7 @@ const rangeId = z.number().describe('The range id (from list_ranges)')
 const asAgent = <T>(ctx: ToolContext, fn: () => Promise<T>) => withAgentScope({ harness: ctx.harness }, fn)
 
 /** The edits a run would overwrite or read half of are refused while it runs (same rule as the app). */
-function refuseIfBusy(chapterId: number): void {
+export function refuseIfBusy(chapterId: number): void {
   const chapter = chaptersRepo.getChapter(chapterId)
   const active = chapter && findActiveRunForChapter(chapter.seriesSlug, chapter.chapterNumber)
   if (active) {
@@ -74,15 +75,24 @@ export const actionTools = [
       slug,
       chapterNumber,
       fromStage: z.enum(STAGE_ORDER).optional().describe('Redo from this stage; omitted = resume where it stopped'),
+      override: z
+        .boolean()
+        .optional()
+        .describe(
+          'Run even though an earlier main chapter has no narration. Only when the user said so; side stories (set_chapter_kind) are not gaps',
+        ),
     }),
     kind: 'write',
     perMinute: 10,
-    run: async ({ slug, chapterNumber, fromStage }, ctx) => {
+    run: async ({ slug, chapterNumber, fromStage, override }, ctx) => {
       requireChapter(slug, chapterNumber)
-      const account = await caller().account.status()
-      if (account.authRequired && account.state !== 'signed_in')
+      // The pipeline's own start gate: a session verified this launch rides out an `offline` blip (plan 37 L1).
+      try {
+        requireSignedIn()
+      } catch {
         throw new McpToolError('NOT_READY', 'The user must sign in to Narrator in the app first')
-      const started = await asAgent(ctx, () => caller().pipeline.run({ seriesSlug: slug, chapterNumber, fromStage }))
+      }
+      const started = await asAgent(ctx, () => caller().pipeline.run({ seriesSlug: slug, chapterNumber, fromStage, override }))
       return nextTask({ seriesSlug: slug, chapterNumber }, { ...started, stopHook: stopHookFor(ctx.harness) })
     },
   }),

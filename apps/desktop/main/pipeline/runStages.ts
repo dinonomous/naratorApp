@@ -44,6 +44,8 @@ export interface RunOptions {
   signal?: AbortSignal
   /** Fired around each stage — feeds the in-memory job runner's event stream. */
   onStageEvent?: StageEventCallback
+  /** True = this review checkpoint is already passed, so the run goes on (plan 37 C4: a series job's castId gate). Omitted = always stop. */
+  passReview?: (stage: Stage) => boolean
 }
 
 export interface RunResult {
@@ -134,7 +136,7 @@ export async function runStages(deps: StageDeps, seriesSlug: string, chapterNumb
     ranStages.push(stage)
 
     const isLast = stage === STAGE_ORDER[STAGE_ORDER.length - 1]
-    if (REVIEW_AFTER.has(stage) && !isLast) return { status: 'done', ranStages, pausedAfter: stage }
+    if (REVIEW_AFTER.has(stage) && !isLast && !options.passReview?.(stage)) return { status: 'done', ranStages, pausedAfter: stage }
   }
 
   return { status: 'done', ranStages }

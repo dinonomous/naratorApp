@@ -2,6 +2,8 @@ import { getCleaningPool, runGpuInference } from '~/ml/workerPool'
 import { joinLines, type OcrLine } from '~/ml/ocrDecode'
 import { panelCropRaw } from '~/shared/media/panelImage'
 import { isTextOnlyPanel } from '~/shared/media/textOnlyPanel'
+import { animationsForPanel } from '~/shared/media/panelAnimation'
+import { listChapterAnimations } from '~/shared/db/repository/chapterImages'
 import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import type { Panel } from '~/shared/db/schema'
@@ -42,6 +44,7 @@ export async function readTextOnlyPanels(panels: Panel[], signal: AbortSignal): 
   const ids = panels.map((p) => p.id)
   const faces = panelFacesRepo.listByPanelIds(ids)
   const bubbles = panelBubblesRepo.listByPanelIds(ids)
+  const animations = panels.length ? listChapterAnimations(panels[0].chapterId) : []
   const read: VisionFacts[] = []
   const rest: Panel[] = []
   let broken = false
@@ -51,7 +54,9 @@ export async function readTextOnlyPanels(panels: Panel[], signal: AbortSignal): 
     const boxes = bubbles.get(panel.id) ?? []
     let text = ''
     // castId's stored verdict; a chapter identified before that column existed is judged here instead.
-    const candidate = panel.textOnly ?? (boxes.length > 0 && !faces.get(panel.id)?.length)
+    // An animated panel always goes to the vision model: OCR can't see what moves (plan 36).
+    const candidate =
+      !animationsForPanel(panel, animations).length && (panel.textOnly ?? (boxes.length > 0 && !faces.get(panel.id)?.length))
     if (!broken && candidate) {
       try {
         const image = await panelCropRaw(panel, { signal })

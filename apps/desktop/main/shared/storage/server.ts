@@ -11,7 +11,7 @@ import { absFromRel, storageDirs } from './paths'
 import { parseRange } from './httpRange'
 import { noteCacheFile } from './cache'
 import * as panelsRepo from '../db/repository/panels'
-import { chapterPreviewBandFile, chapterRegionBuffer, panelCropCachedFile } from '../media/panelImage'
+import { chapterPreviewBandFile, chapterRegionBuffer, panelAnimationCachedFile, panelCropCachedFile } from '../media/panelImage'
 import { chapterImageCacheIdentity } from '../media/chapterImageSource'
 import type { PixelRect } from '../media/chapterImage'
 import type { Panel } from '../db/schema'
@@ -93,6 +93,13 @@ export function panelUrl(panel: Panel, opts: { framed?: boolean; clean?: string 
   return `${base}/panel/${panel.id}?t=${token}&v=${revision}&b=${box}${framed}${clean}`
 }
 
+/** An animated panel's framed frames (plan 36). Same cache-busting query as `panelUrl`'s framed form. */
+export function panelAnimationUrl(panel: Panel): string {
+  const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}`
+  const revision = chapterImageCacheIdentity(panel.chapterId) ?? ''
+  return `${base}/panel-anim/${panel.id}?t=${token}&v=${revision}&b=${box}&r=${encodeURIComponent(panel.trimBbox ?? panel.autoTrimBbox ?? '')}`
+}
+
 /** A bounded preview band, keyed by the immutable chapter source revision. */
 export function chapterPreviewUrl(chapterId: number, revision: string, top: number): string {
   return `${base}/preview/${chapterId}?t=${token}&v=${revision}&y=${top}`
@@ -154,7 +161,8 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     return
   }
 
-  const [, route, key] = /^\/(media|panel|audio|thumb|preview|region|tmpaudio)\/([^/]+)$/.exec(url.pathname) ?? []
+  const [, route, key] = /^\/(media|panel|panel-anim|audio|thumb|preview|region|tmpaudio)\/([^/]+)$/.exec(url.pathname) ?? []
+  if (route === 'panel-anim') return servePanelAnimation(res, Number(key), url.searchParams.get('v'))
   if (route === 'panel')
     return servePanelCrop(res, Number(key), url.searchParams.get('f') === '1', url.searchParams.get('v'), url.searchParams.has('c'))
   if (route === 'preview') return serveChapterPreview(res, Number(key), url.searchParams)
@@ -210,6 +218,18 @@ async function servePanelCrop(
   // Safe to cache forever: `panelUrl` puts the bbox in the query string, so a
   // different crop is a different URL.
   sendImmutable(res, buf, 'image/jpeg')
+}
+
+/** An animated panel's framed frames as one looping WebP (`panelAnimationUrl`); 404 for a still panel. */
+async function servePanelAnimation(res: http.ServerResponse, panelId: number, revision: string | null): Promise<void> {
+  const panel = Number.isFinite(panelId) ? panelsRepo.getPanel(panelId) : undefined
+  if (!panel || !revision || chapterImageCacheIdentity(panel.chapterId) !== revision) return notFound(res)
+  const file = await panelAnimationCachedFile(panel).catch((err) => {
+    log.warn(`[media] panel ${panelId} animation failed: ${(err as Error).message}`)
+    return null
+  })
+  if (!file) return notFound(res)
+  sendImmutable(res, await fsp.readFile(file), 'image/webp')
 }
 
 /** Bounded chapter preview; failures remain visible and retryable in the canvas. */

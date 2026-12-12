@@ -53,10 +53,14 @@ async function panelImages(panels: { id: number; panelIndex: number }[]): Promis
  * Model requests the app is blocked on, oldest first. A run whose request nobody answers just waits (plan 30), so
  * the status tools say so instead of a run that only looks busy.
  */
-function waitingOnYou(chapter?: { slug: string; chapterNumber: number }) {
+export function waitingOnYou(chapter?: { slug: string; chapterNumber?: number }) {
   const waiting = agentQueue
     .list()
-    .filter((r) => !chapter || (r.scope.seriesSlug === chapter.slug && r.scope.chapterNumber === chapter.chapterNumber))
+    .filter(
+      (r) =>
+        !chapter ||
+        (r.scope.seriesSlug === chapter.slug && (chapter.chapterNumber === undefined || r.scope.chapterNumber === chapter.chapterNumber)),
+    )
     .map(({ label, scope, waitingSeconds }) => ({ label, chapter: scope.chapterNumber, waitingSeconds }))
   return waiting.length
     ? { waitingOnYou: waiting, next: 'The run is waiting for your answer: call next_request and answer what it hands you.' }
@@ -165,6 +169,8 @@ export const stateTools = [
           const inPlay = (stage: ChapterStage) => !OPTIONAL_STAGES.has(stage) || stage in s
           return {
             chapterNumber: c.chapterNumber,
+            title: c.title,
+            kind: c.kind,
             panels: c.panelCount,
             stages: s,
             nextStage: STAGE_ORDER.find((stage) => inPlay(stage) && s[stage] !== 'done') ?? null,
@@ -186,7 +192,7 @@ export const stateTools = [
     input: z.object({ slug, chapterNumber }),
     kind: 'read',
     run: async ({ slug, chapterNumber }) => {
-      const chapter = requireChapter(slug, chapterNumber)
+      requireChapter(slug, chapterNumber)
       const stages = await caller().pipeline.status({ seriesSlug: slug, chapterNumber })
       const activeRun = findActiveRunForChapter(slug, chapterNumber) ?? null
       const next = nextStage(stages)

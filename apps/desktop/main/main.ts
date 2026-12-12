@@ -9,6 +9,7 @@ import { createWindow } from '~/core/window'
 import { serveAppDirectory } from '~/core/serve'
 import { runSmoke } from '~/core/smoke'
 import { initDatabase } from '~/shared/db'
+import { resumeSeriesJobs } from '~/pipeline/seriesJob'
 import { reclaimOrphanedRunningJobs } from '~/shared/db/repository/jobs'
 import { reclaimInterruptedRenders } from '~/shared/db/repository/chapterRanges'
 import { reclaimInterruptedRecaps } from '~/shared/db/repository/series'
@@ -20,6 +21,7 @@ import { setModelSource, shutdownWorkerPools } from '~/ml/workerPool'
 import { killAllFfmpeg } from '~/shared/media/ffmpeg'
 import { ensurePanelAudio } from '~/features/tts/ttsSynth'
 import { cleanedPanelCachedFile, cleanedPanelRaw } from '~/features/cleaning/clean'
+import { startStallWatch } from '~/core/stallWatch'
 import { requireAccountForPaidCall, restoreSession, onAccountChange } from '~/features/account/session'
 import { flush as flushTelemetry, track } from '~/features/account/telemetry'
 import { initModelStore, resolveModelSource } from '~/features/models/store'
@@ -33,6 +35,7 @@ import { TRPCError } from '@trpc/server'
 import { appRouter } from '~/trpc/router'
 import { setCaller as setMcpCaller } from '~/mcp/tool'
 import { isEnabled as isMcpEnabled, startAgentServer, stopAgentServer } from '~/mcp/server'
+import { upgradeStopHook } from '~/mcp/connect'
 import { WEBTOONS_REFERER } from '~/features/sources/shared/imageHeaders'
 
 const isProd = process.env.NODE_ENV === 'production'
@@ -85,6 +88,7 @@ let startupError: unknown = null
 
 ;(async () => {
   await app.whenReady()
+  startStallWatch()
   log.info(
     `[startup] Narrator ${app.getVersion()} electron=${process.versions.electron} ${process.platform}/${process.arch} ` +
       `packaged=${app.isPackaged} smoke=${SMOKE} userData=${app.getPath('userData')} log=${log.transports.file.getFile().path}`,
@@ -132,6 +136,7 @@ let startupError: unknown = null
     if (!SMOKE) initUpdater({ isBusy: () => listActiveRuns().length > 0 })
     // The agent server's tools call the same procedures the window does.
     setMcpCaller(appRouter.createCaller({}))
+    if (!SMOKE && isMcpEnabled()) upgradeStopHook()
     if (!SMOKE && isMcpEnabled()) void startAgentServer().catch((err) => log.error('[startup] agent server failed to start:', err))
     track('app_started', { appVersion: app.getVersion(), platform: process.platform, arch: process.arch })
     // Flush on every sign-in (including the restore below) and every 5 minutes; unref so it never holds the app open on its own.
@@ -141,7 +146,10 @@ let startupError: unknown = null
     setInterval(() => void flushTelemetry(), 5 * 60 * 1000).unref()
     // Not awaited: the window must not wait on the network. Failure leaves
     // the account in `signed_out`/`offline`, which the renderer already shows.
-    void restoreSession().catch((err) => log.error('[startup] account session restore failed:', err))
+    // Resume series jobs once the session is known, so a signed-in app does not pause them for 'sign-in needed'.
+    void restoreSession()
+      .catch((err) => log.error('[startup] account session restore failed:', err))
+      .then(() => resumeSeriesJobs())
   } catch (err) {
     startupError = err
     // Don't die silently — a native-module / migration failure is fatal to the

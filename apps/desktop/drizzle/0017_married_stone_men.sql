@@ -1,0 +1,1 @@
+ALTER TABLE `chapter_animations` ADD `still_frame` integer DEFAULT 0 NOT NULL;

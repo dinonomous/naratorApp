@@ -1,15 +1,20 @@
 /**
- * The panel-detector gate (docs/plans/desktop/13-panel-detector-integration.md P3, plan 11 swap rule): today's
- * chunk pipeline (best.onnx) vs the new one (panel_detector.onnx + combineWindows + refill) against the corrected
- * panels of the four TEST chapters. Plain node + onnxruntime-node, CPU; reads a COPY of the dev app.db.
+ * The panel-detector gate on the CURRENT chunk path: ml/panelDetect.ts's window pass (panel_detector.onnx, the same
+ * runPanelWindow the yolo worker runs) + chunk.ts's window loop and `pickPanels`, judged against the corrected panels of
+ * the gate chapters. Plain node + onnxruntime-node, CPU; reads a COPY of the dev app.db (backed up to a temp dir).
  *
- *   pnpm eval:chunk            (contact sheets -> tools/evals/out/chunk-<series>-<ch>.jpg)
+ *   pnpm eval:chunk                                 gate chapters; contact sheets -> tools/evals/out/chunk-<series>-<ch>.jpg
+ *   pnpm eval:chunk -- --chapters slug:3,slug:7     other chapters (e.g. held-out ones)
+ *   pnpm eval:chunk -- --corrected answers.json     also score a panelCheck's answers ({"<panelId>": {x1,y1,x2,y2}}) against
+ *                                                   the hand boxes (plan 37 B0), no model run needed
  *
- * Each strip is decoded ONCE (full width, whole height) and windows are cropRaw'd from it: same bytes as
- * decodeImage(path, window), without re-inflating the PNG from the top for every window of a 143k-px strip.
- * Per-window detections are cached across variants (a window is the same input whatever the variant), and a
- * variant's seconds = the summed cost of the windows it used + its combine time, so variants stay comparable.
+ * Two kinds of ground truth, both from the database:
+ *  - the stored `bbox_*` of a chapter a person reviewed (the gate): every panel of the chapter, run against the detector;
+ *  - `panels.auto_bbox` (the detector's own box, kept when a person moves `bbox_*`): a panel where they differ is a
+ *    hand fix, and the pair (auto, hand) needs no model run. Only chapters chunked after that column existed have it;
+ *    older panels are null and count as "no detector box on record".
  *
+ * Each strip is decoded ONCE (full width, whole height) and windows are cropRaw'd from it.
  * Caption-only cards (text on a plain background, no art) are NOT panels by the user's convention, so every metric is
  * reported twice: raw, and under the ignore rule (see captionOnly / evaluate).
  */
@@ -20,68 +25,27 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import sharp from 'sharp'
 import { InferenceSession, Tensor } from 'onnxruntime-node'
-import { castConfig } from '../../main/core/config'
+import { castConfig, chunkerConfig } from '../../main/core/config'
 import { defaultDbPath } from './dbPath'
 import { contentBox, toGray, type FramingConfig } from '../../main/features/cast/framing'
 import { runFacebubble } from '../../main/ml/facebubble'
 import type { FacebubbleDetections } from '../../main/ml/rfdetrDecode'
-import {
-  combineWindows,
-  findHoles,
-  joinPieces,
-  refillWindows,
-  type ChunkCombineConfig,
-  type DetectWindow,
-} from '../../main/features/chunking/combine'
 import { runPanelWindow } from '../../main/ml/panelDetect'
-import {
-  computeLetterbox,
-  decodeYoloOutput,
-  iou,
-  pickPanels,
-  standardNms,
-  type Box,
-  type RawBox,
-  type ScoredBox,
-} from '../../main/shared/media/panelGeometry'
-import { letterboxTensor, type RawImage } from '../../main/shared/media/rawImage'
+import { iou, pickPanels, type Box, type RawBox } from '../../main/shared/media/panelGeometry'
+import type { RawImage } from '../../main/shared/media/rawImage'
 import type { ChapterImageSource } from '../../main/shared/media/chapterImage'
 import { openStoredChapter } from './chapterSources'
 
 // The gate chapters (plan 11): one per test series.
-const CHAPTERS: [string, number][] = [
+const GATE: [string, number][] = [
   ['the-mafia-nanny-legacy', 40],
   ['return-of-the-mad-demon', 1],
   ['morgana-and-oz', 3],
   ['lore-olympus', 4],
 ]
 
-// OLD pipeline = main/features/chunking/chunk.ts slidingWindowDetect (+ ULTRALYTICS_DEFAULT_IOU) and core/config.ts
-// chunkerConfig, copied because core/config imports electron.
-const OLD = { windowH: 4000, stride: 2000, imgsz: 512, conf: 0.5, nmsIou: 0.7, minPanelHeight: 100, edgeClipMargin: 24 }
-
-// NEW pipeline defaults: combine.ts's doc comment (edgeMargin 10, dupIou 0.6, containFrac 0.85, central, minPanelHeight 100,
-// minGap 300), conf 0.3 and per-window NMS 0.45 (the parity fixture's values), 4000 windows, input [1280,256].
-const NEW = { windowH: 4000, inputSize: [1280, 256] as const, conf: 0.3, nmsIou: 0.45, blankStd: 6 }
-
-interface Variant {
-  name: string
-  stride: number
-  refill: boolean
-  cfg: ChunkCombineConfig
-}
-const BASE_CFG: ChunkCombineConfig = { edgeMargin: 10, dupIou: 0.6, containFrac: 0.85, pick: 'central', minPanelHeight: 100, minGap: 300 }
-const DEFAULT: Variant = { name: 'default', stride: 2000, refill: true, cfg: BASE_CFG }
-// One axis at a time from the default, never the cross product.
-const VARIANTS: Variant[] = [
-  DEFAULT,
-  { ...DEFAULT, name: 'stride2000 no-refill', refill: false },
-  { ...DEFAULT, name: 'stride1250 no-refill', stride: 1250, refill: false },
-  { ...DEFAULT, name: 'pick score', cfg: { ...BASE_CFG, pick: 'score' } },
-  { ...DEFAULT, name: 'pick weighted', cfg: { ...BASE_CFG, pick: 'weighted' } },
-  { ...DEFAULT, name: 'edgeMargin 6', cfg: { ...BASE_CFG, edgeMargin: 6 } },
-  { ...DEFAULT, name: 'edgeMargin 16', cfg: { ...BASE_CFG, edgeMargin: 16 } },
-]
+// chunk.ts's per-window NMS (ultralytics' default), copied because chunk.ts imports the worker pool (electron).
+const WINDOW_IOU = 0.7
 
 interface Metrics {
   gt: number
@@ -185,118 +149,38 @@ const clampBox = (b: Box, w: number, h: number): Box => ({
   y2: Math.min(h, b.y2),
 })
 
-type Cache = Map<string, { boxes: ScoredBox[]; ms: number }>
-async function cached(cache: Cache, key: string, run: () => Promise<ScoredBox[]>): Promise<{ boxes: ScoredBox[]; ms: number }> {
-  let hit = cache.get(key)
-  if (!hit) {
-    const t = performance.now()
-    const boxes = await run()
-    hit = { boxes, ms: performance.now() - t }
-    cache.set(key, hit)
-  }
-  return hit
-}
-
-/** Today's path: window loop + edgeClipped flags exactly as slidingWindowDetect, then pickPanels, then the write-time clamp. */
-async function oldPipeline(img: ChapterImageSource, session: InferenceSession, cache: Cache): Promise<{ boxes: Box[]; sec: number }> {
-  let ms = 0
+/** chunk.ts slidingWindowDetect exactly (window loop, edgeClipped flags, same config), then pickPanels and the write-time clamp. */
+async function currentPipeline(img: ChapterImageSource, session: InferenceSession): Promise<{ boxes: Box[]; sec: number }> {
+  const t0 = performance.now()
+  const { yoloWindowHeight: windowH, yoloStride: stride, edgeClipMargin: margin, minPanelHeight } = chunkerConfig
   const raw: RawBox[] = []
-  let y = 0
-  while (y < img.height) {
-    const yEnd = Math.min(y + OLD.windowH, img.height)
+  for (let y = 0; y < img.height; y += stride) {
+    const yEnd = Math.min(y + windowH, img.height)
     const winH = yEnd - y
     if (winH < 64) break
-    const hit = await cached(cache, `old:${y}:${yEnd}`, async () => {
-      const win = (await img.readRegion({ left: 0, top: y, width: img.width, height: winH }))!
-      const tensor = new Tensor('float32', await letterboxTensor(win, OLD.imgsz), [1, win.channels, OLD.imgsz, OLD.imgsz])
-      const out = (await session.run({ [session.inputNames[0]]: tensor }))[session.outputNames[0]]
-      const lb = computeLetterbox(win.width, win.height, OLD.imgsz)
-      return standardNms(decodeYoloOutput({ data: out.data as Float32Array, dims: out.dims as number[] }, lb, OLD.conf), OLD.nmsIou)
-    })
-    ms += hit.ms
-    for (const box of hit.boxes) {
-      if (box.y2 + y - (box.y1 + y) < OLD.minPanelHeight) continue
-      const clippedTop = box.y1 <= OLD.edgeClipMargin && y > 0
-      const clippedBot = box.y2 >= winH - OLD.edgeClipMargin && yEnd < img.height
+    const win = (await img.readRegion({ left: 0, top: y, width: img.width, height: winH }))!
+    const boxes = await runPanelWindow(
+      session,
+      (d, dims) => new Tensor('float32', d, dims),
+      win,
+      chunkerConfig.yoloInputSize,
+      chunkerConfig.yoloConf,
+      WINDOW_IOU,
+    )
+    for (const box of boxes) {
+      if (box.y2 - box.y1 < minPanelHeight) continue
       raw.push({
         x1: Math.trunc(box.x1),
         y1: Math.trunc(box.y1 + y),
         x2: Math.trunc(box.x2),
         y2: Math.trunc(box.y2 + y),
         conf: box.conf,
-        edgeClipped: clippedTop || clippedBot,
+        edgeClipped: (box.y1 <= margin && y > 0) || (box.y2 >= winH - margin && yEnd < img.height),
       })
     }
     if (yEnd === img.height) break
-    y += OLD.stride
   }
-  const t = performance.now()
-  const boxes = pickPanels(raw).map((b) => clampBox(b, img.width, img.height))
-  return { boxes, sec: (ms + performance.now() - t) / 1000 }
-}
-
-/** window -> runPanelWindow -> combine -> holes -> refill windows -> combine again -> joinPieces -> clamp. */
-async function newPipeline(
-  img: ChapterImageSource,
-  blank: Uint8Array,
-  session: InferenceSession,
-  cache: Cache,
-  v: Variant,
-): Promise<{ boxes: Box[]; sec: number; holes: number }> {
-  let ms = 0
-  const detect = async (y0: number, y1: number): Promise<DetectWindow> => {
-    const hit = await cached(cache, `new:${y0}:${y1}`, async () => {
-      const win = (await img.readRegion({ left: 0, top: y0, width: img.width, height: y1 - y0 }))!
-      return runPanelWindow(session, (d, dims) => new Tensor('float32', d, dims), win, NEW.inputSize, NEW.conf, NEW.nmsIou)
-    })
-    ms += hit.ms
-    return { y0, y1, imgTopEdge: y0 === 0, imgBottomEdge: y1 === img.height, boxes: hit.boxes }
-  }
-  const windows: DetectWindow[] = []
-  for (let y = 0; y < img.height; y += v.stride) {
-    const yEnd = Math.min(y + NEW.windowH, img.height)
-    if (yEnd - y < 64) break
-    windows.push(await detect(y, yEnd))
-    if (yEnd === img.height) break
-  }
-  const t0 = performance.now()
-  let { panels, pieces } = combineWindows(windows, img.width, img.height, v.cfg)
-  let holes = 0
-  if (v.refill) {
-    const found = findHoles(panels, (y) => blank[y] === 1, img.height, v.cfg.minGap)
-    holes = found.length
-    const extra: DetectWindow[] = []
-    ms += performance.now() - t0
-    for (const [y0, y1] of refillWindows(found, img.height, NEW.windowH)) extra.push(await detect(y0, y1))
-    const t1 = performance.now()
-    ;({ panels, pieces } = combineWindows([...windows, ...extra], img.width, img.height, v.cfg))
-    ms += performance.now() - t1
-  } else ms += performance.now() - t0
-  const t2 = performance.now()
-  const boxes = [...panels, ...joinPieces(pieces, panels)]
-    .map((b) => clampBox(b, img.width, img.height))
-    .filter((b) => b.y2 - b.y1 >= v.cfg.minPanelHeight)
-    .sort((a, b) => a.y1 - b.y1)
-  return { boxes, sec: (ms + performance.now() - t2) / 1000, holes }
-}
-
-/** Row is blank when its luma std over the strip width is under NEW.blankStd (full-res, one pass over the decoded strip). */
-async function blankRows(source: ChapterImageSource): Promise<Uint8Array> {
-  const out = new Uint8Array(source.height)
-  const luma = new Float64Array(source.width)
-  for (let top = 0; top < source.height; top += 4000) {
-    const img = (await source.readRegion({ left: 0, top, width: source.width, height: Math.min(4000, source.height - top) }))!
-    for (let y = 0; y < img.height; y++) {
-      let sum = 0
-      for (let x = 0, o = y * img.width * 3; x < img.width; x++, o += 3)
-        sum += luma[x] = (img.data[o] * 299 + img.data[o + 1] * 587 + img.data[o + 2] * 114) / 1000
-      const mean = sum / img.width
-      let sq = 0
-      for (let x = 0; x < img.width; x++) sq += (luma[x] - mean) ** 2
-      out[top + y] = Math.sqrt(sq / img.width) < NEW.blankStd ? 1 : 0
-    }
-  }
-  return out
+  return { boxes: pickPanels(raw).map((b) => clampBox(b, img.width, img.height)), sec: (performance.now() - t0) / 1000 }
 }
 
 const CELL_W = 400
@@ -441,6 +325,69 @@ async function captionOnly(strip: ChapterImageSource, key: string, box: Box): Pr
   return { flag: sal < castConfig.framing.blankThresh, sal }
 }
 
+const arg = (name: string) => {
+  const i = process.argv.indexOf(name)
+  return i >= 0 ? process.argv[i + 1] : undefined
+}
+const parseBox = (j: string | null): Box | null => {
+  if (!j) return null
+  const [x1, y1, x2, y2] = JSON.parse(j) as number[]
+  return { x1, y1, x2, y2 }
+}
+const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN)
+
+interface PanelRow {
+  id: number
+  chapter_id: number
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  auto_bbox: string | null
+}
+
+/**
+ * What the stored boxes say without running the model: panels where a person moved the detector's box (auto_bbox != bbox),
+ * and, given a check's answers, whether the answer is closer to the hand box than the detector's own box was.
+ */
+function handFixReport(db: Database.Database, chapterIds: number[], corrected: Record<string, Box> | undefined) {
+  // The dev DB gets the column when the app next starts and migrates.
+  const hasAuto = (db.pragma('table_info(panels)') as { name: string }[]).some((c) => c.name === 'auto_bbox')
+  const rows = db
+    .prepare(
+      `SELECT id, chapter_id, bbox_x1 x1, bbox_y1 y1, bbox_x2 x2, bbox_y2 y2, ${hasAuto ? 'auto_bbox' : 'NULL'} auto_bbox FROM panels
+       WHERE bbox_x1 IS NOT NULL AND chapter_id IN (${chapterIds.map(() => '?').join(',') || 'NULL'})`,
+    )
+    .all(...chapterIds) as PanelRow[]
+  const withAuto = rows.filter((r) => r.auto_bbox)
+  const moved = withAuto.filter((r) => iou(parseBox(r.auto_bbox)!, r) < 1)
+  console.log(`\n== hand fixes (auto_bbox vs bbox) over ${chapterIds.length} chapters`)
+  console.log(
+    `   ${rows.length} panels, ${withAuto.length} with a detector box on record, ${moved.length} moved by hand` +
+      (withAuto.length === 0 ? '  (no ground truth of this kind yet: panels chunked before auto_bbox have none)' : ''),
+  )
+  if (moved.length)
+    console.log(`   mean IoU detector-vs-hand on the moved ones: ${mean(moved.map((r) => iou(parseBox(r.auto_bbox)!, r))).toFixed(3)}`)
+  if (!corrected) return
+  const scored = withAuto.filter((r) => corrected[r.id])
+  const rowsFor = (set: PanelRow[]) => ({
+    n: set.length,
+    auto: mean(set.map((r) => iou(parseBox(r.auto_bbox)!, r))),
+    check: mean(set.map((r) => iou(corrected[r.id], r))),
+    better: set.filter((r) => iou(corrected[r.id], r) > iou(parseBox(r.auto_bbox)!, r) + 1e-9).length,
+    worse: set.filter((r) => iou(corrected[r.id], r) < iou(parseBox(r.auto_bbox)!, r) - 1e-9).length,
+  })
+  const line = (name: string, s: ReturnType<typeof rowsFor>) =>
+    console.log(
+      `   ${name.padEnd(22)} n ${s.n}  IoU auto ${s.auto.toFixed(3)} -> check ${s.check.toFixed(3)}  better ${s.better} worse ${s.worse}`,
+    )
+  const answered = Object.keys(corrected).length
+  console.log(`   ${answered} answers, ${scored.length} on panels with a detector box`)
+  line('all answered', rowsFor(scored))
+  line('hand-moved only', rowsFor(scored.filter((r) => moved.includes(r))))
+  line('untouched (must not harm)', rowsFor(scored.filter((r) => !moved.includes(r))))
+}
+
 async function main() {
   const dbPath = defaultDbPath()
   const storage = path.join(path.dirname(dbPath), 'storage')
@@ -451,119 +398,66 @@ async function main() {
   src.close()
   const db = new Database(copy, { readonly: true })
 
+  const chapters: [string, number][] = arg('--chapters')
+    ? arg('--chapters')!
+        .split(',')
+        .map((s) => [s.slice(0, s.lastIndexOf(':')), Number(s.slice(s.lastIndexOf(':') + 1))])
+    : GATE
+  const idOf = (slug: string, ch: number) =>
+    (db.prepare('SELECT id FROM chapters WHERE series_slug = ? AND chapter_number = ?').get(slug, ch) as { id: number }).id
+  const correctedFile = arg('--corrected')
+  handFixReport(
+    db,
+    chapters.map(([s, c]) => idOf(s, c)),
+    correctedFile ? (JSON.parse(fs.readFileSync(correctedFile, 'utf8')) as Record<string, Box>) : undefined,
+  )
+  if (correctedFile) {
+    db.close()
+    fs.rmSync(tmp, { recursive: true, force: true })
+    return
+  }
+
   const outDir = path.join('tools', 'evals', 'out')
   fs.mkdirSync(outDir, { recursive: true })
-  const oldSession = await InferenceSession.create(path.join('resources', 'models', 'best.onnx'), { executionProviders: ['cpu'] })
-  const newSession = await InferenceSession.create(path.join('resources', 'models', 'panel_detector.onnx'), { executionProviders: ['cpu'] })
+  const session = await InferenceSession.create(path.join('resources', 'models', 'panel_detector.onnx'), { executionProviders: ['cpu'] })
+  const raws: Metrics[] = []
+  const igns: Metrics[] = []
 
-  const names = ['old', ...VARIANTS.map((v) => v.name)]
-  const results = new Map<string, Metrics[]>(names.map((n) => [n, []])) // under the caption ignore rule
-  const rawResults = new Map<string, Metrics[]>(names.map((n) => [n, []])) // no ignore rule
-  const holeCounts: number[] = []
-
-  for (const [slug, ch] of CHAPTERS) {
-    const row = db.prepare('SELECT id FROM chapters WHERE series_slug = ? AND chapter_number = ?').get(slug, ch) as { id: number }
+  for (const [slug, ch] of chapters) {
+    const id = idOf(slug, ch)
     const gt = db
       .prepare(
         'SELECT bbox_x1 x1, bbox_y1 y1, bbox_x2 x2, bbox_y2 y2 FROM panels WHERE chapter_id = ? AND bbox_x1 IS NOT NULL ORDER BY panel_index',
       )
-      .all(row.id) as Box[]
+      .all(id) as Box[]
     console.log(`\n== ${slug} #${ch}: ${gt.length} GT panels`)
-    const img = await openStoredChapter(db, row.id, storage)
+    const img = await openStoredChapter(db, id, storage)
     console.log(`   strip ${img.width}x${img.height}`)
-    const blank = await blankRows(img)
-
     const key = `${slug}:${ch}:${img.revision}`
     const ignoredGt = new Set<number>()
-    for (const [i, g] of gt.entries()) {
-      const c = await captionOnly(img, key, g)
-      if (c.flag) {
-        ignoredGt.add(i)
-        console.log(
-          `  caption-only GT #${i + 1}: y ${Math.round(g.y1)} h ${Math.round(g.y2 - g.y1)}  residual saliency ${c.sal.toFixed(2)}`,
-        )
-      }
-    }
+    for (const [i, g] of gt.entries()) if ((await captionOnly(img, key, g)).flag) ignoredGt.add(i)
     console.log(`  ${ignoredGt.size} of ${gt.length} GT panels ignored as caption-only`)
-    const capOf = (boxes: Box[]) => async (pi: number) => (await captionOnly(img, key, boxes[pi])).flag
-    const record = (name: string, ev: { raw: Result; ign: Result }, sec: number, extra = '') => {
-      rawResults.get(name)!.push({ ...ev.raw.metrics, sec })
-      results.get(name)!.push({ ...ev.ign.metrics, sec })
-      console.log(`  ${name.padEnd(22)} raw ${fmt(rawResults.get(name)!.at(-1)!)}${extra}`)
-      console.log(`  ${''.padEnd(22)} ign ${fmt(results.get(name)!.at(-1)!)}  capPred ${ev.ign.metrics.captionPreds}`)
-    }
 
-    const o = await oldPipeline(img, oldSession, new Map())
-    const om = await evaluate(gt, o.boxes, ignoredGt, capOf(o.boxes))
-    record('old', om, o.sec, `  bias ${om.raw.bias.map((v) => v.toFixed(1))}`)
-
-    const cache: Cache = new Map()
-    for (const v of VARIANTS) {
-      const n = await newPipeline(img, blank, newSession, cache, v)
-      const m = await evaluate(gt, n.boxes, ignoredGt, capOf(n.boxes))
-      record(
-        v.name,
-        m,
-        n.sec,
-        `${v.refill ? `  (${n.holes} holes)` : ''}${v === DEFAULT ? `  bias ${m.raw.bias.map((x) => x.toFixed(1))}` : ''}`,
-      )
-      if (v === DEFAULT) {
-        holeCounts.push(n.holes)
-        await contactSheet(img, gt, n.boxes, m.ign, path.join(outDir, `chunk-${slug}-${ch}.jpg`))
-      }
-    }
+    const p = await currentPipeline(img, session)
+    const m = await evaluate(gt, p.boxes, ignoredGt, async (pi) => (await captionOnly(img, key, p.boxes[pi])).flag)
+    raws.push({ ...m.raw.metrics, sec: p.sec })
+    igns.push({ ...m.ign.metrics, sec: p.sec })
+    console.log(`  raw ${fmt(raws.at(-1)!)}  bias ${m.raw.bias.map((v) => v.toFixed(1))}`)
+    console.log(`  ign ${fmt(igns.at(-1)!)}  capPred ${m.ign.metrics.captionPreds}`)
+    await contactSheet(img, gt, p.boxes, m.ign, path.join(outDir, `chunk-${slug}-${ch}.jpg`))
     fs.writeFileSync(CAP_CACHE, JSON.stringify(capCache))
     img.close()
   }
 
-  const total = (r: Map<string, Metrics[]>, n: string) => r.get(n)!.reduce((s, m) => s + m.missed + m.extra + m.over40, 0)
-  // best = lowest summed (missed + extra + >40px) over the four chapters under the ignore rule; the default wins ties.
-  const best = VARIANTS.reduce((b, v) => (total(results, v.name) < total(results, b.name) ? v : b), DEFAULT)
-
-  for (const [title, r] of [
-    ['WITHOUT the caption ignore rule', rawResults],
-    ['WITH the caption ignore rule', results],
-  ] as const) {
-    console.log(`\n===== summary ${title} (missed / extra / >40px) per series =====`)
-    console.log('variant'.padEnd(22), CHAPTERS.map(([s]) => s.slice(0, 18).padEnd(18)).join(' '), ' total')
-    for (const n of names)
-      console.log(
-        n.padEnd(22),
-        r
-          .get(n)!
-          .map((m) => `${m.missed}/${m.extra}/${m.over40}`.padEnd(18))
-          .join(' '),
-        ` ${total(r, n)}`,
-      )
-  }
-  console.log(
-    '\nignored GT / caption preds (default variant) per series:',
-    results
-      .get('default')!
-      .map((m) => `${m.ignored}/${m.captionPreds}`)
-      .join('  '),
-  )
-
-  for (const [title, r] of [
-    ['with ignore rule', results],
-    ['without ignore rule', rawResults],
-  ] as const) {
-    for (const label of ['default', best.name === 'default' ? null : best.name]) {
-      if (!label) continue
-      console.log(
-        `\nswap rule ${title}, ${label === 'default' ? 'default variant' : `best variant (${label})`}: new <= old on missed, extra and >40px`,
-      )
-      CHAPTERS.forEach(([s, c], i) => {
-        const a = r.get('old')![i]
-        const b = r.get(label)![i]
-        const ok = b.missed <= a.missed && b.extra <= a.extra && b.over40 <= a.over40
-        console.log(
-          `  ${ok ? 'PASS' : 'FAIL'} ${s} #${c}: missed ${b.missed} vs ${a.missed}, extra ${b.extra} vs ${a.extra}, >40px ${b.over40} vs ${a.over40}`,
-        )
-      })
-    }
-  }
-  console.log(`\nbest variant: ${best.name}; default holes per chapter: ${holeCounts.join(', ')}`)
+  const sum = (r: Metrics[], k: 'missed' | 'extra' | 'over40') => r.reduce((s, m) => s + m[k], 0)
+  console.log('\n===== summary: missed / extra / >40px =====')
+  for (const [name, r] of [
+    ['raw', raws],
+    ['ignore rule', igns],
+  ] as const)
+    console.log(
+      `${name.padEnd(12)} ${sum(r, 'missed')} / ${sum(r, 'extra')} / ${sum(r, 'over40')}   per chapter: ${r.map((m) => `${m.missed}/${m.extra}/${m.over40}`).join('  ')}`,
+    )
 
   db.close()
   fs.rmSync(tmp, { recursive: true, force: true })

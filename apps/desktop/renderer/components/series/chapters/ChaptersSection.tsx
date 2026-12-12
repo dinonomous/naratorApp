@@ -91,6 +91,16 @@ export function ChaptersSection({
     }
   }
 
+  // A person's call, so the classifier never overrides it (kind_source 'user').
+  const toggleKind = async (c: Chapter) => {
+    try {
+      await getTrpc().chapters.update.mutate({ id: c.id, kind: c.kind === 'filler' ? 'main' : 'filler' })
+      await onChanged()
+    } catch (err) {
+      reportError(`Couldn't change chapter ${c.chapterNumber}`, err)
+    }
+  }
+
   const deleteChapter = async (id: number) => {
     try {
       await getTrpc().chapters.remove.mutate(id)
@@ -150,6 +160,7 @@ export function ChaptersSection({
                   </TableCell>
 
                   <TableCell className="max-w-0">
+                    {c.title && <p className="truncate text-[12px] text-foreground">{c.title}</p>}
                     <p className="truncate text-muted-foreground" data-selectable>
                       {c.summary || '—'}
                     </p>
@@ -158,6 +169,14 @@ export function ChaptersSection({
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-1">
                       <ChapterStateBadge state={state} />
+                      {c.kind === 'filler' && (
+                        <Badge
+                          variant="secondary"
+                          title={`Left out of story memory, ranges and the series job (${c.kindSource === 'user' ? 'set by you' : 'detected'})`}
+                        >
+                          Side story
+                        </Badge>
+                      )}
                       {oldFaces.has(c.id) && (
                         <Badge
                           variant="warning"
@@ -186,6 +205,15 @@ export function ChaptersSection({
                           {pulling.isPending(c.id) ? 'Pulling' : 'Pull'}
                         </Button>
                       )}
+
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-[12px] text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                        onClick={() => toggleKind(c)}
+                      >
+                        {c.kind === 'filler' ? 'Make main' : 'Side story'}
+                      </Button>
 
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
