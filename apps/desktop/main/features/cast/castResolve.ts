@@ -40,11 +40,21 @@ function assertModelMayWrite(groupId: number): void {
   }
 }
 
+/** Refuse a person's write while the model pass is applying a decision to this group. */
+export function assertGroupNotResolving(groupId: number): void {
+  if (resolvingGroups.has(groupId)) {
+    throw new TRPCError({ code: 'CONFLICT', message: 'This group is being named by the model; try again in a moment.' })
+  }
+}
+
 export async function nameGroup(
   input: { groupId: number; castMemberId?: number; name?: string; description?: string },
   by: 'human' | 'model',
 ): Promise<number> {
-  if (by === 'human') humanNameRequests.add(input.groupId)
+  if (by === 'human') {
+    assertGroupNotResolving(input.groupId)
+    humanNameRequests.add(input.groupId)
+  }
   if (by === 'model') assertModelMayWrite(input.groupId)
   try {
     return await nameGroupInner(input, by)
@@ -183,7 +193,7 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
       continue
     }
     if (decision.action === 'ignore') {
-      if (resolvingGroups.has(groupId)) {
+      if (resolvingGroups.has(groupId) || humanNameRequests.has(groupId)) {
         applied.skipped.push(`${tag}: already being resolved`)
         continue
       }
@@ -195,7 +205,7 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
       applied.skipped.push(`${tag}: "${decision.name}" is a descriptor`)
       continue
     }
-    if (resolvingGroups.has(groupId)) {
+    if (resolvingGroups.has(groupId) || humanNameRequests.has(groupId)) {
       applied.skipped.push(`${tag}: already being resolved`)
       continue
     }

@@ -10,7 +10,7 @@ import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { panelUrl } from '~/shared/storage/server'
 import * as castRepo from '~/shared/db/repository/castMembers'
-import { autoResolveChapter, nameGroup } from './castResolve'
+import { assertGroupNotResolving, autoResolveChapter, nameGroup } from './castResolve'
 import { exportChapterVectors } from './exportVectors'
 import { groupChapterFaces } from './castIdentify'
 import { embeddingModel } from './faceEmbedding'
@@ -107,6 +107,7 @@ export const groupsRouter = router({
 
   /** Scenery: a background face nobody names. A normal, correct answer. */
   ignore: publicProcedure.input(z.number()).mutation(({ input: groupId }) => {
+    assertGroupNotResolving(groupId)
     if (!faceGroupsRepo.getGroup(groupId)) {
       throw new TRPCError({ code: 'NOT_FOUND', message: `No such face group: ${groupId}` })
     }

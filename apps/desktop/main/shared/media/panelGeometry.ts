@@ -188,7 +188,7 @@ export function pickPanels(boxes: RawBox[]): Box[] {
     // Never grow a panel into another box: a false clipped piece spanning two panels must not swallow the neighbour.
     const blocked = boxes.some((other) => {
       if (other === p || other === host.source) return false
-      if (Math.min(other.x2, p.x2) <= Math.max(other.x1, p.x1)) return false
+      if (!overlapsInX(other, p)) return false
       return strips.some(([y1, y2]) => Math.max(0, Math.min(other.y2, y2) - Math.max(other.y1, y1)) > 10)
     })
     if (!blocked) {

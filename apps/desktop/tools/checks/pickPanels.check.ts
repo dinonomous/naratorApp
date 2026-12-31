@@ -85,4 +85,11 @@ assert.deepEqual(trim, [
   { x1: 0, y1: 1975, x2: 400, y2: 3000 },
 ])
 
+// 12. A 1px neighbour column does not block a clipped piece from extending its own panel.
+const extendJitter = pickPanels([box(0, 3000, 400, 4000, 0.85), box(0, 1500, 400, 4000, 0.8, true), box(399, 1600, 800, 2500, 0.85)])
+assert.deepEqual(extendJitter, [
+  { x1: 0, y1: 1500, x2: 400, y2: 4000 },
+  { x1: 399, y1: 1600, x2: 800, y2: 2500 },
+])
+
 console.log('pickPanels.check: ok')
