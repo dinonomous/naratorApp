@@ -12,7 +12,7 @@ import { upsertCharacterFace } from './castRegistry'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { fromBlob, leaningRefs, meanVector } from './faceVector'
 import { requireCharacter } from './castView'
-import { assertGroupNotResolving } from './castResolve'
+import { beginHumanGroupWrite } from './castResolve'
 
 /**
  * What the characters router asks of the cast registry, one function per request, so the router only
@@ -151,30 +151,34 @@ export async function assignDetectedFace(input: {
 }): Promise<CastMember> {
   const face = panelFacesRepo.getById(input.faceId)
   if (!face) throw new TRPCError({ code: 'NOT_FOUND', message: `No such detected face: ${input.faceId}` })
-  if (face.groupId !== null) assertGroupNotResolving(face.groupId)
-  const panel = panelsRepo.getPanel(face.panelId)
-  if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${face.panelId}` })
-  const { chapter } = chapterRawImage(panel.chapterId)
+  const release = face.groupId !== null ? beginHumanGroupWrite(face.groupId) : () => {}
+  try {
+    const panel = panelsRepo.getPanel(face.panelId)
+    if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${face.panelId}` })
+    const { chapter } = chapterRawImage(panel.chapterId)
 
-  // panel_faces coordinates are relative to the panel crop (see schema.ts's panelFaces doc comment); shift by
-  // the panel's own offset in the raw image to get the space upsertCharacterFace expects.
-  const bx1 = panel.bboxX1 ?? 0
-  const by1 = panel.bboxY1 ?? 0
+    // panel_faces coordinates are relative to the panel crop (see schema.ts's panelFaces doc comment); shift by
+    // the panel's own offset in the raw image to get the space upsertCharacterFace expects.
+    const bx1 = panel.bboxX1 ?? 0
+    const by1 = panel.bboxY1 ?? 0
 
-  const member = await upsertCharacterFace({
-    seriesSlug: chapter.seriesSlug,
-    chapterId: chapter.id,
-    bbox: { x1: bx1 + face.x1, y1: by1 + face.y1, x2: bx1 + face.x2, y2: by1 + face.y2 },
-    name: input.name,
-    description: input.description,
-    mode: input.mode,
-    chapterNumber: chapter.chapterNumber,
-    // Provenance, so unassignDetectedFace can take this reference back out.
-    sourceFaceId: input.faceId,
-  })
+    const member = await upsertCharacterFace({
+      seriesSlug: chapter.seriesSlug,
+      chapterId: chapter.id,
+      bbox: { x1: bx1 + face.x1, y1: by1 + face.y1, x2: bx1 + face.x2, y2: by1 + face.y2 },
+      name: input.name,
+      description: input.description,
+      mode: input.mode,
+      chapterNumber: chapter.chapterNumber,
+      // Provenance, so unassignDetectedFace can take this reference back out.
+      sourceFaceId: input.faceId,
+    })
 
-  panelFacesRepo.setName(input.faceId, input.name)
-  return member
+    panelFacesRepo.setName(input.faceId, input.name)
+    return member
+  } finally {
+    release()
+  }
 }
 
 /**
@@ -192,26 +196,30 @@ export async function assignDetectedFace(input: {
 export async function unassignDetectedFace(faceId: number): Promise<true> {
   const face = panelFacesRepo.getById(faceId)
   if (!face) throw new TRPCError({ code: 'NOT_FOUND', message: `No such detected face: ${faceId}` })
-  if (face.groupId !== null) assertGroupNotResolving(face.groupId)
-  // Remembered, not just cleared: otherwise the next castId run matches the same face to the same member.
-  if (face.name) panelFacesRepo.rejectName(faceId, face.name)
-  else panelFacesRepo.setName(faceId, null)
+  const release = face.groupId !== null ? beginHumanGroupWrite(face.groupId) : () => {}
+  try {
+    // Remembered, not just cleared: otherwise the next castId run matches the same face to the same member.
+    if (face.name) panelFacesRepo.rejectName(faceId, face.name)
+    else panelFacesRepo.setName(faceId, null)
 
-  const ref = castRepo.findRefBySourceFace(faceId)
-  if (!ref) return true
-  const member = castRepo.getCastMember(ref.castMemberId)
-  castRepo.deleteRef(ref.id)
-  await deleteAsset(ref.assetId).catch((err) =>
-    console.warn(`[cast] could not delete reference asset ${ref.assetId}: ${(err as Error).message}`),
-  )
-  // The centroid, its scale and the corpus mean all described a reference set that just changed — and the mean
-  // is series-wide, so EVERY member's centroid is stale now, not just this one (see faceEmbedding.ts).
-  if (member) {
-    await refreshSeriesEmbeddings(member.seriesSlug).catch((err) =>
-      console.warn(`[Cast] embeddings not refreshed after unassign: ${(err as Error).message}`),
+    const ref = castRepo.findRefBySourceFace(faceId)
+    if (!ref) return true
+    const member = castRepo.getCastMember(ref.castMemberId)
+    castRepo.deleteRef(ref.id)
+    await deleteAsset(ref.assetId).catch((err) =>
+      console.warn(`[cast] could not delete reference asset ${ref.assetId}: ${(err as Error).message}`),
     )
+    // The centroid, its scale and the corpus mean all described a reference set that just changed — and the mean
+    // is series-wide, so EVERY member's centroid is stale now, not just this one (see faceEmbedding.ts).
+    if (member) {
+      await refreshSeriesEmbeddings(member.seriesSlug).catch((err) =>
+        console.warn(`[Cast] embeddings not refreshed after unassign: ${(err as Error).message}`),
+      )
+    }
+    return true
+  } finally {
+    release()
   }
-  return true
 }
 
 /**

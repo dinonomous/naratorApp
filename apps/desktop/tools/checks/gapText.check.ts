@@ -99,6 +99,24 @@ import { cleanGapLines, GAP_TEXT, uncoveredBands } from '../../main/features/chu
   assert.deepEqual(misaligned, [{ left: 0, width: 800, top: 300, height: 200 }])
 }
 
+// 7. Staggered column gaps keep both full spans, plus their shared full-width overlap.
+{
+  const bands = uncoveredBands(
+    [
+      { x1: 0, y1: 100, x2: 400, y2: 300 },
+      { x1: 0, y1: 600, x2: 400, y2: 1000 },
+      { x1: 400, y1: 400, x2: 800, y2: 1000 },
+    ],
+    800,
+    1000,
+  )
+  assert.deepEqual(bands, [
+    { left: 400, width: 400, top: 100, height: 200 },
+    { left: 0, width: 800, top: 300, height: 100 },
+    { left: 0, width: 400, top: 400, height: 200 },
+  ])
+}
+
 // 3. Confident, non-speck lines survive; duplicates from overlapping bands collapse to one box.
 {
   const cfg = { ...GAP_TEXT, minSide: 20, minConfidence: 0.9, minAlnum: 2 }

@@ -118,16 +118,34 @@ export function uncoveredBands(panels: readonly Box[], imageWidth: number, image
         continue
       }
       used.add(match)
-      const sameSpan =
-        Math.abs(match.top - band.top) <= spanSlack && Math.abs(match.top + match.height - (band.top + band.height)) <= spanSlack
-      const y1 = sameSpan ? Math.min(match.top, band.top) : Math.max(match.top, band.top)
-      const y2 = sameSpan
-        ? Math.max(match.top + match.height, band.top + band.height)
-        : Math.min(match.top + match.height, band.top + band.height)
-      match.top = y1
-      match.height = y2 - y1
-      match.width += band.width
-      next.push(match)
+      const matchBottom = match.top + match.height
+      const bandBottom = band.top + band.height
+      const sameSpan = Math.abs(match.top - band.top) <= spanSlack && Math.abs(matchBottom - bandBottom) <= spanSlack
+      if (sameSpan) {
+        const top = Math.min(match.top, band.top)
+        const bottom = Math.max(matchBottom, bandBottom)
+        match.top = top
+        match.height = bottom - top
+        match.width += band.width
+        next.push(match)
+        continue
+      }
+      const overlapTop = Math.max(match.top, band.top)
+      const overlapBottom = Math.min(matchBottom, bandBottom)
+      // The previous slab's non-overlapping part cannot continue into this slab (it is covered there).
+      if (match.top < overlapTop) bands.push({ left: match.left, width: match.width, top: match.top, height: overlapTop - match.top })
+      if (matchBottom > overlapBottom)
+        bands.push({ left: match.left, width: match.width, top: overlapBottom, height: matchBottom - overlapBottom })
+      // The current slab's non-overlapping parts stay open for the next slab.
+      if (band.top < overlapTop) next.push({ left: band.left, width: band.width, top: band.top, height: overlapTop - band.top })
+      if (bandBottom > overlapBottom)
+        next.push({ left: band.left, width: band.width, top: overlapBottom, height: bandBottom - overlapBottom })
+      next.push({
+        left: match.left,
+        width: match.width + band.width,
+        top: overlapTop,
+        height: overlapBottom - overlapTop,
+      })
     }
     for (const p of pending) if (!used.has(p)) bands.push(p)
     pending = next
@@ -153,9 +171,11 @@ export function cleanGapLines(lines: readonly GapLine[], imageWidth: number, ima
     .sort((a, b) => b.confidence - a.confidence || a.box.y1 - b.box.y1)
 
   const kept: GapLine[] = []
+  const area = (box: Box) => Math.max(1, (box.x2 - box.x1) * (box.y2 - box.y1))
   for (const line of candidates) {
-    if (kept.some((k) => sameLine(line.box, k.box))) continue
-    kept.push(line)
+    const duplicate = kept.findIndex((k) => sameLine(line.box, k.box))
+    if (duplicate < 0) kept.push(line)
+    else if (area(line.box) > area(kept[duplicate].box)) kept[duplicate] = line
   }
   return kept
     .map((l) => ({

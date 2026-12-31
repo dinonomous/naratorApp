@@ -57,6 +57,13 @@ export function assertGroupNotResolving(groupId: number): void {
   }
 }
 
+/** Marks a human write in flight for this group so a model pass cannot start on it; returns the release function. */
+export function beginHumanGroupWrite(groupId: number): () => void {
+  assertGroupNotResolving(groupId)
+  humanNameRequests.add(groupId)
+  return () => humanNameRequests.delete(groupId)
+}
+
 export async function nameGroup(
   input: { groupId: number; castMemberId?: number; name?: string; description?: string },
   by: 'human' | 'model',

@@ -92,4 +92,11 @@ assert.deepEqual(extendJitter, [
   { x1: 399, y1: 1600, x2: 800, y2: 2500 },
 ])
 
+// 13. A neighbour column overlapping the host's width (but not the narrow piece's x) blocks the extension.
+const hostBlocked = pickPanels([box(0, 3000, 800, 4000, 0.85), box(0, 1500, 400, 4000, 0.8, true), box(500, 1600, 800, 2500, 0.85)])
+assert.deepEqual(hostBlocked, [
+  { x1: 500, y1: 1600, x2: 800, y2: 2500 },
+  { x1: 0, y1: 3000, x2: 800, y2: 4000 },
+])
+
 console.log('pickPanels.check: ok')
