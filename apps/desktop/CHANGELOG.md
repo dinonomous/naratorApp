@@ -3,7 +3,7 @@
 One entry per released version of the desktop app, newest first. The version here, in `package.json` and in the
 `v*` tag must match (build.yml checks the tag). Releasing: `docs/INFRA.md` "Releasing the desktop app".
 
-## 1.1.1
+## 1.1.2
 
 Stable release of the 1.1 line.
 - Vision gets its own review stop and a Vision view: check the panel reading before narration is written.

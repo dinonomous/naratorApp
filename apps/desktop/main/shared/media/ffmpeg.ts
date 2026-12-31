@@ -61,7 +61,7 @@ let priorityWarned = false
  */
 function lowerPriority(proc: ChildProcess): void {
   const priority = performanceProfile().ffmpegPriority
-  if (!proc.pid || priority === os.constants.priority.PRIORITY_NORMAL) return
+  if (!proc.pid) return
   try {
     os.setPriority(proc.pid, priority)
   } catch (err) {
