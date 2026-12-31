@@ -72,6 +72,33 @@ import { cleanGapLines, GAP_TEXT, uncoveredBands } from '../../main/features/chu
   assert.deepEqual(bands, [{ left: 0, width: 800, top: 300, height: 200 }])
 }
 
+// 6. A narrow (under minSide) inter-column gutter and a 1px y-edge mismatch still yield one full-width band.
+{
+  const narrow = uncoveredBands(
+    [
+      { x1: 0, y1: 100, x2: 390, y2: 300 },
+      { x1: 409, y1: 100, x2: 800, y2: 300 },
+      { x1: 0, y1: 500, x2: 390, y2: 700 },
+      { x1: 409, y1: 500, x2: 800, y2: 700 },
+    ],
+    800,
+    800,
+  )
+  assert.deepEqual(narrow, [{ left: 0, width: 800, top: 300, height: 200 }])
+
+  const misaligned = uncoveredBands(
+    [
+      { x1: 0, y1: 100, x2: 400, y2: 300 },
+      { x1: 400, y1: 100, x2: 800, y2: 301 },
+      { x1: 0, y1: 500, x2: 400, y2: 700 },
+      { x1: 400, y1: 500, x2: 800, y2: 700 },
+    ],
+    800,
+    800,
+  )
+  assert.deepEqual(misaligned, [{ left: 0, width: 800, top: 300, height: 200 }])
+}
+
 // 3. Confident, non-speck lines survive; duplicates from overlapping bands collapse to one box.
 {
   const cfg = { ...GAP_TEXT, minSide: 20, minConfidence: 0.9, minAlnum: 2 }

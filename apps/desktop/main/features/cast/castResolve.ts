@@ -113,7 +113,11 @@ async function nameGroupInner(
 
   let castMemberId = existing?.id
   for (const face of pickReferenceFaces(trusted, (f) => f, vectorOf, mean, refLimit)) {
-    if (by === 'model') assertModelMayWrite(input.groupId)
+    if (by === 'model') {
+      assertModelMayWrite(input.groupId)
+      const fresh = panelFacesRepo.getById(face.id)
+      if (!fresh || !modelMayUseFace(fresh, name)) continue
+    }
     const panel = panelsRepo.getPanel(face.panelId)
     if (!panel) continue
     const bx1 = panel.bboxX1 ?? 0

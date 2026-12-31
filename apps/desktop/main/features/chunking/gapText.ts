@@ -62,12 +62,13 @@ export function uncoveredBands(panels: readonly Box[], imageWidth: number, image
   const bottom = Math.max(...boxes.map((p) => p.y2))
   const xs = [...new Set([0, imageWidth, ...boxes.flatMap((p) => [p.x1, p.x2])])].sort((a, b) => a - b)
   const step = Math.max(1, cfg.bandHeight - cfg.bandOverlap)
-  const raw: GapBand[] = []
+  const spanSlack = Math.min(cfg.minGapHeight, 16)
+  const bands: GapBand[] = []
+  let pending: GapBand[] = []
 
   for (let i = 0; i + 1 < xs.length; i++) {
     const left = xs[i]
     const width = xs[i + 1] - left
-    if (width < cfg.minSide) continue
     const spans = boxes
       .filter((p) => p.x2 > left && p.x1 < left + width)
       .map((p) => ({ y1: Math.max(top, p.y1), y2: Math.min(bottom, p.y2) }))
@@ -87,36 +88,52 @@ export function uncoveredBands(panels: readonly Box[], imageWidth: number, image
     }
     if (cursor < bottom) gaps.push([cursor, bottom])
 
+    const current: GapBand[] = []
     for (const [start, end] of gaps) {
       if (end - start < cfg.minGapHeight) continue
       for (let y = start; y < end; y += step) {
         const height = Math.min(cfg.bandHeight, end - y)
-        raw.push({ left, width, top: y, height })
+        current.push({ left, width, top: y, height })
         if (y + height >= end) break
       }
     }
-  }
 
-  // Rejoin horizontally adjacent bands with the same vertical gap (a full-width gutter back into one band).
-  const bySpan = new Map<string, GapBand[]>()
-  for (const band of raw) {
-    const key = `${band.top}:${band.height}`
-    bySpan.set(key, [...(bySpan.get(key) ?? []), band])
-  }
-  const bands: GapBand[] = []
-  for (const list of bySpan.values()) {
-    list.sort((a, b) => a.left - b.left)
-    let current: GapBand | null = null
-    for (const band of list) {
-      if (current && current.left + current.width === band.left) current.width += band.width
-      else {
-        if (current) bands.push(current)
-        current = { ...band }
+    // Rejoin bands across adjacent slabs when their vertical spans overlap: a full-width gutter or a caption
+    // spanning a narrow inter-column gap is read as one band.
+    const used = new Set<GapBand>()
+    const next: GapBand[] = []
+    for (const band of current) {
+      let match: GapBand | undefined
+      let best = 0
+      for (const p of pending) {
+        if (used.has(p)) continue
+        const shared = Math.min(p.top + p.height, band.top + band.height) - Math.max(p.top, band.top)
+        if (shared > best) {
+          best = shared
+          match = p
+        }
       }
+      if (!match) {
+        next.push({ ...band })
+        continue
+      }
+      used.add(match)
+      const sameSpan =
+        Math.abs(match.top - band.top) <= spanSlack && Math.abs(match.top + match.height - (band.top + band.height)) <= spanSlack
+      const y1 = sameSpan ? Math.min(match.top, band.top) : Math.max(match.top, band.top)
+      const y2 = sameSpan
+        ? Math.max(match.top + match.height, band.top + band.height)
+        : Math.min(match.top + match.height, band.top + band.height)
+      match.top = y1
+      match.height = y2 - y1
+      match.width += band.width
+      next.push(match)
     }
-    if (current) bands.push(current)
+    for (const p of pending) if (!used.has(p)) bands.push(p)
+    pending = next
   }
-  return bands.sort((a, b) => a.top - b.top || a.left - b.left)
+  bands.push(...pending)
+  return bands.filter((b) => b.width >= cfg.minSide && b.height >= cfg.minGapHeight).sort((a, b) => a.top - b.top || a.left - b.left)
 }
 
 /** Clamped, confident, non-speck OCR lines in chapter-image coordinates, with duplicates from band overlap removed. */

@@ -12,6 +12,7 @@ import { upsertCharacterFace } from './castRegistry'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
 import { fromBlob, leaningRefs, meanVector } from './faceVector'
 import { requireCharacter } from './castView'
+import { assertGroupNotResolving } from './castResolve'
 
 /**
  * What the characters router asks of the cast registry, one function per request, so the router only
@@ -150,6 +151,7 @@ export async function assignDetectedFace(input: {
 }): Promise<CastMember> {
   const face = panelFacesRepo.getById(input.faceId)
   if (!face) throw new TRPCError({ code: 'NOT_FOUND', message: `No such detected face: ${input.faceId}` })
+  if (face.groupId !== null) assertGroupNotResolving(face.groupId)
   const panel = panelsRepo.getPanel(face.panelId)
   if (!panel) throw new TRPCError({ code: 'NOT_FOUND', message: `No such panel: ${face.panelId}` })
   const { chapter } = chapterRawImage(panel.chapterId)
@@ -190,6 +192,7 @@ export async function assignDetectedFace(input: {
 export async function unassignDetectedFace(faceId: number): Promise<true> {
   const face = panelFacesRepo.getById(faceId)
   if (!face) throw new TRPCError({ code: 'NOT_FOUND', message: `No such detected face: ${faceId}` })
+  if (face.groupId !== null) assertGroupNotResolving(face.groupId)
   // Remembered, not just cleared: otherwise the next castId run matches the same face to the same member.
   if (face.name) panelFacesRepo.rejectName(faceId, face.name)
   else panelFacesRepo.setName(faceId, null)

@@ -39,8 +39,7 @@ export async function scanGapText(
     }
   } catch (err) {
     if (signal?.aborted) throw err
-    console.warn(`[chunk] between-panel text OCR skipped: ${err instanceof Error ? err.message : String(err)}`)
-    return []
+    console.warn(`[chunk] between-panel text OCR stopped early: ${err instanceof Error ? err.message : String(err)}`)
   }
   return cleanGapLines(lines, source.width, source.height)
 }
