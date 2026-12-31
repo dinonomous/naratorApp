@@ -14,18 +14,23 @@ export async function scanGapText(
   signal?: AbortSignal,
   onProgress?: (current: number, total: number, message?: string) => void,
 ): Promise<Box[]> {
-  const bands = uncoveredBands(panels, source.height)
+  const bands = uncoveredBands(panels, source.width, source.height)
   if (bands.length === 0) return []
   const lines: GapLine[] = []
   try {
     for (const [i, band] of bands.entries()) {
       signal?.throwIfAborted()
-      const image = await source.readRegion({ left: 0, top: band.top, width: source.width, height: band.height }, signal)
+      const image = await source.readRegion({ left: band.left, top: band.top, width: band.width, height: band.height }, signal)
       if (!image) continue
       const found = await runGpuInference<OcrLine[]>(getCleaningPool(), { read: true, image }, signal)
       for (const line of found) {
         lines.push({
-          box: { x1: line.box.x1, y1: line.box.y1 + band.top, x2: line.box.x2, y2: line.box.y2 + band.top },
+          box: {
+            x1: line.box.x1 + band.left,
+            y1: line.box.y1 + band.top,
+            x2: line.box.x2 + band.left,
+            y2: line.box.y2 + band.top,
+          },
           text: line.text,
           confidence: line.confidence,
         })

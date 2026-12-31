@@ -8,15 +8,16 @@ import { cleanGapLines, GAP_TEXT, uncoveredBands } from '../../main/features/chu
     { x1: 0, y1: 250, x2: 800, y2: 500 },
     { x1: 0, y1: 700, x2: 800, y2: 900 },
   ]
-  assert.deepEqual(uncoveredBands(boxes, 1000), [{ top: 500, height: 200 }])
-  assert.deepEqual(uncoveredBands([], 1000), [], 'no panels, nothing to scan')
-  assert.deepEqual(uncoveredBands([{ x1: 0, y1: 100, x2: 800, y2: 500 }], 1000), [], 'one panel, no gaps')
+  assert.deepEqual(uncoveredBands(boxes, 800, 1000), [{ left: 0, width: 800, top: 500, height: 200 }])
+  assert.deepEqual(uncoveredBands([], 800, 1000), [], 'no panels, nothing to scan')
+  assert.deepEqual(uncoveredBands([{ x1: 0, y1: 100, x2: 800, y2: 500 }], 800, 1000), [], 'one panel, no gaps')
   assert.deepEqual(
     uncoveredBands(
       [
         { x1: 0, y1: 0, x2: 800, y2: 100 },
         { x1: 0, y1: 110, x2: 800, y2: 200 },
       ],
+      800,
       500,
     ),
     [],
@@ -32,14 +33,43 @@ import { cleanGapLines, GAP_TEXT, uncoveredBands } from '../../main/features/chu
       { x1: 0, y1: 0, x2: 800, y2: 10 },
       { x1: 0, y1: 460, x2: 800, y2: 500 },
     ],
+    800,
     500,
     cfg,
   )
   assert.deepEqual(bands, [
-    { top: 10, height: 200 },
-    { top: 160, height: 200 },
-    { top: 310, height: 150 },
+    { left: 0, width: 800, top: 10, height: 200 },
+    { left: 0, width: 800, top: 160, height: 200 },
+    { left: 0, width: 800, top: 310, height: 150 },
   ])
+}
+
+// 4. Staggered side-by-side panels expose the shorter column's gap.
+{
+  const bands = uncoveredBands(
+    [
+      { x1: 0, y1: 100, x2: 400, y2: 800 },
+      { x1: 400, y1: 100, x2: 800, y2: 500 },
+    ],
+    800,
+    1000,
+  )
+  assert.deepEqual(bands, [{ left: 400, width: 400, top: 500, height: 300 }])
+}
+
+// 5. A full-width gutter across two columns merges back into one band.
+{
+  const bands = uncoveredBands(
+    [
+      { x1: 0, y1: 100, x2: 400, y2: 300 },
+      { x1: 400, y1: 100, x2: 800, y2: 300 },
+      { x1: 0, y1: 500, x2: 400, y2: 700 },
+      { x1: 400, y1: 500, x2: 800, y2: 700 },
+    ],
+    800,
+    800,
+  )
+  assert.deepEqual(bands, [{ left: 0, width: 800, top: 300, height: 200 }])
 }
 
 // 3. Confident, non-speck lines survive; duplicates from overlapping bands collapse to one box.

@@ -30,6 +30,8 @@ export const GAP_TEXT: GapTextConfig = {
 }
 
 export interface GapBand {
+  left: number
+  width: number
   top: number
   height: number
 }
@@ -41,40 +43,80 @@ export interface GapLine {
 }
 
 /**
- * Strips of the chapter image strictly between the first and last panel, split into bands no taller than
- * `bandHeight` with `bandOverlap` rows shared between neighbours. Panels are sorted and their spans merged, so
- * overlapping or side-by-side panels still leave no panel row inside a band. Everything above the first panel
+ * Rectangular strips of the chapter image strictly between the first and last panel, split into bands no taller
+ * than `bandHeight` with `bandOverlap` rows shared between neighbours. The page width is split at panel x edges so
+ * staggered side-by-side panels leave their own column gaps uncovered. Everything above the first panel
  * (cover/credits) and below the last panel (promo/credits) is never scanned.
  */
-export function uncoveredBands(panels: readonly Box[], imageHeight: number, cfg = GAP_TEXT): GapBand[] {
-  const spans = panels
-    .map((p) => ({ y1: Math.max(0, Math.min(imageHeight, p.y1)), y2: Math.max(0, Math.min(imageHeight, p.y2)) }))
-    .filter((s) => s.y2 > s.y1)
-    .sort((a, b) => a.y1 - b.y1)
-  const covered: Array<{ y1: number; y2: number }> = []
-  for (const s of spans) {
-    const last = covered.at(-1)
-    if (last && s.y1 <= last.y2) last.y2 = Math.max(last.y2, s.y2)
-    else covered.push({ ...s })
-  }
-  const gaps: Array<[number, number]> = []
-  for (let i = 0; i + 1 < covered.length; i++) {
-    const y1 = covered[i].y2
-    const y2 = covered[i + 1].y1
-    if (y2 > y1) gaps.push([y1, y2])
-  }
-
+export function uncoveredBands(panels: readonly Box[], imageWidth: number, imageHeight: number, cfg = GAP_TEXT): GapBand[] {
+  const boxes = panels
+    .map((p) => ({
+      x1: Math.max(0, Math.min(imageWidth, p.x1)),
+      x2: Math.max(0, Math.min(imageWidth, p.x2)),
+      y1: Math.max(0, Math.min(imageHeight, p.y1)),
+      y2: Math.max(0, Math.min(imageHeight, p.y2)),
+    }))
+    .filter((p) => p.x2 > p.x1 && p.y2 > p.y1)
+  if (boxes.length === 0) return []
+  const top = Math.min(...boxes.map((p) => p.y1))
+  const bottom = Math.max(...boxes.map((p) => p.y2))
+  const xs = [...new Set([0, imageWidth, ...boxes.flatMap((p) => [p.x1, p.x2])])].sort((a, b) => a - b)
   const step = Math.max(1, cfg.bandHeight - cfg.bandOverlap)
-  const bands: GapBand[] = []
-  for (const [start, end] of gaps) {
-    if (end - start < cfg.minGapHeight) continue
-    for (let top = start; top < end; top += step) {
-      const height = Math.min(cfg.bandHeight, end - top)
-      bands.push({ top, height })
-      if (top + height >= end) break
+  const raw: GapBand[] = []
+
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const left = xs[i]
+    const width = xs[i + 1] - left
+    if (width < cfg.minSide) continue
+    const spans = boxes
+      .filter((p) => p.x2 > left && p.x1 < left + width)
+      .map((p) => ({ y1: Math.max(top, p.y1), y2: Math.min(bottom, p.y2) }))
+      .filter((s) => s.y2 > s.y1)
+      .sort((a, b) => a.y1 - b.y1)
+    const covered: Array<{ y1: number; y2: number }> = []
+    for (const s of spans) {
+      const last = covered.at(-1)
+      if (last && s.y1 <= last.y2) last.y2 = Math.max(last.y2, s.y2)
+      else covered.push({ ...s })
+    }
+    const gaps: Array<[number, number]> = []
+    let cursor = top
+    for (const s of covered) {
+      if (s.y1 > cursor) gaps.push([cursor, s.y1])
+      cursor = Math.max(cursor, s.y2)
+    }
+    if (cursor < bottom) gaps.push([cursor, bottom])
+
+    for (const [start, end] of gaps) {
+      if (end - start < cfg.minGapHeight) continue
+      for (let y = start; y < end; y += step) {
+        const height = Math.min(cfg.bandHeight, end - y)
+        raw.push({ left, width, top: y, height })
+        if (y + height >= end) break
+      }
     }
   }
-  return bands
+
+  // Rejoin horizontally adjacent bands with the same vertical gap (a full-width gutter back into one band).
+  const bySpan = new Map<string, GapBand[]>()
+  for (const band of raw) {
+    const key = `${band.top}:${band.height}`
+    bySpan.set(key, [...(bySpan.get(key) ?? []), band])
+  }
+  const bands: GapBand[] = []
+  for (const list of bySpan.values()) {
+    list.sort((a, b) => a.left - b.left)
+    let current: GapBand | null = null
+    for (const band of list) {
+      if (current && current.left + current.width === band.left) current.width += band.width
+      else {
+        if (current) bands.push(current)
+        current = { ...band }
+      }
+    }
+    if (current) bands.push(current)
+  }
+  return bands.sort((a, b) => a.top - b.top || a.left - b.left)
 }
 
 /** Clamped, confident, non-speck OCR lines in chapter-image coordinates, with duplicates from band overlap removed. */

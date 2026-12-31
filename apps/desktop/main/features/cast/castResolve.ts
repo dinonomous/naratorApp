@@ -30,8 +30,18 @@ import { isDescriptor } from './prompts'
  * looser than a reference may be, and a wrong reference poisons the centroid
  * permanently.
  */
-const resolvingGroups = new Set<number>()
+const resolvingGroups = new Map<number, number>()
 const humanNameRequests = new Set<number>()
+
+export function hasResolvingGroupInChapter(chapterId: number): boolean {
+  for (const id of resolvingGroups.values()) if (id === chapterId) return true
+  return false
+}
+
+function modelMayUseFace(face: { name: string | null; rejectedName: string | null }, name: string): boolean {
+  if (panelFacesRepo.isRejected(face, name)) return false
+  return face.name === null || face.name.trim().toLowerCase() === name.trim().toLowerCase()
+}
 
 function assertModelMayWrite(groupId: number): void {
   const group = faceGroupsRepo.getGroup(groupId)
@@ -81,9 +91,7 @@ async function nameGroupInner(
   const name = existing?.name ?? input.name?.trim()
   if (!name) throw new TRPCError({ code: 'BAD_REQUEST', message: 'A group needs a name or a cast member' })
 
-  const faces = faceGroupsRepo
-    .listFaces(input.groupId)
-    .filter((f) => f.embedding && !(by === 'model' && panelFacesRepo.isRejected(f, name)))
+  const faces = faceGroupsRepo.listFaces(input.groupId).filter((f) => f.embedding && (by !== 'model' || modelMayUseFace(f, name)))
   if (faces.length === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Group has no embedded faces' })
 
   const vectorOf = (f: (typeof faces)[number]) => fromBlob(f.embedding as Buffer)
@@ -130,9 +138,9 @@ async function nameGroupInner(
 
   if (by === 'model') assertModelMayWrite(input.groupId)
   for (const face of faceGroupsRepo.listFaces(input.groupId)) {
-    // The model never overrides a person who took this name off a face; a
-    // person naming the group is deciding afresh, so their word stands.
-    if (by === 'model' && panelFacesRepo.isRejected(face, name)) continue
+    // The model never overrides a person who took this name off a face, or a face a person gave another name;
+    // a person naming the group is deciding afresh, so their word stands.
+    if (by === 'model' && !modelMayUseFace(face, name)) continue
     panelFacesRepo.setName(face.id, name)
   }
   faceGroupsRepo.resolveAsNamed(input.groupId, castMemberId, by)
@@ -209,7 +217,7 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
       applied.skipped.push(`${tag}: already being resolved`)
       continue
     }
-    resolvingGroups.add(groupId)
+    resolvingGroups.set(groupId, chapterId)
     try {
       if (faceGroupsRepo.getGroup(groupId)?.status !== 'unresolved') {
         applied.skipped.push(`${tag}: already decided while the model was running`)
@@ -227,7 +235,7 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
           },
           'model',
         )
-        if (known && decision.canonicalName) {
+        if (known && decision.canonicalName && !isDescriptor(decision.canonicalName)) {
           applyCorrections(
             chapter.seriesSlug,
             chapter.chapterNumber,

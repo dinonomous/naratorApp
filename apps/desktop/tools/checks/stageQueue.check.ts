@@ -1,5 +1,5 @@
 import assert from 'assert'
-import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from '../../main/pipeline/stageQueue'
+import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from '../../main/shared/seriesQueue'
 import { STAGE_ORDER } from '../../main/pipeline/types'
 
 /**

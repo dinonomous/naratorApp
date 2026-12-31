@@ -10,7 +10,8 @@ import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { panelUrl } from '~/shared/storage/server'
 import * as castRepo from '~/shared/db/repository/castMembers'
-import { assertGroupNotResolving, autoResolveChapter, nameGroup } from './castResolve'
+import { runInOrder } from '~/shared/seriesQueue'
+import { assertGroupNotResolving, autoResolveChapter, hasResolvingGroupInChapter, nameGroup } from './castResolve'
 import { exportChapterVectors } from './exportVectors'
 import { groupChapterFaces } from './castIdentify'
 import { embeddingModel } from './faceEmbedding'
@@ -101,9 +102,11 @@ export const groupsRouter = router({
     }),
 
   /** The model names every unresolved group — see `autoResolveChapter` in ./castResolve. */
-  autoResolve: publicProcedure
-    .input(z.number())
-    .mutation(({ input: chapterId }) => autoResolveChapter(chapterId, new AbortController().signal)),
+  autoResolve: publicProcedure.input(z.number()).mutation(({ input: chapterId }) => {
+    const chapter = chaptersRepo.getChapter(chapterId)
+    if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
+    return runInOrder(`${chapter.seriesSlug}:narration`, () => autoResolveChapter(chapterId, new AbortController().signal))
+  }),
 
   /** Scenery: a background face nobody names. A normal, correct answer. */
   ignore: publicProcedure.input(z.number()).mutation(({ input: groupId }) => {
@@ -146,6 +149,9 @@ export const groupsRouter = router({
   regroup: publicProcedure.input(z.number()).mutation(({ input: chapterId }) => {
     const chapter = chaptersRepo.getChapter(chapterId)
     if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
+    if (hasResolvingGroupInChapter(chapterId)) {
+      throw new TRPCError({ code: 'CONFLICT', message: 'A cast-resolve pass is naming this chapter’s groups; try again in a moment.' })
+    }
     groupChapterFaces(
       chapter.seriesSlug,
       chapterId,
