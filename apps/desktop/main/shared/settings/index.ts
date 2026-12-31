@@ -1,5 +1,5 @@
 import * as settingsRepo from '../db/repository/appSettings'
-import { openSecret, sealSecret, type StoredSecret } from './secrets'
+import { openSecret, readStoredSecret, removeStoredSecret, storedSecretStatus, writeStoredSecret } from './secrets'
 import { DEFAULT_VISION_IMAGE_LAYOUT, VISION_IMAGE_LAYOUTS, type VisionImageLayout } from '../media/sheetLayout'
 import { DEFAULT_PERFORMANCE_MODE, isPerformanceMode, setPerformanceMode, type PerformanceMode } from './performance'
 import {
@@ -54,11 +54,6 @@ export function setModelChoice(slot: ModelSlot, choice: ModelChoice): void {
   settingsRepo.setSetting(modelKey(slot), JSON.stringify(choice))
 }
 
-function readStoredKey(provider: Provider): StoredSecret | null {
-  const raw = settingsRepo.getSetting(apiKeyKey(provider))
-  return raw ? (JSON.parse(raw) as StoredSecret) : null
-}
-
 // Every paid call reads a key here, so this is the one place a signed-out app is
 // stopped. Injected by main.ts: shared/ can't import the account feature.
 let accountGate: () => void = () => {}
@@ -69,7 +64,7 @@ export function setAccountGate(gate: () => void): void {
 /** The provider's API key in plain text. Throws, naming where to fix it, when unusable. */
 export function getApiKey(provider: Provider): string {
   accountGate()
-  const stored = readStoredKey(provider)
+  const stored = readStoredSecret(apiKeyKey(provider))
   const label = PROVIDER_LABELS[provider]
   if (!stored) throw new SettingsError(`No ${label} API key — add it in Settings → Providers.`)
   try {
@@ -82,11 +77,11 @@ export function getApiKey(provider: Provider): string {
 }
 
 export function setApiKey(provider: Provider, key: string): void {
-  settingsRepo.setSetting(apiKeyKey(provider), JSON.stringify(sealSecret(key.trim())))
+  writeStoredSecret(apiKeyKey(provider), key.trim())
 }
 
 export function clearApiKey(provider: Provider): void {
-  settingsRepo.deleteSetting(apiKeyKey(provider))
+  removeStoredSecret(apiKeyKey(provider))
 }
 
 export interface KeyStatus {
@@ -103,19 +98,7 @@ export interface KeyStatus {
  */
 export function settingsForUi() {
   const keys = {} as Record<Provider, KeyStatus>
-  for (const provider of PROVIDERS) {
-    const stored = readStoredKey(provider)
-    let last4: string | null = null
-    let unreadable = false
-    if (stored) {
-      try {
-        last4 = openSecret(stored).slice(-4)
-      } catch {
-        unreadable = true
-      }
-    }
-    keys[provider] = { set: Boolean(stored), encrypted: stored?.encrypted ?? false, last4, unreadable }
-  }
+  for (const provider of PROVIDERS) keys[provider] = storedSecretStatus(apiKeyKey(provider))
   const models = Object.fromEntries(SLOT_IDS.map((slot) => [slot, readChoice(slot)])) as Record<ModelSlot, ModelChoice | null>
   return { keys, models, visionImageLayout: getVisionImageLayout() }
 }

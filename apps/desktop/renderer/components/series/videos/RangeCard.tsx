@@ -39,6 +39,7 @@ import { ThumbnailProgressDialog, ThumbnailRunBadge } from './ThumbnailProgress'
 import { EDIT_STEPS, MAX_EDIT_INSTRUCTION, thumbnailProgressKey } from '~/features/thumbnail/steps'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 import { RangeIntro } from './RangeIntro'
+import { PublishRangeDialog } from '@/components/publishing/PublishRangeDialog'
 
 type ChapterRange = RouterOutputs['chapterRanges']['list'][number]
 
@@ -81,6 +82,7 @@ export function RangeCard({
   onChanged: () => void | Promise<void>
 }) {
   const [panel, setPanel] = useState<'thumb' | 'intro' | 'outro' | null>(null)
+  const [uploadOpen, setUploadOpen] = useState(false)
   // Drafts: undefined until the user types, so the saved value shows through until then.
   const [outroDraft, setOutroDraft] = useState<string>()
   const [outroPromptDraft, setOutroPromptDraft] = useState<string>()
@@ -309,7 +311,7 @@ export function RangeCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Button size="sm" variant={panel === 'thumb' ? 'secondary' : 'ghost'} onClick={() => toggle('thumb')}>
             <ImagePlus /> Thumbnail
           </Button>
@@ -320,16 +322,19 @@ export function RangeCard({
             <Sparkles /> Outro
           </Button>
           {r.videoUrl && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={downloadSrt}
-              disabled={savingSrt.isPending(r.id)}
-              title="Download subtitles (.srt) to upload to YouTube"
-            >
+            <Button size="sm" variant="ghost" onClick={downloadSrt} disabled={savingSrt.isPending(r.id)} title="Download subtitles (.srt)">
               {savingSrt.isPending(r.id) ? <Loader2 className="animate-spin" /> : <Captions />} SRT
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!r.videoUrl}
+            onClick={() => setUploadOpen(true)}
+            title={r.videoUrl ? 'Upload this range to YouTube' : 'Render the range first'}
+          >
+            <Upload /> Upload
+          </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button
@@ -429,6 +434,8 @@ export function RangeCard({
         )}
 
         {panel === 'intro' && <RangeIntro r={r} onChanged={onChanged} />}
+
+        <PublishRangeDialog open={uploadOpen} onOpenChange={setUploadOpen} rangeId={r.id} />
 
         {panel === 'outro' && (
           <div className="space-y-2 border-t pt-2.5">

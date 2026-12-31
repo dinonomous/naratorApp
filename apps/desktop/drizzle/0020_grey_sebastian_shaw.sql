@@ -1,0 +1,1 @@
+ALTER TABLE `upload_jobs` ADD `upload_captions` integer DEFAULT false NOT NULL;

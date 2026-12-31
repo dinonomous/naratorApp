@@ -2,7 +2,7 @@ import http from 'http'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-import { randomBytes } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import type { AddressInfo } from 'net'
 import log from 'electron-log/main'
 import sharp from 'sharp'
@@ -136,6 +136,15 @@ export function assetThumbUrl(id: string): string {
   return `${base}/thumb/${encodeURIComponent(id)}?t=${token}`
 }
 
+/**
+ * A disk-cached copy of a remote image, served from the local media server.
+ * YouTube's image CDN (yt3.ggpht.com) rate-limits bursts with 429, so the first
+ * request fetches once with retries and every later one is served from cache.
+ */
+export function remoteImageUrl(remoteUrl: string): string {
+  return `${base}/img?t=${token}&u=${encodeURIComponent(remoteUrl)}`
+}
+
 const notFound = (res: http.ServerResponse): void => void res.writeHead(404).end('not found')
 
 /** A response whose URL carries its own cache key (bbox, revision, asset id), so it never goes stale. */
@@ -146,6 +155,91 @@ function sendImmutable(res: http.ServerResponse, body: Buffer, contentType: stri
     'Cache-Control': 'public, max-age=31536000, immutable',
   })
   res.end(body)
+}
+
+/** Remote image hosts we cache (YouTube thumbnails/avatars). Never a generic proxy. */
+function isAllowedImageHost(url: URL): boolean {
+  if (url.protocol !== 'https:') return false
+  const host = url.hostname.toLowerCase()
+  return host.endsWith('.ggpht.com') || host.endsWith('.ytimg.com') || host.endsWith('.googleusercontent.com')
+}
+
+const IMAGE_RETRY_DELAYS_MS = [0, 1000, 3000]
+
+/**
+ * Serve a remote image through a content-addressed disk cache under
+ * storage/cache/remote-images/. Fetches once (with short retries on 429/5xx),
+ * then never hits the remote host for that URL again while the file exists.
+ */
+async function serveRemoteImage(res: http.ServerResponse, rawUrl: string | null): Promise<void> {
+  if (!rawUrl) return void res.writeHead(400).end('missing url')
+  let target: URL
+  try {
+    target = new URL(rawUrl)
+  } catch {
+    return void res.writeHead(400).end('invalid url')
+  }
+  if (!isAllowedImageHost(target)) return void res.writeHead(400).end('host not allowed')
+
+  const hash = createHash('sha256').update(target.toString()).digest('hex')
+  const dir = path.join(storageDirs().cache, 'remote-images')
+  const file = path.join(dir, hash)
+  const typeFile = `${file}.type`
+
+  try {
+    const body = await fsp.readFile(file)
+    const contentType = await fsp.readFile(typeFile, 'utf8').catch(() => 'image/jpeg')
+    res.writeHead(200, {
+      'Content-Type': contentType.trim() || 'image/jpeg',
+      'Content-Length': body.length,
+      'Cache-Control': 'public, max-age=86400',
+    })
+    res.end(body)
+    return
+  } catch {
+    // not cached yet
+  }
+
+  let lastStatus = 502
+  for (const delay of IMAGE_RETRY_DELAYS_MS) {
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
+    try {
+      const upstream = await fetch(target, { signal: AbortSignal.timeout(15_000), headers: { Accept: 'image/*' } })
+      if (!upstream.ok) {
+        lastStatus = upstream.status === 429 ? 429 : 502
+        continue
+      }
+      const contentType = upstream.headers.get('content-type') ?? 'image/jpeg'
+      if (!contentType.startsWith('image/')) {
+        lastStatus = 502
+        break
+      }
+      const body = Buffer.from(await upstream.arrayBuffer())
+      if (body.length === 0 || body.length > 10 * 1024 * 1024) {
+        lastStatus = 502
+        break
+      }
+      await fsp.mkdir(dir, { recursive: true })
+      const nonce = randomBytes(6).toString('hex')
+      const tmpFile = `${file}.${nonce}.part`
+      const tmpType = `${typeFile}.${nonce}.part`
+      await fsp.writeFile(tmpFile, body)
+      await fsp.writeFile(tmpType, contentType)
+      await fsp.rename(tmpFile, file)
+      await fsp.rename(tmpType, typeFile)
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': body.length,
+        'Cache-Control': 'public, max-age=86400',
+      })
+      res.end(body)
+      return
+    } catch (err) {
+      lastStatus = 502
+      log.warn(`[media] image fetch failed for ${target.hostname}: ${(err as Error).message}`)
+    }
+  }
+  res.writeHead(lastStatus, { 'Cache-Control': 'no-store' }).end()
 }
 
 /** Aborts when the client goes away before the response ends, so abandoned renders stop. */
@@ -165,6 +259,8 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     res.writeHead(403).end('forbidden')
     return
   }
+
+  if (url.pathname === '/img') return serveRemoteImage(res, url.searchParams.get('u'))
 
   const [, route, key] = /^\/(media|panel|panel-anim|audio|thumb|preview|region|tmpaudio)\/([^/]+)$/.exec(url.pathname) ?? []
   if (route === 'panel-anim') return servePanelAnimation(res, Number(key), url.searchParams.get('v'))

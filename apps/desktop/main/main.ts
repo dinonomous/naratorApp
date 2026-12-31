@@ -14,6 +14,8 @@ import { reclaimOrphanedRunningJobs } from '~/shared/db/repository/jobs'
 import { reclaimInterruptedRenders } from '~/shared/db/repository/chapterRanges'
 import { reclaimInterruptedRecaps } from '~/shared/db/repository/series'
 import { reclaimInterruptedShortRenders } from '~/shared/db/repository/shorts'
+import { reclaimInterruptedUploads } from '~/shared/db/repository/publishing'
+import { resumeUploadQueue } from '~/features/publishing/queue'
 import { initStorage } from '~/shared/storage/lifecycle'
 import { startMediaServer } from '~/shared/storage/server'
 import { bindElectronStorageRoot } from '~/shared/storage/electronRoot'
@@ -111,11 +113,15 @@ let startupError: unknown = null
     if (recaps > 0) log.info(`[startup] marked ${recaps} interrupted full recap render(s) failed`)
     const shortRenders = reclaimInterruptedShortRenders()
     if (shortRenders > 0) log.info(`[startup] marked ${shortRenders} interrupted short render(s) failed`)
+    const interruptedUploads = reclaimInterruptedUploads()
+    if (interruptedUploads > 0) log.info(`[startup] marked ${interruptedUploads} interrupted upload(s) failed`)
     await initStorage()
     await startMediaServer({
       panelAudio: (panelId) => ensurePanelAudio(panelId),
       panelClean: (panel, opts) => cleanedPanelCachedFile(panel, opts),
     })
+    // Resume any uploads left queued (interrupted in-flight ones were marked failed above).
+    resumeUploadQueue()
     // A re-import discards geometry-dependent work, so it must not race a
     // pipeline run that is reading or writing those same pixels.
     setChapterImageImportGate(({ seriesSlug, chapterNumber }) => {
