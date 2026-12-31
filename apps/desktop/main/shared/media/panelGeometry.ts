@@ -155,6 +155,7 @@ const PIECE_EXTEND_PX = 40
 export function pickPanels(boxes: RawBox[]): Box[] {
   const h = (b: Box) => b.y2 - b.y1
   const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))
+  const overlapsInX = (a: Box, b: Box) => Math.min(a.x2, b.x2) > Math.max(a.x1, b.x1)
 
   const whole = boxes.filter((b) => !b.edgeClipped).map((b) => ({ box: { x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 }, source: b }))
   const pieces: Box[] = []
@@ -165,6 +166,7 @@ export function pickPanels(boxes: RawBox[]): Box[] {
     let host: (typeof whole)[number] | null = null
     let best = 0
     for (const w of whole) {
+      if (!overlapsInX(p, w.box)) continue
       const shared = overlap(p, w.box)
       if (shared >= 0.3 * h(p) && shared > best) {
         host = w
@@ -196,18 +198,20 @@ export function pickPanels(boxes: RawBox[]): Box[] {
   for (const p of pieces.sort((a, b) => a.y1 - b.y1)) {
     const last = joined.at(-1)
     // Touching pieces (two windows cut a tall panel at the same boundary) join too, not only overlapping ones.
-    if (last && p.y1 <= last.y2) last.y2 = Math.max(last.y2, p.y2)
+    if (last && p.y1 <= last.y2 && overlapsInX(p, last)) last.y2 = Math.max(last.y2, p.y2)
     else joined.push({ x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 })
   }
 
   const kept: Box[] = []
   for (const b of [...whole.map((w) => w.box), ...joined].sort((a, b) => h(b) - h(a))) {
-    if (kept.every((k) => overlap(b, k) < 0.5 * Math.min(h(b), h(k)))) kept.push({ x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })
+    if (kept.every((k) => !overlapsInX(b, k) || overlap(b, k) < 0.5 * Math.min(h(b), h(k))))
+      kept.push({ x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })
   }
   kept.sort((a, b) => a.y1 - b.y1)
   // Neighbours that still overlap share the difference.
   for (let i = 0; i + 1 < kept.length; i++) {
-    if (kept[i].y2 > kept[i + 1].y1) kept[i].y2 = kept[i + 1].y1 = Math.round((kept[i].y2 + kept[i + 1].y1) / 2)
+    if (kept[i].y2 > kept[i + 1].y1 && overlapsInX(kept[i], kept[i + 1]))
+      kept[i].y2 = kept[i + 1].y1 = Math.round((kept[i].y2 + kept[i + 1].y1) / 2)
   }
   return kept
 }

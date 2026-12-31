@@ -48,7 +48,9 @@ export async function nameGroup(
   const name = existing?.name ?? input.name?.trim()
   if (!name) throw new TRPCError({ code: 'BAD_REQUEST', message: 'A group needs a name or a cast member' })
 
-  const faces = faceGroupsRepo.listFaces(input.groupId).filter((f) => f.embedding)
+  const faces = faceGroupsRepo
+    .listFaces(input.groupId)
+    .filter((f) => f.embedding && !(by === 'model' && panelFacesRepo.isRejected(f, name)))
   if (faces.length === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Group has no embedded faces' })
 
   const vectorOf = (f: (typeof faces)[number]) => fromBlob(f.embedding as Buffer)
@@ -149,6 +151,11 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
   for (const decision of decisions) {
     signal.throwIfAborted()
     const { tag, groupId } = decision
+    const current = faceGroupsRepo.getGroup(groupId)
+    if (!current || current.status !== 'unresolved') {
+      applied.skipped.push(`${tag}: already decided while the model was running`)
+      continue
+    }
     if (decision.action === 'ignore') {
       faceGroupsRepo.markIgnored(groupId, 'model')
       applied.ignored++

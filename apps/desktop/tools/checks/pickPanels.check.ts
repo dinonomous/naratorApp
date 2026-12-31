@@ -51,4 +51,11 @@ assert.deepEqual(extended, [{ x1: 2, y1: 16959, x2: 800, y2: 19518 }])
 const touching = pickPanels([box(27, 31423, 800, 32001, 0.83, true), box(8, 32001, 797, 32346, 0.76, true)])
 assert.deepEqual(touching, [{ x1: 27, y1: 31423, x2: 800, y2: 32346 }])
 
+// 8. A clipped piece only extends a whole box in its own column, never a neighbour across a gutter.
+const columns = pickPanels([box(0, 1500, 400, 4000, 0.8, true), box(400, 3000, 800, 4000, 0.85)])
+assert.deepEqual(columns, [
+  { x1: 0, y1: 1500, x2: 400, y2: 4000 },
+  { x1: 400, y1: 3000, x2: 800, y2: 4000 },
+])
+
 console.log('pickPanels.check: ok')

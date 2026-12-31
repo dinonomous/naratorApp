@@ -248,7 +248,7 @@ export function FaceGroupsSection({
                     key={group.id}
                     group={group}
                     characters={characters}
-                    busy={busyId === group.id}
+                    busy={busyId === group.id || resolving}
                     onPanelClick={onPanelClick}
                     activePanelId={activePanelId}
                     onRegroup={regroup}
