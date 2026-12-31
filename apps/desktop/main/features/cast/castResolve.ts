@@ -30,7 +30,30 @@ import { isDescriptor } from './prompts'
  * looser than a reference may be, and a wrong reference poisons the centroid
  * permanently.
  */
+const resolvingGroups = new Set<number>()
+const humanNameRequests = new Set<number>()
+
+function assertModelMayWrite(groupId: number): void {
+  const group = faceGroupsRepo.getGroup(groupId)
+  if (!group || group.status !== 'unresolved' || humanNameRequests.has(groupId)) {
+    throw new TRPCError({ code: 'CONFLICT', message: 'Group was already decided' })
+  }
+}
+
 export async function nameGroup(
+  input: { groupId: number; castMemberId?: number; name?: string; description?: string },
+  by: 'human' | 'model',
+): Promise<number> {
+  if (by === 'human') humanNameRequests.add(input.groupId)
+  if (by === 'model') assertModelMayWrite(input.groupId)
+  try {
+    return await nameGroupInner(input, by)
+  } finally {
+    if (by === 'human') humanNameRequests.delete(input.groupId)
+  }
+}
+
+async function nameGroupInner(
   input: { groupId: number; castMemberId?: number; name?: string; description?: string },
   by: 'human' | 'model',
 ): Promise<number> {
@@ -72,6 +95,7 @@ export async function nameGroup(
 
   let castMemberId = existing?.id
   for (const face of pickReferenceFaces(trusted, (f) => f, vectorOf, mean, refLimit)) {
+    if (by === 'model') assertModelMayWrite(input.groupId)
     const panel = panelsRepo.getPanel(face.panelId)
     if (!panel) continue
     const bx1 = panel.bboxX1 ?? 0
@@ -90,9 +114,11 @@ export async function nameGroup(
       firstSeenPanel,
     })
     castMemberId = member.id
+    if (by === 'model') assertModelMayWrite(input.groupId)
   }
   if (!castMemberId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'No usable reference crop in this group' })
 
+  if (by === 'model') assertModelMayWrite(input.groupId)
   for (const face of faceGroupsRepo.listFaces(input.groupId)) {
     // The model never overrides a person who took this name off a face; a
     // person naming the group is deciding afresh, so their word stands.
@@ -157,6 +183,10 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
       continue
     }
     if (decision.action === 'ignore') {
+      if (resolvingGroups.has(groupId)) {
+        applied.skipped.push(`${tag}: already being resolved`)
+        continue
+      }
       faceGroupsRepo.markIgnored(groupId, 'model')
       applied.ignored++
       continue
@@ -165,45 +195,58 @@ export async function autoResolveChapter(chapterId: number, signal: AbortSignal)
       applied.skipped.push(`${tag}: "${decision.name}" is a descriptor`)
       continue
     }
-    const known = castRepo.findByNameOrAlias(chapter.seriesSlug, decision.name)
-    const faces = faceGroupsRepo.listFaces(groupId).length
+    if (resolvingGroups.has(groupId)) {
+      applied.skipped.push(`${tag}: already being resolved`)
+      continue
+    }
+    resolvingGroups.add(groupId)
     try {
-      const memberId = await nameGroup(
-        {
-          groupId,
-          castMemberId: known?.id,
-          name: decision.name,
-          description: decision.description || undefined,
-        },
-        'model',
-      )
-      if (known && decision.canonicalName) {
-        applyCorrections(
-          chapter.seriesSlug,
-          chapter.chapterNumber,
-          [{ member: known.name, name: decision.canonicalName, evidence: decision.canonicalEvidence ?? '' }],
-          chapterEvidenceText(chapterId),
+      if (faceGroupsRepo.getGroup(groupId)?.status !== 'unresolved') {
+        applied.skipped.push(`${tag}: already decided while the model was running`)
+        continue
+      }
+      const known = castRepo.findByNameOrAlias(chapter.seriesSlug, decision.name)
+      const faces = faceGroupsRepo.listFaces(groupId).length
+      try {
+        const memberId = await nameGroup(
+          {
+            groupId,
+            castMemberId: known?.id,
+            name: decision.name,
+            description: decision.description || undefined,
+          },
+          'model',
         )
+        if (known && decision.canonicalName) {
+          applyCorrections(
+            chapter.seriesSlug,
+            chapter.chapterNumber,
+            [{ member: known.name, name: decision.canonicalName, evidence: decision.canonicalEvidence ?? '' }],
+            chapterEvidenceText(chapterId),
+          )
+        }
+        const member = castRepo.getCastMember(memberId)
+        const description = member?.description.trim() ?? ''
+        const entry = members.get(memberId)
+        if (entry) {
+          entry.groups++
+          entry.faces += faces
+        } else {
+          members.set(memberId, {
+            name: member?.name ?? decision.name,
+            groups: 1,
+            faces,
+            isNew: !known,
+            // upsertCharacterFace only FILLS an empty description, never overwrites.
+            descriptionAdded: Boolean(known && !known.description.trim() && description),
+            description,
+          })
+        }
+      } catch (err) {
+        applied.skipped.push(`${tag}: ${(err as Error).message}`)
       }
-      const member = castRepo.getCastMember(memberId)
-      const description = member?.description.trim() ?? ''
-      const entry = members.get(memberId)
-      if (entry) {
-        entry.groups++
-        entry.faces += faces
-      } else {
-        members.set(memberId, {
-          name: member?.name ?? decision.name,
-          groups: 1,
-          faces,
-          isNew: !known,
-          // upsertCharacterFace only FILLS an empty description, never overwrites.
-          descriptionAdded: Boolean(known && !known.description.trim() && description),
-          description,
-        })
-      }
-    } catch (err) {
-      applied.skipped.push(`${tag}: ${(err as Error).message}`)
+    } finally {
+      resolvingGroups.delete(groupId)
     }
   }
   return { ...applied, named: [...members.values()] }

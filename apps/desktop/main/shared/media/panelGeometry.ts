@@ -155,7 +155,10 @@ const PIECE_EXTEND_PX = 40
 export function pickPanels(boxes: RawBox[]): Box[] {
   const h = (b: Box) => b.y2 - b.y1
   const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))
-  const overlapsInX = (a: Box, b: Box) => Math.min(a.x2, b.x2) > Math.max(a.x1, b.x1)
+  const overlapsInX = (a: Box, b: Box) => {
+    const narrower = Math.min(a.x2 - a.x1, b.x2 - b.x1)
+    return narrower > 0 && Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) >= 0.5 * narrower
+  }
 
   const whole = boxes.filter((b) => !b.edgeClipped).map((b) => ({ box: { x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 }, source: b }))
   const pieces: Box[] = []
@@ -196,9 +199,10 @@ export function pickPanels(boxes: RawBox[]): Box[] {
 
   const joined: Box[] = []
   for (const p of pieces.sort((a, b) => a.y1 - b.y1)) {
-    const last = joined.at(-1)
+    // Search every open column: side-by-side tall panels interleave their pieces in y order.
+    const host = joined.find((j) => p.y1 <= j.y2 && overlapsInX(p, j))
     // Touching pieces (two windows cut a tall panel at the same boundary) join too, not only overlapping ones.
-    if (last && p.y1 <= last.y2 && overlapsInX(p, last)) last.y2 = Math.max(last.y2, p.y2)
+    if (host) host.y2 = Math.max(host.y2, p.y2)
     else joined.push({ x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 })
   }
 
@@ -208,10 +212,12 @@ export function pickPanels(boxes: RawBox[]): Box[] {
       kept.push({ x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })
   }
   kept.sort((a, b) => a.y1 - b.y1)
-  // Neighbours that still overlap share the difference.
-  for (let i = 0; i + 1 < kept.length; i++) {
-    if (kept[i].y2 > kept[i + 1].y1 && overlapsInX(kept[i], kept[i + 1]))
-      kept[i].y2 = kept[i + 1].y1 = Math.round((kept[i].y2 + kept[i + 1].y1) / 2)
+  // Same-column panels that still overlap share the difference; side-by-side panels may sit between them in y order.
+  for (let i = 0; i < kept.length; i++) {
+    for (let j = i + 1; j < kept.length; j++) {
+      if (!overlapsInX(kept[i], kept[j]) || kept[i].y2 <= kept[j].y1) continue
+      kept[i].y2 = kept[j].y1 = Math.round((kept[i].y2 + kept[j].y1) / 2)
+    }
   }
   return kept
 }

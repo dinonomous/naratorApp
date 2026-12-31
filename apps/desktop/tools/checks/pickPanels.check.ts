@@ -58,4 +58,31 @@ assert.deepEqual(columns, [
   { x1: 400, y1: 3000, x2: 800, y2: 4000 },
 ])
 
+// 9. A 1px border overshoot between columns is not a shared column.
+const jitter = pickPanels([box(0, 1500, 400, 4000, 0.8, true), box(399, 3000, 800, 4000, 0.85)])
+assert.deepEqual(jitter, [
+  { x1: 0, y1: 1500, x2: 400, y2: 4000 },
+  { x1: 399, y1: 3000, x2: 800, y2: 4000 },
+])
+
+// 10. Two side-by-side tall panels split at the same window seam join into one piece per column.
+const seamColumns = pickPanels([
+  box(0, 1500, 400, 2000, 0.8, true),
+  box(400, 1500, 800, 2000, 0.8, true),
+  box(0, 2000, 400, 2500, 0.8, true),
+  box(400, 2000, 800, 2500, 0.8, true),
+])
+assert.deepEqual(seamColumns, [
+  { x1: 0, y1: 1500, x2: 400, y2: 2500 },
+  { x1: 400, y1: 1500, x2: 800, y2: 2500 },
+])
+
+// 11. Same-column panels trim their overlap even when a right-column panel sits between them in y order.
+const trim = pickPanels([box(0, 1000, 400, 2000, 0.9), box(400, 1500, 800, 2500, 0.9), box(0, 1950, 400, 3000, 0.9)])
+assert.deepEqual(trim, [
+  { x1: 0, y1: 1000, x2: 400, y2: 1975 },
+  { x1: 400, y1: 1500, x2: 800, y2: 2500 },
+  { x1: 0, y1: 1975, x2: 400, y2: 3000 },
+])
+
 console.log('pickPanels.check: ok')
