@@ -127,6 +127,13 @@
       "when": 1797057409608,
       "tag": "0017_married_stone_men",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798134078537,
+      "tag": "0018_yellow_moon_knight",
+      "breakpoints": true
     }
   ]
 }

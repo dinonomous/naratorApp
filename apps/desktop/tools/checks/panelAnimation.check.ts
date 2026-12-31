@@ -107,14 +107,12 @@ assert.equal(
 
 // ---- vision prompt ----
 const item = { panelId: 3, sentWidth: 10, sentHeight: 10, dataUrl: 'data:first', laterFrames: ['data:f2', 'data:f3'] }
-const parts = buildBatchParts([item], null, false)
+const parts = buildBatchParts([item], false)
 const urls = parts.flatMap((p) => (p.type === 'image_url' ? [p.image_url.url] : []))
 assert.deepEqual(urls, ['data:first', 'data:f2', 'data:f3'], 'later frames follow the first, in order')
 const note = parts.findIndex((p) => p.type === 'text' && p.text.includes('ANIMATED'))
 assert.ok(note > 0 && parts[note + 1].type === 'image_url', 'the animation note sits right before the later frames')
-assert.ok(
-  !buildBatchParts([{ ...item, laterFrames: undefined }], null, false).some((p) => p.type === 'text' && p.text.includes('ANIMATED')),
-)
+assert.ok(!buildBatchParts([{ ...item, laterFrames: undefined }], false).some((p) => p.type === 'text' && p.text.includes('ANIMATED')))
 const sheet = buildSheetBatchParts([item], 'data:sheet', [{ label: 'P1', panelId: 3 }], false)
 assert.deepEqual(
   sheet.flatMap((p) => (p.type === 'image_url' ? [p.image_url.url] : [])),

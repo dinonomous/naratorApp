@@ -13,6 +13,7 @@ import { PipelineSidebar } from '@/components/chapter/PipelineSidebar'
 import { StagePane } from '@/components/chapter/StagePane'
 import { TtsView } from '@/components/chapter/views/TtsView'
 import { ChunkView } from '@/components/chapter/views/ChunkView'
+import { VisionView } from '@/components/chapter/views/VisionView'
 import { FaceGroupsSection } from '@/components/chapter/faces/FaceGroupsSection'
 import { useFaceModel } from '@/hooks/useFaceModel'
 import { LabellingProvider } from '@/components/dev/LabellingContext'
@@ -30,7 +31,7 @@ import { getTrpc } from '@/lib/trpc'
 import { cn } from '@/lib/utils'
 
 /** The stages with a view of their own; the rest are only rows in the pipeline. */
-const VIEWS = new Set<string>(['chunk', 'castId', 'narration', 'tts', 'video'])
+const VIEWS = new Set<string>(['chunk', 'castId', 'vision', 'narration', 'tts', 'video'])
 
 /**
  * Chapter workspace: the pipeline, and at most one stage's view beside it.
@@ -274,6 +275,8 @@ export default function ChapterWorkspacePage() {
           </LabellingProvider>
         )
       }
+      case 'vision':
+        return <VisionView panels={panels} onClose={close} />
       case 'narration':
         return (
           <NarrationView

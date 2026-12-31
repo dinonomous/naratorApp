@@ -5,6 +5,7 @@ import log from '~/core/logger'
 import { summarizeInput } from '~/core/logSummary'
 import type { AppRouter } from '~/trpc/router'
 import { McpToolError, toToolError } from './errors'
+import { fitMcpImages } from './fitImages'
 import type { McpBlock } from './content'
 
 /**
@@ -71,8 +72,9 @@ function rateLimit(name: string, perMinute: number): void {
   recentCalls.set(name, calls)
 }
 
-function toResult(out: ToolOutput) {
-  if (out && typeof out === 'object' && 'content' in out && Array.isArray(out.content)) return { content: out.content }
+async function toResult(out: ToolOutput) {
+  if (out && typeof out === 'object' && 'content' in out && Array.isArray(out.content))
+    return { content: await fitMcpImages(out.content as McpBlock[]) }
   const value = out ?? { ok: true }
   // structuredContent must be an object; the same JSON as text is the spec's rule for older clients.
   const structured = typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : { result: value }
@@ -98,7 +100,7 @@ export function register(server: McpServer, defs: ToolDef[], ctx: ToolContext): 
         const started = Date.now()
         try {
           if (def.perMinute) rateLimit(def.name, def.perMinute)
-          const result = toResult(await def.run(args as never, ctx))
+          const result = await toResult(await def.run(args as never, ctx))
           log.info(`[mcp] ${def.name} ${Date.now() - started}ms ok client=${ctx.harness} ${summarizeInput(args)}`.trimEnd())
           return result
         } catch (err) {

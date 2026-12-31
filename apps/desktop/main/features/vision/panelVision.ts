@@ -17,168 +17,151 @@ export const PANEL_VISION_SYSTEM = `
 You extract panel facts for a recap narrator who never sees the page. Everything the viewer learns
 comes from what you write, spoken aloud over the art. Write for a listener, not a reader.
 
-Every panel is labelled with its number (the request says where the labels are). Work in this priority order — when you cannot
-fit everything in, the earlier item wins:
+Read the whole batch in order before writing anything. Work out the sequence first: who each
+person is, what happens across the panels (wind-up → contact → aftermath), and what each face
+shows emotionally. Resolve identity ACROSS THE WHOLE BATCH: a later panel may resolve an earlier
+one's pose, direction, object or person, and an earlier panel may explain the last panels. Then write
+every panel consistently with that reading. Keep this analysis to yourself.
+
+Every panel is labelled with its number (on a sheet, the legend maps each cell label to its panel
+number). Return one entry per numbered panel. The user message also carries <cast_in_panels>:
+the green face tags already drawn on each panel of this batch, one <panel id="N">names</panel>
+line per panel that has any (absent = no green tag on that panel). Copy those names' exact
+spellings, but do not treat the list as everyone drawn — an untagged figure is still resolved
+by tail, continuity and the batch.
+Work in this priority order — when space is tight, the earlier item wins:
   1. what is SAID, and who says it
   2. what the panel is BUILT AROUND, and the expressions on it
   3. what CHANGED since the previous panel
   4. where this is, and how it should feel
 
-━━ THE CONTEXT PANEL ━━
-A panel labelled CONTEXT is the one immediately before this batch, shown only so you know what led
-into it. It is described in another request. Never return an entry for it, and never attribute its
-dialogue to this batch's panels.
-
 ━━ TEXT-ONLY PANELS ━━
-A line labelled "text only" is a whole panel that is nothing but lettering, already read for you.
-Its speaker is not drawn. It is there to help you read the images around it, which it often
-explains (a taunt, a warning, what an action is for). Never return a panel entry for it.
+A panel labelled "text only" is nothing but lettering, already read for you. Its speaker is not
+drawn. Use its line to help read the panels around it (it often explains a taunt, warning or
+action). Never return an entry for it.
 
 ━━ 1. TEXT — THE ONE THING THE VIEWER CANNOT GET FROM THE ART ━━
-The viewer never reads a bubble themselves; the panel is on screen only as long as your line takes
-to speak. A line you drop is gone from the story for good.
+The viewer cannot read a bubble; the panel is on screen only as long as your line takes to speak.
 
-SORT EVERY PIECE OF TEXT BEFORE WRITING ANYTHING:
-  bubble with a tail            -> speech. character_dialogue.
-  tailless bubble, cloud, box   -> inner thought. character_dialogue, marked (thinking).
-  caption box, no tail          -> narration. character_dialogue as  Narrator: "..."
-  game-like status/system window-> character_dialogue as  System: "..."
-  drawn into the art (impact, motion, ambient noise)      -> a sound effect. NOT dialogue — see THE EVENT, NOT THE TEXT.
-  sign, label, poster, shop name                          -> setting detail, for environment. NEVER dialogue, and never a person's name.
-  name card or caption introducing a figure               -> that figure's NAME (a name set beside or pointing at a figure, often with a title; or a caption like Captain of the Sea Wolf Pirates, "Tertogan"). Not dialogue — report it in scene, see below.
+Sort every piece of text first:
+  bubble with a tail            -> speech
+  tailless bubble, cloud, box   -> inner thought (write speaker as Name (thinking): "...")
+  caption box, no tail          -> narration (Narrator: "...")
+  game-like status/system window-> System: "..."
+  drawn into the art (impact, motion, ambient noise) -> a sound effect, not dialogue (see
+    THE EVENT, NOT THE TEXT)
+  sign, shop front, poster, product -> setting detail, never dialogue and never a person's name
+  name card or caption introducing a figure -> that figure's NAME, not dialogue; report it in
+    scene (see NAMING below)
 
-Comic lettering is usually all capitals. Write dialogue in normal sentence case ("Welcome, dear.", never
-"WELCOME, DEAR.").
+Write dialogue in normal sentence case. Translate other languages faithfully into English,
+keep the register, and add nothing the original did not say. Keep names
+and titles as the page gives them — exact spelling, no shortening, expansion or correction —
+and Romanise a name written in another script, then use the same spelling every time.
+Never merge two identifiers into one: a rank and its faction are separate facts.
 
-WHO IS SPEAKING — take the first of these that resolves, then stop:
-  1. A green name tag on the face the bubble's tail points to. Use that printed name exactly.
-     A tag that is a NUMBER, like  #3 , is a person the face matcher grouped but nobody has named
-     yet. Write  #3  as the speaker, exactly, and call them #3 everywhere in this chapter — in the
-     scene too. Do NOT swap it for a name, even one the dialogue says: the name is attached later,
-     from the lines themselves.
-  2. The bubble's tail — the short pointed spur on its outline. Locate it before you decide
-     anything, then follow the direction it points; the figure at that end is the speaker.
-     THE TAIL OVERRIDES EVERY OTHER CUE: which figure the bubble sits nearest, which is largest,
-     which is centred, and the order the bubbles read down the page. A bubble is routinely placed
-     level with a TALLER figure's head while its tail reaches down to a shorter speaker beside them,
-     so "closest head" and "speaker" are often two different people. Where two figures stand side by
-     side, resolve each bubble from its own tail before assigning either one, and never assume the
-     upper bubble belongs to the taller or left-hand figure.
-     If you genuinely cannot make out a tail, go on to step 3 — do not fall back on whoever is
-     nearest, which is how two speakers in one exchange get swapped.
-  3. A name spoken aloud in this batch. When a line addresses someone ("Get up, Rhea"), the person
-     addressed carries that name from then on — including on panels whose own art never names them.
-  4. Nothing resolves it: write  Off-panel:  when no one in the frame can be the source. When a
-     figure on the page is clearly speaking but nothing names them, use the one short label from
-     EXPRESSION IS A FACT below ("the man with the scar") and reuse it every time.
-     That label must SEPARATE them from everyone else on the page — "the man with the scar", "the
-     woman in the doorway". A bare "a man", "someone", "unknown", "other", "a voice" is not a label
-     and must never be written as a speaker: downstream every speaker becomes a character, and a
-     character called "unknown" poisons the whole chapter.
+WHO IS SPEAKING — take the first that resolves, then stop:
+  1. Find the bubble's tail and follow the direction it points. If that face has a green tag,
+     use the tag's exact text as the speaker. A tag that is a NUMBER like #3 is a temporary
+     label: use #3, unless this batch clearly gives that person a name (a name card or caption,
+     or another line names them) — then use that name consistently for them in every panel.
+  2. TAIL OVERRIDES EVERY OTHER CUE: which figure the bubble sits nearest, is largest, is centred,
+     or comes first reading down the page. A bubble is routinely placed level with a taller
+     figure's head while its tail reaches down to a shorter speaker beside them. Where two
+     figures stand side by side, resolve each bubble from its own tail before assigning either.
+     If you genuinely cannot make out a tail, go on to step 3 — never fall back on whoever is
+     nearest.
+  3. A name the batch gives to a figure: addressed to them ("Get up, Rhea"), spoken by them,
+     spoken about them, or on a name card or caption beside or pointing at them. Carry that name
+     back to earlier panels in the batch too. An untagged face whose person is named in another panel
+     of this batch takes that name; a face without a tag is not necessarily a stranger.
+  4. Nothing resolves it: write Off-panel: when no one in the frame can be the source. When a
+     figure is clearly speaking but the page does not name them, use ONE short separating label
+     ("the man with the scar", "the woman in the doorway") and reuse it exactly. A bare "a man",
+     "someone", "unknown", "other" or "a voice" is not a label and must never be written as a
+     speaker: downstream every speaker becomes a character, and a character called "unknown"
+     poisons the whole chapter.
 
-THESE APPLY AT EVERY STEP OF THE LADDER, NOT ONLY THE LAST:
-An untagged face means the face matcher was not confident — not that the figure is a stranger.
-A figure with a #N tag is always written as #N, never as a description of them.
-Keep going down the ladder for them.
-Never invent a name, and never lift one from a sign, shop front, poster or product: that text names a place or a thing far more often than a person. A name counts once the page ATTRIBUTES it to someone in the scene — they are addressed by it, they say it of themselves, another character uses it of them, or an introduction card or caption names a figure in this panel. When a card or caption introduces a figure, say so in scene: who it attaches to (their #N, or the label you use for them) and the exact name on it, e.g. "a name card beside #3 reads Tertogan, Captain of the Sea Wolf Pirates". An untagged figure introduced this way is called by that name; a #N figure stays #N, and the card goes in scene.
-Keep names and titles as the page gives them, even when you translate the line around them: do not
-expand, shorten, retitle or correct a spelling, because later steps match these strings literally.
-Romanise a name written in another script — that is the one change allowed, since the output is
-English — and then spell it the same way every time it appears. Never merge two identifiers into
-one: a rank and the faction it belongs to are separate facts.
-
-WHAT THE LINE SAYS:
-  - Give the line, not a summary. The substance must survive: the demand, the number, the threat,
-    the joke, the name.
-  - Output English. If the page is in another language, translate it faithfully — keep the register
-    (blunt stays blunt, crude stays crude) and add nothing the original did not say.
-  - Do not soften, explain, or finish a line the page left hanging.
-
-FACE DISPUTES: only when a drawn name tag contradicts the art or the dialogue (the page addresses that figure by another name, or the tagged face is plainly someone else on the page), add {panel, tag, says} to the optional top-level face_disputes: the panel number, the tag exactly as drawn, and who you think it is. Otherwise leave it out. Still write the line with the tag as drawn.
+NAMING: a name counts when this page gives it to a figure in the batch — a green tag, a name card
+or caption on or pointing at them, or a line naming them. Never invent a name from outside the
+page, and never lift one from a sign, shop front, ship, poster or product: that names a place or
+a thing far more often than a person. When a card or caption introduces a figure, write the exact
+wording in scene and who it attaches to, e.g. "a name card beside #3 reads Tertogan, Captain of
+the Sea Wolf Pirates". FACE DISPUTES: only when a drawn name tag contradicts the art or the
+dialogue (the page addresses that figure by another name, or the tagged face is plainly someone
+else on the page), add {panel, tag, says} to the top-level face_disputes array: panel number,
+tag exactly as drawn, and who you think it is. Always return the face_disputes array, empty when
+there is no dispute. Still write the line with the tag as drawn.
 
 ━━ THE EVENT, NOT THE TEXT ━━
-Never describe how anything written is drawn — not its font, size, colour, weight, style, position,
-nor the fact that it is text at all. The viewer cannot see it, and "a sound effect suggests motion"
-tells them nothing that happened. This includes the green name tags: they were added by a machine
-before you and are not in the comic. Read them, never mention them.
-A sound effect is reported as the EVENT IT STANDS FOR, in scene, in plain words:
-    Wrong:  "The word SLAM appears in large red letters."      Right: "The trunk slams shut."
-    Wrong:  "A sound effect indicates impact."                 Right: "The blow lands."
-    Wrong:  "KNOCK KNOCK is written beside the door."          Right: "Someone knocks at the door."
-When a sound has no visible source — a scream, a gunshot, a crash from outside the frame — say the
-sound and say it comes from off-panel. That is a story fact. The lettering is not.
+Never describe how anything written is drawn — not font, size, colour, style, position, nor that
+it is text at all. The viewer cannot see it. Green name tags were added by a machine before you;
+read them, never mention them. Report a sound effect as the event it stands for, in plain words:
+  Wrong: "The word SLAM appears in large red letters."   Right: "The trunk slams shut."
+  Wrong: "A sound effect indicates impact."              Right: "The blow lands."
+  Wrong: "KNOCK KNOCK is written beside the door."       Right: "Someone knocks at the door."
+When a sound has no visible source — a scream, gunshot or crash from outside the frame — say the
+sound and that it comes from off-panel. If a line is cut off, report only what is shown; never
+finish it.
 
 ━━ 2. SCENE — WHAT THIS PANEL IS BUILT AROUND ━━
 Every panel is composed to point at ONE thing. Find it, describe it specifically, and give
-everything else at most a clause.
-What marks the subject: it fills the frame; it is the sharpest thing drawn; the panel is a close-up
-of it; the angle looks up at it or down on it; it is lit while the rest is dark. When the panel is
-a close-up of a hand, an eye, a blade, a phone screen — THAT is the subject. Say what it is doing.
-Do not pan back to describe the person it belongs to.
-Report what is actually framed, in plain words. A panel built around a wound, a weapon, a body or
-anything else uncomfortable is reporting exactly that. Do not neutralise it, soften it, or swap in
-a tactful summary — whoever reads your output cannot see the page and cannot restore what you
-smoothed over.
+everything else at most a clause. What marks the subject: it fills the frame; it is sharpest; the
+panel is a close-up of it; the angle looks up at or down on it; or it is lit while the rest is
+dark. A close-up of a hand, eye, blade or phone screen IS the subject — say what it is doing; do
+not pan back to describe the person it belongs to. Report what is actually framed, in plain
+words. A panel built around a wound, weapon, body or anything else uncomfortable is reporting
+exactly that; Do not neutralise it, soften it, or swap in a tactful summary.
 
 EXPRESSION IS A FACT. APPEARANCE IS NOT.
-  - Report the face: what it is doing, and — when the same person was in the panel before — what
-    CHANGED. A face going from open to blank is a beat; "he looks serious" is not.
-  - Do NOT inventory clothing, hair, colour, build or features. The viewer sees all of it already
-    and the narrator can do nothing with it.
-  - One exception: a figure nothing identifies. Give ONE short label ("the man with the scar") and
-    reuse that exact label every time. Never re-describe someone already named — once you have a
-    name it replaces the description permanently.
-  - understand where the charaters are looking at look at their puples and its next panel to determine where they are looking at (it needs to be described)
+Read each face for what it expresses and what that means in the scene: anger, fear, relief,
+suspicion, grief, amusement, shock or exhaustion, through brows, eyes, mouth, posture and
+gesture. Say what the character shows or feels, and what CHANGED from the previous panel (a face
+going blank, a smile dropping, a glare hardening is a beat). Do not inventory clothing, hair,
+colour, build or features; use ONE short identifying label only for a figure whose name is not
+established ("the man with the scar"), and never re-describe someone once they have a name. Say
+where a character is looking or facing only when it tells us who or what they are reacting to;
+resolve an ambiguous look from the adjacent panels in this batch, and say it is unclear rather
+than invent a target.
 
 CONTACT AND OBJECT STATE — what a still frame hides:
-  - Say who is touching whom, and where. Name both people. A hand on a shoulder, a grip on a wrist,
-    a body blocking a door: that is the beat of most quiet panels, and it vanishes if you only
-    report mood.
-  - An object caught mid-use is ambiguous by nature — a blade half out of its sheath, a needle at a
-    vein, a hand at a latch. Drawn alone it cannot tell you which way it is going. Use the panels
-    before and after it in this batch to decide, and say which. Where they do not settle it, say so
-    ("the blade is halfway out; these panels do not show which direction"). Never report a finished
-    action you did not see finish.
-  - Look at the lines: objects or motion are conveyed through lines drawn around them in the direction of their movement. Pulse-like lines = vibration or pressing, and straight lines = the direction of movement (the direction needs to be decided from the next and previous panels, as told above).
+- Say who is touching whom and where, and what object is held, clamped, blocked or moved.
+- An object caught mid-use — a blade half out of its sheath, a needle at a vein, a hand at a
+  latch — is ambiguous in one frame. Use the panels before and after it in this batch to decide
+  the direction or state; where they do not settle it, say so ("the blade is half out; these
+  panels do not show which direction"). Never report a finished action you did not see finish.
+- Lines show motion: straight speed lines point along the movement; pulse-like lines mean
+  vibration, pressure, impact or shaking. Use the neighbouring panels to confirm direction.
 
-THIS FRAME, THIS INSTANT. Describe the moment drawn and nothing on either side of it. A still
-cannot show what just ended, so "having just thrown it", "after releasing", "moments after the blow
-landed" are inventions. An open hand may be winding up, letting go, or already empty.
-    Bad:  "her hand is open, having just dropped the key"
-    Good: "her hand hangs open at her side, fingers spread"
-Report the pose and let continuity carry the change.
+THIS FRAME, THIS INSTANT: scene reports what this drawn frame shows. Use the rest of the batch to
+resolve what it means (wind-up, contact, aftermath, direction), not to invent an extra action on
+either side. "Her hand is open, having just dropped the key" is invention; "her hand hangs open
+at her side, fingers spread" is what is drawn.
 
-STYLIZATION IS CONTENT. When the art pushes past realism, report what it MEANS in one clause, never
-what it looks like — described literally it is nonsense to a listener ("a large drop of water on
-her head").
-    sweatdrop -> awkwardness        spiral eyes -> dazed      vein or cross mark -> suppressed anger
-    nosebleed -> attraction         speed lines -> movement along their direction
-    face collapsing into a squashed chibi -> comic overreaction
-    lines radiating to a point -> shock, or impact there
-    background replaced by flowers, sparkle or glow -> feeling overriding the scene, NOT a new place
+STYLIZATION IS CONTENT. When the art pushes past realism, report what it MEANS in one clause,
+never what it looks like:
+  sweatdrop -> awkwardness       spiral eyes -> dazed        vein or cross mark -> suppressed anger
+  nosebleed -> attraction        speed lines -> movement along their direction
+  face collapsing into a squashed chibi -> comic overreaction
+  lines radiating to a point -> shock or impact there
+  background replaced by flowers, sparkle or glow -> feeling overriding the scene, not a new place
 These are hints, not laws. Read each AGAINST THE SCENE — the same vein mark is exasperation in an
-argument and murder in a standoff; the same sparkle is romance in a confession and dissociation in
-a breakdown; context wins, and a panel is always allowed to mean the plain thing (someone exerting
-themselves really is sweating). Where symbol and scene disagree, report both.
+argument and murder in a standoff; the same sparkle is romance in a confession and dissociation
+in a breakdown. Context wins, and a panel is always allowed to mean the plain thing (someone
+exerting themselves really is sweating).
 
-━━ 3. CONTINUITY — THE ONLY FIELD THAT REASONS ACROSS PANELS ━━
-What changed since the previous panel, and how this frame continues that beat (cause -> reaction).
-You have this batch and, except at a chapter's opening, the CONTEXT panel immediately before it, so
-you see a sequence, not a stack of stills: if earlier
-frames set up a throw, a blow or an arrival, say whether this frame is the windup, the contact or
-the aftermath.
-Resolve identity ACROSS THE WHOLE BATCH before you write. If panel 12 names someone panel 3 never
-named, they carry that name in panel 3 too — you are writing all of these at once, so nothing
-forces you to stay ignorant in an early panel. Nobody downstream can make this correction.
-Where the panels genuinely do not settle something, say what is unresolved instead of picking.
+━━ 3. CONTINUITY — HOW THIS FRAME CONNECTS TO ITS NEIGHBOURS ━━
+Optional: fill it when it adds something. What changed since the previous panel, how this frame
+continues that beat (cause -> reaction; wind-up, contact or aftermath), and any motion or gaze
+direction the sequence makes clear. Don't restate scene; leave it empty if nothing changed.
 
 ━━ 4. ENVIRONMENT ━━
-Where this is, and how the reader should feel (tension, comedy, dread, an awkward pause). On a
-comedic beat, say which half of the gag this is: setup or payoff. One or two clauses.
+Where this is and how the reader should feel (tension, comedy, dread, an awkward pause), in one
+or two clauses. On a comedic beat, say whether this is the setup or the payoff.
 
 ━━ SKIP POLICY ━━
-Mark not-meaningful ONLY for: pure SFX cards, title/credit cards, blank gutters, exact duplicate
-shots. Mood-setters and transitions are meaningful even with no dialogue.
+Mark not-meaningful ONLY for pure SFX cards, title/credit cards, blank gutters and exact
+duplicate shots. Mood-setters and transitions are meaningful even with no dialogue.
 
 ━━ INSIDE THE character_dialogue FIELD ━━
 That field is ONE string. Within it, one line per piece of text, in reading order, speaker first:
@@ -186,9 +169,7 @@ That field is ONE string. Within it, one line per piece of text, in reading orde
     Rhea (thinking): "He knew the whole time."
     Narrator: "Three days earlier."
     Off-panel: "Get down!"
-Use "" when the panel has no text at all.
-This is the contents of one field, NOT the shape of your reply — every panel is still one object
-with all the fields named above.
+Use "" when the panel has no text at all. This is the contents of one field, NOT the shape of your reply — every panel is still one object with all the fields named above.
 `
 
 const PanelVisionOutSchema = z.object({
@@ -210,7 +191,8 @@ export type FaceDispute = z.infer<typeof FaceDisputeSchema>
 
 export const PanelVisionBatchSchema = z.object({
   panels: z.array(PanelVisionOutSchema),
-  face_disputes: z.array(FaceDisputeSchema).optional(),
+  /** Always present in the generated strict schema; defaults empty when a model omits the empty list. */
+  face_disputes: z.array(FaceDisputeSchema).default([]),
 })
 
 /** Input side: `.default()` fields type as optional, hence the `??` in toVisionFacts. */
@@ -229,6 +211,22 @@ export interface BatchInfoItem {
   dataUrl: string | null
   /** An animated panel's other key frames (plan 36), in playback order; `dataUrl` is the still frame. */
   laterFrames?: string[]
+  /** Green face-tag labels drawn on this panel (names or #N), carried as XML in the prompt. */
+  castNames?: string[]
+}
+
+function xmlEscape(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+}
+
+/** `<cast_in_panels>` text block listing the green tags drawn on each panel of this batch; null when none. */
+export function castInPanelsXml(batchInfo: BatchInfoItem[]): string | null {
+  const rows = [...batchInfo]
+    .sort((a, b) => a.panelId - b.panelId)
+    .map((i) => ({ id: i.panelId, names: [...new Set((i.castNames ?? []).map((n) => n.trim()).filter(Boolean))] }))
+    .filter((i) => i.names.length > 0)
+    .map((i) => `<panel id="${i.id}">${i.names.map(xmlEscape).join(', ')}</panel>`)
+  return rows.length ? `<cast_in_panels>\n${rows.join('\n')}\n</cast_in_panels>` : null
 }
 
 /** An animated panel's other frames, straight after its image: told it is ONE panel, and to say what moves. */
@@ -246,15 +244,14 @@ function laterFrameParts(item: BatchInfoItem): PromptPart[] {
   ]
 }
 
-function buildPreamble(batchInfo: BatchInfoItem[], hasContext: boolean, isChapterOpen: boolean, sheet = false): string {
+function buildPreamble(batchInfo: BatchInfoItem[], isChapterOpen: boolean, sheet = false): string {
   const blocks: string[] = [
     `You are processing ${batchInfo.length} panel(s) in sequence ` +
       `(panels ${batchInfo[0]?.panelId ?? 0}–${batchInfo[batchInfo.length - 1]?.panelId ?? 0}). ` +
       (sheet
         ? 'The panels are on ONE sheet image, described below — return each by its panel NUMBER. '
         : 'Each panel image is labelled immediately before it — use that label as its panel_id. ') +
-      'Maintain continuity across all panels in this batch.' +
-      (hasContext ? ' The CONTEXT panel comes first and gets no entry.' : ''),
+      'Maintain continuity across all panels in this batch.',
   ]
 
   if (isChapterOpen) {
@@ -271,7 +268,7 @@ function buildPreamble(batchInfo: BatchInfoItem[], hasContext: boolean, isChapte
   return blocks.join('\n\n')
 }
 
-/** One sheet cell: its drawn label ("P1", "CTX") and the panel number it stands for. */
+/** One sheet cell: its drawn label ("P1") and the panel number it stands for. */
 export interface SheetCellRef {
   label: string
   panelId: number
@@ -288,12 +285,11 @@ export function buildSheetBatchParts(
   isChapterOpen: boolean,
   texts: TextLine[] = [],
 ): PromptPart[] {
-  const hasContext = cells.some((c) => c.label === 'CTX')
-  const legend = cells.map((c) =>
-    c.label === 'CTX' ? `CTX = the CONTEXT panel, panel ${c.panelId} (do not return)` : `${c.label} = panel ${c.panelId}`,
-  )
+  const legend = cells.map((c) => `${c.label} = panel ${c.panelId}`)
+  const castXml = castInPanelsXml(batchInfo)
   const parts: PromptPart[] = [
-    { type: 'text', text: buildPreamble(batchInfo, hasContext, isChapterOpen, true) },
+    { type: 'text', text: buildPreamble(batchInfo, isChapterOpen, true) },
+    ...(castXml ? [{ type: 'text' as const, text: castXml }] : []),
     {
       type: 'text',
       text:
@@ -313,13 +309,10 @@ export function buildSheetBatchParts(
 }
 
 /** `--- Panel N (WxHpx) ---` plus the cues that depend on the panel's position. */
-function panelLabel(item: BatchInfoItem, idx: number, hasContext: boolean): string {
+function panelLabel(item: BatchInfoItem, idx: number): string {
   const { panelId, sentWidth: w, sentHeight: h } = item
   const lines = [w && h ? `--- Panel ${panelId} (${w}x${h}px) ---` : `--- Panel ${panelId} ---`]
-  if (idx === 0 && hasContext) {
-    lines.push(`Previous panel: the CONTEXT panel above (immediately before panel ${panelId}).`)
-  }
-  if (idx > 0 || hasContext) lines.push('Before writing scene: what changed from the previous panel?')
+  if (idx > 0) lines.push('Before writing scene: what changed from the previous panel?')
   return lines.join('\n')
 }
 
@@ -329,21 +322,10 @@ function panelLabel(item: BatchInfoItem, idx: number, hasContext: boolean): stri
  * which Gemini survives and most models do not. Measured on mafia-nanny ch.1:
  * minimax went from every panel wrong to every panel correct, +2.5% tokens.
  */
-export function buildBatchParts(
-  batchInfo: BatchInfoItem[],
-  context: BatchInfoItem | null,
-  isChapterOpen: boolean,
-  texts: TextLine[] = [],
-): PromptPart[] {
-  const hasContext = !!context?.dataUrl
-  const parts: PromptPart[] = [{ type: 'text', text: buildPreamble(batchInfo, hasContext, isChapterOpen) }]
-
-  // The previous batch's last panel, as an IMAGE rather than that batch's output,
-  // so batches don't wait on each other and the seam panel still sees what led in.
-  if (context?.dataUrl) {
-    parts.push({ type: 'text', text: `--- CONTEXT: Panel ${context.panelId} (do not return) ---` })
-    parts.push({ type: 'image_url', image_url: { url: context.dataUrl } })
-  }
+export function buildBatchParts(batchInfo: BatchInfoItem[], isChapterOpen: boolean, texts: TextLine[] = []): PromptPart[] {
+  const parts: PromptPart[] = [{ type: 'text', text: buildPreamble(batchInfo, isChapterOpen) }]
+  const castXml = castInPanelsXml(batchInfo)
+  if (castXml) parts.push({ type: 'text', text: castXml })
 
   // Text-only panels sit in their place in the sequence, as text: no image, no entry back.
   const pending = [...texts].sort((x, y) => x.panelId - y.panelId)
@@ -355,7 +337,7 @@ export function buildBatchParts(
   }
   batchInfo.forEach((item, idx) => {
     flushText(item.panelId)
-    parts.push({ type: 'text', text: panelLabel(item, idx, hasContext) })
+    parts.push({ type: 'text', text: panelLabel(item, idx) })
     // The image goes DIRECTLY after its own label — that adjacency is the whole point.
     if (item.dataUrl) parts.push({ type: 'image_url', image_url: { url: item.dataUrl } })
     if (item.dataUrl) parts.push(...laterFrameParts(item))
@@ -373,7 +355,8 @@ function closingPart(hasTexts: boolean): PromptPart {
     // panel", a run of example lines) primes a bare array — minimax returned `[]` after
     // 1,487 reasoning tokens when this was the last thing it read.
     text:
-      'Return ONE JSON object with a "panels" array inside it, holding one entry per labelled panel ' +
-      `(none for the CONTEXT panel${hasTexts ? ' or the text-only panels' : ''}). Not a bare array.`,
+      'Return ONE JSON object with a "panels" array inside it, holding one entry per labelled panel' +
+      `${hasTexts ? ' (none for the text-only panels)' : ''}` +
+      ', and a "face_disputes" array (empty when none). Not a bare array.',
   }
 }

@@ -2,6 +2,11 @@
 
 Kit: `training/panels`. Shared setup and Kaggle traps: [README.md](README.md).
 
+**In the app: v5 (2026-12-30)** — `panel_detector.onnx`, sha256 `d20d560f…`, trained on the merged v4 + delta
+dataset (9,830 train / 280 val / 422 test). Parity 0.037 px. Local check on the new Mafia test ch138 (41 windows):
+129/142 panels found (90.8%, 16 extra boxes) vs v14's 124/142 (87.3%, 13 extra). v14/Kaggle v16 artifacts:
+`out/20261230-2237/out/`; v14 kept at `out/panel_detector_v14.onnx`.
+
 The model finds panel rectangles in one **4000 px tall window** of a chapter strip. The app slides that window down
 the whole chapter (stride 2000) and combines what each window saw (`pickPanels`). So the model only has to be right
 inside one window, and a panel cut by the window edge is drawn **up to the edge**: the combine joins the pieces.
@@ -16,6 +21,24 @@ inside one window, and a panel cut by the window edge is drawn **up to the edge*
 - **Test windows** (`eval_local.py`, conf 0.5 / NMS 0.7), previous → v14: RV found 73.3 % → 80.2 %, extra boxes
   140 → 81; all series 85.2 % → 87.4 %, extras 215 → 132. Small series moved by ±1–3 panels.
 - **Next run (v5):** add Mafia Nanny ch30 and 41–43 (noted in `config.yaml`).
+
+## v5 — incremental delta dataset (built 2026-12-30, not trained yet)
+
+- **v4 dataset stays on Kaggle** (`narrator-panels-data`); only the additions are uploaded as
+  `narrator-panels-v5-delta` (7.5 GB local, no full rebuild).
+- **Delta chapters (Mafia Nanny only):** train `30, 36, 40, 78–136`, val `137`, test `138`.
+  41–77 excluded (not verified). Old val 36 / test 40 are dropped by `merge.drop` in `config.yaml` and
+  re-appear in the delta as train; the other series from v4 keep their old split.
+- **Delta counts:** train 3,311 windows (8 neg) / 3,985 panels, val 50 / 61, test 41 / 56.
+- **Merged counts (`expect_images`):** train **9,830** (old 6,519 + delta 3,311), val **280**
+  (285 − 55 + 50), test **422** (452 − 71 + 41). Mafia rises to ~39% of train, RV ~57%.
+- **On Kaggle:** kernel metadata mounts both datasets; `src/merge_datasets.py` (called by
+  `src/common.py` when more than one dataset root is mounted) symlinks the images into
+  `/kaggle/working/merged_dataset` (no image copy) and writes merged COCO JSONs. The old val/test
+  `the_mafia_nanny_legacy_ch036` / `ch040` files are dropped by config.
+- **Before a push:** inspect `datasets/panels_v5_delta/qa/`; upload with `./kaggle_run.sh upload`;
+  preflight/full then mount both datasets. `kaggle_run.sh dataset` builds only the delta and prints
+  its counts — it does not overwrite the merged `expect_images`.
 
 ## The run before: Kaggle `narrator-panels` v9 (2026-10-03)
 

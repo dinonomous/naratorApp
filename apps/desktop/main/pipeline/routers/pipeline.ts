@@ -54,8 +54,6 @@ export const pipelineRouter = router({
         seriesSlug: z.string(),
         chapterNumber: z.number(),
         fromStage: z.enum([...STAGE_ORDER]).optional(),
-        /** A person's go-ahead to run a chapter while an earlier main chapter has no narration (the order gate). */
-        override: z.boolean().optional(),
       }),
     )
     .mutation(({ input }) => {
@@ -67,19 +65,6 @@ export const pipelineRouter = router({
           code: 'NOT_FOUND',
           message: `No such chapter: ${input.seriesSlug} #${input.chapterNumber}`,
         })
-      }
-      // Plan 37 K1's order gate: story memory reads the chapters before this one, so a gap would narrate it blind.
-      // Only a run that reaches narration is gated; a side story and a later-stage redo are not, and neither is a run
-      // from castId or earlier, which stops at the castId review (REVIEW_AFTER) before narration.
-      const from = input.fromStage ? STAGE_ORDER.indexOf(input.fromStage) : -1
-      const reachesNarration = from === -1 || (from > STAGE_ORDER.indexOf('castId') && from <= STAGE_ORDER.indexOf('narration'))
-      if (!input.override && chapter.kind === 'main' && reachesNarration) {
-        const gaps = chaptersRepo.unnarratedMainBefore(input.seriesSlug, input.chapterNumber)
-        if (gaps.length)
-          throw new TRPCError({
-            code: 'PRECONDITION_FAILED',
-            message: `Chapter ${input.chapterNumber} comes after chapter${gaps.length > 1 ? 's' : ''} ${gaps.join(', ')} with no narration, so its story memory would be missing. Narrate them first, mark them as side stories, or run with override.`,
-          })
       }
       const runId = startChapterRun(input.seriesSlug, input.chapterNumber, { fromStage: input.fromStage })
       return { runId }

@@ -7,22 +7,21 @@ cd "$(dirname "$0")"
 
 STG=staging
 SLUG=narrator-panels
-DATA_DIR="${DATA_DIR:-datasets/panels_v4}"   # bump the name for a new dataset version: DATA_DIR=datasets/panels_v5
+DATA_DIR="${DATA_DIR:-datasets/panels_v5_delta}"   # v5: only new windows + moved chapters; old v4 dataset stays on Kaggle
+DATA_SLUG="${DATA_SLUG:-narrator-panels-v5-delta}"
 DB="${DB:-$HOME/.config/my-nextron-app (development)/app.db}"
 STORAGE="${STORAGE:-$HOME/.config/my-nextron-app (development)/storage}"
 
-# config.yaml golden chapters -> PNG windows + labels + COCO in $DATA_DIR (works on a copy of app.db), then writes the
-# image counts into config.yaml expect_images, which the notebook checks against what Kaggle mounted.
+# config.yaml golden chapters -> PNG windows + labels + COCO in $DATA_DIR (works on a copy of app.db). v5 builds the
+# DELTA only; Kaggle merges it with the old full dataset via src/merge_datasets.py and checks config expect_images.
 cmd_dataset() {
   uv run --quiet --with pyyaml --with pillow python build_dataset.py --out "$DATA_DIR" --db "$DB" --storage "$STORAGE" "$@"
-  # Counted from the files, as the notebook counts them: stats.json's train windows are planned BEFORE the series cap.
+  # v5 is the delta: config.yaml expect_images is the MERGED count (old v4 + delta - merge.drop), set once from the
+  # merged result, not overwritten with this delta's own count.
   python3 - "$DATA_DIR" <<'PY'
-import os, re, sys
+import os, sys
 n = {k: len(os.listdir(os.path.join(sys.argv[1], k, "images"))) for k in ("train", "val", "test")}
-line = "expect_images: {" + ", ".join(f"{k}: {v}" for k, v in n.items()) + "}"
-cfg = open("config.yaml").read()
-open("config.yaml", "w").write(re.sub(r"^expect_images: \{.*\}$", line, cfg, flags=re.M))
-print("config.yaml", line)
+print("delta images:", n)
 PY
 }
 
@@ -37,39 +36,35 @@ sub() { sed "s#@@USER@@#$USER_#g" "$1"; }
 
 cmd_build() {
   need
-  echo "Building staging/dataset from $DATA_DIR ..."
-  mkdir -p "$STG/dataset/annotations" "$STG/kernel"
-  
-  # Format COCO annotations for YOLOX standard layout
-  cp "$DATA_DIR/coco_train.json" "$STG/dataset/annotations/instances_train2017.json"
-  cp "$DATA_DIR/coco_val.json"   "$STG/dataset/annotations/instances_val2017.json"
-  cp "$DATA_DIR/coco_test.json"  "$STG/dataset/annotations/instances_test2017.json"
-
+  echo "Building staging/delta from $DATA_DIR ..."
+  mkdir -p "$STG/delta/annotations" "$STG/kernel"
+  cp "$DATA_DIR/coco_train.json" "$STG/delta/annotations/instances_train2017.json"
+  cp "$DATA_DIR/coco_val.json"   "$STG/delta/annotations/instances_val2017.json"
+  cp "$DATA_DIR/coco_test.json"  "$STG/delta/annotations/instances_test2017.json"
   for sp in train val test; do
-    dst="$STG/dataset/${sp}2017"
+    dst="$STG/delta/${sp}2017"
     rm -rf "$dst" && mkdir -p "$dst"
     cp -al "$DATA_DIR/$sp/images/." "$dst/"
   done
-
-  sub kaggle/dataset-metadata.json > "$STG/dataset/dataset-metadata.json"
-  echo "Dataset staged in $STG/dataset ($(du -sh "$STG/dataset" | cut -f1))"
+  sub kaggle/delta-dataset-metadata.json > "$STG/delta/dataset-metadata.json"
+  echo "Delta staged in $STG/delta ($(du -sh "$STG/delta" | cut -f1))"
 }
 
 cmd_upload() {
   need
   cmd_build
-  echo "Uploading dataset to Kaggle as $USER_/$SLUG-data..."
-  # --dir-mode zip writes a zip of every folder to TMPDIR first: 18 GB for panels_v4, past /tmp's quota (EDQUOT).
+  echo "Uploading delta dataset to Kaggle as $USER_/$DATA_SLUG..."
+  # --dir-mode zip writes a zip of every folder to TMPDIR first; point it at staging so /tmp's quota is untouched.
   export TMPDIR="$PWD/$STG/tmp"; rm -rf "$TMPDIR"; mkdir -p "$TMPDIR"
   trap 'rm -rf "$TMPDIR"' EXIT
-  if kaggle datasets status "$USER_/$SLUG-data" >/dev/null 2>&1; then
-    kaggle datasets version -p "$STG/dataset" -m "panels data $(date +%F)" --dir-mode zip
+  if kaggle datasets status "$USER_/$DATA_SLUG" >/dev/null 2>&1; then
+    kaggle datasets version -p "$STG/delta" -m "panels v5 delta $(date +%F)" --dir-mode zip
   else
-    kaggle datasets create -p "$STG/dataset" --dir-mode zip
+    kaggle datasets create -p "$STG/delta" --dir-mode zip
   fi
   echo "Waiting for dataset to register..."
   sleep 30
-  until kaggle datasets status "$USER_/$SLUG-data" 2>&1 | grep -qx ready; do
+  until kaggle datasets status "$USER_/$DATA_SLUG" 2>&1 | grep -qx ready; do
     echo "waiting for dataset..."
     sleep 20
   done

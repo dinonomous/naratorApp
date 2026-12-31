@@ -43,9 +43,9 @@ Four slots, split by what the model must be able to *do*, not by which stage cal
 
 | Slot | Runs | Needs | Providers | Default thinking |
 |---|---|---|---|---|
-| `vision` | Reads each panel; writes the thumbnail prompt from panel crops | image input, structured | gemini, openrouter | off |
-| `general` | Tag pass, story memory, outro, cast resolve, thumbnail hook | structured | all three | low |
-| `narrate` | The narration prose | nothing | all three | off |
+| `vision` | Reads each panel; writes the thumbnail prompt from panel crops | image input, structured | gemini, openrouter, opencode | off |
+| `general` | Tag pass, story memory, outro, cast resolve, thumbnail hook | structured | all providers | low |
+| `narrate` | The narration prose | nothing | all providers | off |
 | `thumbnailImage` | Thumbnail art | image output | openrouter only | none (no thinking setting) |
 
 Thinking levels: `off | low | medium | high`. Reasons recorded in `slots.ts`: `narrate` defaults to off because it is the slot most likely to run a creative finetune, and most do not implement `reasoning` (OpenRouter's `require_parameters` then filters out every host); `general` must not be a "lite" tier (a lite model skipped a range's peak in the thumbnail hook ranking); cast resolve overrides its slot's thinking to off (a capped budget cut its answers short). `settings.setModel` rejects a provider a slot does not allow (`isProviderAllowed`), and the renderer uses `unmetNeeds()` to grey out models that fail a slot's requirements. Both sides judge from the same file.
@@ -69,6 +69,7 @@ new LLMService({ slot, thinking?, temperature?, label?, signal? })
        gemini      ChatGoogleGenerativeAI (native structured output)
        openrouter  ChatOpenAI, baseURL OPENROUTER_BASE_URL
        sarvam      ChatOpenAI, baseURL SARVAM_BASE_URL
+       opencode    ChatOpenAI, baseURL OPENCODE_BASE_URL (OpenCode Go)
 ```
 
 Methods: `generate(prompt)`, `generateWithContent(parts)`, `generateParsed(prompt, zodSchema, {accept})`, `generateParsedWithContent(parts, schema, {accept})`. `signal` cancels between attempts (`'cancelled'` error). `label` names the caller in the ledger (defaults to the slot name).
@@ -118,6 +119,10 @@ Sarvam's chat API is OpenAI-compatible, so it reuses `ChatOpenAI` with `baseURL=
 - No `provider` routing applies (it serves its own model). Latency is high (~17 s for a trivial structured call at `low`).
 - The Sarvam TTS engine (`features/tts/engines/sarvam/engine.ts`) goes through `remoteCall`, which reads the same key, and is a separate, paid, per-character call ([TTS](stages/tts.md)).
 
+### OpenCode Go specifics
+
+OpenCode Go's Chat Completions API is OpenAI-compatible, so it uses `ChatOpenAI` with `baseURL=https://opencode.ai/inference/go/openai/v1` and the personal Go API key from the OpenCode Console (not the OpenCode OAuth session token). Every request sends a stable per-instance `x-opencode-session` header and a Narator user agent. Thinking maps to top-level `reasoning_effort`, omitted for `thinking: off`; the app's low/medium/high levels map directly. It is OpenAI-compatible for structured output, so it joins the `jsonSchema` + schema-in-prompt fallback path, with no OpenRouter host-routing pin. `thumbnailImage` stays OpenRouter-only because Go exposes no image-output models; free OpenCode models are only available inside OpenCode, so only paid Go models are usable through the API.
+
 ### Gemini specifics
 
 `ChatGoogleGenerativeAI`. Thinking is honoured only for `gemini-3*` models (`thinkingConfig.thinkingLevel`). Reply `content` may be an array of blocks with `thinking`/`thought` parts, which `messageContentToText` drops.
@@ -144,6 +149,7 @@ Plan 20. Every plain-HTTP call to an online vendor (image generation, speech, th
 |---|---|---|
 | OpenRouter | `GET <base>/models?output_modalities=all` | The plain listing **omits image models** (458 vs 628 verified); `all` returns them. `structured` = supports `structured_outputs` or `response_format` |
 | Sarvam | `GET <base>/models` | Public, ids only; all text-only, structured |
+| OpenCode Go | `GET https://opencode.ai/inference/go/v1/models` | Public; only `type: chat` models kept, bare Go ids; image and `structured_output` flags from its metadata |
 | Gemini | `GET generativelanguage.googleapis.com/v1beta/models` (paged) | Needs the key (sent as `x-goog-api-key`, not `?key=`, so it stays out of logs), so loading the list *is* the key check. Only `generateContent` models kept |
 
 `catalogParse.ts` holds the pure parsers (relative import of `slots.ts` so `apps/desktop/tools/checks/modelCatalog.check.ts` can run it).
@@ -152,7 +158,7 @@ Plan 20. Every plain-HTTP call to an online vendor (image generation, speech, th
 
 Every model call writes one `llm_calls` row. It is a **ledger with no FKs**: deleting a chapter must not erase what it cost; `(series_slug, chapter_number)` still reads after the chapter is gone.
 
-- `TokenUsageCallbackHandler` is attached to each LangChain client at construction, so every current and future `generate*()` call is counted with zero code at the call site (LangChain's callback manager propagates through `.invoke()` and `.withStructuredOutput()`). It records tokens, cached tokens (the prompt-cache read, worth its own field because ~94% of a narration prompt is a byte-identical prefix), the serving OpenRouter host (`response_metadata.provider`), billed cost, latency, and the error text.
+- `TokenUsageCallbackHandler` is attached to each LangChain client at construction, so every current and future `generate*()` call is counted with zero code at the call site (LangChain's callback manager propagates through `.invoke()` and `.withStructuredOutput()`). It records tokens, cached tokens (the prompt-cache read, worth its own field because ~94% of a narration prompt is a byte-identical prefix), the serving OpenRouter host (`response_metadata.provider`), reported cost (`shared/llm/reportedCost.ts`: OpenRouter's `usage.cost`; OpenCode Go's `usage.opencode.allowance` plus any balance `usage.cost`), latency, and the error text. OpenCode Go's allowance meters (`GET /inference/go/v1/usage`) are shown live on the Usage page via `usage.opencodeAllowance`.
 - `recordUsage()` is the one sink: it logs a `[llm-usage]` line and inserts the row (wrapped in try/catch: bookkeeping must never fail the generation it describes). Plain-HTTP vendor calls are booked by `remoteCall`. That is the whole contract for a new provider.
 - **Attribution never comes from call sites.** Whoever starts work wraps it in `withUsageScope({ seriesSlug, chapterNumber, stage }, fn)` (an `AsyncLocalStorage`): `pipeline/run.ts` for every stage, and one-off tRPC paths (outro, cast resolve, thumbnail). The handler captures the scope at construction, because LangChain may run handlers from a background queue that lost the async context. So construct the `LLMService` *inside* the scoped work.
 - **Cost is only what the provider bills back** (OpenRouter's `usage.cost`). Never estimated: `cost_usd` is null for "unknown", not `$0`.

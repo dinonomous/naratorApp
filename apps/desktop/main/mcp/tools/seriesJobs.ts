@@ -34,7 +34,7 @@ export const seriesJobTools = [
       'vision, narration, voice, video); you never start a chapter. You only answer the model requests it raises: the ' +
       'reply carries the first one (or none:true: call next_request, which waits). By default the job goes ' +
       'past castId by itself and pauses (state paused, pausedReason "castId review: N unsure faces") only for a chapter ' +
-      'whose faces the faceCheck left unsure; with policy.castReview "stop" every chapter pauses there. A paused job waits for the user, or for you if the user told you to continue, to call ' +
+      'whose faces the faceCheck left unsure; vision reviews also pass under the default gate. With policy.castReview "stop" every chapter pauses at castId and vision reviews. A paused job waits for the user, or for you if the user told you to continue, to call ' +
       'resume_series_job. Read progress with get_series_job. Refused while the series already has a job in progress.',
     input: z.object({
       slug,
@@ -48,7 +48,7 @@ export const seriesJobTools = [
             '"api" (when NO agent has called next_request or submit_response for fallbackMinutes, the app answers waiting requests with the user\'s own API model: it BILLS THEIR KEY). Set "api" only if the user asked for it. ' +
             'faceCheck: true makes the app raise a faceCheck request after castId for the names it is unsure of (boxed face, neighbour panels, reference sheet; answer A, B, C, new or unsure per face). On by default (a gate needs it); false turns it off. ' +
             'frameCheck: true makes the app raise a frameCheck request after castId for panels whose auto frame is a close call (the panel with candidates A, B, C outlined; D is the whole panel; answer A, B, C, D or none). OFF by default. ' +
-            'castReview: "gate" (default: pass castId unless a face is unsure) or "stop" (pause every chapter at the castId review). ' +
+            'castReview: "gate" (default: pass vision and pass castId unless a face is unsure) or "stop" (pause every chapter at the castId and vision reviews). ' +
             'target: "chapters" (default) or "range": after the last chapter\'s video the app makes ONE range of every main chapter in the job and renders it; its intro and outro are model requests (labels "intro", "outro", and the thumbnail kinds) that you answer like any other, and the job is done only after that render. ' +
             "thumbnail: true also makes the range thumbnail (BILLS the user's OpenRouter key; only if the user asked).",
         ),
@@ -74,7 +74,7 @@ export const seriesJobTools = [
     description:
       "The series' latest job: state (running, paused, done, failed), pausedReason, the step the app is on, every " +
       "chapter's status (not pulled, pending, running, review, failed, complete) and waitingOnYou (requests blocked on an " +
-      'answer: non-empty means call next_request), plus per-chapter `flags` (model-free output checks on finished chapters: missing audio, a #N label left in the narration, no video) and `interventions` (flags + castId review stops). null when the series never had a job.',
+      'answer: non-empty means call next_request), plus per-chapter `flags` (model-free output checks on finished chapters: missing audio, a #N label left in the narration, no video) and `interventions` (flags + review stops). null when the series never had a job.',
     input: z.object({ slug }),
     kind: 'read',
     run: async ({ slug }) => {
@@ -95,7 +95,7 @@ export const seriesJobTools = [
     name: 'resume_series_job',
     title: 'Resume a series job',
     description:
-      'Continues a paused job (this is how a castId review is cleared: the chapter then runs its next stages) or retries a ' +
+      'Continues a paused job (this is how a review checkpoint is cleared: the chapter then runs its next stages) or retries a ' +
       'failed one. Only when the user asked you to continue past a review. The reply carries the next request, like start_series_job.',
     input: z.object({ slug }),
     kind: 'write',

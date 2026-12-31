@@ -200,7 +200,7 @@ async function main() {
       chapter: ch,
       labels,
     })
-  const narration = ['narrate', 'tag', 'castResolve', 'summary']
+  const narration = ['narrate', 'tag', 'summary']
   assert.equal(ahead(['vision'], 'castId'), true, 'vision still to come')
   assert.equal(ahead(['vision'], 'vision'), true)
   assert.equal(ahead(['vision'], 'narration'), false, 'past vision: done for a vision-only caller')

@@ -3,6 +3,7 @@ import type { Context, Next } from "hono";
 import { createLocalJWKSet, errors, jwtVerify, type JSONWebKeySet, type JWTVerifyGetKey, type JWTVerifyOptions } from "jose";
 import { createDb } from "../db";
 import { createAuth, type Auth } from "../services/auth";
+import { getUserAuthState } from "../services/users";
 import type { AppEnv } from "../config/env";
 
 const JWKS_CACHE_MS = 10 * 60 * 1000;
@@ -62,6 +63,14 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
       }
     }
     if (!payload.sub) return c.json({ error: "unauthorized" }, 401);
+    const state = await getUserAuthState(c.get("db"), payload.sub);
+    if (!state) return c.json({ error: "unauthorized" }, 401);
+    const banned = state.banned === true && (!state.banExpires || state.banExpires.getTime() > Date.now());
+    if (banned) return c.json({ error: "banned" }, 403);
+    if (state.tokensRevokedAt && (typeof payload.iat !== "number" || payload.iat * 1000 <= state.tokensRevokedAt.getTime())) {
+      // JWT iat is second-granularity; a token minted in the same second as revocation is also rejected (≤1s window).
+      return c.json({ error: "unauthorized" }, 401);
+    }
     const roleClaim = payload[`${c.env.API_ORIGIN}/role`];
     c.set("userId", payload.sub);
     c.set("role", typeof roleClaim === "string" ? roleClaim : undefined);

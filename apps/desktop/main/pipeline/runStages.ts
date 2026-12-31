@@ -74,8 +74,8 @@ export async function runStages(deps: StageDeps, seriesSlug: string, chapterNumb
     const job = jobsRepo.createJob({ type: stage, entityType: 'chapter', entityId: String(chapter.id) })
     options.onStageEvent?.(stage, 'start')
 
-    // vision/narration read what the previous chapter wrote, so they take a
-    // per-series turn; everything else runs as soon as its chapter reaches it.
+    // narration reads/writes story memory, so it takes a per-series turn; every
+    // other stage only touches its own chapter and runs as soon as it reaches it.
     const queueKey = CONTINUITY_STAGES.has(stage) ? `${seriesSlug}:${stage}` : null
     if (queueKey && isQueueBusy(queueKey)) {
       options.onStageEvent?.(stage, 'progress', undefined, {

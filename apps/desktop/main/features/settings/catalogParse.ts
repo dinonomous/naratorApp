@@ -80,3 +80,34 @@ export function parseSarvamModels(body: unknown): ModelInfo[] {
     .filter((m): m is { id: string } => typeof m.id === 'string' && Boolean(m.id))
     .map((m) => ({ id: m.id, name: m.id, inputImage: false, outputImage: false, structured: true }))
 }
+
+interface OpenCodeModel {
+  id?: string
+  name?: string
+  type?: string
+  modalities?: { input?: string[]; output?: string[] }
+  capabilities?: { structured_output?: boolean }
+  limit?: { context?: number }
+}
+
+const hasImageModality = (modalities?: string[]) =>
+  Array.isArray(modalities) && modalities.some((m) => typeof m === 'string' && m.startsWith('image/'))
+
+/**
+ * `GET /v1/models` on OpenCode Go. Keep chat models only (decision/embedding
+ * entries share the list); ids are the bare Go model ids, without the
+ * `opencode-go/` OpenCode config prefix.
+ */
+export function parseOpenCodeModels(body: unknown): ModelInfo[] {
+  const data = (body as { data?: OpenCodeModel[] }).data ?? []
+  return data
+    .filter((m): m is OpenCodeModel & { id: string } => m.type === 'chat' && typeof m.id === 'string' && Boolean(m.id))
+    .map((m) => ({
+      id: m.id,
+      name: m.name || m.id,
+      inputImage: hasImageModality(m.modalities?.input),
+      outputImage: hasImageModality(m.modalities?.output),
+      structured: m.capabilities?.structured_output === true,
+      contextLength: m.limit?.context || undefined,
+    }))
+}

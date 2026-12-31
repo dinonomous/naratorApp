@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, or } from "drizzle-orm";
 import { z } from "zod";
 import * as schema from "../db/schema";
 import type { Db } from "../db";
@@ -42,60 +42,120 @@ function answerRows(answers: Answers, email: string): [string, string][] {
   ];
 }
 
-// Creates or updates the caller's application; emails the admin, and the applicant on first submit.
+// Admin is emailed on first submit, then at most once per cooldown of changed updates.
+export const BETA_UPDATE_NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
+
+function sameAnswers(a: Answers, b: unknown): boolean {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return false;
+  const key = (v: Record<string, unknown>) =>
+    JSON.stringify(
+      Object.keys(v)
+        .sort()
+        .map((k) => [k, v[k]]),
+    );
+  return key(a) === key(b as Record<string, unknown>);
+}
+
+// Creates or updates the caller's application; emails the admin on new/changed submits, and the applicant on first submit.
 export async function submitApplication(db: Db, env: Env, userId: string, answers: Answers) {
   const user = await getUser(db, userId);
   if (!user) return { error: "not_found" } as const;
 
-  const [existing] = await db
-    .select({ status: schema.betaApplications.status })
-    .from(schema.betaApplications)
-    .where(eq(schema.betaApplications.userId, userId))
-    .limit(1);
-  const isFirstSubmit = !existing;
+  const readExisting = async () =>
+    (
+      await db
+        .select({
+          status: schema.betaApplications.status,
+          answers: schema.betaApplications.answers,
+          notifiedAt: schema.betaApplications.notifiedAt,
+        })
+        .from(schema.betaApplications)
+        .where(eq(schema.betaApplications.userId, userId))
+        .limit(1)
+    )[0];
+
+  let existing = await readExisting();
+  if (existing && sameAnswers(answers, existing.answers)) return { status: existing.status };
+
   const now = new Date();
-
-  // Upsert, not check-then-insert: a double-submitted form would race into the UNIQUE(user_id) and 500.
-  await db
-    .insert(schema.betaApplications)
-    .values({ id: crypto.randomUUID(), userId, answers, status: "pending", createdAt: now, updatedAt: now })
-    .onConflictDoUpdate({ target: schema.betaApplications.userId, set: { answers, updatedAt: now } });
-
-  if (env.BETA_NOTIFY_TO) {
-    const subjectVerb = isFirstSubmit ? "Beta application" : "Beta application updated";
-    await sendOrLog(env, {
-      to: env.BETA_NOTIFY_TO,
-      subject: `${subjectVerb}: ${answers.name}`,
-      ...renderMail({
-        preheader: `${answers.name} (${user.email}) applied to the beta.`,
-        heading: isFirstSubmit ? "New application" : "Application updated",
-        accent: answers.name,
-        rows: answerRows(answers, user.email),
-        button: { label: "Review in admin", url: `${env.WEB_ORIGIN}/admin/beta` },
-        footer: "Sent by the Narrator API when someone submits the beta form.",
-      }),
-    });
-  }
-  if (isFirstSubmit) {
-    await sendOrLog(env, {
-      to: user.email,
-      subject: "You're on the list",
-      replyTo: env.BETA_NOTIFY_TO || undefined,
-      ...renderMail({
-        preheader: "Your application is in. Invites go out in small batches.",
-        heading: "You're on",
-        accent: "the list.",
-        paragraphs: [
-          `Hi ${answers.name}, thanks for applying to the Narrator closed beta.`,
-          "Invites go out in small batches. If you're in one, we'll email you at this address. Got a question meanwhile? Just reply to this message.",
-        ],
-        caption: "The form is in. The applicant waits, bravely, by the inbox.",
-        footer: "You're getting this because you applied to the Narrator beta at narrator.dineshwar.me.",
-      }),
-    });
+  if (!existing) {
+    // One concurrent first submit wins the insert; the loser falls through to the update path.
+    const inserted = await db
+      .insert(schema.betaApplications)
+      .values({
+        id: crypto.randomUUID(),
+        userId,
+        answers,
+        status: "pending",
+        createdAt: now,
+        updatedAt: now,
+        notifiedAt: now,
+      })
+      .onConflictDoNothing()
+      .returning({ userId: schema.betaApplications.userId });
+    if (inserted.length > 0) {
+      await notifyAdmin(env, user, answers, "Beta application", "New application");
+      await notifyApplicant(env, user, answers);
+      return { status: "pending" };
+    }
+    existing = await readExisting();
+    if (existing && sameAnswers(answers, existing.answers)) return { status: existing.status };
   }
 
+  // Claim the update-notification slot atomically so concurrent updates send at most one email, and only
+  // `notifiedAt` moves on a send (suppressed edits do not keep sliding the cooldown forward).
+  const cutoff = new Date(now.getTime() - BETA_UPDATE_NOTIFY_COOLDOWN_MS);
+  const claimed = await db
+    .update(schema.betaApplications)
+    .set({ answers, updatedAt: now, notifiedAt: now })
+    .where(
+      and(
+        eq(schema.betaApplications.userId, userId),
+        or(isNull(schema.betaApplications.notifiedAt), lte(schema.betaApplications.notifiedAt, cutoff)),
+      ),
+    )
+    .returning({ userId: schema.betaApplications.userId });
+  if (claimed.length === 0) {
+    await db.update(schema.betaApplications).set({ answers, updatedAt: now }).where(eq(schema.betaApplications.userId, userId));
+  } else {
+    await notifyAdmin(env, user, answers, "Beta application updated", "Application updated");
+  }
   return { status: existing?.status ?? "pending" };
+}
+
+async function notifyAdmin(env: Env, user: { email: string }, answers: Answers, subjectVerb: string, heading: string) {
+  if (!env.BETA_NOTIFY_TO) return;
+  await sendOrLog(env, {
+    to: env.BETA_NOTIFY_TO,
+    subject: `${subjectVerb}: ${answers.name}`,
+    ...renderMail({
+      preheader: `${answers.name} (${user.email}) applied to the beta.`,
+      heading,
+      accent: answers.name,
+      rows: answerRows(answers, user.email),
+      button: { label: "Review in admin", url: `${env.WEB_ORIGIN}/admin/beta` },
+      footer: "Sent by the Narrator API when someone submits the beta form.",
+    }),
+  });
+}
+
+async function notifyApplicant(env: Env, user: { email: string }, answers: Answers) {
+  await sendOrLog(env, {
+    to: user.email,
+    subject: "You're on the list",
+    replyTo: env.BETA_NOTIFY_TO || undefined,
+    ...renderMail({
+      preheader: "Your application is in. Invites go out in small batches.",
+      heading: "You're on",
+      accent: "the list.",
+      paragraphs: [
+        `Hi ${answers.name}, thanks for applying to the Narrator closed beta.`,
+        "Invites go out in small batches. If you're in one, we'll email you at this address. Got a question meanwhile? Just reply to this message.",
+      ],
+      caption: "The form is in. The applicant waits, bravely, by the inbox.",
+      footer: "You're getting this because you applied to the Narrator beta at narrator.dineshwar.me.",
+    }),
+  });
 }
 
 export function listApplications(db: Db) {

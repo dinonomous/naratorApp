@@ -18,8 +18,10 @@ export const chapterMemorySchema = z.object({
     .array(
       z.object({
         member: z.string(),
-        description: z.string().optional(),
-        name: z.string().optional(),
+        // Nullable, not optional: OpenCode Go's strict json_schema rejects schemas whose
+        // `required` omits a property (the summary call failed with Missing 'description').
+        description: z.string().nullable(),
+        name: z.string().nullable(),
         evidence: z.string(),
       }),
     )

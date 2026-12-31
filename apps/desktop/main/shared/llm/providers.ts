@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai'
 import { ChatOpenAI } from '@langchain/openai'
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
@@ -55,6 +56,29 @@ export function buildChatModel(
       },
       // None of OpenRouter's `provider` routing applies — Sarvam serves its
       // own model, so there is no host pool to pin, prefer, or deny.
+      callbacks,
+    })
+    return { llm, offStep: null }
+  }
+
+  if (provider === 'opencode') {
+    const llm = new ChatOpenAI({
+      model,
+      apiKey,
+      temperature: options.temperature ?? 0,
+      topP: options.topP,
+      maxRetries: 0, // this class does its own retry loop
+      configuration: {
+        baseURL: config.opencodeBaseUrl,
+        defaultHeaders: {
+          'User-Agent': 'Narator-Desktop',
+          // Go's router keeps a conversation's routing/cache warm by this header.
+          'x-opencode-session': randomUUID(),
+        },
+      },
+      // Go Chat Completions takes reasoning_effort top-level; omitting it is
+      // the switch-off level. Constrained to the app's low/medium/high levels.
+      modelKwargs: thinkingLevel ? { reasoning_effort: thinkingLevel } : {},
       callbacks,
     })
     return { llm, offStep: null }

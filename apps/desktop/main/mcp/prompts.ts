@@ -23,7 +23,7 @@ const SUBAGENTS = [
   '  long-lived worker pays again for every earlier image; short workers cost about half.)',
   '  Per request a worker uses as few steps as it can: fetch, look at the images, submit.',
   '  Never paste or describe a request to a subagent: it would lose the images and the exact schema.',
-  '- While they work, take the other kinds yourself with labels ["narrate","tag","castResolve","summary"] on next_request',
+  '- While they work, take the other kinds yourself with labels ["narrate","tag","summary"] on next_request',
   '  and submit_response. Never call next_request without labels while subagents hold a kind: a caller with no worker',
   '  id gets the oldest request, even one a worker is answering.',
   '- The first request start_chapter_run hands you is a vision one: leave it to the workers, one of which takes it.',
@@ -35,7 +35,7 @@ const JOB_SUBAGENTS = [
   'Series job (several chapters, a whole series): call start_series_job once. The app then starts every chapter itself, in order: you',
   'never call start_chapter_run for it, and you (the coordinator) answer no request yourself. Per chapter N, spawn:',
   '  - 2-3 vision workers (labels ["vision"], chapter {slug, chapterNumber: N}, worker "vision-1", ... as above), and',
-  '  - ONE chapter worker with labels ["chapterKind","faceCheck","frameCheck","narrate","tag","castResolve","summary"], chapter N,',
+  '  - ONE chapter worker with labels ["chapterKind","faceCheck","frameCheck","narrate","tag","summary"], chapter N,',
   '    worker "chapter-N" (the check kinds come only when the job asks for them; the worker answers whatever comes).',
   'Each worker calls next_request / submit_response with its labels, chapter and worker id, answers at most 3 requests and returns',
   '"done" (a reply said done:true for its chapter) or "more"; on "more" spawn a fresh worker with the same id, labels and chapter, as above.',
@@ -45,7 +45,7 @@ const JOB_SUBAGENTS = [
   'The first reply of start_series_job may carry a request: leave it to the workers.',
   'When get_series_job shows step kind "range" (target range, after the last chapter), answer its requests yourself, one at a time:',
   '  labels ["intro","outro","thumbnail:hook","thumbnail:prompt","thumbnail:review"], no chapter, until the job is done.',
-  'When get_series_job says state paused, pausedReason starting "castId review": tell the user the chapter waits for their face check, and stop',
+  'When get_series_job says state paused, pausedReason starting "castId review" or "vision review": tell the user the chapter waits for that review, and stop',
   '(a paused job does not hold your turn); only if the user already told you to continue past reviews, call resume_series_job and spawn',
   "that chapter's workers again. Any other pausedReason (sign-in needed, ...) or state failed: tell the user the reason and stop.",
 ].join('\n')
@@ -53,8 +53,8 @@ const JOB_SUBAGENTS = [
 const JOB_SERIAL =
   'Series job (several chapters): call start_series_job once; the app starts every chapter itself, so never call start_chapter_run for it. ' +
   'Answer each request yourself, as above. A done:true between chapters only means no chapter is running at that moment: call ' +
-  'get_series_job, and while its state is running call next_request again. On state paused with pausedReason starting "castId review" tell the ' +
-  'user the chapter waits for their face check and stop, unless they told you to continue past reviews (then call resume_series_job). ' +
+  'get_series_job, and while its state is running call next_request again. On state paused with pausedReason starting "castId review" or "vision review" tell the ' +
+  'user the chapter waits for that review and stop, unless they told you to continue past reviews (then call resume_series_job). ' +
   'On state failed, tell the user the reason.'
 
 const instructions = (
@@ -65,7 +65,7 @@ const instructions = (
 How a run works: an action (start_chapter_run, generate_intro, generate_outro, generate_thumbnail) starts the app's own pipeline, and its reply hands you the first model request. Answer it and call submit_response: the reply to an accepted answer hands you the NEXT request. Keep going, answer by answer, until a reply says done:true; then the app finishes the rest (voice, video) by itself and you report to the user. A reply with none:true means the app is still working towards the next request: call next_request, which waits for it. The app checks every answer with the same schema and checks it uses for its own models; on REJECTED_OUTPUT fix the listed errors and submit the same id again.
 
 Rules:
-- Check state before acting (get_app_status, get_chapter_status). Never start a run on a chapter that is running. A castId reviewStop is only where the last run ended: when the user asks for the run, start it.
+- Check state before acting (get_app_status, get_chapter_status). Never start a run on a chapter that is running. A reviewStop (castId or vision) is only where the last run ended: when the user asks for the run, start it.
 ${answering}
 - ${seriesJob}
 - Do not stop to report between requests: the app cannot wake you. Stop only on done:true.
@@ -79,7 +79,7 @@ ${answering}
 - merge_cast_members cannot be undone: ask the user first.
 - Tell the user when a step bills their OpenRouter key (the thumbnail picture).`
 
-/** The server instructions for this harness (from its User-Agent / Connect header). Codex and unknown harnesses stay serial. */
+/** The server instructions for this harness (from its User-Agent / Connect header). Codex, OpenCode and unknown harnesses stay serial. */
 export const instructionsFor = (harness: string): string =>
   harness === 'claude-code' ? instructions(SUBAGENTS, JOB_SUBAGENTS) : instructions(SERIAL, JOB_SERIAL)
 
@@ -99,11 +99,19 @@ export function registerPrompts(server: McpServer): void {
       description: "Pick up the app's waiting model requests and answer them until none are left",
       argsSchema: z.object({ labels: z.string().optional().describe('Comma-separated kinds to take, e.g. "narrate"') }),
     },
-    ({ labels }) =>
-      say(
-        `Answer the Narrator app's waiting model requests${labels ? ` of kind ${labels}` : ''}. Start with get_app_status, then call next_request. ` +
-          WORK_LOOP.replace('the status tool named above', 'get_app_status'),
-      ),
+    ({ labels }) => {
+      const kinds = (labels ?? '')
+        .split(',')
+        .map((l) => l.trim())
+        .filter(Boolean)
+      const labelArg = kinds.length ? ` with labels ${JSON.stringify(kinds)}` : ''
+      const submitNote = kinds.length ? ` Pass the same labels to submit_response.` : ''
+      return say(
+        `Answer the Narrator app's waiting model requests${kinds.length ? ` of kind ${kinds.join(', ')}` : ''}. Start with get_app_status, then call next_request${labelArg}. ` +
+          WORK_LOOP.replace('the status tool named above', 'get_app_status') +
+          submitNote,
+      )
+    },
   )
 
   server.registerPrompt(
@@ -116,7 +124,7 @@ export function registerPrompts(server: McpServer): void {
     ({ slug }) =>
       say(
         `Report on the Narrator app${slug ? ` for series ${slug}` : ''}: call get_app_status, then ${slug ? `list_chapters for ${slug}` : 'list_series and list_chapters for each series'}. ` +
-          'Summarise briefly: what is finished, what is running, what failed (list_recent_jobs for errors) and what waits on the user (castId review). Do not start anything.',
+          'Summarise briefly: what is finished, what is running, what failed (list_recent_jobs for errors) and what waits on the user (castId/vision review). Do not start anything.',
       ),
   )
 
@@ -134,7 +142,7 @@ export function registerPrompts(server: McpServer): void {
     ({ slug, chapterNumber, fromStage }) =>
       say(
         `Run chapter ${chapterNumber} of ${slug} in the Narrator app. First call get_chapter_status: if it is running, ` +
-          'tell the user and stop. A castId reviewStop is not a block: the user asking for ' +
+          'tell the user and stop. A reviewStop (castId or vision) is not a block: the user asking for ' +
           'the run is the sign-off. Otherwise call start_chapter_run' +
           `${fromStage ? ` with fromStage "${fromStage}"` : ''}. ` +
           WORK_LOOP.replace('the status tool named above', 'get_chapter_status'),

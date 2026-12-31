@@ -10,18 +10,9 @@ import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import { embeddingModel, refreshSeriesEmbeddings } from './faceEmbedding'
 import { groupFaces } from './faceGroups'
-import {
-  bubblesModelTag,
-  chapterCheck,
-  operatingPoint,
-  detectAndEmbedFaces,
-  detectPanel,
-  nameFace,
-  type DetectedFace,
-  type FaceMatch,
-} from './faceMatch'
-import { loadGallery, loadRankingGallery, type Gallery } from './faceIndex'
-import { consensusName, fromBlob, meanVector, toBlob } from './faceVector'
+import { bubblesModelTag, operatingPoint, detectAndEmbedFaces, detectPanel, nameFace, type DetectedFace, type FaceMatch } from './faceMatch'
+import { loadGallery } from './faceIndex'
+import { fromBlob, meanVector, toBlob } from './faceVector'
 import type { RawImage } from '~/shared/media/rawImage'
 import type { Box } from '~/shared/media/panelGeometry'
 import type { NewPanelBubble, NewPanelFace, Panel, PanelFace } from '~/shared/db/schema'
@@ -108,9 +99,6 @@ export async function castIdStage(
   let named = 0
   let faces = 0
   let reused = 0
-  // What THIS run named, for the chapter check after it: fresh panels (every name on them is new) and re-named rows.
-  const freshPanels = new Set<number>()
-  const renamedIds = new Set<number>()
 
   const bubblesTag = bubblesModelTag()
 
@@ -155,7 +143,6 @@ export async function castIdStage(
             })
           : []
         panelFacesRepo.updateVerdicts(verdicts)
-        for (const v of verdicts) if (v.name) renamedIds.add(v.id)
         const renamed = new Map(verdicts.map((v) => [v.id, v.name]))
         faces += rows.length
         named += rows.filter((r) => r.name ?? renamed.get(r.id)).length
@@ -180,7 +167,6 @@ export async function castIdStage(
           panel.id,
           matches.map((match, i) => toRow(match, detected[i])),
         )
-        freshPanels.add(panel.id)
         faces += matches.length
         named += matches.filter((m) => m.name).length
       }
@@ -207,19 +193,6 @@ export async function castIdStage(
     chapter.close()
   }
 
-  // Only now is every face of the chapter encoded, so only now can a name be checked against the chapter.
-  if (gallery) {
-    const thisRun = (face: PanelFace) => freshPanels.has(face.panelId) || renamedIds.has(face.id)
-    const undone = uncheckNewNames(
-      gallery,
-      ctx.chapterNumber,
-      panels.map((p) => p.id),
-      thisRun,
-    )
-    named -= undone
-    if (undone) console.log(`[Cast ID] ${ctx.seriesSlug} #${ctx.chapterNumber}: ${undone} name(s) withdrawn by the chapter check`)
-  }
-
   groupChapterFaces(
     ctx.seriesSlug,
     ctx.chapterId,
@@ -232,37 +205,6 @@ export async function castIdStage(
       `${faces - named} left unknown across ${panels.length} panels (${reused} panels reused cached vectors)` +
       (gallery ? '' : ' — no gallery, so all of them are grouped for resolution'),
   )
-}
-
-/** Every face of these panels that has a vector, in the shape `chapterCheck` takes. */
-function chapterFaces(panelIds: number[]): (PanelFace & { vector: Float32Array })[] {
-  return [...panelFacesRepo.listByPanelIds(panelIds).values()]
-    .flat()
-    .filter((f) => f.embedding)
-    .map((f) => ({ ...f, vector: fromBlob(f.embedding as Buffer) }))
-}
-
-/**
- * Takes back the names this run gave that fail the chapter check (`faceVector.passesChapterCheck`): a
- * face that looks more like its own chapter than like the person it was named. That is the newcomer the
- * vote had to call somebody it knew. The face keeps `best`/`gap` and goes on to grouping, where a person
- * names the new character once. A human's name or an earlier run's is never touched. Returns how many.
- */
-function uncheckNewNames(gallery: Gallery, chapter: number, panelIds: number[], thisRun: (face: PanelFace) => boolean): number {
-  const all = chapterFaces(panelIds)
-  const fits = chapterCheck(
-    gallery,
-    chapter,
-    all.map((f) => ({ id: f.id, embedding: f.vector })),
-  )
-  let undone = 0
-  for (const face of all) {
-    if (!face.name || !thisRun(face) || fits(face.id, face.name)) continue
-    panelFacesRepo.setName(face.id, null)
-    panelFacesRepo.setAutoName(face.id, null)
-    undone++
-  }
-  return undone
 }
 
 /**
@@ -290,15 +232,7 @@ export function groupChapterFaces(seriesSlug: string, chapterId: number, chapter
     )
     const tag = embeddingModel()
     const { groupSim } = operatingPoint()
-    const gallery = loadRankingGallery(seriesSlug) // mean only: no hub scoring
-    const ignored = new Set(
-      faceGroupsRepo
-        .listByChapter(chapterId)
-        .filter(({ group }) => group.status === 'ignored')
-        .map(({ group }) => group.id),
-    )
-    // Consensus first (needs the gallery's mean, i.e. a series with names): what it names never becomes a group.
-    const consensus = gallery ? nameByConsensus(panelIds, gallery.mean, groupSim, ignored) : 0
+    const gallery = loadGallery(seriesSlug)
     const unnamed: PanelFace[] = []
     for (const rows of panelFacesRepo.listByPanelIds(panelIds).values()) {
       for (const face of rows) {
@@ -325,45 +259,11 @@ export function groupChapterFaces(seriesSlug: string, chapterId: number, chapter
     )
     console.log(
       `[Cast ID] ${seriesSlug} #${chapterNumber}: ${unnamed.length} unnamed faces -> ${groups.length} groups ` +
-        `(${groups.filter((g) => g.members.length > 1).length} with more than one face)` +
-        (consensus ? `; ${consensus} named by their cluster's consensus first` : ''),
+        `(${groups.filter((g) => g.members.length > 1).length} with more than one face)`,
     )
   } catch (err) {
     console.warn(`[Cast ID] Face grouping failed (faces are still identified): ${(err as Error).message}`)
   }
-}
-
-/**
- * Names a chapter's leftover faces by CONSENSUS: the chapter's faces are clustered, named and unnamed alike,
- * and when at least 2 named faces agree on one person, are ≥70% of the cluster's named faces, and make up
- * ≥50% of the cluster, its unnamed faces get that name.
- *
- * It replaced naming a group by the vote of its AVERAGED vector. An average of a newcomer's faces, or of faces
- * too blurred to resemble anyone, still votes for whoever the series draws most, and nothing inside it can
- * disagree: chapter 20's caped knight, 14 faces the per-face pass had correctly left unnamed, came back as Evan
- * that way. Here every face that gets a name is vouched for by faces that earned theirs one at a time.
- * Replayed on two series (each chapter named only from other chapters): Raising Villains 873 right / 28 wrong
- * -> 882 / 20, Mafia Nanny 1486 / 16 -> 1513 / 14. The vouch share is what stops a loose cluster being named
- * on the word of two faces; the agreement share barely binds (named faces in a cluster nearly always agree).
- *
- * Never: a face in an IGNORED group (scenery by decision), or a name a person took off that face. Returns how
- * many faces it named.
- */
-function nameByConsensus(panelIds: number[], mean: Float32Array, groupSim: number, ignored: Set<number>): number {
-  const faces = [...panelFacesRepo.listByPanelIds(panelIds).values()].flat().filter((f) => f.embedding)
-  const clusters = groupFaces(faces, (f) => fromBlob(f.embedding as Buffer), mean, groupSim, { panelOf: (f) => f.panelId })
-  let named = 0
-  for (const { members } of clusters) {
-    const name = consensusName(members.map((f) => f.name))
-    if (!name) continue
-    for (const f of members) {
-      if (f.name || (f.groupId && ignored.has(f.groupId)) || panelFacesRepo.isRejected(f, name)) continue
-      panelFacesRepo.setName(f.id, name)
-      panelFacesRepo.setAutoName(f.id, name)
-      named++
-    }
-  }
-  return named
 }
 
 type Crop = () => Promise<RawImage | null>

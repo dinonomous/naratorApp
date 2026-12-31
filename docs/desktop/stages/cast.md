@@ -33,7 +33,7 @@ The cast feature finds and names faces in every panel (`castId`, first stage, wi
 
 ## castId stage (`castIdStage`)
 
-**Runs first, ahead of vision**, because it depends on nothing upstream (panels from chunking, gallery from earlier chapters) and going first lets vision and narration *consume* names rather than guess. It is the only stage in `REVIEW_AFTER`: the run pauses so a human can fix faces before vision/narration are told these names.
+**Runs first, ahead of vision**, because it depends on nothing upstream (panels from chunking, gallery from earlier chapters) and going first lets vision and narration *consume* names rather than guess. It is one of the two stages in `REVIEW_AFTER` (with vision): the run pauses so a human can fix faces before vision/narration are told these names.
 
 **Never fails the pipeline.** Identification is additive: an unreadable panel is logged and skipped; a missing model or empty gallery must not block narration.
 

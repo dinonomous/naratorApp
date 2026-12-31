@@ -8,6 +8,8 @@ import log from '~/core/logger'
 import * as settingsRepo from '~/shared/db/repository/appSettings'
 import { openSecret, sealSecret, type StoredSecret } from '~/shared/settings/secrets'
 import { agentQueue } from '~/shared/llm/agentQueue'
+import { CLIENT_HEADER } from './harness'
+import { isDevBuild } from '~/features/labelling/dev'
 import { instructionsFor, registerPrompts } from './prompts'
 import { register, type ToolDef } from './tool'
 import { actionTools } from './tools/actions'
@@ -31,15 +33,7 @@ const MCP_PATH = '/mcp'
 const TOKEN_KEY = 'mcp.token'
 const ENABLED_KEY = 'mcp.enabled'
 
-const TOOLS = [
-  ...stateTools,
-  ...queueTools,
-  ...actionTools,
-  ...seriesJobTools,
-  ...libraryTools,
-  ...speakerTools,
-  ...shortTools,
-] as ToolDef[]
+const TOOLS = [...stateTools, ...queueTools, ...actionTools, ...seriesJobTools, ...libraryTools, ...shortTools] as ToolDef[]
 
 let server: http.Server | null = null
 let port: number | null = null
@@ -70,9 +64,6 @@ function authorized(req: http.IncomingMessage, token: string): boolean {
   return Boolean(match) && timingSafeEqual(digest(match![1]), digest(token))
 }
 
-/** The header Connect adds per harness: Codex sends no User-Agent at all, so that alone can't name it. */
-export const CLIENT_HEADER = 'X-Narrator-Client'
-
 /**
  * Who is calling: Connect's own header first, else the User-Agent ("claude-code/2.1.0 (…)" → "claude-code").
  * Only a label (logs, the usage ledger, Settings' "last call"), never used to authorize anything.
@@ -83,6 +74,7 @@ function harnessName(client: string | null | undefined, userAgent: string | null
   const ua = (userAgent ?? '').toLowerCase()
   if (ua.includes('claude')) return 'claude-code'
   if (ua.includes('codex')) return 'codex'
+  if (ua.includes('opencode')) return 'opencode'
   return /^[a-z0-9._-]+/.exec(ua)?.[0]?.slice(0, 40) || 'agent'
 }
 
@@ -90,7 +82,7 @@ function harnessName(client: string | null | undefined, userAgent: string | null
 
 function buildServer(harness: string): McpServer {
   const mcp = new McpServer({ name: 'narrator', version: app.getVersion() }, { instructions: instructionsFor(harness) })
-  register(mcp, TOOLS, { harness })
+  register(mcp, isDevBuild() ? [...TOOLS, ...speakerTools] : TOOLS, { harness })
   registerPrompts(mcp)
   return mcp
 }
@@ -155,8 +147,7 @@ function listen(target: http.Server, wanted: number): Promise<number> {
   })
 }
 
-export async function stopAgentServer(): Promise<void> {
-  agentQueue.rejectAll('The agent server was switched off')
+async function closeAgentServer(): Promise<void> {
   const closing = server
   server = null
   port = null
@@ -164,6 +155,17 @@ export async function stopAgentServer(): Promise<void> {
   closing.closeAllConnections()
   await new Promise<void>((resolve) => closing.close(() => resolve()))
   log.info('[mcp] agent server stopped')
+}
+
+export async function stopAgentServer(): Promise<void> {
+  agentQueue.rejectAll('The agent server was switched off')
+  await closeAgentServer()
+}
+
+/** Re-read the bearer token without cancelling in-flight model requests (used after Renew token). */
+export async function restartAgentServer(): Promise<number> {
+  await closeAgentServer()
+  return startAgentServer()
 }
 
 export function serverStatus() {

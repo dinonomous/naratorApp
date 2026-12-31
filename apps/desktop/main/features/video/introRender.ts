@@ -2,6 +2,7 @@ import fsp from 'fs/promises'
 import { createHash } from 'node:crypto'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as panelsRepo from '~/shared/db/repository/panels'
+import * as panelRotationsRepo from '~/shared/db/repository/panelRotations'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { effectiveTrim } from '~/shared/media/panelImage'
 import { resolvePath, tmpFile } from '~/shared/storage'
@@ -45,10 +46,10 @@ function introKey(range: ChapterRange, beats: IntroBeat[]): string {
   const series = seriesRepo.getSeries(range.seriesSlug)
   const panels = beats.map((b) => {
     const p = panelsRepo.getPanel(b.panelId)
-    return p && [p.bboxX1, p.bboxY1, p.bboxX2, p.bboxY2, effectiveTrim(p), cleanKey(p, series)]
+    return p && [p.bboxX1, p.bboxY1, p.bboxX2, p.bboxY2, effectiveTrim(p), cleanKey(p, series), panelRotationsRepo.getForPanel(p.id)]
   })
   const material = JSON.stringify({
-    v: 1,
+    v: 2,
     beats,
     panels,
     voice: profileKey(voiceProfileFor(range.seriesSlug)),

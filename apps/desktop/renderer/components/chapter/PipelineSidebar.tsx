@@ -15,7 +15,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { StageTimeline } from './StageTimeline'
-import { OPTIONAL_STAGES, STAGE_INFO, STAGE_ORDER, type ChapterStage } from '@/lib/stages'
+import { OPTIONAL_STAGES, STAGE_INFO, STAGE_ORDER, reviewAfter, type ChapterStage } from '@/lib/stages'
 import type { usePipelineRun } from '@/hooks/usePipelineRun'
 import type { RouterOutputs } from '@/lib/trpcTypes'
 
@@ -86,10 +86,13 @@ function nextStep(chapter: Chapter | null, panelsCount: number, status: (s: Chap
   // An optional stage with no status is switched off for this series, not pending.
   const pending = STAGE_ORDER.find((s) => status(s) !== 'done' && (status(s) !== undefined || !OPTIONAL_STAGES.has(s)))
   if (pending) {
+    const stop = reviewAfter(pending)
     return {
       label: `Continue to ${STAGE_INFO[pending].label}`,
       icon: ArrowRight,
-      hint: 'Runs every remaining stage through to the video.',
+      hint: stop
+        ? `Runs ${STAGE_INFO[pending].label}, then stops so you can ${stop.toLowerCase()}.`
+        : 'Runs every remaining stage through to the video.',
       stage: 'continue' as const,
     }
   }

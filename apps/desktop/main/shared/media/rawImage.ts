@@ -59,6 +59,35 @@ export function cropRaw(img: RawImage, box: { left: number; top: number; width: 
   return { data: out, width, height, channels: C }
 }
 
+/** Clockwise quarter turns (1 = 90°, 2 = 180°, 3 = 270°) as raw pixels; other counts return the same image. */
+export function rotateRawImage(img: RawImage, quarterTurns: number): RawImage {
+  const turns = ((Math.round(quarterTurns) % 4) + 4) % 4
+  if (turns === 0) return img
+  const { data, width: w, height: h, channels: c } = img
+  const outW = turns % 2 === 1 ? h : w
+  const outH = turns % 2 === 1 ? w : h
+  const out = Buffer.allocUnsafe(outW * outH * c)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let dx: number
+      let dy: number
+      if (turns === 1) {
+        dx = h - 1 - y
+        dy = x
+      } else if (turns === 2) {
+        dx = w - 1 - x
+        dy = h - 1 - y
+      } else {
+        dx = y
+        dy = w - 1 - x
+      }
+      const src = (y * w + x) * c
+      data.copy(out, (dy * outW + dx) * c, src, src + c)
+    }
+  }
+  return { data: out, width: outW, height: outH, channels: c }
+}
+
 /**
  * Interleaved HWC bytes -> the planar CHW float32 tensor every ONNX vision
  * model here wants, normalized as `(x/255 - mean[c]) / std[c]`.

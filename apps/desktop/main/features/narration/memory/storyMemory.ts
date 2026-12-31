@@ -286,7 +286,12 @@ export function editLine(seriesSlug: string, chapterNumber: number, line: string
   assertNarrationEditable(seriesSlug)
   const text = line.trim()
   if (!text) throw new Error('A chapter line cannot be empty')
-  chapterSummariesRepo.insertChapterSummary({ chapterId: requireChapter(seriesSlug, chapterNumber).id, type: STORY_LINE, text })
+  const chapterId = requireChapter(seriesSlug, chapterNumber).id
+  chapterSummariesRepo.insertChapterSummary({ chapterId, type: STORY_LINE, text })
+  // A chapter whose memory call failed has no summary row; the hand-written line stands in for it.
+  if (!chapterSummariesRepo.getLatestChapterSummary(chapterId, STORY_SUMMARY)) {
+    chapterSummariesRepo.insertChapterSummary({ chapterId, type: STORY_SUMMARY, text })
+  }
 }
 
 /** Replaces the open threads the next chapter starts from (stored on the latest summarized chapter). */

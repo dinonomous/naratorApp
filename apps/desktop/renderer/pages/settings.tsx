@@ -145,7 +145,10 @@ export default function SettingsPage() {
                 <Section title="Watermark" description="Burned into every chapter, recap and range video, from every series.">
                   <WatermarkCard />
                 </Section>
-                <Section title="Agents" description="Claude Code or Codex can run Narrator from their chat, using their own model.">
+                <Section
+                  title="Agents"
+                  description="Claude Code, Codex or OpenCode can run Narrator from their chat, using their own model."
+                >
                   <AgentsCard />
                 </Section>
               </>

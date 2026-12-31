@@ -6,7 +6,6 @@ import { castIdStage } from '~/features/cast/castIdentify'
 import { faceCheckChapter, reconcileDisputes } from '~/features/cast/faceCheck'
 import { frameCheckChapter } from '~/features/cast/frameCheck'
 import { visionStage } from '~/features/vision/vision'
-import { castResolveStage } from '~/features/cast/castResolve'
 import { finalizeNarrationMemory, narrationStage } from '~/features/narration/generation/narration'
 import { ttsStage } from '~/features/tts/tts'
 // DISABLED with the stage below — see STAGE_ORDER in ./types.
@@ -32,8 +31,7 @@ function frameCheckOn(seriesSlug: string): boolean {
   return job ? (JSON.parse(job.policy) as { frameCheck?: unknown }).frameCheck === true : false
 }
 
-// The registry grows through face groups: castId writes them, castResolve names
-// them from the prose, and a human can still correct either in the chapter page.
+// The registry grows through face groups: castId writes them, a person names them in the chapter page.
 const handlers: Record<Stage, StageHandler> = {
   // A box moved or drawn in the chunk canvas has no frame and no detection yet (the save leaves both to this run,
   // so it returns at once). The frame model goes first: castId's rule only fills a frame the model could not draw.
@@ -58,13 +56,10 @@ const handlers: Record<Stage, StageHandler> = {
   },
   // C3: the same policy switch as the face check; without it vision's disputes are only logged.
   vision: (ctx) => visionStage(ctx, faceCheckOn(ctx.seriesSlug) ? { reconcile: (disputes) => reconcileDisputes(ctx, disputes) } : {}),
-  // castResolve rides on narration: it reads the narration just written (where the narrator connected names to
-  // people) and enrols names for the NEXT chapter's castId, so it finishes within the stage that feeds it instead
-  // of waiting behind tts and video. It never fails the stage — see castResolveStage. Composed here because
-  // pipeline/ is the only layer allowed to know both features. Then story memory, from the same text.
+  // Story memory reads the narration just written. Automatic cast naming from narration was removed: the gallery
+  // changes only when a person confirms a name in the chapter page.
   narration: async (ctx) => {
     await narrationStage(ctx)
-    await castResolveStage(ctx)
     await finalizeNarrationMemory(ctx)
   },
   tts: ttsStage,

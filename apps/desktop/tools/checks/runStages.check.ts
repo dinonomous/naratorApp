@@ -71,9 +71,9 @@ async function main() {
   assert.deepEqual(h.scopes, ['s#1:castId'], 'model calls are booked to the chapter and stage')
   assert.deepEqual(h.tracked, ['stage_completed'])
 
-  // ── C4: a series job's gate passes the castId review: the run goes on to the end, with no pause ──
+  // ── C4: a series job's gate passes review checkpoints: the run goes on to the end, with no pause ──
   h = harness()
-  r = await runStages(h.deps, 's', 3, { passReview: (stage) => stage === 'castId' })
+  r = await runStages(h.deps, 's', 3, { passReview: (stage) => stage === 'castId' || stage === 'vision' })
   assert.deepEqual(h.calls, ['castId', 'vision', 'narration', 'tts', 'video'])
   assert.equal(r.pausedAfter, undefined)
   // ── ...and a gate that does not pass (an unsure face) stops exactly like a hand run ──
@@ -84,10 +84,16 @@ async function main() {
   assert.equal(r.pausedAfter, 'castId')
   await resetChapter(3)
 
-  // ── the next run resumes AFTER the checkpoint, not from the top ──
+  // ── the next run resumes AFTER the castId checkpoint and stops at vision ──
   h = harness()
   r = await runStages(h.deps, 's', 1)
-  assert.deepEqual(h.calls, ['vision', 'narration', 'tts', 'video'])
+  assert.deepEqual(h.calls, ['vision'])
+  assert.equal(r.status, 'done')
+  assert.equal(r.pausedAfter, 'vision', 'a person reviews vision before narration builds on it')
+  // ── ...then resumes after vision to the end ──
+  h = harness()
+  r = await runStages(h.deps, 's', 1)
+  assert.deepEqual(h.calls, ['narration', 'tts', 'video'])
   assert.equal(r.status, 'done')
   assert.equal(r.pausedAfter, undefined)
 
@@ -120,6 +126,10 @@ async function main() {
 
   // ── failure: the stage's job is failed with the message, later stages never run, resume lands ON the failed stage ──
   await runStages(harness().deps, 's', 2) // castId, paused
+  h = harness()
+  r = await runStages(h.deps, 's', 2) // vision, paused
+  assert.deepEqual(h.calls, ['vision'])
+  assert.equal(r.pausedAfter, 'vision')
   h = harness({
     tts: async () => {
       throw new Error('boom: provider down')
@@ -132,8 +142,8 @@ async function main() {
   assert.equal(r.status, 'failed')
   assert.equal(r.failedStage, 'tts')
   assert.equal(r.error, 'boom: provider down')
-  assert.deepEqual(h.calls, ['vision', 'narration', 'tts'], 'nothing after the failed stage runs')
-  assert.deepEqual(r.ranStages, ['vision', 'narration'])
+  assert.deepEqual(h.calls, ['narration', 'tts'], 'nothing after the failed stage runs')
+  assert.deepEqual(r.ranStages, ['narration'])
   assert.equal(latest(2, 'tts').status, 'failed')
   assert.equal(latest(2, 'tts').error, 'boom: provider down')
   assert.ok(failEvents.includes('tts:failed:boom: provider down'))

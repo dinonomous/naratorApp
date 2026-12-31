@@ -2,9 +2,9 @@ import { z } from 'zod'
 import { agentQueue, type AgentPart, type AgentRequest, type ChapterFilter } from '~/shared/llm/agentQueue'
 import { listActiveRuns } from '~/pipeline/jobRunner'
 import { toMcpContent } from '../content'
-import { fitMcpImages } from '../fitImages'
 import { McpToolError } from '../errors'
-import { blocks, defineTool, runningTaskCount, runningTaskIds, type ToolOutput } from '../tool'
+import { createStopBudget } from '../stopBudget'
+import { blocks, defineTool, getTask, runningTaskCount, runningTaskIds, type ToolOutput } from '../tool'
 import { transcriptJobs, transcriptOwns } from '../stopHook'
 import { listRunningSeriesJobs } from '~/shared/db/repository/seriesJobs'
 import { currentJobStep } from '~/pipeline/seriesJob'
@@ -56,7 +56,7 @@ const DONE = {
   done: true,
   next:
     'No more model work: the app finishes the rest (voice, cleaning, video) by itself. You can stop. ' +
-    'Read the outcome with get_chapter_status (it may be paused for the user, e.g. the castId review) or get_task.',
+    'Read the outcome with get_chapter_status (it may be paused for the user, e.g. the castId or vision review) or get_task.',
 }
 
 /** Done for a caller that takes only some kinds: the run may still need others, from whoever answers them. */
@@ -72,7 +72,7 @@ const asTask = async (got: { request: AgentRequest; parts: AgentPart[] }, extra:
   const { system, ...request } = got.request // the system text is its own block below, not repeated in the header
   return blocks([
     { type: 'text', text: JSON.stringify({ ...extra, request, howToAnswer: HOW_TO_ANSWER }) },
-    ...(await fitMcpImages(toMcpContent(got.parts, system))),
+    ...toMcpContent(got.parts, system),
   ])
 }
 
@@ -90,7 +90,21 @@ export async function nextTask(
   for (;;) {
     const got = await agentQueue.next(labels, Math.min(5_000, Math.max(0, end - Date.now())), chapter, worker)
     if (got) return await asTask(got, extra)
-    if (!modelWorkAhead(chapter, labels)) return { ...extra, ...doneFor(labels) }
+    if (!modelWorkAhead(chapter, labels)) {
+      if (typeof extra.taskId === 'string') {
+        const task = getTask(extra.taskId)
+        if (task.status === 'failed')
+          return {
+            ...extra,
+            done: true,
+            task: { status: 'failed', error: task.error ?? 'unknown error' },
+            next: `The background task failed: ${task.error ?? 'unknown error'}. Tell the user; get_task has the details.`,
+          }
+        if (task.status === 'done')
+          return { ...extra, done: true, next: 'The background task finished without a model request. Read its result with get_task.' }
+      }
+      return { ...extra, ...doneFor(labels) }
+    }
     if (Date.now() >= end)
       return {
         ...extra,
@@ -105,8 +119,7 @@ export async function nextTask(
 // harness that keeps stopping with no accepted answer in between cannot make progress (out of usage, a request it
 // can't answer): let it stop after this many blocks. The run then waits, visibly (waitingOnYou), until the user says
 // continue or stops it.
-const MAX_BLOCKS_WITHOUT_PROGRESS = 3
-let blocksWithoutProgress = 0
+const stopBudget = createStopBudget(3)
 
 const chapterOf = (scope: AgentRequest['scope']): ChapterFilter | undefined =>
   scope.seriesSlug !== undefined && scope.chapterNumber !== undefined
@@ -204,7 +217,7 @@ export const queueTools = [
           attemptsLeft: result.attemptsLeft,
         })
       }
-      blocksWithoutProgress = 0
+      stopBudget.progress()
       return nextTask(scope && chapterOf(scope), { accepted: true }, labels, worker)
     },
   }),
@@ -251,13 +264,14 @@ export const queueTools = [
         ...agentQueue.list().map((r) => r.id),
       ]
       // A series job this session started keeps it open while the job runs: the app has work between requests
-      // (voice, video), and "no request yet" is not "done". Paused (castId review), done and failed jobs release it.
+      // (voice, video), and "no request yet" is not "done". Paused (castId/vision review), done and failed jobs release it.
       const jobs = transcriptJobs(
         transcript_path,
         listRunningSeriesJobs().map((j) => j.seriesSlug),
       )
       if (!jobs.length && !transcriptOwns(transcript_path, owned)) return {}
-      if ((!jobs.length && !modelWorkAhead()) || ++blocksWithoutProgress > MAX_BLOCKS_WITHOUT_PROGRESS) return {}
+      if (!jobs.length && !modelWorkAhead()) return {}
+      if (!stopBudget.allow(transcript_path ?? 'unknown')) return {}
       const runs = [
         ...jobs.map((j) => `series job ${j}`),
         ...agentRuns().map((r) => `${r.seriesSlug} #${r.chapterNumber} (${r.lastStage ?? 'starting'})`),

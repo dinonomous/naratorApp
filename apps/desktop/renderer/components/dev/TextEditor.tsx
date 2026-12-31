@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, SquareDashed } from 'lucide-react'
-import { toast } from 'sonner'
+import { SquareDashed } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { reportError } from '@/lib/report'
@@ -20,32 +19,23 @@ type Where = { seriesSlug: string; chapterNumber: number; panelIndex: number; pa
  * The text-only box is a training label. When it disagrees with the app's own verdict (castId's rule, or the
  * editor inspector), Confirm corrects that too through narration.setTextOnly, so the chapter uses it at once.
  */
-export function useTextEditor(
-  where: Where,
-  labels: PanelLabels | undefined,
-  appTextOnly: boolean,
-  open: boolean,
-  onSaved: () => Promise<void>,
-) {
+export function useTextEditor(where: Where, labels: PanelLabels | undefined, appTextOnly: boolean, open: boolean, rotationTurns = 0) {
   const review = labels?.textReview ?? null
   const source = useMemo(() => review?.boxes ?? labels?.detectedText ?? [], [review, labels?.detectedText])
   const [edited, setEdited] = useState<Box[] | null>(null) // null = untouched, showing `source`
   const [textOnlyEdit, setTextOnlyEdit] = useState<boolean | null>(null)
-  const [saving, setSaving] = useState(false)
 
   const boxes = edited ?? source
   const textOnly = textOnlyEdit ?? review?.textOnly ?? appTextOnly
   const dirty = edited !== null || textOnlyEdit !== null
   const checked = review !== null && !dirty
 
-  const draw = useDrawBox<'text'>(where.panelWidth, where.panelHeight, (box) => setEdited([...boxes, box]))
+  const draw = useDrawBox<'text'>(where.panelWidth, where.panelHeight, (box) => setEdited([...boxes, box]), rotationTurns)
 
-  const confirm = async () => {
-    setSaving(true)
+  const confirm = async (): Promise<boolean> => {
     try {
       const trpc = getTrpc()
-      const { reviewedPanels } = await trpc.labelling.saveText.mutate({ panelId: where.panelId, textOnly, boxes })
-      toast.success(`Text checked · ${reviewedPanels} panel${reviewedPanels === 1 ? '' : 's'} so far`)
+      await trpc.labelling.saveText.mutate({ panelId: where.panelId, textOnly, boxes })
       setEdited(null)
       setTextOnlyEdit(null)
       if (textOnly !== appTextOnly) {
@@ -60,15 +50,15 @@ export function useTextEditor(
           reportError("Label saved, but the panel's text-only setting was not changed", err)
         }
       }
-      await onSaved()
+      return true
     } catch (err) {
       reportError('Saving text labels', err)
-    } finally {
-      setSaving(false)
+      return false
     }
   }
 
-  if (!open) return { overlay: null, footer: null, checked }
+  const needsSave = !checked
+  if (!open) return { overlay: null, controls: null, confirm, checked, needsSave }
 
   const { panelWidth: w, panelHeight: h } = where
   const overlay = (
@@ -99,13 +89,13 @@ export function useTextEditor(
     </>
   )
 
-  const footer = (
-    <div className="flex flex-wrap items-center gap-1.5 border-t p-2">
+  const controls = (
+    <>
       <span className="text-[12px] text-muted-foreground">
         {draw.armed
           ? 'Drag a box around the text.'
           : checked
-            ? `Checked · ${boxes.length} text box${boxes.length === 1 ? '' : 'es'}.`
+            ? `Text checked · ${boxes.length} box${boxes.length === 1 ? '' : 'es'}.`
             : 'Click a box that is not text to drop it; draw any text it missed.'}
       </span>
       <Button
@@ -123,13 +113,8 @@ export function useTextEditor(
         <Checkbox checked={textOnly} onCheckedChange={(v) => setTextOnlyEdit(v === true)} />
         Text only
       </label>
-      {!checked && (
-        <Button size="sm" className="ml-auto" disabled={saving} onClick={confirm}>
-          <Check /> Confirm {boxes.length}
-        </Button>
-      )}
-    </div>
+    </>
   )
 
-  return { overlay, footer, checked }
+  return { overlay, controls, confirm, checked, needsSave }
 }

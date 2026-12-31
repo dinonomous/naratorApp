@@ -24,7 +24,7 @@ How the desktop app runs a chapter through its stages: the stage list, review st
 ```ts
 STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'clean', 'video']
 CHAPTER_STAGES = ['chunk', ...STAGE_ORDER]   // what the UI timeline shows
-REVIEW_AFTER = { 'castId' }                  // a run always stops here
+REVIEW_AFTER = { 'castId', 'vision' }       // a run always stops here
 OPTIONAL_STAGES = { 'clean' }                // runs only while the series has it on
 ```
 
@@ -88,12 +88,11 @@ flowchart TD
 
 ### Per-series continuity queue
 
-Chapters are started independently (one run each), so chapter 27's vision would otherwise overlap chapter 26's. `CONTINUITY_STAGES = {vision, narration}` (castResolve runs inside narration's turn) are serialized per series with a promise chain keyed `"<slug>:<stage>"` (`runInOrder`):
+Chapters are started independently (one run each), so chapter 27's narration would otherwise overlap chapter 26's. `CONTINUITY_STAGES = {narration}` (castResolve runs inside narration's turn) is serialized per series with a promise chain keyed `"<slug>:<stage>"` (`runInOrder`):
 
 - narration reads story memory and writes it back at the end; concurrent chapters would both read the pre-26 state and the later write wins.
-- vision's names come from the cast gallery earlier chapters grow.
 - castResolve checks the registry for a name, then awaits, then inserts; two chapters naming the same newcomer would fork it.
-- `castId`, `tts`, `video` only touch their own chapter's rows and stay parallel (chapter 26 renders while 27 narrates).
+- `castId`, `vision`, `tts`, `clean`, `video` only touch their own chapter's rows and stay parallel (chapter 26 renders while 27 narrates, and 27's vision starts without waiting for 26's narration). castId's cast-gallery read is best-effort: a face missed before an earlier chapter's castResolve enrolled that person stays a `#N` group, named from this chapter's prose.
 
 The queue is FIFO in the order the user pressed Run, *not* lowest chapter number first: strict number ordering would deadlock when a chapter is skipped. The chain does not break on a failed task, and drops its key when the last task finishes. If the queue is busy the run emits a `progress` event `queued — another chapter is in <stage>`.
 

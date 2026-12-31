@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 
 /**
  * Pure helpers for the model store: version comparison, on-disk layout, and
@@ -20,14 +20,58 @@ export function compareVersions(a: string, b: string): number {
   return 0
 }
 
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+
+export function isSafeSegment(value: unknown): value is string {
+  return typeof value === 'string' && SAFE_SEGMENT.test(value) && !value.endsWith('.') && !WINDOWS_RESERVED.test(value)
+}
+
+function assertSafeSegment(label: string, value: unknown): asserts value is string {
+  if (!isSafeSegment(value)) throw new Error(`invalid model ${label}: ${JSON.stringify(value)}`)
+}
+
+function assertUnderRoot(root: string, target: string): string {
+  const base = resolve(root)
+  const full = resolve(target)
+  if (!full.startsWith(base + sep)) throw new Error(`model path escapes models root: ${full}`)
+  return full
+}
+
 /** `<root>/<name>/<version>`. */
 export function modelDir(root: string, name: string, version: string): string {
-  return join(root, name, version)
+  assertSafeSegment('name', name)
+  assertSafeSegment('version', version)
+  return assertUnderRoot(root, join(root, name, version))
 }
 
 /** `<root>/<name>/<version>/<file>[.enc]` — the final (non-`.part`) path. */
 export function modelFilePath(root: string, name: string, version: string, file: string, encrypted: boolean): string {
-  return join(modelDir(root, name, version), encrypted ? `${file}.enc` : file)
+  assertSafeSegment('file', file)
+  const dir = modelDir(root, name, version)
+  return assertUnderRoot(root, join(dir, encrypted ? `${file}.enc` : file))
+}
+
+export type ModelUrlTarget = { kind: 'api'; path: string } | { kind: 'external'; url: string }
+
+/**
+ * Only an exact-origin match with the API gets the signed-in apiFetch (bearer
+ * token + device id). Everything else is a plain external fetch, so a host
+ * whose text merely starts with API_URL (attacker.example) never gets auth.
+ */
+export function modelUrlTarget(url: string, apiUrl: string): ModelUrlTarget {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error(`invalid model URL: ${url}`)
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`unsupported model URL protocol: ${parsed.protocol}`)
+  }
+  const apiOrigin = new URL(apiUrl).origin
+  if (parsed.origin === apiOrigin) return { kind: 'api', path: parsed.pathname + parsed.search }
+  return { kind: 'external', url: parsed.toString() }
 }
 
 export interface VersionDir {

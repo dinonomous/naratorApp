@@ -8,7 +8,10 @@
   "enable_gpu": true,
   "enable_internet": true,
   "machine_shape": "NvidiaTeslaT4",
-  "dataset_sources": ["@@USER@@/narrator-panels-data"],
+  "dataset_sources": [
+    "@@USER@@/narrator-panels-data",
+    "@@USER@@/narrator-panels-v5-delta"
+  ],
   "competition_sources": [],
   "kernel_sources": [],
   "model_sources": []

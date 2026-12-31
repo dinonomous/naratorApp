@@ -1,6 +1,6 @@
 import { config } from '~/core/config'
 import { getApiKey, PROVIDER_LABELS, type LlmProvider, type ModelInfo, type Provider } from '~/shared/settings'
-import { parseGeminiModels, parseOpenRouterModels, parseSarvamModels } from './catalogParse'
+import { parseGeminiModels, parseOpenCodeModels, parseOpenRouterModels, parseSarvamModels } from './catalogParse'
 
 /**
  * What each provider offers, for the Settings model pickers.
@@ -10,8 +10,8 @@ import { parseGeminiModels, parseOpenRouterModels, parseSarvamModels } from './c
  * OpenRouter at once cost one request. A failure is not cached. Saving or
  * removing a key drops that provider's entry (`forgetCatalog`).
  *
- * OpenRouter and Sarvam list their models publicly, so no key is sent; Gemini's
- * listing needs one, which makes loading it the key check as well.
+ * OpenRouter, Sarvam and OpenCode Go list their models publicly, so no key is
+ * sent; Gemini's listing needs one, which makes loading it the key check as well.
  */
 
 const TIMEOUT_MS = 15_000
@@ -41,6 +41,9 @@ async function fetchCatalog(provider: LlmProvider): Promise<ModelInfo[]> {
   if (provider === 'sarvam') {
     const base = config.sarvamBaseUrl.replace(/\/$/, '')
     return parseSarvamModels(await getJson(provider, `${base}/models`))
+  }
+  if (provider === 'opencode') {
+    return parseOpenCodeModels(await getJson(provider, config.opencodeModelsUrl))
   }
 
   const key = getApiKey('gemini')

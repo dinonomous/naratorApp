@@ -10,7 +10,7 @@ import { agentQueue } from '~/shared/llm/agentQueue'
 import { encodePanelImage } from '~/shared/llm/imageEncoding'
 import { panelCropCachedFile } from '~/shared/media/panelImage'
 import { findActiveRunForChapter, listActiveRuns } from '~/pipeline/jobRunner'
-import { OPTIONAL_STAGES, STAGE_ORDER, type ChapterStage } from '~/pipeline/types'
+import { OPTIONAL_STAGES, STAGE_ORDER, reviewStopAfter, type ChapterStage } from '~/pipeline/types'
 import type { McpBlock } from '../content'
 import { McpToolError } from '../errors'
 import { stopHookFor } from '../stopHook'
@@ -36,17 +36,19 @@ function nextStage(stages: { stage: ChapterStage; status: string }[]): string | 
 }
 
 /** Panel crops as image blocks, each after its label, like a vision request. */
-async function panelImages(panels: { id: number; panelIndex: number }[]): Promise<McpBlock[]> {
+async function panelImages(panels: { id: number; panelIndex: number }[]): Promise<{ blocks: McpBlock[]; included: number[] }> {
   const out: McpBlock[] = []
-  for (const { id, panelIndex } of panels.slice(0, MAX_IMAGES)) {
+  const included: number[] = []
+  for (const { id, panelIndex } of panels) {
     const panel = panelsRepo.getPanel(id)
     const file = panel && (await panelCropCachedFile(panel))
     const encoded = file && (await encodePanelImage(file, 768))
     if (!encoded) continue
     const [, mimeType, data] = /^data:([^;]+);base64,(.*)$/s.exec(encoded.dataUrl) ?? []
+    included.push(panelIndex)
     out.push({ type: 'text', text: `--- Panel ${panelIndex} ---` }, { type: 'image', mimeType, data })
   }
-  return out
+  return { blocks: out, included }
 }
 
 /**
@@ -187,8 +189,8 @@ export const stateTools = [
     title: 'Chapter status',
     description:
       "One chapter's stages (status, times, error), the stage a run would start at, " +
-      'and its active run. reviewStop "castId" means the last run stopped for a ' +
-      'face review; when the user asks for the run, start it (that is the sign-off). Check before start_chapter_run.',
+      'and its active run. reviewStop "castId" or "vision" means the last run stopped for that review; ' +
+      'when the user asks for the run, start it (that is the sign-off). Check before start_chapter_run.',
     input: z.object({ slug, chapterNumber }),
     kind: 'read',
     run: async ({ slug, chapterNumber }) => {
@@ -196,10 +198,9 @@ export const stateTools = [
       const stages = await caller().pipeline.status({ seriesSlug: slug, chapterNumber })
       const activeRun = findActiveRunForChapter(slug, chapterNumber) ?? null
       const next = nextStage(stages)
-      const castIdDone = stages.find((s) => s.stage === 'castId')?.status === 'done'
-      // The castId stop has no "reviewed" flag to clear: like the app's own Run button, starting the next run
-      // IS the sign-off, so it is reported, never a pause.
-      const reviewStop = !activeRun && castIdDone && next === 'vision' ? 'castId' : null
+      // A review stop has no "reviewed" flag to clear: like the app's own Run button, starting the next run
+      // IS the sign-off, so it is reported, never a pause. A failed/cancelled next stage is not reviewed work.
+      const reviewStop = reviewStopAfter(stages, Boolean(activeRun))
       return {
         stages,
         nextStage: next,
@@ -261,7 +262,18 @@ export const stateTools = [
         }
       })
       if (!images) return { panels: rows }
-      return blocks([{ type: 'text', text: JSON.stringify({ panels: rows }) }, ...(await panelImages(panels))])
+      const page = panels.slice(0, MAX_IMAGES)
+      const pictures = await panelImages(page)
+      return blocks([
+        {
+          type: 'text',
+          text: JSON.stringify({
+            panels: rows,
+            images: { included: pictures.included, total: panels.length, truncated: page.length < panels.length },
+          }),
+        },
+        ...pictures.blocks,
+      ])
     },
   }),
 
@@ -305,8 +317,19 @@ export const stateTools = [
       }))
       const out = { groups: groups.map(({ panelId: _, ...g }) => g) }
       if (!images) return out
-      const shown = groups.filter((g) => g.panelId !== undefined).map((g) => ({ id: g.panelId!, panelIndex: g.panelIndex! }))
-      return blocks([{ type: 'text', text: JSON.stringify(out) }, ...(await panelImages(shown))])
+      const withImages = groups.filter((g) => g.panelId !== undefined).map((g) => ({ id: g.panelId!, panelIndex: g.panelIndex! }))
+      const page = withImages.slice(0, MAX_IMAGES)
+      const pictures = await panelImages(page)
+      return blocks([
+        {
+          type: 'text',
+          text: JSON.stringify({
+            ...out,
+            images: { included: pictures.included, total: withImages.length, truncated: page.length < withImages.length },
+          }),
+        },
+        ...pictures.blocks,
+      ])
     },
   }),
 
@@ -344,18 +367,15 @@ export const stateTools = [
     }),
     kind: 'read',
     run: async ({ limit, slug }) => ({
-      jobs: (await caller().jobs.listRecent({ limit: slug ? 500 : limit }))
-        .filter((j) => !slug || j.seriesSlug === slug)
-        .slice(0, limit)
-        .map((j) => ({
-          stage: j.type,
-          series: j.seriesSlug,
-          chapterNumber: j.chapterNumber,
-          status: j.status,
-          error: j.error,
-          startedAt: j.startedAt,
-          finishedAt: j.finishedAt,
-        })),
+      jobs: (await caller().jobs.listRecent({ limit, ...(slug && { slug }) })).map((j) => ({
+        stage: j.type,
+        series: j.seriesSlug,
+        chapterNumber: j.chapterNumber,
+        status: j.status,
+        error: j.error,
+        startedAt: j.startedAt,
+        finishedAt: j.finishedAt,
+      })),
     }),
   }),
 

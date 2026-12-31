@@ -8,17 +8,44 @@ import { MIN_DRAWN } from './devTools'
  * card's positioned image wrapper; while armed it sits above every box, so a drag that starts on one still draws.
  * One draw per arming: `onBox` gets the box (stray clicks below MIN_DRAWN are dropped) and the layer disarms.
  */
-export function useDrawBox<K extends string>(panelWidth: number, panelHeight: number, onBox: (box: Box, kind: K) => void) {
+export function useDrawBox<K extends string>(
+  panelWidth: number,
+  panelHeight: number,
+  onBox: (box: Box, kind: K) => void,
+  rotationTurns = 0,
+) {
   const [armed, setArmed] = useState<K | null>(null)
   const [draft, setDraft] = useState<Box | null>(null)
   const from = useRef<{ x: number; y: number } | null>(null)
 
   const point = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
+    // The layer sits inside the rotation-preview wrapper (combined labelling pass); invert its quarter turn.
+    const turns = ((rotationTurns % 4) + 4) % 4
+    const dx = e.clientX - (r.left + r.width / 2)
+    const dy = e.clientY - (r.top + r.height / 2)
+    let lx = dx
+    let ly = dy
+    let w = r.width
+    let h = r.height
+    if (turns === 1) {
+      lx = dy
+      ly = -dx
+      w = r.height
+      h = r.width
+    } else if (turns === 2) {
+      lx = -dx
+      ly = -dy
+    } else if (turns === 3) {
+      lx = -dy
+      ly = dx
+      w = r.height
+      h = r.width
+    }
     const clamp = (v: number, hi: number) => Math.max(0, Math.min(hi, Math.round(v)))
     return {
-      x: clamp(((e.clientX - r.left) / r.width) * panelWidth, panelWidth),
-      y: clamp(((e.clientY - r.top) / r.height) * panelHeight, panelHeight),
+      x: clamp(((lx + w / 2) / w) * panelWidth, panelWidth),
+      y: clamp(((ly + h / 2) / h) * panelHeight, panelHeight),
     }
   }
 

@@ -44,8 +44,8 @@ function ModelRow({
   )
   const [busy, setBusy] = useState(false)
 
-  // Gemini only lists its models for a valid key; the other two list publicly.
-  // Keyed on the key's presence too, so saving one re-reads the list.
+  // Gemini only lists its models for a valid key; the other providers list
+  // publicly. Keyed on the key's presence too, so saving one re-reads the list.
   const needsKeyToList = draft.provider === 'gemini' && !keySet.gemini
   const catalog = useQuery<ModelInfo[]>(
     needsKeyToList ? null : () => getTrpc().settings.models.query({ provider: draft.provider }),

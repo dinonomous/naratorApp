@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import * as schema from "../src/db/schema";
 import { createAuth } from "../src/services/auth";
+import { BETA_UPDATE_NOTIFY_COOLDOWN_MS } from "../src/services/beta";
 import type { Env } from "../src/config/env";
 import { API_ORIGIN, db, installTestJwks, resetTestJwks, seedUser, signAccessToken } from "./helpers";
 
@@ -193,6 +194,88 @@ describe("beta application emails", () => {
 
     const confirmCall = sent.find((s) => s.to === email);
     expect(confirmCall).toBeDefined();
+  });
+
+  it("notifies once for identical repeats and throttles rapid changed updates", async () => {
+    env.RESEND_API_KEY = "test-key";
+    const sent: { to: string }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      sent.push(JSON.parse((init?.body as string) ?? "{}"));
+      return new Response(JSON.stringify({ id: rid() }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+
+    const userId = rid();
+    const email = `${userId}@example.com`;
+    await seedUser(userId, email);
+    const token = await signAccessToken({ sub: userId });
+    const submit = (answers: Record<string, unknown>) =>
+      authedFetch("/v1/beta/applications", token, { method: "POST", body: JSON.stringify(answers) });
+    const toAdmin = () => sent.filter((s) => s.to === env.BETA_NOTIFY_TO).length;
+    const toApplicant = () => sent.filter((s) => s.to === email).length;
+
+    expect((await submit(VALID_ANSWERS)).status).toBe(200);
+    expect(toAdmin()).toBe(1);
+    expect(toApplicant()).toBe(1);
+
+    // Identical repeat: no extra mail.
+    expect((await submit(VALID_ANSWERS)).status).toBe(200);
+    expect(toAdmin()).toBe(1);
+    expect(toApplicant()).toBe(1);
+
+    // A changed update after the cooldown notifies the admin, but never re-mails the applicant.
+    await db
+      .update(schema.betaApplications)
+      .set({ notifiedAt: new Date(Date.now() - BETA_UPDATE_NOTIFY_COOLDOWN_MS - 1000) })
+      .where(eq(schema.betaApplications.userId, userId));
+    expect((await submit({ ...VALID_ANSWERS, notes: "first change" })).status).toBe(200);
+    expect(toAdmin()).toBe(2);
+    expect(toApplicant()).toBe(1);
+    const [notifiedRow] = await db.select().from(schema.betaApplications).where(eq(schema.betaApplications.userId, userId));
+    const notifiedAt = notifiedRow.notifiedAt?.getTime();
+
+    // Rapid changed updates inside the cooldown are saved but do not send more admin mail or slide the cooldown.
+    for (let i = 0; i < 3; i++) {
+      expect((await submit({ ...VALID_ANSWERS, notes: `rapid ${i}` })).status).toBe(200);
+    }
+    expect(toAdmin()).toBe(2);
+    expect(toApplicant()).toBe(1);
+
+    const [row] = await db.select().from(schema.betaApplications).where(eq(schema.betaApplications.userId, userId));
+    expect((row.answers as typeof VALID_ANSWERS).notes).toBe("rapid 2");
+    expect(row.notifiedAt?.getTime()).toBe(notifiedAt);
+  });
+
+  it("sends at most one admin mail when submissions race", async () => {
+    env.RESEND_API_KEY = "test-key";
+    const sent: { to: string }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      sent.push(JSON.parse((init?.body as string) ?? "{}"));
+      return new Response(JSON.stringify({ id: rid() }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+
+    const userId = rid();
+    const email = `${userId}@example.com`;
+    await seedUser(userId, email);
+    const token = await signAccessToken({ sub: userId });
+    const submit = (answers: Record<string, unknown>) =>
+      authedFetch("/v1/beta/applications", token, { method: "POST", body: JSON.stringify(answers) });
+    const toAdmin = () => sent.filter((s) => s.to === env.BETA_NOTIFY_TO).length;
+    const toApplicant = () => sent.filter((s) => s.to === email).length;
+
+    const first = await Promise.all([submit(VALID_ANSWERS), submit(VALID_ANSWERS)]);
+    expect(first.map((r) => r.status)).toEqual([200, 200]);
+    expect(toAdmin()).toBe(1);
+    expect(toApplicant()).toBe(1);
+
+    // After the cooldown, concurrent changed updates share one notification slot too.
+    await db
+      .update(schema.betaApplications)
+      .set({ notifiedAt: new Date(Date.now() - BETA_UPDATE_NOTIFY_COOLDOWN_MS - 1000) })
+      .where(eq(schema.betaApplications.userId, userId));
+    const changed = await Promise.all([submit({ ...VALID_ANSWERS, notes: "race a" }), submit({ ...VALID_ANSWERS, notes: "race b" })]);
+    expect(changed.map((r) => r.status)).toEqual([200, 200]);
+    expect(toAdmin()).toBe(2);
+    expect(toApplicant()).toBe(1);
   });
 });
 

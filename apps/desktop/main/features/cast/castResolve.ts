@@ -1,28 +1,20 @@
 import { TRPCError } from '@trpc/server'
-import log from '~/core/logger'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelsRepo from '~/shared/db/repository/panels'
-import { withUsageScope } from '~/shared/llm/usageTracker'
 import { hasChapterImage } from '~/shared/media/chapterImageSource'
-import { applyCorrections, chapterEvidenceText } from '~/features/narration/memory/applyCorrections'
-import { resolveChapterGroups } from '~/features/narration/enrollment/resolveGroups'
-import type { StageNotice, StageRunContext } from '~/pipeline/types'
 import { upsertCharacterFace } from './castRegistry'
-import { loadRankingGallery } from './faceIndex'
+import { loadGallery } from './faceIndex'
 import { admissibleRefs, centroidOf, fromBlob, meanVector, pickReferenceFaces, REFS_PER_IDENTITY } from './faceVector'
-import { isDescriptor } from './prompts'
 
 /**
  * Attaches a group to a cast member, creating it when only a name is given.
  * Returns the member's id.
  *
- * The ONE naming path: `groups.name` (a human clicking), `groups.autoResolve`
- * (the model, on demand) and the `castResolve` stage all land here, so a
- * model-written member is built exactly like a hand-written one and only
- * `resolvedBy` records which it was.
+ * The ONE naming path: a person names a group in the chapter page; its faces get that name and its best
+ * faces are enrolled as references. Nothing automatic enters the gallery.
  *
  * References are admitted by `admissibleRefs` (does this face look more like
  * this identity than like anyone else already enrolled?) and then chosen for
@@ -30,10 +22,7 @@ import { isDescriptor } from './prompts'
  * looser than a reference may be, and a wrong reference poisons the centroid
  * permanently.
  */
-export async function nameGroup(
-  input: { groupId: number; castMemberId?: number; name?: string; description?: string },
-  by: 'human' | 'model',
-): Promise<number> {
+export async function nameGroup(input: { groupId: number; castMemberId?: number; name?: string; description?: string }): Promise<number> {
   const group = faceGroupsRepo.getGroup(input.groupId)
   if (!group) throw new TRPCError({ code: 'NOT_FOUND', message: `No such face group: ${input.groupId}` })
   const chapter = chaptersRepo.getChapter(group.chapterId)
@@ -52,8 +41,7 @@ export async function nameGroup(
   if (faces.length === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Group has no embedded faces' })
 
   const vectorOf = (f: (typeof faces)[number]) => fromBlob(f.embedding as Buffer)
-  // Ranking gallery: only mean + centroids are read, and hub scores cost seconds of blocked main thread per rebuild.
-  const gallery = loadRankingGallery(chapter.seriesSlug)
+  const gallery = loadGallery(chapter.seriesSlug)
   const mean = gallery?.mean ?? meanVector(faces.map(vectorOf))
   // A known identity is topped up, not re-enrolled: ten chapters of a character
   // would otherwise accumulate forty references.
@@ -92,183 +80,7 @@ export async function nameGroup(
   }
   if (!castMemberId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'No usable reference crop in this group' })
 
-  for (const face of faceGroupsRepo.listFaces(input.groupId)) {
-    // The model never overrides a person who took this name off a face; a
-    // person naming the group is deciding afresh, so their word stands.
-    if (by === 'model' && panelFacesRepo.isRejected(face, name)) continue
-    panelFacesRepo.setName(face.id, name)
-  }
-  faceGroupsRepo.resolveAsNamed(input.groupId, castMemberId, by)
+  for (const face of faceGroupsRepo.listFaces(input.groupId)) panelFacesRepo.setName(face.id, name)
+  faceGroupsRepo.resolveAsNamed(input.groupId, castMemberId, 'human')
   return castMemberId
-}
-
-export interface ResolveSummary {
-  ignored: number
-  skipped: string[]
-  named: {
-    name: string
-    groups: number
-    faces: number
-    /** Not in the registry before this pass: a character the cast just gained. */
-    isNew: boolean
-    /** An existing member whose empty description this pass filled. */
-    descriptionAdded: boolean
-    description: string
-  }[]
-}
-
-/**
- * Asks the model to name every unresolved group in one text-only call, then
- * applies its answer through `nameGroup` — the path a human click takes.
- *
- * The descriptor guard lives HERE, not in the resolver, because it is a
- * registry rule: a descriptor never becomes an identity (see isDescriptor —
- * every junk entry in the live registry got there this way).
- *
- * Whether a name is NEW or already enrolled is decided here too, by
- * `findByNameOrAlias` — never by the model. It only sees a list of names and
- * gets that wrong: asked for an attach-or-create action against an empty
- * registry it answered "attach" for every name, and the guard rejected all of
- * them. The registry is the authority on its own contents.
- *
- * A group that fails a guard is left UNRESOLVED rather than ignored: the
- * model was wrong about it, which is not evidence that it is scenery.
- */
-export async function autoResolveChapter(chapterId: number, signal: AbortSignal): Promise<ResolveSummary> {
-  const chapter = chaptersRepo.getChapter(chapterId)
-  if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
-
-  const decisions = await withUsageScope(
-    { seriesSlug: chapter.seriesSlug, chapterNumber: chapter.chapterNumber, stage: 'castResolve' },
-    () => resolveChapterGroups(chapterId, chapter.seriesSlug, signal),
-  )
-  // People, not groups: several groups of one person collapse onto one
-  // member, so counting decisions would report "8 Morganas".
-  const members = new Map<number, ResolveSummary['named'][number]>()
-  const applied = { ignored: 0, skipped: [] as string[] }
-
-  for (const decision of decisions) {
-    signal.throwIfAborted()
-    const { tag, groupId } = decision
-    if (decision.action === 'ignore') {
-      faceGroupsRepo.markIgnored(groupId, 'model')
-      applied.ignored++
-      continue
-    }
-    if (isDescriptor(decision.name)) {
-      applied.skipped.push(`${tag}: "${decision.name}" is a descriptor`)
-      continue
-    }
-    const known = castRepo.findByNameOrAlias(chapter.seriesSlug, decision.name)
-    const faces = faceGroupsRepo.listFaces(groupId).length
-    try {
-      const memberId = await nameGroup(
-        {
-          groupId,
-          castMemberId: known?.id,
-          name: decision.name,
-          description: decision.description || undefined,
-        },
-        'model',
-      )
-      if (known && decision.canonicalName) {
-        applyCorrections(
-          chapter.seriesSlug,
-          chapter.chapterNumber,
-          [{ member: known.name, name: decision.canonicalName, evidence: decision.canonicalEvidence ?? '' }],
-          chapterEvidenceText(chapterId),
-        )
-      }
-      const member = castRepo.getCastMember(memberId)
-      const description = member?.description.trim() ?? ''
-      const entry = members.get(memberId)
-      if (entry) {
-        entry.groups++
-        entry.faces += faces
-      } else {
-        members.set(memberId, {
-          name: member?.name ?? decision.name,
-          groups: 1,
-          faces,
-          isNew: !known,
-          // upsertCharacterFace only FILLS an empty description, never overwrites.
-          descriptionAdded: Boolean(known && !known.description.trim() && description),
-          description,
-        })
-      }
-    } catch (err) {
-      applied.skipped.push(`${tag}: ${(err as Error).message}`)
-    }
-  }
-  return { ...applied, named: [...members.values()] }
-}
-
-/**
- * castResolve as narration's side step (pipeline/run.ts): runs the resolver on
- * the narration just written, so a character the chapter introduces is
- * enrolled without anyone pressing Auto-resolve — and the NEXT chapter's castId
- * can recognise them.
- *
- * It rides on narration rather than being a stage of its own because it needs
- * nothing later (tts and video have no bearing on who a face is) and feeds
- * nothing in this chapter. A chapter with no unresolved groups makes no model
- * call at all — `resolveChapterGroups` returns early.
- *
- * NEVER fails the narration stage: the narration is already written, and a
- * flaky resolver call must not throw it away or hold back tts and video. A
- * failure is logged and told to the person; cancellation still propagates.
- * What it did is told to the person too, as toasts (`ctx.onNotice`).
- */
-export async function castResolveStage(ctx: StageRunContext): Promise<void> {
-  ctx.onProgress?.(0, 1, 'naming face groups')
-  let summary: ResolveSummary
-  try {
-    summary = await autoResolveChapter(ctx.chapterId, ctx.signal)
-  } catch (err) {
-    if (ctx.signal.aborted) throw err
-    const message = (err as Error).message
-    log.warn(`[Cast Resolve] ${ctx.seriesSlug} #${ctx.chapterNumber}: skipped, narration kept — ${message}`)
-    ctx.onNotice?.([{ title: `Ch ${ctx.chapterNumber}: cast names skipped`, description: message }])
-    return
-  }
-  const named = summary.named.map((m) => `${m.name}×${m.groups}`).join(', ') || 'none'
-  log.info(
-    `[Cast Resolve] ${ctx.seriesSlug} #${ctx.chapterNumber}: named ${named}; ` +
-      `ignored ${summary.ignored}; skipped ${summary.skipped.length}`,
-  )
-  for (const s of summary.skipped) log.warn(`[Cast Resolve]   skipped ${s}`)
-  ctx.onNotice?.(castNotices(ctx.chapterNumber, summary))
-  ctx.onProgress?.(1, 1, `named ${summary.named.length}, ignored ${summary.ignored}`)
-}
-
-/**
- * One toast per thing a person would want to know: a character the cast
- * gained, a description filled in, and one line for the groups put on people
- * already known (one toast each would be a dozen a chapter).
- */
-function castNotices(chapterNumber: number, summary: ResolveSummary): StageNotice[] {
-  const notices: StageNotice[] = []
-  const clip = (s: string) => (s.length > 140 ? `${s.slice(0, 137)}…` : s)
-  for (const m of summary.named.filter((m) => m.isNew)) {
-    notices.push({
-      title: `New character: ${m.name}`,
-      description:
-        `${m.faces} ${m.faces === 1 ? 'face' : 'faces'} in ch ${chapterNumber}, enrolled for the chapters after it.` +
-        (m.description ? ` ${clip(m.description)}` : ''),
-    })
-  }
-  for (const m of summary.named.filter((m) => m.descriptionAdded)) {
-    notices.push({ title: `Description added: ${m.name}`, description: clip(m.description) })
-  }
-  const known = summary.named.filter((m) => !m.isNew)
-  if (known.length || summary.ignored) {
-    const parts = known.map((m) => `${m.name} (${m.faces} ${m.faces === 1 ? 'face' : 'faces'})`)
-    if (summary.ignored) parts.push(`${summary.ignored} ignored as extras`)
-    const groups = known.reduce((n, m) => n + m.groups, 0)
-    notices.push({
-      title: `Ch ${chapterNumber}: named ${groups} face ${groups === 1 ? 'group' : 'groups'}`,
-      description: parts.join(' · '),
-    })
-  }
-  return notices
 }

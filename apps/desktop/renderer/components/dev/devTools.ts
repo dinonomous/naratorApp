@@ -5,8 +5,8 @@
  */
 export const DEV_TOOLS = process.env.NODE_ENV !== 'production'
 
-/** Which label editor the panel cards show. One at a time: both draw over the same picture. */
-export type LabelMode = 'off' | 'speakers' | 'text'
+/** The panel label editors: off, or one combined pass (speakers, Vision check, text, rotation). */
+export type LabelMode = 'off' | 'label'
 
 // A per-viewer convenience: someone labelling a chapter wants the editor open on every card, not one click each.
 const MODE_KEY = 'narator.labelMode'
@@ -14,7 +14,8 @@ export function readLabelMode(): LabelMode {
   if (!DEV_TOOLS) return 'off'
   try {
     const v = window.localStorage.getItem(MODE_KEY)
-    return v === 'speakers' || v === 'text' ? v : 'off'
+    // Old saved per-pass modes (speakers/text/vision/rotate) all open the combined pass now.
+    return v === 'label' || v === 'speakers' || v === 'text' || v === 'vision' || v === 'rotate' ? 'label' : 'off'
   } catch {
     return 'off'
   }

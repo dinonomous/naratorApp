@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { faceDataChanged } from './faceData'
 import { chapters, type Chapter, type NewChapter } from '../schema'
@@ -35,28 +35,6 @@ export function fillerNumbers(seriesSlug: string): number[] {
     .select({ n: chapters.chapterNumber })
     .from(chapters)
     .where(and(eq(chapters.seriesSlug, seriesSlug), eq(chapters.kind, 'filler')))
-    .all()
-    .map((r) => r.n)
-}
-
-/**
- * The order gate (plan 37 K1): main chapters before N that were pulled (have an image) and have no narration in any
- * language. A side story never counts, and a chapter that was never pulled is not a gap the person left.
- */
-export function unnarratedMainBefore(seriesSlug: string, chapterNumber: number): number[] {
-  return getDb()
-    .select({ n: chapters.chapterNumber })
-    .from(chapters)
-    .where(
-      and(
-        eq(chapters.seriesSlug, seriesSlug),
-        eq(chapters.kind, 'main'),
-        lt(chapters.chapterNumber, chapterNumber),
-        sql`(${chapters.rawImageAssetId} is not null or ${chapters.rawImageRevision} is not null)`,
-        sql`not exists (select 1 from narration_results nr join panels p on p.id = nr.panel_id where p.chapter_id = ${chapters.id})`,
-      ),
-    )
-    .orderBy(chapters.chapterNumber)
     .all()
     .map((r) => r.n)
 }

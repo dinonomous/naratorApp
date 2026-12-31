@@ -15,7 +15,7 @@ import {
   type RangeFacts,
   type StageStatus,
 } from '../../main/pipeline/seriesJobPlan'
-import { STAGE_ORDER, type Stage } from '../../main/pipeline/types'
+import { STAGE_ORDER, reviewStopAfter, type Stage } from '../../main/pipeline/types'
 
 const job = (over: Partial<JobIntent> = {}): JobIntent => ({ fromChapter: 1, toChapter: 3, skipChapters: [], ...over })
 
@@ -68,8 +68,9 @@ assert.deepEqual(nextStep(job(), [ch(1, 'none')]), { kind: 'chunk', chapter: 1 }
 assert.deepEqual(nextStep(job({ toChapter: 1 }), [ch(1, 'none', { activeRun: true })]), { kind: 'wait', reason: 'chapter 1 is running' })
 assert.deepEqual(nextStep(job({ toChapter: 1 }), [ch(1, 'none', { panelCount: 12 })]), { kind: 'run', chapter: 1 })
 
-// review: castId done, nothing after it started -> pause; once vision is going/done it is just a run
+// review: castId or vision done, nothing after it started -> pause; a cancelled next stage is still just a run
 assert.deepEqual(nextStep(job({ toChapter: 1 }), [ch(1, 'castId')]), { kind: 'review', chapter: 1 })
+assert.deepEqual(nextStep(job({ toChapter: 1 }), [ch(1, 'vision')]), { kind: 'review', chapter: 1 })
 assert.deepEqual(
   nextStep(job({ toChapter: 1 }), [
     ch(1, 'castId', { stages: { castId: 'done', vision: 'cancelled', narration: 'pending', tts: 'pending', video: 'pending' } }),
@@ -89,11 +90,12 @@ assert.equal(castReviewOf({}), 'stop')
 assert.equal(castReviewOf(withReviewDefaults()), 'gate')
 assert.equal(castReviewOf({ castReview: 'stop' }), 'stop')
 
-// overlap: N+1 starts only once N's vision AND narration are done; never two chapters' model stages at once
-assert.deepEqual(nextStep(job(), [ch(1, 'vision', { activeRun: true }), ch(2, 'none', { panelCount: 12 })]), {
+// overlap: N+1 starts once N is past vision; narration still serializes in its own queue
+assert.deepEqual(nextStep(job(), [ch(1, 'castId', { activeRun: true }), ch(2, 'none', { panelCount: 12 })]), {
   kind: 'wait',
   reason: 'chapter 1 is running',
 })
+assert.deepEqual(nextStep(job(), [ch(1, 'vision', { activeRun: true }), ch(2, 'none', { panelCount: 12 })]), { kind: 'run', chapter: 2 })
 assert.deepEqual(nextStep(job(), [ch(1, 'narration', { activeRun: true }), ch(2, 'none', { panelCount: 12 })]), { kind: 'run', chapter: 2 })
 assert.deepEqual(nextStep(job(), [ch(1, 'tts', { activeRun: true }), ch(2, 'castId', { activeRun: true }), ch(3, 'none')]), {
   kind: 'wait',
@@ -171,5 +173,19 @@ repo.updateSeriesJob(first.id, { state: 'done' })
 assert.equal(repo.getOpenSeriesJob('s'), undefined)
 assert.equal(repo.getLatestSeriesJob('s')?.state, 'done')
 assert.ok(repo.insertSeriesJob({ seriesSlug: 's', fromChapter: 5 }), 'a finished job frees the series')
+
+// review stop vs failure: only a done checkpoint followed by a pending stage is a review wait.
+{
+  const row = (stage: Stage, status: string) => ({ stage, status })
+  assert.equal(reviewStopAfter([row('castId', 'done'), row('vision', 'pending')], false), 'castId')
+  assert.equal(reviewStopAfter([row('castId', 'done'), row('vision', 'done'), row('narration', 'pending')], false), 'vision')
+  assert.equal(reviewStopAfter([row('castId', 'done'), row('vision', 'failed')], false), null, 'failed vision is not a review')
+  assert.equal(
+    reviewStopAfter([row('castId', 'done'), row('vision', 'done'), row('narration', 'cancelled')], false),
+    null,
+    'cancelled narration is not a review',
+  )
+  assert.equal(reviewStopAfter([row('castId', 'done'), row('vision', 'pending')], true), null, 'an active run is not waiting')
+}
 
 console.log('seriesJob.check OK')

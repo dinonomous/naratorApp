@@ -96,6 +96,15 @@ async function extractImageUrls(page: Page, selector: string): Promise<string[]>
 }
 
 export async function scrapeEpisode(url: string): Promise<{ urls: string[]; title: string }> {
+  let target: URL
+  try {
+    target = new URL(url)
+  } catch {
+    throw new Error('Enter a valid chapter URL.')
+  }
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    throw new Error('Only http:// and https:// chapter URLs can be opened.')
+  }
   log.info('[scrape] Launching browser…')
   const executablePath = await resolveChromeExecutable()
   if (!executablePath) {
@@ -107,7 +116,7 @@ export async function scrapeEpisode(url: string): Promise<{ urls: string[]; titl
   const browser = await puppeteer.launch({
     headless: true,
     executablePath,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+    args: ['--disable-dev-shm-usage'],
   })
 
   const selector = imageSelectorFor(url)

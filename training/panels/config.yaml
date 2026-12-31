@@ -11,35 +11,24 @@
 #   - No series may exceed max_series_fraction of the training windows.
 # -------------------------------------------------------------------
 
+# v5 delta only: the old full v4 dataset stays on Kaggle as narrator-panels-data; Kaggle mounts both and
+# src/merge_datasets.py joins them. This kit builds the NEW windows and the two chapters that moved splits:
+# Mafia 30, 36, 40, 78-136 train, 137 val, 138 test (41-77 excluded: not verified).
 golden:
   the-mafia-nanny-legacy:
-    train: [31, 32, 33, 34, 35, 37, 38, 39]   # 31-35 added 2026-10-03 (user: more Mafia Nanny); every panel hand-trimmed
-    # NEXT RUN (v5): add 30, 41, 42, 43 (user-checked 2026-11-09; left out of v4 to avoid a re-upload)
-    val:   [36]           # one held-out chapter for training val
-    test:  [40]
+    train: [30, 36, 40, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136]
+    val:   [137]
+    test:  [138]
 
-  return-of-the-mad-demon:
-    train: [2, 3]
-    val:   [2]            # ch2 doubles as val (only 3 ch available; small series)
-    test:  [1]
+# v5 is incremental: old narrator-panels-data + narrator-panels-v5-delta, merged by src/merge_datasets.py on Kaggle.
+# Drop from old split folders because the delta now carries these chapters (ch36/40 moved from val/test to train).
+merge:
+  drop:
+    val: [the_mafia_nanny_legacy_ch036]
+    test: [the_mafia_nanny_legacy_ch040]
 
-  morgana-and-oz:
-    train: [1, 2]
-    val:   [2]
-    test:  [3]
-
-  lore-olympus:
-    train: [1, 2, 3]
-    val:   [2]
-    test:  [4]
-
-  raising-villains-the-right-way:   # ch1-10 corrected 2026-10-16; ch11-60 corrected 2026-11-08 (boxes drafted by the v3 model)
-    train: [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59]
-    val:   [9, 35]
-    test:  [10, 60]   # 10 = the old yardstick; 60 = a chapter the previous model drafted and the user fixed
-
-# Image counts of the dataset version this run expects (datasets/panels_v2): src/common.py stops on a mismatch.
-expect_images: {train: 6519, val: 285, test: 452}
+# Image counts of the merged dataset this run expects (src/common.py stops on a mismatch; written after the delta build).
+expect_images: {train: 9830, val: 280, test: 422}  # merged v4 + delta - merge.drop (old 6519/285/452)
 
 # ---- labelling (v2, 2026-10-03) ----
 # clipped = the OLD model's labelling (the pre-YOLOX exporter, removed; git history): every panel is labelled in every window it
@@ -67,7 +56,7 @@ neg_fraction: 0.10
 # Prevents the Mafia Nanny (43 chapters) from drowning out the other series.
 # 0.40 -> 0.65 (2026-10-03): the user asked for ~300 more Mafia Nanny windows; at 0.40 the cap dropped them again.
 # 0.65 -> 0.85 (2026-11-08): RV ch11-60 is the point of v4 (huge tall panels); the other series' test chapters guard against forgetting.
-max_series_fraction: 0.85
+max_series_fraction: 1.0   # v5 delta is one series; merged train is RV 57% / Mafia 39%, so no cap
 
 # Dataset model card
 owner: "Dineshwar Nagubothu"

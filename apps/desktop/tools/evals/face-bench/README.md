@@ -30,29 +30,27 @@ The review adds `hard angle` and `occluded` tags, and three "must come back unna
 
 ## How an encoder is scored
 
-`run.ts` runs **production's own decision functions** (`decideName`, `groupFaces`,
+`run.ts` runs **production's own decision functions** (`matchCentred`, `groupFaces`,
 `centroidWithScale`), imported from `main/features/cast/faceVector.ts` — not copies.
 
-| Scenario | What the app is doing | Scored on |
-|---|---|---|
-| main | castId meeting a chapter in the pipeline: nothing in it named yet; pool = every other chapter's named faces + references; per face, then leftovers by group mean | known right / wrong / abstain, extras claimed |
-| new character | each supporting member removed from gallery AND pool, as if never enrolled | % of their faces given someone's name |
-| cold | references but no named faces (a young series) | known right / wrong |
-| grouping | a series' first chapters (no gallery at all), and every face that can't be named | same-person pair precision / recall / F1 |
+| Scenario      | What the app is doing                                                                                                                                                  | Scored on                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| main          | castId meeting a chapter in the pipeline: nothing in it named yet; gallery = the other chapters' enrolled reference crops only; per face, then leftovers by group mean | known right / wrong / abstain, extras claimed |
+| new character | each supporting member removed from the gallery, as if never enrolled                                                                                                  | % of their faces given someone's name         |
+| cold          | references but no named faces (a young series)                                                                                                                         | known right / wrong                           |
+| grouping      | a series' first chapters (no gallery at all), and every face that can't be named                                                                                       | same-person pair precision / recall / F1      |
 
 Fairness rules:
+
 - **Per-encoder thresholds.** CLIP's shipped numbers were tuned for CLIP. Each encoder gets its own
-  `minGap`/`minShare`/`groupSim`, tuned on DEV chapters, reported on TEST chapters (split by chapter,
+  `minGap`/`minScore`/`groupSim`, tuned on DEV chapters, reported on TEST chapters (split by chapter,
   alternating, so both halves span the art drift). CLIP-as-shipped is printed as a reference row.
 - **No leakage.** A chapter's own references are excluded while it is identified — they are only
   enrolled after it is resolved, and a reference IS a crop of one of its faces. Before this rule the
   baseline read 85.5% right; after, 79.0%.
-- **Utility** = right − 4·wrong − 2·claimed (percentage points). Wrong names poison the pool, the
+- **Utility** = right − 4·wrong − 2·claimed (percentage points). Wrong names poison the
   gallery and the narration; a stranger named is a wrong name on a face that matters less; an
   abstention costs nothing irreversible.
-
-Not simulated: castResolve (the LLM naming groups from narration) — text-only, identical for every
-encoder, so it cannot change the ranking.
 
 ## Adding an encoder
 
@@ -66,15 +64,15 @@ per face AND per reference, keyed like the snapshot, embedding the crops in
 CLIP ViT-B/16 when its file is in `tools/eval-out/face-bench/models/clip-b16/`). All four ideas were
 measured and NOT shipped (TEST, known right / wrong / new characters claimed / cold-start right / utility):
 
-| Row | What changes | Result |
-|---|---|---|
-| clip | shipped | 69.3 / 2.8 / 23.8 / 50.0 / +16.8 |
-| clip-refq | references embedded like page faces (no 512px JPEG) | 67.3 / 2.4 / 23.1 / 50.8 / +17.6: a tie |
-| clip-square | box grown to a square instead of centre-cropped | 64.2 / 6.3 / 32.3 / 53.1 / -15.9: worse |
-| clip-square-refq | both | 64.6 / 4.3 / 31.5 / 44.9 / -7.6: worse |
-| clip-mask | bubble and free-text boxes in the crop painted mean grey | 69.3 / 3.1 / 25.4 / 48.0 / +11.6: no gain |
-| clip-b16 | CLIP ViT-B/16, stock | 65.4 / 2.4 / 30.8 / 35.4 / +5.9: worse |
-| clip-b16-mask | both | 67.7 / 2.0 / 35.4 / 40.6 / +0.1: worse |
+| Row              | What changes                                             | Result                                    |
+| ---------------- | -------------------------------------------------------- | ----------------------------------------- |
+| clip             | shipped                                                  | 69.3 / 2.8 / 23.8 / 50.0 / +16.8          |
+| clip-refq        | references embedded like page faces (no 512px JPEG)      | 67.3 / 2.4 / 23.1 / 50.8 / +17.6: a tie   |
+| clip-square      | box grown to a square instead of centre-cropped          | 64.2 / 6.3 / 32.3 / 53.1 / -15.9: worse   |
+| clip-square-refq | both                                                     | 64.6 / 4.3 / 31.5 / 44.9 / -7.6: worse    |
+| clip-mask        | bubble and free-text boxes in the crop painted mean grey | 69.3 / 3.1 / 25.4 / 48.0 / +11.6: no gain |
+| clip-b16         | CLIP ViT-B/16, stock                                     | 65.4 / 2.4 / 30.8 / 35.4 / +5.9: worse    |
+| clip-b16-mask    | both                                                     | 67.7 / 2.0 / 35.4 / 40.6 / +0.1: worse    |
 
 Growing a tall box sideways lets in background and neighbours, which costs more than the hair and chin
 the centre crop cuts. Masking touched 617 of 1,856 faces (157 of the 616 scored). 73 faces no longer

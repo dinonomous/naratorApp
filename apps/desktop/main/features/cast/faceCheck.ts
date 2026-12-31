@@ -14,10 +14,9 @@ import type { Panel, PanelFace } from '~/shared/db/schema'
 import type { StageRunContext } from '~/pipeline/types'
 import { groupChapterFaces } from './castIdentify'
 import { suspectReferences } from './castFaces'
-import { embeddingModel } from './faceEmbedding'
 import { FACE_CHECK } from './faceCheck.config'
 import { actionsFrom, batchFaces, candidatesFor, disputedFaces, uncertainFaces, type Asked } from './faceCheckPlan'
-import { loadRankingGallery } from './faceIndex'
+import { loadGallery } from './faceIndex'
 import { centreVector, fromBlob, pickReferenceFaces, rankMembers } from './faceVector'
 
 /**
@@ -43,12 +42,7 @@ const SYSTEM =
 
 /** Which of the chapter's names to check, from the stored rows: pure rule in faceCheckPlan.ts. */
 function uncertainOnes(ctx: StageRunContext, faces: PanelFace[]) {
-  const before = new Set(
-    panelFacesRepo
-      .listPoolFaces(ctx.seriesSlug, embeddingModel())
-      .filter((f) => f.name && f.chapterNumber < ctx.chapterNumber)
-      .map((f) => (f.name as string).trim().toLowerCase()),
-  )
+  const before = new Set(panelFacesRepo.listNamedNamesBefore(ctx.seriesSlug, ctx.chapterNumber).map((name) => name.trim().toLowerCase()))
   return uncertainFaces(faces, { gapBelow: FACE_CHECK.gapBelow, knownBefore: before, limit: FACE_CHECK.perChapter })
 }
 
@@ -100,7 +94,7 @@ export async function faceCheckChapter(
   ctx: StageRunContext,
   only?: number[],
 ): Promise<{ asked: number; changed: number; changedPanels: number[] }> {
-  const gallery = loadRankingGallery(ctx.seriesSlug)
+  const gallery = loadGallery(ctx.seriesSlug)
   const panels = panelsRepo.listPanelsByChapter(ctx.chapterId).sort((a, b) => a.panelIndex - b.panelIndex)
   const byPanel = panelFacesRepo.listByPanelIds(panels.map((p) => p.id))
   const faces = [...byPanel.values()].flat()
@@ -162,7 +156,7 @@ async function askBatch(
   batch: PanelFace[],
   panels: Panel[],
   byPanel: Map<number, PanelFace[]>,
-  gallery: NonNullable<ReturnType<typeof loadRankingGallery>>,
+  gallery: NonNullable<ReturnType<typeof loadGallery>>,
   leaning: Set<number>,
 ): Promise<{ asked: number; changed: number; changedPanels: number[] }> {
   // Candidates per face, only members that have a gallery face to show.
@@ -170,9 +164,7 @@ async function askBatch(
   const asked: (Asked & { sheet: string })[] = []
   for (const face of batch) {
     const q = centreVector(fromBlob(face.embedding as Buffer), gallery.mean)
-    const shown = rankMembers(q, gallery.entries, gallery.pool).filter(
-      (name) => referenceFiles(ctx.seriesSlug, name, gallery.mean, leaning).length > 0,
-    )
+    const shown = rankMembers(q, gallery.entries).filter((name) => referenceFiles(ctx.seriesSlug, name, gallery.mean, leaning).length > 0)
     const candidates = candidatesFor(shown, face.name, FACE_CHECK.candidates)
     const key = candidates.join('|')
     if (!sheets.has(key))

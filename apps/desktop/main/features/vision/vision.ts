@@ -1,6 +1,6 @@
 import fsp from 'fs/promises'
 import { config } from '~/core/config'
-import { encodePanelImage } from '~/shared/llm/imageEncoding'
+import { encodePanelImage, fitPanelImageSize } from '~/shared/llm/imageEncoding'
 import { LLMService, type ContentPart } from '~/shared/llm/llmService'
 import { currentAgent } from '~/shared/llm/agentQueue'
 import {
@@ -26,11 +26,17 @@ import { panelFacesToTags } from '~/shared/media/panelAnnotate'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
-import { groupLabels } from '~/features/narration/tags'
+import { groupLabels } from '~/shared/faceGroupLabels'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { TEXT_ONLY_MODEL } from '~/shared/db/repository/visionResults'
 import type { Panel } from '~/shared/db/schema'
-import type { VisionImageLayout } from '~/shared/media/sheetLayout'
+import {
+  SHEET_MAX_EDGE,
+  SHEET_MAX_EDGE_AGENT,
+  sheetDensityGroups,
+  type SheetLayoutOptions,
+  type VisionImageLayout,
+} from '~/shared/media/sheetLayout'
 import type { StageRunContext } from '~/pipeline/types'
 
 /** Above this share of unusable panels the chapter is not worth narrating. */
@@ -87,7 +93,7 @@ async function laterKeyFrames(panel: Panel): Promise<string[] | undefined> {
   return urls.length ? urls : undefined
 }
 
-/** Crop, tag with castId's faces (names, or `#N` labels), and encode one panel. Null on crop failure. */
+/** Crop, tag with castId's faces (names, or `#N` labels), and encode one panel. Null when the crop or encode fails. */
 async function encodePanel(panel: Panel, labelOf: ReturnType<typeof chapterFaceLabeller>, keepJpeg: boolean): Promise<EncodedPanel | null> {
   const imagePath = await panelCropFile(panel)
   if (!imagePath) return null
@@ -95,15 +101,18 @@ async function encodePanel(panel: Panel, labelOf: ReturnType<typeof chapterFaceL
   try {
     const faces = panelFacesRepo.listByPanel(panel.id).map((f) => ({ ...f, name: labelOf(f) }))
     const faceTags = panelFacesToTags(panel, faces)
+    const castNames = [...new Set(faces.map((f) => f.name).filter((n): n is string => Boolean(n)))]
     const encoded = await encodePanelImage(imagePath, config.panelMaxPx, faceTags)
+    if (!encoded) return null
     return {
       panelDbId: panel.id,
       panelId: panel.panelIndex,
-      sentWidth: encoded?.sentWidth ?? 0,
-      sentHeight: encoded?.sentHeight ?? 0,
-      dataUrl: encoded?.dataUrl ?? null,
-      laterFrames: encoded ? await laterKeyFrames(panel) : undefined,
-      ...(keepJpeg && encoded ? { jpeg: encoded.jpeg } : {}),
+      sentWidth: encoded.sentWidth,
+      sentHeight: encoded.sentHeight,
+      dataUrl: encoded.dataUrl,
+      laterFrames: await laterKeyFrames(panel),
+      castNames,
+      ...(keepJpeg ? { jpeg: encoded.jpeg } : {}),
     }
   } finally {
     await fsp.rm(imagePath, { force: true }).catch(() => {})
@@ -124,22 +133,23 @@ function toVisionFacts(info: EncodedPanel, out: PanelVisionOut): VisionFacts {
   }
 }
 
-/** Sheet mode: the batch (context first) as one image. A batch with no usable image falls back to the plain parts. */
+/** Sheet mode: the batch as one image. A batch with no usable image falls back to the plain parts. */
 async function sheetParts(
   items: EncodedPanel[],
-  context: EncodedPanel | null,
   isChapterOpen: boolean,
   texts: TextLine[],
+  options?: SheetLayoutOptions,
 ): Promise<ContentPart[]> {
-  const cells = [
-    ...(context?.jpeg ? [{ label: 'CTX', panel: context }] : []),
-    ...items.filter((i) => i.jpeg).map((panel, n) => ({ label: `P${n + 1}`, panel })),
-  ]
-  if (!cells.some((c) => c.label !== 'CTX')) return buildBatchParts(items, context, isChapterOpen, texts)
+  const cells = items.filter((i) => i.jpeg).map((panel, n) => ({ label: `P${n + 1}`, panel }))
+  if (cells.length === 0) return buildBatchParts(items, isChapterOpen, texts)
   const { dataUrl, geometry } = await composeSheet(
     cells.map(({ label, panel }) => ({ label, jpeg: panel.jpeg!, width: panel.sentWidth, height: panel.sentHeight })),
+    options,
   )
-  console.log(`[Vision Stage] sheet ${geometry.width}x${geometry.height} (${cells.length} cells, panels at ${geometry.scale.toFixed(2)}x)`)
+  console.log(
+    `[Vision Stage] sheet ${geometry.width}x${geometry.height} (${cells.length} cells, panels at ${geometry.scale.toFixed(2)}x, ` +
+      `${geometry.cols}x${geometry.rows}, max ${options?.maxEdge ?? SHEET_MAX_EDGE}px)`,
+  )
   return buildSheetBatchParts(
     items,
     dataUrl,
@@ -153,18 +163,18 @@ async function sheetParts(
 async function analyzeBatch(
   llm: LLMService,
   items: EncodedPanel[],
-  context: EncodedPanel | null,
   isChapterOpen: boolean,
   texts: TextLine[],
   disputes: FaceDispute[] | null,
   layout: VisionImageLayout,
+  sheetOptions?: SheetLayoutOptions,
 ): Promise<VisionFacts[]> {
   const contentParts: ContentPart[] =
-    layout === 'sheet' ? await sheetParts(items, context, isChapterOpen, texts) : buildBatchParts(items, context, isChapterOpen, texts)
+    layout === 'sheet' ? await sheetParts(items, isChapterOpen, texts, sheetOptions) : buildBatchParts(items, isChapterOpen, texts)
 
-  // Require every panel of the batch back BY ID. A count check is not enough
-  // once a CONTEXT panel rides along: an entry for it plus a dropped real panel
-  // would pass. A schema-valid `{"panels": []}` fails here too.
+  // Require every panel of the batch back BY ID. A count check is not enough:
+  // an entry for the wrong panel plus a dropped real panel would pass. A
+  // schema-valid `{"panels": []}` fails here too.
   const expected = items.map((i) => i.panelId)
   const result = await llm.generateParsedWithContent(contentParts, PanelVisionBatchSchema, {
     accept: (value) => expected.every((id) => value.panels?.some((p) => p.panel_id === id)),
@@ -200,8 +210,8 @@ export async function visionStage(ctx: StageRunContext, hooks: VisionHooks = {})
   const layout = getVisionImageLayout()
   ctx.onProgress?.(0, panels.length, `0/${panels.length} panels`)
 
-  // Lone bubbles and caption cards are read locally; the vision model's batches (and each batch's
-  // context image) are planned over what is left, so it goes straight to the next drawn panel.
+  // Lone bubbles and caption cards are read locally; the vision model's batches are planned over
+  // what is left, so it goes straight to the next drawn panel.
   const { read, rest } = await readTextOnlyPanels(panels, ctx.signal)
   for (const pf of read) {
     const { panelDbId, panelId: _index, ...row } = pf
@@ -210,7 +220,21 @@ export async function visionStage(ctx: StageRunContext, hooks: VisionHooks = {})
 
   // The OCR lines also go into the batches as text, in their place in the sequence: they explain the art around them.
   const texts = read.map((pf) => ({ panelId: pf.panelId, text: pf.characterDialogue ?? '' }))
-  const batches = planBatches(rest, config.panelVisionBatchSize, texts)
+  // Sheets are denser and larger on direct API runs; agent/MCP requests keep the 2000px many-image limit.
+  const sheetOptions: SheetLayoutOptions | undefined =
+    layout === 'sheet' ? { maxEdge: currentAgent() ? SHEET_MAX_EDGE_AGENT : SHEET_MAX_EDGE } : undefined
+  const densityOptions = layout === 'sheet' ? { ...(sheetOptions ?? {}), maxPanels: Math.max(1, config.panelVisionBatchSize) } : undefined
+  const densityGroups =
+    layout === 'sheet'
+      ? sheetDensityGroups(
+          rest.map((p) => {
+            const fit = fitPanelImageSize((p.bboxX2 ?? 0) - (p.bboxX1 ?? 0), (p.bboxY2 ?? 0) - (p.bboxY1 ?? 0), config.panelMaxPx)
+            return { label: `P${p.panelIndex}`, width: fit.width, height: fit.height }
+          }),
+          densityOptions,
+        )
+      : undefined
+  const batches = planBatches(rest, config.panelVisionBatchSize, texts, densityGroups)
   // An agent harness answers with parallel workers (mcp/prompts.ts), so every batch is asked at once; nothing is
   // billed per request there. API runs keep the configured cap (rate limits).
   const concurrency = currentAgent() ? batches.length : config.visionConcurrency
@@ -225,7 +249,7 @@ export async function visionStage(ctx: StageRunContext, hooks: VisionHooks = {})
   let reasking = false
   const graph = createVisionGraph<Panel>({
     encode: (panel) => encodePanel(panel, (face) => labelOf(face), layout === 'sheet'),
-    analyze: (items, context, isChapterOpen, texts) => analyzeBatch(llm, items, context, isChapterOpen, texts, disputes, layout),
+    analyze: (items, isChapterOpen, texts) => analyzeBatch(llm, items, isChapterOpen, texts, disputes, layout, sheetOptions),
     persist: (facts) => {
       for (const pf of reasking ? facts.filter((f) => !f.extractionFailed) : facts) {
         visionResultsRepo.insertVisionResult({

@@ -6,8 +6,8 @@
 
 export interface Correction {
   member: string
-  description?: string
-  name?: string
+  description?: string | null
+  name?: string | null
   evidence: string
 }
 
@@ -67,11 +67,11 @@ export function planCorrections(corrections: Correction[], members: CorrectableM
     const current = names.get(member.id)!
     const name = correction.name?.trim()
     const description = correction.description?.trim()
-    if (correction.name !== undefined && !name) {
+    if (correction.name != null && !name) {
       drop('empty name')
       continue
     }
-    if (correction.description !== undefined && !description) {
+    if (correction.description != null && !description) {
       drop('empty description')
       continue
     }

@@ -1,4 +1,4 @@
-import { MODEL_STAGES, OPTIONAL_STAGES, STAGE_ORDER, type Stage } from './types'
+import { OPTIONAL_STAGES, REVIEW_AFTER, STAGE_ORDER, type Stage } from './types'
 
 /**
  * The series job's brain (plan 37 J1): what to do next, from the job's intent and what the chapter rows say now.
@@ -7,8 +7,9 @@ import { MODEL_STAGES, OPTIONAL_STAGES, STAGE_ORDER, type Stage } from './types'
  */
 
 /**
- * C4: what the castId review does inside a job. `gate` goes on unless a face is still `unsure` after the face check;
- * `stop` always pauses (a chapter run by hand always does, whatever a job says).
+ * C4: what a review checkpoint does inside a job. Under `gate` the run goes past vision and past castId unless a face
+ * is still `unsure` after the face check; `stop` always pauses (a chapter run by hand always stops at every checkpoint,
+ * whatever a job says).
  */
 export const CAST_REVIEWS = ['gate', 'stop'] as const
 export type CastReview = (typeof CAST_REVIEWS)[number]
@@ -79,11 +80,19 @@ export type Step =
 const isDone = (f: ChapterFacts, stages: Iterable<Stage>) =>
   [...stages].every((s) => (f.stages[s] ?? (OPTIONAL_STAGES.has(s) ? 'done' : 'pending')) === 'done')
 
-/** Past vision and narration: the chapter no longer needs the model queue, so the next chapter may start. */
-export const modelStagesDone = (f: ChapterFacts) => isDone(f, MODEL_STAGES)
+/** Past vision: the next chapter's castId/vision may start, while its narration queues behind this one's. */
+export const visionDone = (f: ChapterFacts) => (f.stages.vision ?? 'pending') === 'done'
 export const complete = (f: ChapterFacts) => f.panelCount > 0 && isDone(f, STAGE_ORDER)
-/** castId finished and nothing after it started: the run stopped for a person to check the faces (REVIEW_AFTER). */
-export const awaitingReview = (f: ChapterFacts) => f.stages.castId === 'done' && (f.stages.vision ?? 'pending') === 'pending'
+/** The review checkpoint a chapter is waiting at: a REVIEW_AFTER stage done and the next stage not started. */
+export function reviewStageOf(f: ChapterFacts): Stage | null {
+  for (let i = 0; i < STAGE_ORDER.length - 1; i++) {
+    const stage = STAGE_ORDER[i]
+    if (!REVIEW_AFTER.has(stage)) continue
+    if ((f.stages[stage] ?? 'pending') === 'done' && (f.stages[STAGE_ORDER[i + 1]] ?? 'pending') === 'pending') return stage
+  }
+  return null
+}
+export const awaitingReview = (f: ChapterFacts) => reviewStageOf(f) !== null
 
 /** The chapter numbers the job covers, ascending, fillers removed (the skip list and K1's side stories). */
 export function selectedChapters(job: JobIntent, chapters: ChapterFacts[]): number[] {
@@ -103,8 +112,8 @@ export function nextStep(job: JobIntent, chapters: ChapterFacts[], range?: Range
     if (!c.registered) return { kind: 'failed', chapter: n, reason: `chapter ${n} not pulled` }
     if (complete(c)) continue
     if (c.activeRun) {
-      // The next chapter overlaps only once this one is past its model stages: voice and video of N run beside N+1's model work.
-      if (c.panelCount > 0 && modelStagesDone(c)) {
+      // The next chapter overlaps once this one is past vision: its castId/vision run beside voice/video, and its narration queues behind this one's.
+      if (c.panelCount > 0 && visionDone(c)) {
         overlapped = true
         continue
       }

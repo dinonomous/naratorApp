@@ -35,6 +35,26 @@ export function listByPanel(panelId: number): PanelFace[] {
   return getDb().select().from(panelFaces).where(eq(panelFaces.panelId, panelId)).all()
 }
 
+/** Dev-only: a hand-drawn face box (a missed detection) inserted as a real panel_faces row so it can be tagged. */
+export function insertManualFace(
+  panelId: number,
+  box: { x1: number; y1: number; x2: number; y2: number },
+  embeddingModel: string,
+): PanelFace {
+  faceDataChanged()
+  return getDb()
+    .insert(panelFaces)
+    .values({ panelId, ...box, best: '', gap: 0, detectConf: 0, embeddingModel })
+    .returning()
+    .get()
+}
+
+/** Undo for `insertManualFace` when the cast enrolment fails. */
+export function deleteFace(id: number): void {
+  faceDataChanged()
+  getDb().delete(panelFaces).where(eq(panelFaces.id, id)).run()
+}
+
 export function getById(id: number): PanelFace | undefined {
   return getDb().select().from(panelFaces).where(eq(panelFaces.id, id)).get()
 }
@@ -117,7 +137,7 @@ export function setCheck(
 /**
  * A series' chapters holding faces whose vector another encoder made (a null tag predates the column and counts
  * as another encoder), with how many and one of those encoders: the chapters a face-model change left on the old
- * model. Matching already leaves such faces out (`listPoolFaces`); re-running the chapter's Cast ID moves it over.
+ * model. Matching reads only confirmed reference centroids, never panel-face vectors; re-running the chapter's Cast ID moves it over.
  */
 export function listOldModelChapters(
   seriesSlug: string,
@@ -194,39 +214,16 @@ export function renameAcrossSeries(seriesSlug: string, from: string, to: string 
 }
 
 /** Faces in a series that no cast member claims — the resolution backlog. */
-/**
- * Every face in a series that already says who it is — the examples
- * `faceVector.knnVote` names new faces from: faces carrying a name, plus faces
- * in a group a person or the resolver marked IGNORED (scenery, extras), which
- * vote for "nobody". One statement for the whole series; a long series is a few
- * thousand rows of 2KB vectors.
- */
-export function listPoolFaces(
-  seriesSlug: string,
-  embeddingModel: string,
-): { id: number; name: string | null; ignored: boolean; embedding: Buffer; chapterNumber: number }[] {
+/** Names already given to faces in a series before a chapter — for the model check's "first appearance" test. */
+export function listNamedNamesBefore(seriesSlug: string, chapterNumber: number): string[] {
   return getDb()
-    .select({
-      id: panelFaces.id,
-      name: panelFaces.name,
-      ignored: sql<number>`${faceGroups.status} = 'ignored'`,
-      embedding: panelFaces.embedding,
-      chapterNumber: chapters.chapterNumber,
-    })
+    .selectDistinct({ name: panelFaces.name })
     .from(panelFaces)
     .innerJoin(panels, eq(panels.id, panelFaces.panelId))
     .innerJoin(chapters, eq(chapters.id, panels.chapterId))
-    .leftJoin(faceGroups, eq(faceGroups.id, panelFaces.groupId))
-    .where(
-      and(
-        eq(chapters.seriesSlug, seriesSlug),
-        sql`${panelFaces.embedding} is not null`,
-        eq(panelFaces.embeddingModel, embeddingModel), // another encoder's vector is in another space
-        sql`(${panelFaces.name} is not null or ${faceGroups.status} = 'ignored')`,
-      ),
-    )
+    .where(and(eq(chapters.seriesSlug, seriesSlug), sql`${chapters.chapterNumber} < ${chapterNumber}`, sql`${panelFaces.name} is not null`))
     .all()
-    .map((r) => ({ id: r.id, name: r.name, ignored: Boolean(r.ignored), embedding: r.embedding as Buffer, chapterNumber: r.chapterNumber }))
+    .flatMap((r) => (r.name ? [r.name] : []))
 }
 
 /** Chapters of a series castId has already run on — the ones re-identification can reach. */

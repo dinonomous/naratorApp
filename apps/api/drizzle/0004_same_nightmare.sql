@@ -1,0 +1,1 @@
+ALTER TABLE `user` ADD `tokens_revoked_at` integer;

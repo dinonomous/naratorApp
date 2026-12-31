@@ -12,7 +12,7 @@ import { fetchModelFile } from '../../main/features/models/download'
 const body = Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7) % 251))
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 
-type Mode = 'ok' | 'ignore-range' | 'corrupt' | 'status'
+type Mode = 'ok' | 'ignore-range' | 'reject-range' | 'corrupt' | 'status'
 let mode: Mode = 'ok'
 let statusCode = 500
 const seen: (string | undefined)[] = []
@@ -22,6 +22,7 @@ const server = http.createServer((req, res) => {
   if (mode === 'status') return void res.writeHead(statusCode).end('nope')
   const payload = mode === 'corrupt' ? Buffer.alloc(body.length, 1) : body
   const range = /^bytes=(\d+)-$/.exec(req.headers.range ?? '')
+  if (range && mode === 'reject-range') return void res.writeHead(416).end('range not satisfiable')
   if (range && mode !== 'ignore-range') {
     const start = Number(range[1])
     res.writeHead(206, { 'content-range': `bytes ${start}-${payload.length - 1}/${payload.length}` })
@@ -100,14 +101,26 @@ async function main() {
   assert.equal(fs.existsSync(target), false)
   assert.equal(fs.existsSync(`${target}.part`), false)
 
-  // HTTP failures surface with their status; a 416 also clears the stale part.
+  // A stale .part that gets 416 is dropped and retried once from byte 0.
+  target = fresh()
+  fs.writeFileSync(`${target}.part`, body.subarray(0, 1200))
+  reset('reject-range')
+  res = await fetchModelFile(spec(target), request)
+  assert.deepEqual(res, { skipped: false, resumed: false })
+  assert.deepEqual(seen, ['bytes=1200-', undefined], '416 triggers exactly one clean retry')
+  assert.ok(fs.readFileSync(target).equals(body))
+  assert.equal(fs.existsSync(`${target}.part`), false)
+
+  // HTTP failures surface with their status; a repeated 416 fails without looping, clearing the part.
   target = fresh()
   reset('status')
   statusCode = 500
   await assert.rejects(fetchModelFile(spec(target), request), /download failed: 500/)
   fs.writeFileSync(`${target}.part`, body.subarray(0, 10))
+  seen.length = 0
   statusCode = 416
   await assert.rejects(fetchModelFile(spec(target), request), /download failed: 416/)
+  assert.deepEqual(seen, ['bytes=10-', undefined], 'a second 416 stops after one retry')
   assert.equal(fs.existsSync(`${target}.part`), false, 'a 416 means the part is stale')
 
   server.close()

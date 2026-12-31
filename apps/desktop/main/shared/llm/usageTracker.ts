@@ -9,6 +9,7 @@ import log from '~/core/logger'
 import { config } from '~/core/config'
 import { insertLlmCall } from '../db/repository/llmCalls'
 import { contentText, traceFile, traceLine, traceMessages } from './callTrace'
+import { reportedCost } from './reportedCost'
 
 /**
  * Attached once per `ChatGoogleGenerativeAI` instance (see LLMService), not
@@ -48,7 +49,7 @@ export function currentUsageScope(): UsageScope | undefined {
 
 export interface LlmUsageEvent {
   label: string
-  /** The Settings provider (`openrouter`, `gemini`, `sarvam`). */
+  /** The Settings provider (`openrouter`, `gemini`, `sarvam`, `opencode`). */
   provider: string
   model: string
   ok: boolean
@@ -77,7 +78,7 @@ export interface LlmUsageEvent {
    * Absent for Gemini, which has no such fan-out.
    */
   servedBy?: string
-  /** Billed USD, when the provider says so in its response. Never estimated. */
+  /** Provider-reported USD: OpenRouter billed cost, OpenCode Go allowance consumed (+ balance charge). Never estimated. */
   costUsd?: number
   latencyMs: number
   error?: string
@@ -158,12 +159,12 @@ function servingProvider(message: AIMessage | undefined): string | undefined {
 }
 
 /**
- * OpenRouter's billed cost. @langchain/openai copies the raw `usage` object
- * into `response_metadata.usage` whole, so its non-standard `cost` survives.
+ * @langchain/openai copies the raw `usage` object into `response_metadata.usage`
+ * whole, so OpenRouter's `cost` and OpenCode's `opencode.allowance` both survive.
  */
-function billedCost(message: AIMessage | undefined): number | undefined {
-  const usage = (message?.response_metadata as { usage?: { cost?: unknown } } | undefined)?.usage
-  return typeof usage?.cost === 'number' ? usage.cost : undefined
+function billedCost(provider: string, message: AIMessage | undefined): number | undefined {
+  const usage = (message?.response_metadata as { usage?: unknown } | undefined)?.usage
+  return reportedCost(provider, usage)
 }
 
 export class TokenUsageCallbackHandler extends BaseCallbackHandler {
@@ -219,7 +220,7 @@ export class TokenUsageCallbackHandler extends BaseCallbackHandler {
       // cached, which reads the same as 0 here.
       cachedTokens: usage?.input_token_details?.cache_read ?? 0,
       servedBy: servingProvider(generation?.message),
-      costUsd: billedCost(generation?.message),
+      costUsd: billedCost(this.provider, generation?.message),
       latencyMs: this.takeLatency(runId),
       scope: this.scope,
       trace: this.takeTrace(runId, contentText(generation?.message?.content), generation?.message?.tool_calls),

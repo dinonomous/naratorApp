@@ -55,6 +55,8 @@ was never committed and is lost; plan 30 restates its rules.
 | 35 | [ElevenLabs voice, and engines that own their settings](35-elevenlabs-tts.md) | user request: ElevenLabs TTS + a cleaner engine abstraction; per-engine spec (settings) + engine (synthesis) + editor section | M (5 stages; one billed line to verify live) | Built, uncommitted; live API untried |
 | 36 | [Animated panels (GIFs in a chapter)](36-animated-panels.md) | ch100 pull failed on a GIF; keep the animation, show vision the motion, loop it in the video | M (5 stages) | Built, uncommitted; clip render untried on a real chapter |
 | 37 | [Autonomy: "make the video of this series" with no human stop](37-autonomy.md) | ch77–83 MCP runs: logout under load (root-caused), agent-owned chapter order, filler chapters, castId review stop, memory drift, missing MCP tools, chunk/frame checks by request kinds | L (23 stages; L1–L3 first) | Planned |
+| 38 | [Connectors: one mechanism for social platforms (BYOK, local, agent-callable)](38-connectors.md) | user request; generalises 34 into spec + adapter + service, capabilities callable from UI and agent, wizard driven by the spec | L (4 stages; fake connector first, then YouTube) | No |
+| 39 | [Dialogue mode: a chapter told as a conversation between hosts](39-dialogue-mode.md) | user request: multi-voice recap instead of one narrator; write turns, tag to panels, voice with ElevenLabs Text to Dialogue, slice per panel; branch `dialogue-mode` (originally planned as 36) | M–L (8 stages D0–D7; D0, D6 paid, ~0.02 and ~0.45 USD) | Planned |
 
 ## Order
 

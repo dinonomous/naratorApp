@@ -362,6 +362,26 @@ describe("banning a user", () => {
     expect(remainingRefresh).toHaveLength(0);
     expect(remainingAccess).toHaveLength(0);
   });
+
+  it("rejects a bearer token issued before the ban immediately, without affecting other users", async () => {
+    const userId = rid();
+    const otherId = rid();
+    await seedUser(userId, `${userId}@example.com`);
+    await seedUser(otherId, `${otherId}@example.com`);
+    await seedOAuthTokens(userId);
+    const token = await signAccessToken({ sub: userId });
+    const otherToken = await signAccessToken({ sub: otherId });
+
+    const auth = createAuth(env as unknown as Env);
+    const ctx = await auth.$context;
+    await ctx.internalAdapter.updateUser(userId, { banned: true, banReason: "test" });
+
+    const res = await SELF.fetch(`${API_ORIGIN}/v1/me`, { headers: { authorization: `Bearer ${token}` } });
+    expect([401, 403]).toContain(res.status);
+
+    const otherRes = await SELF.fetch(`${API_ORIGIN}/v1/me`, { headers: { authorization: `Bearer ${otherToken}` } });
+    expect(otherRes.status).toBe(200);
+  });
 });
 
 describe("POST /v1/me/sign-out-everywhere", () => {
@@ -384,7 +404,10 @@ describe("POST /v1/me/sign-out-everywhere", () => {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
     });
-    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+
+    const after = await SELF.fetch(`${API_ORIGIN}/v1/me`, { headers: { authorization: `Bearer ${token}` } });
+    expect(after.status).toBe(401);
 
     const remainingSessions = await db.select().from(schema.session).where(eq(schema.session.userId, userId));
     const remainingRefresh = await db.select().from(schema.oauthRefreshToken).where(eq(schema.oauthRefreshToken.userId, userId));

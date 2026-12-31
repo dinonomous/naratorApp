@@ -7,7 +7,7 @@
  */
 
 /** The providers that serve models to the slots below. */
-export const LLM_PROVIDERS = ['gemini', 'openrouter', 'sarvam'] as const
+export const LLM_PROVIDERS = ['gemini', 'openrouter', 'sarvam', 'opencode'] as const
 export type LlmProvider = (typeof LLM_PROVIDERS)[number]
 
 /** Every provider that holds a key in Settings → Providers: the model providers, and speech-only vendors. */
@@ -18,6 +18,7 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
   gemini: 'Gemini',
   openrouter: 'OpenRouter',
   sarvam: 'Sarvam',
+  opencode: 'OpenCode Go',
   elevenlabs: 'ElevenLabs',
 }
 
@@ -55,7 +56,7 @@ export const MODEL_SLOTS = {
     purpose: 'Reads each panel (scene, dialogue, who is in it) and writes the thumbnail prompt from panel crops.',
     needs: { imageInput: true, structured: true },
     // Sarvam is text-only; "Sarvam Vision" is a document-OCR job API, not a VLM.
-    providers: ['gemini', 'openrouter'],
+    providers: ['gemini', 'openrouter', 'opencode'],
     defaultThinking: 'off',
     example: 'qwen/qwen3.8-flash',
   },

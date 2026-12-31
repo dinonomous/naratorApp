@@ -11,6 +11,7 @@ import { absFromRel, storageDirs } from './paths'
 import { parseRange } from './httpRange'
 import { noteCacheFile } from './cache'
 import * as panelsRepo from '../db/repository/panels'
+import * as panelRotationsRepo from '../db/repository/panelRotations'
 import { chapterPreviewBandFile, chapterRegionBuffer, panelAnimationCachedFile, panelCropCachedFile } from '../media/panelImage'
 import { chapterImageCacheIdentity } from '../media/chapterImageSource'
 import type { PixelRect } from '../media/chapterImage'
@@ -82,22 +83,26 @@ export function mediaUrlOrNull(id: string | null | undefined): string | null {
  * no stored file behind this URL. The bbox rides along as a cache key so the
  * response can be cached hard yet a bbox edit still shows up immediately.
  */
-export function panelUrl(panel: Panel, opts: { framed?: boolean; clean?: string } = {}): string {
+export function panelUrl(panel: Panel, opts: { framed?: boolean; clean?: string; rotation?: number } = {}): string {
   const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}`
   // The effective framing rect (hand trim, else auto frame — see panelImage.effectiveTrim) rides along too
   // so a changed one busts the cache — same reason the bbox itself is in the URL rather than just the id.
   const framed = opts.framed ? `&f=1&r=${encodeURIComponent(panel.trimBbox ?? panel.autoTrimBbox ?? '')}` : ''
+  const turns = opts.framed ? (opts.rotation ?? panelRotationsRepo.getForPanel(panel.id)) : 0
+  const rotation = turns ? `&q=${turns}` : ''
   // The text-removal key (features/cleaning cleanKey), when the monitor shows the cleaned panel.
   const clean = opts.clean ? `&c=${encodeURIComponent(opts.clean)}` : ''
   const revision = chapterImageCacheIdentity(panel.chapterId) ?? ''
-  return `${base}/panel/${panel.id}?t=${token}&v=${revision}&b=${box}${framed}${clean}`
+  return `${base}/panel/${panel.id}?t=${token}&v=${revision}&b=${box}${framed}${rotation}${clean}`
 }
 
 /** An animated panel's framed frames (plan 36). Same cache-busting query as `panelUrl`'s framed form. */
-export function panelAnimationUrl(panel: Panel): string {
+export function panelAnimationUrl(panel: Panel, rotation?: number): string {
   const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}`
   const revision = chapterImageCacheIdentity(panel.chapterId) ?? ''
-  return `${base}/panel-anim/${panel.id}?t=${token}&v=${revision}&b=${box}&r=${encodeURIComponent(panel.trimBbox ?? panel.autoTrimBbox ?? '')}`
+  const turns = rotation ?? panelRotationsRepo.getForPanel(panel.id)
+  const rotated = turns ? `&q=${turns}` : ''
+  return `${base}/panel-anim/${panel.id}?t=${token}&v=${revision}&b=${box}&r=${encodeURIComponent(panel.trimBbox ?? panel.autoTrimBbox ?? '')}${rotated}`
 }
 
 /** A bounded preview band, keyed by the immutable chapter source revision. */

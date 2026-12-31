@@ -118,7 +118,7 @@ export const libraryTools = [
     title: 'Mark a chapter main or a side story',
     description:
       'Records a decision that a chapter is "main" or a "filler" (side story, special, notice). A side story is left out of story memory, ' +
-      "the order gate, the series job and a range's default chapters. Your word is final: the app's own check never overwrites it.",
+      "the series job and a range's default chapters. Your word is final: the app's own check never overwrites it.",
     input: z.object({ slug, chapterNumber, kind: z.enum(['main', 'filler']) }),
     kind: 'write',
     run: async ({ slug, chapterNumber, kind }) => {

@@ -130,7 +130,7 @@ export function NewShortCard({
       await navigator.clipboard.writeText(prompt)
       reset()
       await onChanged()
-      toast.success('Prompt copied', { description: 'Paste it into Claude Code or Codex.' })
+      toast.success('Prompt copied', { description: 'Paste it into Claude Code, Codex or OpenCode.' })
     } catch (err) {
       reportError('Failed to hand the short over', err)
     } finally {
@@ -209,7 +209,7 @@ export function NewShortCard({
           <p className="text-center text-[11px] text-muted-foreground">uses your Narrate model, or</p>
           <Button variant="secondary" onClick={hand} disabled={!ready || busy !== null || agentsOff}>
             {busy === 'hand' ? <Loader2 className="animate-spin" /> : <Bot />}
-            Hand it to Claude Code or Codex
+            Hand it to Claude Code, Codex or OpenCode
           </Button>
           {agentsOff && (
             <p className="text-center text-[12px] text-muted-foreground">

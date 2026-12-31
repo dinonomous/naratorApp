@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Clapperboard, ScanFace, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,6 +18,7 @@ import { FaceBoxOverlay, type Face } from './FaceBoxOverlay'
 import { FaceTagMenu } from './FaceTagMenu'
 import { useFaceTagging } from './useFaceTagging'
 import { usePanelLabelling } from '@/components/dev/PanelLabelling'
+import { useLabelling } from '@/components/dev/LabellingContext'
 import { reportError } from '@/lib/report'
 import { getTrpc } from '@/lib/trpc'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -41,12 +43,37 @@ export function PanelCard({
   onFaceAssigned?: () => void | Promise<void>
 }) {
   const [showFaces, setShowFaces] = useState(true)
+  const [drawnFaceMenu, setDrawnFaceMenu] = useState<{
+    box: { x1: number; y1: number; x2: number; y2: number }
+    anchor: { x: number; y: number }
+  } | null>(null)
+  const [assigningDrawn, setAssigningDrawn] = useState(false)
 
   const tagging = useFaceTagging<Face>(onFaceAssigned)
   const { activeFace, menuAnchor } = tagging
+  const lab = useLabelling()
 
   // Dev builds only: the speaker / free-text label editors (components/dev). Null pieces in a packaged build.
-  const labelling = usePanelLabelling(panel, onFaceAssigned)
+  const labelling = usePanelLabelling(panel, onFaceAssigned, (face, point) => setDrawnFaceMenu({ box: face.box, anchor: point }))
+  const rotation = labelling.previewTurns
+  const rotated = rotation !== 0 && panel.panelWidth > 0 && panel.panelHeight > 0
+  const oddRotation = rotation % 2 === 1
+
+  const tagDrawnFace = async (target: { name: string; description?: string; mode: 'add' | 'replace' }, success: string) => {
+    if (!drawnFaceMenu) return
+    setAssigningDrawn(true)
+    try {
+      await getTrpc().labelling.tagDrawnFace.mutate({ panelId: panel.id, box: drawnFaceMenu.box, ...target })
+      toast.success(success)
+      setDrawnFaceMenu(null)
+      await onFaceAssigned?.()
+      await lab?.refetch()
+    } catch (err) {
+      reportError('Failed to assign character', err)
+    } finally {
+      setAssigningDrawn(false)
+    }
+  }
 
   const remove = async () => {
     try {
@@ -57,36 +84,66 @@ export function PanelCard({
     }
   }
 
+  const overlay = (
+    <>
+      {showFaces && (
+        <FaceBoxOverlay
+          faces={panel.faces}
+          panelWidth={panel.panelWidth}
+          panelHeight={panel.panelHeight}
+          onSelect={(face, point) => {
+            // with a bubble picked, a face click answers "who says this?" instead of opening the name menu
+            if (labelling.takeFaceClick(face.id)) return
+            tagging.open(face, point)
+          }}
+        />
+      )}
+      {labelling.overlay}
+    </>
+  )
+
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
       <div className="relative">
-        {panel.imageUrl && (
-          // width/height are what make loading="lazy" actually lazy: without them
-          // every card collapses to zero height, so the browser sees the whole
-          // chapter inside the viewport and fetches every crop at once.
-          <img
-            src={panel.imageUrl}
-            alt={`Panel ${panel.panelIndex}`}
-            className="w-full"
-            loading="lazy"
-            decoding="async"
-            width={panel.panelWidth}
-            height={panel.panelHeight}
-          />
-        )}
-        {showFaces && (
-          <FaceBoxOverlay
-            faces={panel.faces}
-            panelWidth={panel.panelWidth}
-            panelHeight={panel.panelHeight}
-            onSelect={(face, point) => {
-              // with a bubble picked, a face click answers "who says this?" instead of opening the name menu
-              if (labelling.takeFaceClick(face.id)) return
-              tagging.open(face, point)
+        {panel.imageUrl && rotated ? (
+          // Dev rotation label: preview the panel turned upright; image and label overlays rotate together.
+          <div
+            className="relative w-full overflow-hidden"
+            style={{
+              aspectRatio: oddRotation ? `${panel.panelHeight} / ${panel.panelWidth}` : `${panel.panelWidth} / ${panel.panelHeight}`,
             }}
-          />
+          >
+            <div
+              className="absolute left-1/2 top-1/2"
+              style={{
+                width: oddRotation ? `${(panel.panelWidth / panel.panelHeight) * 100}%` : '100%',
+                aspectRatio: `${panel.panelWidth} / ${panel.panelHeight}`,
+                transform: `translate(-50%, -50%) rotate(${rotation * 90}deg)`,
+              }}
+            >
+              <img src={panel.imageUrl} alt={`Panel ${panel.panelIndex}`} className="w-full" loading="lazy" decoding="async" />
+              {overlay}
+            </div>
+          </div>
+        ) : (
+          <>
+            {panel.imageUrl && (
+              // width/height are what make loading="lazy" actually lazy: without them
+              // every card collapses to zero height, so the browser sees the whole
+              // chapter inside the viewport and fetches every crop at once.
+              <img
+                src={panel.imageUrl}
+                alt={`Panel ${panel.panelIndex}`}
+                className="w-full"
+                loading="lazy"
+                decoding="async"
+                width={panel.panelWidth}
+                height={panel.panelHeight}
+              />
+            )}
+            {overlay}
+          </>
         )}
-        {labelling.overlay}
         {/* Reading order, like the page number of a printed chapter. */}
         <span className="order-tag absolute left-2 top-2">{panel.panelIndex}</span>
         {panel.framedAnimationUrl && (
@@ -150,6 +207,24 @@ export function PanelCard({
         {/* Face-tag popup: opened by clicking a box castId already drew, not
             by drawing a new one — the model finds every face, the user's job
             is confirming or correcting what it found. */}
+        {drawnFaceMenu && (
+          <FaceTagMenu
+            anchor={drawnFaceMenu.anchor}
+            imageUrl={panel.imageUrl ?? ''}
+            box={drawnFaceMenu.box}
+            natSize={{ w: panel.panelWidth, h: panel.panelHeight }}
+            characters={characters}
+            busy={assigningDrawn}
+            onPickExisting={(c) => void tagDrawnFace({ name: c.name, mode: 'add' }, `Added a reference to “${c.name}”`)}
+            onCreateNew={(name, description) =>
+              void tagDrawnFace({ name, description: description || undefined, mode: 'replace' }, `Saved character “${name}”`)
+            }
+            onUnassign={() => {}}
+            onClose={() => setDrawnFaceMenu(null)}
+            subtitle="Hand-drawn face — pick who this is, or add someone new"
+            named={false}
+          />
+        )}
         {activeFace && menuAnchor && (
           <FaceTagMenu
             anchor={menuAnchor}

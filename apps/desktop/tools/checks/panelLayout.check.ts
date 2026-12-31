@@ -14,7 +14,7 @@ const panels: BatchInfoItem[] = [17, 25, 28].map((panelId) => ({
   dataUrl: img(panelId),
 }))
 
-const parts = buildBatchParts(panels, null, false)
+const parts = buildBatchParts(panels, false)
 for (const p of panels) {
   const labelAt = parts.findIndex((x) => x.type === 'text' && x.text.includes(`--- Panel ${p.panelId} `))
   assert.ok(labelAt >= 0, `panel ${p.panelId} must be labelled`)
@@ -35,7 +35,7 @@ assert.deepEqual(
 )
 
 // A panel whose crop failed contributes no image and must not shift the rest.
-const withGap = buildBatchParts([panels[0], { ...panels[1], dataUrl: null }, panels[2]], null, false)
+const withGap = buildBatchParts([panels[0], { ...panels[1], dataUrl: null }, panels[2]], false)
 assert.deepEqual(
   withGap.flatMap((x) => (x.type === 'image_url' ? [x.image_url.url] : [])),
   [img(17), img(28)],
@@ -47,29 +47,8 @@ assert.ok(
   "panel 25 has no image, so the next part must be panel 28's label — never panel 28's image",
 )
 
-// The CONTEXT panel (previous batch's last) comes before every real panel,
-// its label directly followed by its own image, and it is never numbered as
-// a panel to return.
-const ctxPanel: BatchInfoItem = { panelId: 16, sentWidth: 512, sentHeight: 400, dataUrl: img(16) }
-const withCtx = buildBatchParts(panels, ctxPanel, false)
-const ctxLabel = withCtx.findIndex((x) => x.type === 'text' && x.text.startsWith('--- CONTEXT: Panel 16 '))
-assert.ok(ctxLabel >= 0, 'the context panel must be labelled CONTEXT')
-const ctxNext = withCtx[ctxLabel + 1]
-assert.ok(ctxNext?.type === 'image_url' && ctxNext.image_url.url === img(16), 'CONTEXT label -> its own image')
-const firstReal = withCtx.findIndex((x) => x.type === 'text' && x.text.includes('--- Panel 17 '))
-assert.ok(ctxLabel < firstReal, 'CONTEXT comes before the first real panel')
-assert.ok(
-  !withCtx.some((x) => x.type === 'text' && x.text.includes('--- Panel 16 ')),
-  'the context panel must never get a returnable label',
-)
-assert.ok(
-  withCtx[firstReal].type === 'text' && withCtx[firstReal].text.includes('CONTEXT panel above'),
-  'the first real panel points back at the CONTEXT panel',
-)
-// A context whose crop failed is simply absent: no label, and panel 17 is not told to look back at it.
-const noCtx = buildBatchParts(panels, { ...ctxPanel, dataUrl: null }, false)
-assert.ok(!noCtx.some((x) => x.type === 'text' && x.text.startsWith('--- CONTEXT')), 'no image, no CONTEXT label')
-assert.ok(!noCtx.some((x) => x.type === 'text' && x.text.includes('CONTEXT panel above')), 'no dangling look-back')
+// No previous-panel CONTEXT image: the first panel is not told to look back at one.
+assert.ok(!parts.some((x) => x.type === 'text' && x.text.includes('CONTEXT')), 'no CONTEXT label or look-back')
 
 // The last part is what the model reads last, so it has to name the OBJECT shape.
 const closing = parts[parts.length - 1]

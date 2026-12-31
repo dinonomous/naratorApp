@@ -6,7 +6,7 @@ import { cancelSeriesJob, getSeriesJobView, pauseSeriesJob, resumeSeriesJob, sta
 
 const slug = z.object({ seriesSlug: z.string() })
 /** J4: what happens to a request no agent answers. `api` bills the user's own key. */
-/** C2: `faceCheck` asks a model about castId's uncertain names after castId. C4: `castReview` gate (default) / stop; a gate turns faceCheck on unless told otherwise. */
+/** C2: `faceCheck` asks a model about castId's uncertain names after castId. C4: `castReview` gate (default) / stop applies to every review checkpoint (castId, vision); a gate turns faceCheck on unless told otherwise. */
 export const policy = z.object({
   modelFallback: z.enum(MODEL_FALLBACKS).optional(),
   fallbackMinutes: z.number().int().min(1).max(240).optional(),

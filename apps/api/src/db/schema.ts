@@ -23,6 +23,8 @@ export const user = sqliteTable("user", {
   banned: integer("banned", { mode: "boolean" }).default(false),
   banReason: text("ban_reason"),
   banExpires: timestamp("ban_expires"),
+  // Bearer JWTs with iat at/before this are rejected (ban / sign-out-everywhere).
+  tokensRevokedAt: timestamp("tokens_revoked_at"),
 });
 
 export const session = sqliteTable("session", {
@@ -277,6 +279,8 @@ export const betaApplications = sqliteTable("beta_applications", {
   status: text("status").notNull().default("pending"), // "pending" | "invited" | "declined"
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
+  // When the admin was last emailed about an update; null = never notified yet.
+  notifiedAt: timestamp("notified_at"),
 });
 
 export const modelVersions = sqliteTable(

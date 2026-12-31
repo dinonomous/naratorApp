@@ -179,10 +179,16 @@ export function triageFace(score: number, gap: number, minGap: number): FaceTria
  * rank-1 from 70.8% to 83.3%: it changes who wins, not just whether the winner
  * is accepted.
  */
-export function matchAgainstGallery(embedding: Float32Array, entries: GalleryEntry[], mean: Float32Array, minGap: number): Match {
+export function matchAgainstGallery(
+  embedding: Float32Array,
+  entries: GalleryEntry[],
+  mean: Float32Array,
+  minGap: number,
+  minScore = -Infinity,
+): Match {
   if (entries.length < 2) throw new Error('gallery needs at least 2 entries to form a gap')
 
-  return matchCentred(centreVector(embedding, mean), entries, minGap)
+  return matchCentred(centreVector(embedding, mean), entries, minGap, minScore)
 }
 
 /**
@@ -193,14 +199,14 @@ export function matchAgainstGallery(embedding: Float32Array, entries: GalleryEnt
  * mean-then-centre is a different and worse quantity than centre-then-mean.
  * Passing that mean back through `matchAgainstGallery` would centre it twice.
  */
-export function matchCentred(q: Float32Array, entries: GalleryEntry[], minGap: number): Match {
+export function matchCentred(q: Float32Array, entries: GalleryEntry[], minGap: number, minScore = -Infinity): Match {
   if (entries.length < 2) throw new Error('gallery needs at least 2 entries to form a gap')
 
   const ranked = entries.map((e) => ({ name: e.name, score: cosineSim(q, e.centroid) / (e.scale || 1) })).sort((a, b) => b.score - a.score)
 
   const gap = ranked[0].score - ranked[1].score
   return {
-    name: gap >= minGap ? ranked[0].name : null,
+    name: gap >= minGap && ranked[0].score >= minScore ? ranked[0].name : null,
     best: ranked[0].name,
     runnerUp: ranked[1].name,
     score: ranked[0].score,
@@ -292,262 +298,14 @@ export function admissibleRefs<T>(
 }
 
 /**
- * One face that already says who it is, as an example to name others from.
- * `label` null means "nobody" — a face a person or the resolver ignored.
+ * Every member in the order the tagged picker offers them: by calibrated centroid score. The picker lists members
+ * this does not mention after them, so every enrolled member appears.
  */
-export interface PoolFace {
-  label: string | null
-  /** CENTRED against the gallery mean, like everything `matchCentred` compares. */
-  v: Float32Array
-  /** The chapter it was seen in; absent for a reference crop, which belongs to no chapter. */
-  chapter?: number
-  /** How close it sits to everything else (`withHubScores`). Absent = no correction, the plain vote. */
-  hub?: number
-}
-
-const HUB_K = 10
-/** Faces each hub score is measured against, so the cost grows with the series, not its square. */
-const HUB_SAMPLE = 1000
-
-/**
- * Scores each pool face by how close it sits to EVERYTHING: the mean of its `HUB_K` nearest faces from
- * other chapters. `knnVote` ranks by `2·sim − hub` (CSLS), so a face that resembles everybody stops
- * counting as evidence for anybody.
- *
- * WHY. In a long series the most-drawn characters own hundreds of faces spread over every pose, so the
- * nearest named faces of ANY newcomer in that art style are theirs, and the vote is unanimous at 0.4
- * similarity. Raising Villains: Evan and Alan, 16% and 39% of the named pool, took 61 of the 124 faces a
- * person had to unassign; Mafia Nanny's lead tops its list the same way. Replayed with each chapter judged
- * as new (tools/evals/cast-naming.ts): names a person had rejected came back 26 -> 14 / 102, wrong
- * names 18 -> 9 on Mafia Nanny, for ~4 points of faces left unnamed instead.
- *
- * Measured against a stride sample (`HUB_SAMPLE`), not all pairs: at 1.8k faces all pairs took 1.6 s and a
- * long series would take minutes. A sample's top-10 runs a little low, but the same for every face, and
- * only the ranking uses it.
- */
-export function withHubScores(pool: PoolFace[]): PoolFace[] {
-  const step = Math.max(1, Math.floor(pool.length / HUB_SAMPLE))
-  const sample = pool.filter((_, i) => i % step === 0)
-  // The hot loop of the whole cast stage (pool × sample dot products), so it allocates nothing per face: a plain
-  // dot, since pool vectors are unit length (centreVector), and the top HUB_K kept sorted by insertion instead of
-  // sorting every sample. Measured on Raising Villains (5,195 faces): 4.9 s -> 1.7 s, scores within 4e-9 of
-  // cosine + sort, and the same naming decision on all 803 faces replayed. A matrix multiply (onnxruntime) is
-  // the next step if it is ever too slow; it runs once per change to the face data (faceIndex.ts), not per call.
-  const top = new Float64Array(HUB_K)
-  return pool.map((p) => {
-    let n = 0
-    for (const s of sample) {
-      if (s === p || (p.chapter !== undefined && s.chapter === p.chapter)) continue
-      const sim = dot(p.v, s.v)
-      if (n === HUB_K && sim <= top[HUB_K - 1]) continue
-      let i = n < HUB_K ? n++ : HUB_K - 1
-      for (; i > 0 && top[i - 1] < sim; i--) top[i] = top[i - 1]
-      top[i] = sim
-    }
-    let sum = 0
-    for (let i = 0; i < n; i++) sum += top[i]
-    return { ...p, hub: n ? sum / n : 0 }
-  })
-}
-
-/**
- * Dot product of two equal-length vectors: the cosine, for the unit vectors the pool holds. Four running sums
- * instead of one let the multiplies overlap rather than wait on each other.
- */
-function dot(a: Float32Array, b: Float32Array): number {
-  let s0 = 0
-  let s1 = 0
-  let s2 = 0
-  let s3 = 0
-  let i = 0
-  for (const n = a.length - 3; i < n; i += 4) {
-    s0 += a[i] * b[i]
-    s1 += a[i + 1] * b[i + 1]
-    s2 += a[i + 2] * b[i + 2]
-    s3 += a[i + 3] * b[i + 3]
-  }
-  for (; i < a.length; i++) s0 += a[i] * b[i]
-  return s0 + s1 + s2 + s3
-}
-
-/**
- * How far below its closest chapter-mate a face may sit from its named person and still be named.
- * Swept on two series (0.10 / 0.15 / 0.20): 0.15 kept most of the protection for least coverage.
- */
-const CHAPTER_SLACK = 0.15
-
-/**
- * The open-set check the vote cannot make: does this face look at least as much like `name` as like
- * the other faces of its OWN chapter?
- *
- * A vote can only ever answer with somebody it knows. A character on their first page has no named
- * faces, so their nearest named ones are whoever the art style makes them resemble, often unanimously.
- * But a new character is never drawn once: their appearances in the chapter are each other's nearest
- * faces, closer than anyone named. Someone already known matches their named faces about as well as
- * they match the chapter. So the chapter itself is the "nobody" the vote is missing, and it needs no
- * per-series setting.
- *
- * `known` counts only OTHER chapters' faces: a re-run must not vouch for a name with the faces this
- * very chapter was (possibly wrongly) given. With no chapter-mates there is nothing to compare: pass.
- */
-export function passesChapterCheck(
-  q: Float32Array,
-  name: string,
-  pool: PoolFace[],
-  chapter: number,
-  mates: Float32Array[],
-  slack: number = CHAPTER_SLACK,
-): boolean {
-  if (mates.length === 0) return true
-  let known = -Infinity
-  for (const p of pool) if (p.label === name && p.chapter !== chapter) known = Math.max(known, cosineSim(q, p.v))
-  let mate = -Infinity
-  for (const m of mates) mate = Math.max(mate, cosineSim(q, m))
-  return known >= mate - slack
-}
-
-/**
- * How many nearest examples vote, and what weighted share the winner needs.
- *
- * Measured on 126 hand-labelled faces / 16 human-verified strangers, with every
- * other named face in the series as the pool and the face's own group held out:
- *
- *   centroid only (the previous rule)        37.3% named right   0.8% wrong
- *   kNN k=10, share >= 0.8                   81.0%               0.8%
- *   kNN, then centroid for what it leaves    83.3%               1.6%
- *
- * Raised to 0.9 on the face bench (see faceMatch.MIN_GAP): with own-chapter
- * references held out, 0.8 let a new character's faces win votes from a
- * lookalike's neighbours.
- *
- * k=5 and k=20 were within a point of k=10; share 0.6 bought ~8 points of
- * recall for 2-3x the wrong names. Same-chapter neighbours are allowed — that
- * is the point: a face whose near-twin in the next panel is confirmed should
- * be named by it.
- */
-/** Share of a cluster's named faces that must agree, and share of the whole cluster they must make up. */
-const CONSENSUS_AGREE = 0.7
-const CONSENSUS_VOUCH = 0.5
-
-/**
- * The name a cluster's unnamed faces may take from its named ones (castIdentify `nameByConsensus`): the
- * leading name needs at least 2 faces, `CONSENSUS_AGREE` of the named faces, and `CONSENSUS_VOUCH` of the
- * whole cluster. `names` is one entry per face, null = unnamed. Null = no consensus.
- */
-export function consensusName(names: (string | null)[]): string | null {
-  const votes = new Map<string, number>()
-  for (const n of names) if (n) votes.set(n, (votes.get(n) ?? 0) + 1)
-  const decided = [...votes.values()].reduce((a, b) => a + b, 0)
-  const [name, count] = [...votes.entries()].sort((a, b) => b[1] - a[1])[0] ?? [null, 0]
-  return name && count >= 2 && count >= CONSENSUS_AGREE * decided && count >= CONSENSUS_VOUCH * names.length ? name : null
-}
-
-export const KNN_K = 10
-export const KNN_MIN_SHARE = 0.9
-
-/**
- * Names a face from its nearest already-named faces, not from one averaged
- * point per character.
- *
- * WHY THIS BEATS THE CENTROID. A centroid is one point per character, and
- * CLIP puts a character's profile and her front view far apart — so the
- * average sits between her poses and fits none of them well, and a character
- * enrolled from many angles is penalized for it (see `centroidWithScale`). The
- * named faces of a long series already cover nearly every pose a character
- * takes; the nearest of them is usually the same character from the same angle,
- * often the same scene. Nothing has to be averaged away.
- *
- * Votes are weighted by similarity, so ten distant neighbours cannot outvote
- * three close ones. A "nobody" winner (`label` null) is an abstention, never a
- * name. Returns null when the pool is empty — a new series has nothing to vote
- * with yet and must fall back to the centroid.
- */
-/**
- * The `k` pool faces nearest `q`, ranked by CSLS when hub scores are present (see withHubScores); `sim` stays the
- * raw similarity, which is what a vote weighs. Partial selection would be faster; a series pool is a few thousand
- * vectors, so a full sort per face is still well under a millisecond.
- */
-function nearest(q: Float32Array, pool: PoolFace[], k: number): { label: string | null; sim: number }[] {
-  return pool
-    .map((p) => {
-      const sim = cosineSim(q, p.v)
-      return { label: p.label, sim, rank: p.hub === undefined ? sim : 2 * sim - p.hub }
-    })
-    .sort((a, b) => b.rank - a.rank)
-    .slice(0, k)
-}
-
-export function knnVote(
-  q: Float32Array,
-  pool: PoolFace[],
-  k: number = KNN_K,
-  minShare: number = KNN_MIN_SHARE,
-): { name: string | null; best: string | null; share: number } | null {
-  if (pool.length === 0) return null
-  const top = nearest(q, pool, k)
-
-  const weights = new Map<string | null, number>()
-  let total = 0
-  for (const n of top) {
-    const w = Math.max(n.sim, 0)
-    weights.set(n.label, (weights.get(n.label) ?? 0) + w)
-    total += w
-  }
-  if (total === 0) return { name: null, best: null, share: 0 }
-
-  let best: string | null = null
-  let bestWeight = -1
-  for (const [label, w] of weights) {
-    if (w > bestWeight) {
-      best = label
-      bestWeight = w
-    }
-  }
-  const share = bestWeight / total
-  return { name: best !== null && share >= minShare ? best : null, best, share }
-}
-
-/** The knobs of the naming decision, injectable so an eval can tune them per encoder. */
-export interface DecideOptions {
-  minGap: number
-  k?: number
-  minShare?: number
-}
-
-/**
- * THE naming decision, for one face or one group's mean: nearest named faces
- * first (`knnVote`), the calibrated centroid margin (`matchCentred`) only for
- * what the vote leaves — which is also all a brand-new series has.
- *
- * `gap`, `score` and `runnerUp` stay the CENTROID's numbers whoever decided, so
- * the stored `panel_faces.gap` keeps one meaning; `best` follows the name that
- * was actually given, or the vote's leaning when nobody was.
- *
- * Lives here, pure, so the face bench (tools/evals/face-bench) runs this exact
- * function against other encoders instead of a copy that could drift.
- */
-export function decideName(q: Float32Array, entries: GalleryEntry[], pool: PoolFace[], opts: DecideOptions): Match {
-  const m = matchCentred(q, entries, opts.minGap)
-  const vote = knnVote(q, pool, opts.k, opts.minShare)
-  const name = vote?.name ?? m.name
-  return { ...m, name, best: name ?? vote?.best ?? m.best }
-}
-
-/**
- * Every member in the order the naming decision favours them, for the tag picker: by kNN vote weight first, since
- * that is what `decideName` trusts first, then by calibrated centroid score for the members the nearest faces
- * never mention. A member with neither a vote nor a centroid is not in the list; the caller lists those after.
- */
-export function rankMembers(q: Float32Array, entries: GalleryEntry[], pool: PoolFace[], k: number = KNN_K): string[] {
-  const votes = new Map<string, number>()
-  for (const n of nearest(q, pool, k)) if (n.label !== null) votes.set(n.label, (votes.get(n.label) ?? 0) + Math.max(n.sim, 0))
-  const centroid = new Map(entries.map((e) => [e.name, cosineSim(q, e.centroid) / (e.scale || 1)]))
-  const key = (name: string): [number, number] => [votes.get(name) ?? 0, centroid.get(name) ?? Number.NEGATIVE_INFINITY]
-  return [...new Set([...votes.keys(), ...centroid.keys()])].sort((a, b) => {
-    const [va, ca] = key(a)
-    const [vb, cb] = key(b)
-    return vb !== va ? vb - va : cb > ca ? 1 : cb < ca ? -1 : 0
-  })
+export function rankMembers(q: Float32Array, entries: GalleryEntry[]): string[] {
+  return entries
+    .map((e) => ({ name: e.name, score: cosineSim(q, e.centroid) / (e.scale || 1) }))
+    .sort((a, b) => b.score - a.score)
+    .map((e) => e.name)
 }
 
 /** One stored reference that resembles somebody else more than its own member. */

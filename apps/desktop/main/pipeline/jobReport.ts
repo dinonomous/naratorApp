@@ -1,6 +1,6 @@
 /**
  * Plan 37 J5: model-free checks on a finished chapter, from stored facts only. Pure and import-free
- * (tools/checks/jobReport.check.ts). Each flag is one line a person reads; the count of flags plus castId reviews is
+ * (tools/checks/jobReport.check.ts). Each flag is one line a person reads; the count of flags plus review stops is
  * the job's "interventions". The video length is not checked: nothing stores it, and probing it on read is not cheap.
  */
 
@@ -23,8 +23,8 @@ export function chapterFlags({ hasVideo, clips }: ChapterReportInput): string[] 
 }
 
 /**
- * Chapters that stopped at the castId review: the one waiting now plus every chapter that went on past it (the stop
- * always happens, REVIEW_AFTER, until plan C4 gates it), so history needs no stored counter.
+ * Chapters that stopped at a review checkpoint: the one waiting now plus every chapter that went on past it (the
+ * stop always happens, REVIEW_AFTER, until plan C4 gates it), so history needs no stored counter.
  */
 export const reviewCount = (chapters: { inReview: boolean; pastReview: boolean }[]) =>
   chapters.filter((c) => c.inReview || c.pastReview).length

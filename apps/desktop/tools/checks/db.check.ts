@@ -42,6 +42,7 @@ import * as musicRepo from '../../main/shared/db/repository/musicTracks'
 import * as musicAnalysisRepo from '../../main/shared/db/repository/musicAnalysis'
 import * as bubblesRepo from '../../main/shared/db/repository/panelBubbles'
 import * as textLabelsRepo from '../../main/shared/db/repository/textLabels'
+import * as panelRotationsRepo from '../../main/shared/db/repository/panelRotations'
 import * as faceGroupsRepo from '../../main/shared/db/repository/faceGroups'
 import { listAssetUsage } from '../../main/shared/db/repository/assetUsage'
 import * as appSettingsRepo from '../../main/shared/db/repository/appSettings'
@@ -297,7 +298,7 @@ assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 8, 9), [], 'range 
 }
 
 // ── side stories (plan 37 K1) ──────────────────────────────────────────────
-// A filler is out of story memory, in both directions, and does not count as a gap in the order gate.
+// A filler is out of story memory, in both directions.
 {
   sqlite.exec(`
     INSERT INTO series (slug,title) VALUES ('kinds','K');
@@ -323,21 +324,6 @@ assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 8, 9), [], 'range 
     'a side story note is not read',
   )
   assert.deepEqual(chaptersRepo.fillerNumbers('kinds'), [2])
-
-  // The order gate: pulled main chapters before N with no narration. Chapter 5 was never pulled, the filler is satisfied.
-  assert.deepEqual(
-    chaptersRepo.unnarratedMainBefore('kinds', 4),
-    [1, 3],
-    'refuses: 1 and 3 have no narration, the side story 2 is not a gap',
-  )
-  sqlite.exec(`INSERT INTO narration_results (id,panel_id,text) VALUES (1960,1960,'n1'),(1961,1962,'n3');`)
-  assert.deepEqual(chaptersRepo.unnarratedMainBefore('kinds', 4), [], 'allows: every earlier main chapter is narrated')
-  assert.deepEqual(
-    chaptersRepo.unnarratedMainBefore('kinds', 6),
-    [4],
-    'a pulled chapter 4 without narration blocks 6, an unpulled 5 does not',
-  )
-  assert.deepEqual(chaptersRepo.unnarratedMainBefore('kinds', 1), [], 'the first chapter has nothing before it')
 }
 
 // ── stage results REPLACE, they never accumulate versions ──────────────────
@@ -785,21 +771,23 @@ assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 8, 9), [], 'range 
   assert.ok(!facesRepo.isRejected(rejected, 'Kaito'), 'other names are still open')
   assert.ok(!facesRepo.isRejected(facesRepo.getById(30)!, 'Rose'), 'a face nobody corrected rejects nothing')
 
-  // An encoder swap: a chapter holding other encoders' vectors is listed as on the old model, and those vectors
-  // are kept out of the matching pool. A face from the current encoder (a re-detection) takes it off the list.
+  // A hand-drawn face keeps its current encoder tag even with no vector, so Cast ID reuses the panel instead of
+  // re-detecting and deleting the manual row.
+  const manual = facesRepo.insertManualFace(10, { x1: 2, y1: 2, x2: 20, y2: 20 }, 'current-model')
+  assert.equal(manual.embeddingModel, 'current-model')
+  assert.equal(facesRepo.getById(manual.id)?.embeddingModel, 'current-model')
+  facesRepo.deleteFace(manual.id)
+  assert.equal(facesRepo.getById(manual.id), undefined)
+
+  // An encoder swap: a chapter holding other encoders' vectors is listed as on the old model. A face from the
+  // current encoder (a re-detection) takes it off the list.
   const slug = (sqlite.prepare('SELECT series_slug AS s FROM chapters WHERE id = 3').get() as { s: string }).s
   const vec = Buffer.from(new Float32Array([1, 0]).buffer)
   sqlite.prepare(`UPDATE panel_faces SET embedding = ?, embedding_model = 'old', name = 'Kaito' WHERE id IN (30, 31)`).run(vec)
   sqlite.prepare(`UPDATE panel_faces SET embedding = ?, embedding_model = NULL WHERE id = 33`).run(vec)
   const oldChapters = () => facesRepo.listOldModelChapters(slug, 'new').map((c) => [c.chapterId, c.faces, c.model])
   assert.deepEqual(oldChapters(), [[3, 3, 'old']], 'another tag and no tag both count, one row per chapter')
-  assert.deepEqual(facesRepo.listPoolFaces(slug, 'new'), [], "another encoder's vectors never reach the pool")
   sqlite.prepare(`UPDATE panel_faces SET embedding_model = 'new' WHERE id = 30`).run()
-  assert.deepEqual(
-    facesRepo.listPoolFaces(slug, 'new').map((f) => f.id),
-    [30],
-    'a named face from the current encoder is in the pool',
-  )
   assert.deepEqual(oldChapters(), [[3, 2, 'old']], 'and no longer counts as old')
 
   faceGroupsRepo.deleteForChapter(3)
@@ -821,6 +809,34 @@ assert.deepEqual(summaryRepo.listLatestBySeries('s', 'story', 8, 9), [], 'range 
   jobsRepo.deleteByEntity('chapter', '7001')
   jobsRepo.deleteByEntity('chapter', '7002')
   jobsRepo.deleteByEntity('series', '7001')
+}
+
+// Series filter runs before the limit and covers all three entity kinds.
+{
+  const mine = [
+    jobsRepo.createJob({ type: 'vision', entityType: 'chapter', entityId: '1' }).id,
+    jobsRepo.createJob({ type: 'vision', entityType: 'panel', entityId: '10' }).id,
+    jobsRepo.createJob({ type: 'thumbnail', entityType: 'series', entityId: 's' }).id,
+  ]
+  jobsRepo.createJob({ type: 'vision', entityType: 'chapter', entityId: '9' })
+  jobsRepo.createJob({ type: 'vision', entityType: 'series', entityId: 'other' })
+  assert.deepEqual(
+    jobsRepo.listRecentJobsForSeries('s', 2).map((j) => j.id),
+    [...mine].reverse().slice(0, 2),
+    'newest matching jobs, capped after filtering',
+  )
+  assert.deepEqual(
+    jobsRepo
+      .listRecentJobsForSeries('other', 10)
+      .map((j) => j.entityId)
+      .sort(),
+    ['9', 'other'],
+  )
+  jobsRepo.deleteByEntity('chapter', '1')
+  jobsRepo.deleteByEntity('panel', '10')
+  jobsRepo.deleteByEntity('series', 's')
+  jobsRepo.deleteByEntity('chapter', '9')
+  jobsRepo.deleteByEntity('series', 'other')
 }
 
 // app_settings: an upsert per key; delete touches only its own key.
@@ -1032,6 +1048,29 @@ assert.deepEqual(
   panelsRepo.deletePanel(7041)
   assert.equal((sqlite.prepare('SELECT count(*) n FROM text_labels').get() as { n: number }).n, 0)
   assert.equal(textLabelsRepo.countReviewedPanels(), 0)
+}
+
+// ── panel rotation labels (dev only): one row per checked panel, 0 is upright ───────────────
+{
+  sqlite.exec(`INSERT INTO panels (id,chapter_id,scene_id,panel_index) VALUES (7050,2,2,7),(7051,2,2,8)`)
+  panelRotationsRepo.setForPanel(7050, 1)
+  panelRotationsRepo.setForPanel(7051, 0) // checked, upright
+  panelRotationsRepo.setForPanel(7050, 3) // re-check replaces, never appends
+  assert.equal(panelRotationsRepo.getForPanel(7050), 3)
+  assert.equal(panelRotationsRepo.getForPanel(10), 0, 'an unchecked panel has no rotation')
+  const got = panelRotationsRepo.listForPanels([7050, 7051, 10])
+  assert.deepEqual(
+    [...got.entries()].sort((a, b) => a[0] - b[0]),
+    [
+      [7050, 3],
+      [7051, 0],
+    ],
+    'checked upright is a label; an unchecked panel is absent',
+  )
+  assert.equal(panelRotationsRepo.countCheckedPanels(), 2)
+  panelsRepo.deletePanel(7050) // cascades
+  panelsRepo.deletePanel(7051)
+  assert.equal(panelRotationsRepo.countCheckedPanels(), 0)
 }
 
 // --- a range render cut off by a quit is reclaimed at startup --------------------------------

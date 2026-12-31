@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, sql } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { panels, visionResults, type NewVisionResult, type VisionResult } from '../schema'
 
@@ -26,6 +26,19 @@ export function insertVisionResult(values: NewVisionResult): VisionResult {
 /** No asset to clean up first — vision_results has no assetId column. */
 export function deleteByPanel(panelId: number): void {
   getDb().delete(visionResults).where(eq(visionResults.panelId, panelId)).run()
+}
+
+/** The row every consumer reads for one panel (newest by id). */
+export function getLatestByPanel(panelId: number): VisionResult | undefined {
+  return getDb().select().from(visionResults).where(eq(visionResults.panelId, panelId)).orderBy(desc(visionResults.id)).limit(1).get()
+}
+
+/** Dev-only vision-check correction: rewrite only the stored dialogue of the panel's latest row. */
+export function updateCharacterDialogue(panelId: number, characterDialogue: string): boolean {
+  const latest = getLatestByPanel(panelId)
+  if (!latest) return false
+  getDb().update(visionResults).set({ characterDialogue }).where(eq(visionResults.id, latest.id)).run()
+  return true
 }
 
 /**

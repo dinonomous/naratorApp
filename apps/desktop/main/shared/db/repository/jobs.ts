@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import { getDb } from '../connection'
 import { jobs, type Job, type NewJob } from '../schema'
 
@@ -93,6 +93,25 @@ export function getLatestJob(entityType: Job['entityType'], entityId: string, ty
  */
 export function listRecentJobs(limit: number): Job[] {
   return getDb().select().from(jobs).orderBy(desc(jobs.id)).limit(limit).all()
+}
+
+/** Newest-first jobs of one series (series/chapter/panel entities), filtered before the limit. */
+export function listRecentJobsForSeries(seriesSlug: string, limit: number): Job[] {
+  const chapterIds = sql`select cast(id as text) from chapters where series_slug = ${seriesSlug}`
+  const panelIds = sql`select cast(p.id as text) from panels p join chapters c on c.id = p.chapter_id where c.series_slug = ${seriesSlug}`
+  return getDb()
+    .select()
+    .from(jobs)
+    .where(
+      or(
+        and(eq(jobs.entityType, 'series'), eq(jobs.entityId, seriesSlug)),
+        and(eq(jobs.entityType, 'chapter'), sql`${jobs.entityId} in (${chapterIds})`),
+        and(eq(jobs.entityType, 'panel'), sql`${jobs.entityId} in (${panelIds})`),
+      ),
+    )
+    .orderBy(desc(jobs.id))
+    .limit(limit)
+    .all()
 }
 
 /** Deletes the execution history for one entity — used when the entity itself is deleted. */

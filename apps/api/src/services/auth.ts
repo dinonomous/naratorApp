@@ -40,8 +40,12 @@ export function createAuth(env: Env) {
         update: {
           after: async (updatedUser) => {
             if (updatedUser.banned !== true) return;
-            await db.delete(schema.oauthRefreshToken).where(eq(schema.oauthRefreshToken.userId, updatedUser.id));
-            await db.delete(schema.oauthAccessToken).where(eq(schema.oauthAccessToken.userId, updatedUser.id));
+            const now = new Date();
+            await db.batch([
+              db.delete(schema.oauthRefreshToken).where(eq(schema.oauthRefreshToken.userId, updatedUser.id)),
+              db.delete(schema.oauthAccessToken).where(eq(schema.oauthAccessToken.userId, updatedUser.id)),
+              db.update(schema.user).set({ tokensRevokedAt: now }).where(eq(schema.user.id, updatedUser.id)),
+            ]);
           },
         },
       },

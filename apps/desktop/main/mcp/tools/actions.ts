@@ -75,16 +75,10 @@ export const actionTools = [
       slug,
       chapterNumber,
       fromStage: z.enum(STAGE_ORDER).optional().describe('Redo from this stage; omitted = resume where it stopped'),
-      override: z
-        .boolean()
-        .optional()
-        .describe(
-          'Run even though an earlier main chapter has no narration. Only when the user said so; side stories (set_chapter_kind) are not gaps',
-        ),
     }),
     kind: 'write',
     perMinute: 10,
-    run: async ({ slug, chapterNumber, fromStage, override }, ctx) => {
+    run: async ({ slug, chapterNumber, fromStage }, ctx) => {
       requireChapter(slug, chapterNumber)
       // The pipeline's own start gate: a session verified this launch rides out an `offline` blip (plan 37 L1).
       try {
@@ -92,7 +86,7 @@ export const actionTools = [
       } catch {
         throw new McpToolError('NOT_READY', 'The user must sign in to Narrator in the app first')
       }
-      const started = await asAgent(ctx, () => caller().pipeline.run({ seriesSlug: slug, chapterNumber, fromStage, override }))
+      const started = await asAgent(ctx, () => caller().pipeline.run({ seriesSlug: slug, chapterNumber, fromStage }))
       return nextTask({ seriesSlug: slug, chapterNumber }, { ...started, stopHook: stopHookFor(ctx.harness) })
     },
   }),
@@ -208,13 +202,28 @@ export const actionTools = [
     kind: 'write',
     run: async ({ slug, lines, threads, notes }) => {
       const memory = caller().narration.memory
-      for (const { chapterNumber, line } of lines ?? []) await memory.setLine({ seriesSlug: slug, chapterNumber, line })
-      if (threads) await memory.setThreads({ seriesSlug: slug, threads })
-      for (const { name, note } of notes ?? []) {
+      // Validate every part before the first write, so a bad note cannot leave earlier lines saved.
+      const lineWrites = (lines ?? []).map(({ chapterNumber, line }) => {
+        requireChapter(slug, chapterNumber)
+        const text = line.trim()
+        if (!text) throw new McpToolError('BAD_INPUT', 'A chapter line cannot be empty')
+        return { chapterNumber, line: text }
+      })
+      const threadWrites = threads?.map((t) => t.trim()).filter(Boolean)
+      if (threadWrites && threadWrites.length > 8) throw new McpToolError('BAD_INPUT', 'At most 8 open threads')
+      const noteWrites = (notes ?? []).map(({ name, note }) => {
         const member = castRepo.findByNameOrAlias(slug, name)
         if (!member) throw new Error(`No cast member named "${name}" in ${slug}`)
-        await memory.setNote({ seriesSlug: slug, castMemberId: member.id, note })
-      }
+        const text = note.trim()
+        if (!text) throw new McpToolError('BAD_INPUT', 'A character note cannot be empty')
+        return { castMemberId: member.id, note: text }
+      })
+      const current = await memory.get({ seriesSlug: slug })
+      if ((threadWrites || noteWrites.length) && current.lines.length === 0)
+        throw new McpToolError('NOT_READY', 'Nothing to edit yet: narrate a chapter first')
+      for (const { chapterNumber, line } of lineWrites) await memory.setLine({ seriesSlug: slug, chapterNumber, line })
+      if (threadWrites) await memory.setThreads({ seriesSlug: slug, threads: threadWrites })
+      for (const { castMemberId, note } of noteWrites) await memory.setNote({ seriesSlug: slug, castMemberId, note })
       return memory.get({ seriesSlug: slug })
     },
   }),

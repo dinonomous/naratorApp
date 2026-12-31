@@ -7,14 +7,6 @@
 // `music` is still disabled — it belongs after tts, since a cue is placed in
 // absolute chapter seconds that only exist once the panels have been voiced.
 // Put the name back in this list and re-enable its handler in run.ts.
-// `castResolve` names the face groups castId left unresolved, from the prose, so
-// a new character enrols without a human pressing Auto-resolve. It needs
-// narration's text, but it is LAST rather than straight after narration: its
-// only reader is the next chapter's castId, so a failed resolver call must not
-// hold back this chapter's tts and video.
-// castResolve is not a stage of its own: it runs as a side step at the end of
-// narration (pipeline/run.ts), because all it needs is the narration and all it
-// feeds is the NEXT chapter's castId — tts and video have nothing to do with it.
 // `clean` (text removal, features/cleaning) sits right before video: it only cleans panels that became
 // clips, which is known once narration ran, and video is its one reader. It is an OPTIONAL stage.
 export const STAGE_ORDER = ['castId', 'vision', 'narration', 'tts', 'clean', 'video'] as const
@@ -27,7 +19,7 @@ export type Stage = (typeof STAGE_ORDER)[number]
  * is the renderer's whole rule for showing it: an optional stage is in play iff it has a status.
  */
 /**
- * The stages that call a chat model (castResolve and the story summaries run inside narration). The rest are local
+ * The stages that call a chat model (the story summaries run inside narration). The rest are local
  * work, so a harness answering a run's model calls is free to stop once the run is past the last of these
  * (mcp/tools/queue.ts).
  */
@@ -44,9 +36,25 @@ export function stageEnabled(stage: string, series: { removeText?: string | null
  * Stages a run stops after, so a person checks the work before anything paid
  * builds on it. Chunk is one by construction (it is its own run); castId is
  * one because vision and narration are told these names, and a wrong face is
- * cheapest to fix before they are. The next run resumes from the stage after.
+ * cheapest to fix before they are; vision is one so its reading of the panels
+ * can be checked before narration builds the script on it. The next run
+ * resumes from the stage after.
  */
-export const REVIEW_AFTER: ReadonlySet<Stage> = new Set<Stage>(['castId'])
+export const REVIEW_AFTER: ReadonlySet<Stage> = new Set<Stage>(['castId', 'vision'])
+
+/**
+ * The checkpoint a chapter is waiting at from its stage-status rows, or null. Only a done review stage whose
+ * next stage is still pending counts; a failed/cancelled/running next stage is not a review wait.
+ */
+export function reviewStopAfter(stages: readonly { stage: string; status: string }[], activeRun: boolean): Stage | null {
+  if (activeRun) return null
+  const status = new Map(stages.map((s) => [s.stage, s.status]))
+  const nextIdx = STAGE_ORDER.findIndex((stage) => status.has(stage) && status.get(stage) !== 'done')
+  if (nextIdx <= 0) return null
+  const previous = STAGE_ORDER[nextIdx - 1]
+  const next = STAGE_ORDER[nextIdx]
+  return REVIEW_AFTER.has(previous) && status.get(previous) === 'done' && status.get(next) === 'pending' ? previous : null
+}
 
 /**
  * What the chapter's stage timeline SHOWS, which is not what `runChapterPipeline`

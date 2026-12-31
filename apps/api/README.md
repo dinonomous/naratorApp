@@ -61,7 +61,8 @@ guess.
 - Refresh rotation has a 300s reuse grace (a racing retry gets the same
   response); outside that window, reuse revokes the whole refresh family.
 - The ban hook (`src/services/auth.ts` `databaseHooks.user.update.after`) revokes
-  OAuth tokens — `admin.banUser` alone does not.
+  OAuth tokens and sets `user.tokens_revoked_at`, so existing bearer JWTs are rejected immediately;
+  `admin.banUser` alone does not. `POST /v1/me/sign-out-everywhere` sets the same timestamp.
 - The email-OTP plugin rate-limits sign-in at 3 attempts per 60s per IP.
 - **`GET /v1/models`** (`src/routes/models.ts`), `requireUser` + `requireDevice`:
   - **Bearer only** — a cookie session gets `403 {error:"bearer_required"}` before any other
@@ -91,7 +92,8 @@ guess.
     in `docs/HOMEPAGE.md` §7 (unknown keys rejected). Upserts by the signed-in
     user's id; the applicant's email is always the user row's, never the body.
     Response: `{ ok: true, status: "pending" | "invited" | "declined" }`
-    (the row's status *before* this submit, since submitting never changes it).
+    (the row's status *before* this submit, since submitting never changes it). Identical
+    resubmits are no-ops; changed updates notify the admin at most once per 10 minutes.
   - `GET /v1/admin/beta` — admin role only (403 otherwise). Response:
     `{ applications: { userId, email, answers, status, createdAt, updatedAt }[] }`,
     newest first.

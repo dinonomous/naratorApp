@@ -4,42 +4,32 @@
  *   pnpm bench:run              -> every vectors/<encoder>.json, frozen bench
  *   pnpm bench:run --draft      -> same, on the review's PRE-FILLED labels (unverified; for checking the harness)
  *   pnpm bench:run ... --at=0.3,0.9,0.4  -> also every encoder at those fixed thresholds (gap, share, group)
- *
+
  * What "the app's flow" means here, because it is the whole point:
  *
- *  - The decision is production's own `decideName` (kNN over named faces ->
- *    calibrated centroid fallback), imported, not re-implemented. Each face is
- *    handed only its K nearest pool entries, which gives `knnVote` an identical
- *    answer at a fraction of the cost.
- *  - A chapter is run the way castId meets it in the pipeline: nothing in it
- *    is named yet, so the pool is every OTHER chapter's named faces plus the
- *    reference crops. Faces are named one by one, the leftovers grouped with
- *    production's `groupFaces` and named by their group mean, as
- *    `castIdentify.nameGroupsByVector` does.
- *  - NEW CHARACTERS: each supporting member in turn is removed from the
- *    gallery AND the pool, exactly as if never enrolled; their faces must come
- *    back unnamed. Leads are never rotated out — a lead is never new.
+ *  - The decision is production's own `matchCentred` (calibrated centroid score floor + runner-up gap), imported,
+ *    not re-implemented. The gallery is the enrolled references only; automatic names never vote.
+ *  - A chapter is run the way castId meets it in the pipeline: only the reference crops from OTHER chapters are in
+ *    the gallery (a chapter's own references are enrolled after it is resolved). Faces are named one by one, the
+ *    leftovers grouped with production's `groupFaces` and named by their group mean.
+ *  - NEW CHARACTERS: each supporting member in turn is removed from the gallery, exactly as if never enrolled;
+ *    their faces must come back unnamed. Leads are never rotated out — a lead is never new.
  *  - COLD START: the same chapters with no named faces at all (a new series),
  *    and Morgana, a different art style that only has its references.
  *  - FAIRNESS: CLIP's shipped thresholds were tuned for CLIP. Every encoder
  *    gets its own, tuned on DEV chapters and reported on TEST chapters, with
  *    CLIP-as-shipped as a reference row.
- *
- * Not simulated: castResolve, the LLM that names groups from narration. It is
- * text-only and identical for every encoder, so it cannot change the ranking.
+
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  KNN_K,
-  KNN_MIN_SHARE,
   centreVector,
   centroidWithScale,
-  decideName,
   l2Normalize,
+  matchCentred,
   meanVector,
   type GalleryEntry,
-  type PoolFace,
 } from '../../../main/features/cast/faceVector'
 import { groupFaces } from '../../../main/features/cast/faceGroups'
 import {
@@ -54,25 +44,25 @@ import {
   type UniverseRef,
 } from './common'
 
-/** Stock CLIP's operating point in production (faceMatch.MIN_GAP, KNN_MIN_SHARE, CAST_GROUP_SIM); the fine-tuned encoder's is faceMatch.operatingPoint(). */
-const SHIPPED = { minGap: 0.4, minShare: KNN_MIN_SHARE, groupSim: 0.4 }
+/** Stock CLIP's operating point in production (`faceMatch.operatingPoint()`); the fine-tuned encoder has its own. */
+const SHIPPED = { minGap: 0.3, minScore: 0.6, groupSim: 0.4 }
 /**
  * How the tuner trades outcomes, in percentage points. A wrong name on a cast
- * face poisons the pool, the gallery and the narration (x4). A stranger given
+ * face poisons the gallery and the narration (x4). A stranger given
  * a cast name is a wrong name too, if on a face that matters less (x2). An
- * abstention costs nothing irreversible: grouping, castResolve or a person
+ * abstention costs nothing irreversible: grouping or a person
  * picks it up.
  */
 const WEIGHT = { wrong: 4, claimed: 2 }
 const GRID = {
-  minGap: [0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4],
-  minShare: [0.6, 0.7, 0.8, 0.9],
-  groupSim: [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6],
+  minGap: [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4],
+  minScore: [0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8],
+  groupSim: [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5],
 }
 const LEADS = new Set(['davina', 'mr. angelini', 'mikey', 'Morgana'])
 const FAMILIES = [/angelini/i, /lavigne/i]
 
-type Opts = { minGap: number; minShare: number; groupSim: number }
+type Opts = { minGap: number; minScore: number; groupSim: number }
 type Scenario = 'main' | 'cold' | `new:${string}`
 
 // ── data ─────────────────────────────────────────────────────────────────────
@@ -80,13 +70,13 @@ const draft = process.argv.includes('--draft')
 const encodersArg = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 /** `--max-chapter=39`: score only faces up to that chapter (plan 16: later Mafia chapters are not verified). */
 const maxChapter = Number(process.argv.find((a) => a.startsWith('--max-chapter='))?.split('=')[1] ?? Infinity)
-/** `--at=0.3,0.9,0.4`: also report every encoder on TEST at these fixed thresholds (minGap,minShare,groupSim). */
+/** `--at=0.1,0.6,0.2`: also report every encoder on TEST at these fixed thresholds (minGap,minScore,groupSim). */
 const atArg = process.argv
   .find((a) => a.startsWith('--at='))
   ?.slice(5)
   .split(',')
   .map(Number)
-const AT: Opts | null = atArg ? { minGap: atArg[0], minShare: atArg[1], groupSim: atArg[2] } : null
+const AT: Opts | null = atArg ? { minGap: atArg[0], minScore: atArg[1], groupSim: atArg[2] } : null
 const snap = JSON.parse(
   fs.readFileSync(draft || !fs.existsSync(BENCH_FILE) ? path.join(OUT_DIR, 'candidates.json') : BENCH_FILE, 'utf8'),
 ) as {
@@ -115,24 +105,11 @@ for (const f of snap.faces) {
   ;(chapters.get(k) ?? chapters.set(k, []).get(k)!).push(f)
 }
 
-/** What a pool face votes for: its verified label if reviewed, else what the app had named it. */
-function poolLabel(f: UniverseFace): string | null | undefined {
-  const b = labelOf.get(f.key)
-  if (b) {
-    if (b.label === '__new__') return undefined // a real character nobody enrolled: unnamed in the app
-    return UNKNOWN_LABELS.has(b.label) ? null : b.label
-  }
-  return f.dbName ?? (f.ignored ? null : undefined)
-}
-
 // ── one encoder ──────────────────────────────────────────────────────────────
 interface Ctx {
   entries: GalleryEntry[]
   mean: Float32Array
-  poolV: Float32Array[]
-  poolL: (string | null)[]
-  faces: { f: UniverseFace; v: Float32Array; q: Float32Array; top: PoolFace[] }[]
-  groupTop: Map<string, PoolFace[]>
+  faces: { f: UniverseFace; v: Float32Array; q: Float32Array }[]
 }
 
 function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
@@ -162,27 +139,12 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
       return { name, centroid, scale }
     })
 
-    const poolV: Float32Array[] = []
-    const poolL: (string | null)[] = []
-    for (const r of refs) {
-      poolV.push(centreVector(vec(r.key), mean))
-      poolL.push(r.member)
-    }
-    if (scenario !== 'cold') {
-      for (const f of snap.faces) {
-        if (f.series !== series || f.chapter === chapter) continue
-        const l = poolLabel(f)
-        if (l === undefined || (out && l === out)) continue
-        poolV.push(centreVector(vec(f.key), mean))
-        poolL.push(l)
-      }
-    }
     const faces = chapterFaces.map((f) => {
       const v = vec(f.key)
       const q = centreVector(v, mean)
-      return { f, v, q, top: topK(q, poolV, poolL) }
+      return { f, v, q }
     })
-    const ctx = { entries, mean, poolV, poolL, faces, groupTop: new Map() }
+    const ctx = { entries, mean, faces }
     ctxCache.set(id, ctx)
     return ctx
   }
@@ -194,22 +156,16 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
       for (const x of ctx.faces) names.set(x.f.key, null) // production: no usable gallery, nothing named
       return names
     }
-    const decide = (q: Float32Array, top: PoolFace[]) => decideName(q, ctx.entries, top, { minGap: o.minGap, minShare: o.minShare }).name
+    const decide = (q: Float32Array) => matchCentred(q, ctx.entries, o.minGap, o.minScore).name
     const unnamed: typeof ctx.faces = []
     for (const x of ctx.faces) {
-      const n = decide(x.q, x.top)
+      const n = decide(x.q)
       names.set(x.f.key, n)
       if (!n) unnamed.push(x)
     }
     for (const g of groupFaces(unnamed, (x) => x.v, ctx.mean, o.groupSim)) {
-      const id = g.members
-        .map((x) => x.f.key)
-        .sort()
-        .join('|')
       const q = l2Normalize(meanVector(g.members.map((x) => x.q)))
-      let top = ctx.groupTop.get(id)
-      if (!top) ctx.groupTop.set(id, (top = topK(q, ctx.poolV, ctx.poolL)))
-      const n = decide(q, top)
+      const n = decide(q)
       if (n) for (const x of g.members) names.set(x.f.key, n)
     }
     return names
@@ -341,12 +297,12 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
     return { precision, recall, f1: precision + recall ? (2 * precision * recall) / (precision + recall) : 0, extrasMerged }
   }
 
-  // Tune on dev: thresholds first with production's grouping, then grouping.
+  // Tune on dev: threshold pair first with production's grouping, then grouping.
   let best: Opts = { ...SHIPPED }
   let bestU = -Infinity
   for (const minGap of GRID.minGap)
-    for (const minShare of GRID.minShare) {
-      const o = { minGap, minShare, groupSim: SHIPPED.groupSim }
+    for (const minScore of GRID.minScore) {
+      const o = { minGap, minScore, groupSim: SHIPPED.groupSim }
       const u = score(o, 'dev').utility
       if (u > bestU) [best, bestU] = [o, u]
     }
@@ -391,19 +347,6 @@ function evaluate(encoder: string, vectors: Map<string, Float32Array>) {
   }
 }
 
-/** Top-K pool entries by cosine — every vector here is unit length, so a dot product. */
-function topK(q: Float32Array, poolV: Float32Array[], poolL: (string | null)[]): PoolFace[] {
-  const sims = new Float32Array(poolV.length)
-  for (let i = 0; i < poolV.length; i++) {
-    const p = poolV[i]
-    let d = 0
-    for (let j = 0; j < q.length; j++) d += q[j] * p[j]
-    sims[i] = d
-  }
-  const idx = [...sims.keys()].sort((a, b) => sims[b] - sims[a]).slice(0, KNN_K)
-  return idx.map((i) => ({ label: poolL[i], v: poolV[i] }))
-}
-
 function slicesOf(b: BenchFace): string[] {
   const f = faceByKey.get(b.key)!
   const s: string[] = []
@@ -439,11 +382,11 @@ const results = files.map((file) => {
 
 console.log('TEST split — each encoder at its own dev-tuned thresholds (higher utility = better in the app)')
 console.log(
-  'encoder        gap  share grp  | known right wrong abstain | strangers claimed | NEW chars claimed | cold-start right wrong | utility',
+  'encoder        gap  score grp  | known right wrong abstain | strangers claimed | NEW chars claimed | cold-start right wrong | utility',
 )
 const row = (name: string, o: Opts, s: ReturnType<typeof evaluate>['test']) =>
   console.log(
-    `${name.padEnd(14)} ${o.minGap.toFixed(2)} ${o.minShare.toFixed(1)}  ${o.groupSim.toFixed(2)} |      ${n(s.right)} ${n(s.wrong)} ${n(s.abstain)} |             ${n(s.unknownClaimed)} |             ${n(s.newClaimed)} |            ${n(s.coldRight)} ${n(s.coldWrong)} | ${n(s.utility)}`,
+    `${name.padEnd(14)} ${o.minGap.toFixed(2)} ${o.minScore.toFixed(2)}  ${o.groupSim.toFixed(2)} |      ${n(s.right)} ${n(s.wrong)} ${n(s.abstain)} |             ${n(s.unknownClaimed)} |             ${n(s.newClaimed)} |            ${n(s.coldRight)} ${n(s.coldWrong)} | ${n(s.utility)}`,
   )
 for (const r of results) row(r.name, r.tuned, r.test)
 const clip = results.find((r) => r.name === 'clip')

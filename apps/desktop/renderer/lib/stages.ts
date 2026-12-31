@@ -42,7 +42,7 @@ export function stageLabel(type: string): string {
  */
 export function reviewAfter(stage: ChapterStage): string | null {
   if (stage === 'chunk') return 'Review panels'
-  if (REVIEW_AFTER.has(stage)) return stage === 'castId' ? 'Review faces' : 'Review'
+  if (REVIEW_AFTER.has(stage)) return stage === 'castId' ? 'Review faces' : stage === 'vision' ? 'Review vision' : 'Review'
   return null
 }
 

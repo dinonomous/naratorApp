@@ -2,8 +2,8 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import { connect, connectCommand, disconnect, harnessStatus } from './connect'
-import { HARNESSES } from './stopHook'
-import { getToken, rotateToken, serverStatus, setEnabled, startAgentServer, stopAgentServer } from './server'
+import { HARNESSES, type Harness } from './harness'
+import { getToken, restartAgentServer, rotateToken, serverStatus, setEnabled } from './server'
 
 /** Settings → Agents: the on/off switch and one Connect row per harness. */
 
@@ -18,7 +18,7 @@ export const mcpRouter = router({
       harnesses: Object.fromEntries(
         Object.entries(harnesses).map(([name, h]) => [
           name,
-          { ...h, command: server.url ? connectCommand(name as 'codex', server.url) : null, lastSeen: server.lastSeen[name] ?? null },
+          { ...h, command: server.url ? connectCommand(name as Harness, server.url) : null, lastSeen: server.lastSeen[name] ?? null },
         ]),
       ) as Record<
         z.infer<typeof harness>,
@@ -43,9 +43,6 @@ export const mcpRouter = router({
   /** Every connected harness stops working until it is connected again. */
   rotateToken: publicProcedure.mutation(async () => {
     rotateToken()
-    if (serverStatus().running) {
-      await stopAgentServer()
-      await startAgentServer()
-    }
+    if (serverStatus().running) await restartAgentServer()
   }),
 })

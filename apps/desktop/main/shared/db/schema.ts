@@ -158,7 +158,7 @@ export const chapters = sqliteTable(
     sourceUrl: text('source_url'),
     // The source's chapter title (plan 37 K1); null until pulled with one or backfilled.
     title: text('title'),
-    // 'filler' = a side story: out of story memory, the order gate, the series job and a range's default chapters.
+    // 'filler' = a side story: out of story memory, the series job and a range's default chapters.
     kind: text('kind', { enum: ['main', 'filler'] })
       .notNull()
       .default('main'),
@@ -421,6 +421,21 @@ export const textLabels = sqliteTable(
 
 export type TextReview = typeof textReviews.$inferSelect
 export type TextLabel = typeof textLabels.$inferSelect
+
+// Hand-labelled panel orientation (dev builds only): one row per checked panel, even when it is upright, so
+// "checked, no rotation" and "never looked at" stay different (like text_reviews). quarter_turns is clockwise
+// quarter turns (0-3) that make the crop upright. The crop's orientation does not change when a box moves,
+// so `panels.updateBbox` keeps it; deleting a panel cascades it.
+export const panelRotations = sqliteTable('panel_rotations', {
+  panelId: integer('panel_id')
+    .primaryKey()
+    .references(() => panels.id, { onDelete: 'cascade' }),
+  quarterTurns: integer('quarter_turns').notNull(),
+  ...timestamps,
+})
+
+export type PanelRotation = typeof panelRotations.$inferSelect
+export type NewPanelRotation = typeof panelRotations.$inferInsert
 
 // --- Pipeline outputs: one versioned table per stage -------------------------
 
@@ -1036,7 +1051,7 @@ export const seriesJobs = sqliteTable(
       .notNull()
       .default('planned'),
     pausedReason: text('paused_reason'),
-    // The agent harness that started it over MCP ("claude-code", "codex"); null = the app, its model calls use the Settings slots.
+    // The agent harness that started it over MCP ("claude-code", "codex", "opencode"); null = the app, its model calls use the Settings slots.
     startedBy: text('started_by'),
     policy: text('policy').notNull().default('{}'),
     ...timestamps,
@@ -1226,7 +1241,7 @@ export const llmCalls = sqliteTable(
     outputTokens: integer('output_tokens').notNull().default(0),
     cachedTokens: integer('cached_tokens').notNull().default(0),
     totalTokens: integer('total_tokens').notNull().default(0),
-    /** Billed USD, only when the provider reports it (OpenRouter). Never estimated. */
+    /** Provider-reported USD: OpenRouter billed cost; OpenCode Go allowance consumed (+ balance charge). Never estimated. */
     costUsd: real('cost_usd'),
     latencyMs: integer('latency_ms').notNull().default(0),
     ok: integer('ok', { mode: 'boolean' }).notNull(),

@@ -164,8 +164,7 @@ async function main() {
 
   async function runBatch(b: (typeof batches)[number]) {
     const items = (await Promise.all(b.panels.map(encodePanel))).sort((a, c) => a.panelId - c.panelId)
-    const context = b.contextPanel ? await encodePanel(b.contextPanel) : null
-    const content = buildBatchParts(items, context, items[0].panelId === 1)
+    const content = buildBatchParts(items, items[0].panelId === 1)
     const messages = chatMessages(content as never, PANEL_VISION_SYSTEM)
     const expected = items.map((i) => i.panelId)
     const rec: CallRecord = {

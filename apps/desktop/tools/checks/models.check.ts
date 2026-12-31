@@ -7,7 +7,7 @@
  * downgrade as an upgrade.
  */
 import assert from 'node:assert/strict'
-import { compareVersions, foldersToPrune, modelDir, modelFilePath } from '../../main/features/models/layout'
+import { compareVersions, foldersToPrune, isSafeSegment, modelDir, modelFilePath, modelUrlTarget } from '../../main/features/models/layout'
 
 // compareVersions: numeric, not lexical.
 assert.equal(compareVersions('2026.9.1', '2026.10.1') < 0, true, 'a smaller minor must sort below a bigger one numerically')
@@ -28,6 +28,52 @@ assert.equal(
   '/root/models/kokoro/1.0/kokoro-v1.0.onnx',
   'a plain row keeps its bare filename',
 )
+
+// Manifest path segments must stay inside the models folder.
+for (const good of ['panel-detector', 'facebubble', 'face-embed', 'kokoro', 'kokoro-voices', '2026.10.2', '1.0', 'best.onnx']) {
+  assert.equal(isSafeSegment(good), true, `${good} must stay valid`)
+}
+for (const bad of [
+  '',
+  '.',
+  '..',
+  '../escape',
+  'a/b',
+  'a\\b',
+  '/abs',
+  'name\0x',
+  'name\nx',
+  '.hidden',
+  'CON',
+  'nul',
+  'COM1',
+  'LPT9',
+  'trailing.',
+]) {
+  assert.equal(isSafeSegment(bad), false, `${JSON.stringify(bad)} must be rejected`)
+}
+assert.throws(() => modelDir('/root/models', '../escape', '1.0'), /invalid model name/)
+assert.throws(() => modelDir('/root/models', 'panel-detector', '../../escape'), /invalid model version/)
+assert.throws(() => modelFilePath('/root/models', 'panel-detector', '1.0', '../escape', false), /invalid model file/)
+assert.throws(() => modelFilePath('/root/models', 'panel-detector', '1.0', '/etc/passwd', true), /invalid model file/)
+
+// Only the exact API origin gets authenticated apiFetch routing.
+const api = 'https://narrator-api.dineshwar.me'
+assert.deepEqual(modelUrlTarget(`${api}/v1/models/kokoro/file.onnx`, api), {
+  kind: 'api',
+  path: '/v1/models/kokoro/file.onnx',
+})
+assert.deepEqual(modelUrlTarget(`${api}/v1/models/file?x=1`, api), { kind: 'api', path: '/v1/models/file?x=1' })
+const malicious = 'https://narrator-api.dineshwar.me.attacker.example/x'
+assert.deepEqual(modelUrlTarget(malicious, api), { kind: 'external', url: malicious })
+assert.deepEqual(modelUrlTarget('https://github.com/org/model/releases/file.onnx', api), {
+  kind: 'external',
+  url: 'https://github.com/org/model/releases/file.onnx',
+})
+assert.equal(modelUrlTarget('http://localhost:8787/v1/models/x', 'http://localhost:8787').kind, 'api')
+assert.equal(modelUrlTarget('http://localhost.evil.test:8787/x', 'http://localhost:8787').kind, 'external')
+assert.throws(() => modelUrlTarget('not a url', api), /invalid model URL/)
+assert.throws(() => modelUrlTarget('file:///etc/passwd', api), /unsupported model URL protocol/)
 
 // foldersToPrune: only a folder absent from the manifest is returned, and a
 // version still named there (even if it's not the file's CURRENT version, in

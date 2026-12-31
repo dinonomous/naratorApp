@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, ScanFace, Sparkles } from 'lucide-react'
+import { ScanFace } from 'lucide-react'
 import { toast } from 'sonner'
 import { reportError } from '@/lib/report'
 import { cn } from '@/lib/utils'
@@ -62,7 +62,6 @@ export function FaceGroupsSection({
   const [ungrouped, setUngrouped] = useState(0)
   const [showBackground, setShowBackground] = useState(false)
   const [busyId, setBusyId] = useState<number | null>(null)
-  const [resolving, setResolving] = useState(false)
   const [tab, setTab] = useState<'groups' | 'panels'>('groups')
   // Dev builds only: the All-panels tab as a labelling pass (speakers or free text); see components/dev.
   const shownPanels = useLabelledPanels(panels)
@@ -108,30 +107,6 @@ export function FaceGroupsSection({
     }
   }
 
-  const autoResolve = async () => {
-    if (!chapterId) return
-    setResolving(true)
-    try {
-      const r = await getTrpc().characters.groups.autoResolve.mutate(chapterId)
-      await refetch()
-      onResolved()
-      const groups = r.named.reduce((n, m) => n + m.groups, 0)
-      toast.success(`${r.named.length} character${r.named.length === 1 ? '' : 's'} from ${groups} groups`, {
-        description: [
-          r.named.map((m) => `${m.name}${m.groups > 1 ? ` (${m.groups} groups)` : ''}`).join(', '),
-          `${r.ignored} ignored as scenery`,
-          r.skipped.length ? `Left for you: ${r.skipped.join('; ')}` : '',
-        ]
-          .filter(Boolean)
-          .join(' · '),
-      })
-    } catch (err) {
-      reportError('Model resolution failed', err)
-    } finally {
-      setResolving(false)
-    }
-  }
-
   const regroup = async () => {
     if (!chapterId) return
     try {
@@ -147,12 +122,13 @@ export function FaceGroupsSection({
   const unresolved = all.filter((g) => g.status === 'unresolved')
   const substantive = unresolved.filter((g) => g.faceCount > 1)
   const ignored = all.filter((g) => g.status === 'ignored')
+  const named = all.filter((g) => g.status === 'named')
   // Collapsed by default: single-face groups are usually scenery, and an
-  // ignored group is a decision already taken. Both stay reachable, because a
-  // model pass ignores most groups at once and an unreviewable call is an
-  // untrustworthy one.
-  const hidden = unresolved.length - substantive.length + ignored.length
-  const shown = showBackground ? [...unresolved, ...ignored] : substantive
+  // ignored or already-named group is a decision already taken. All stay
+  // reachable, because a model pass ignores most groups at once and a later
+  // correction has to reach the ones it named.
+  const hidden = unresolved.length - substantive.length + ignored.length + named.length
+  const shown = showBackground ? [...unresolved, ...ignored, ...named] : substantive
 
   return (
     <StagePane
@@ -183,18 +159,6 @@ export function FaceGroupsSection({
               All panels · {panels.length}
             </button>
           </div>
-          {tab === 'groups' && unresolved.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={resolving || busyId !== null}
-              onClick={autoResolve}
-              title="One text-only call: names every unresolved group from the chapter's narration"
-            >
-              {resolving ? <Loader2 className="animate-spin" /> : <Sparkles />}
-              Resolve with model
-            </Button>
-          )}
           {tab === 'groups' && hidden > 0 && (
             <Button size="sm" variant="ghost" onClick={() => setShowBackground((v) => !v)}>
               {showBackground ? 'Hide' : 'Show'} {hidden} more
@@ -229,7 +193,7 @@ export function FaceGroupsSection({
                 title="No faces waiting for a name"
                 description={
                   hidden > 0
-                    ? `${hidden} ignored or single-face group${hidden === 1 ? ' is' : 's are'} tucked away.`
+                    ? `${hidden} ignored, named or single-face group${hidden === 1 ? ' is' : 's are'} tucked away.`
                     : 'Faces Cast ID can’t match to the cast are grouped here for you to name.'
                 }
                 action={
@@ -247,7 +211,7 @@ export function FaceGroupsSection({
                     key={group.id}
                     group={group}
                     characters={characters}
-                    busy={resolving || busyId === group.id}
+                    busy={busyId === group.id}
                     onPanelClick={onPanelClick}
                     activePanelId={activePanelId}
                     onRegroup={regroup}

@@ -140,6 +140,27 @@ async function main() {
     assert.equal((h.calls[0].init.headers as Record<string, string>)['api-subscription-key'], 'sk-test')
   }
 
+  // OpenCode Go usage meters use the same remote guard: Bearer key, GET, REST base + /usage.
+  {
+    const h = harness([json(200, { ok: true })])
+    await h.call({ ...request, provider: 'opencode', path: '/usage', body: undefined })
+    assert.equal(h.calls[0].url, 'https://opencode.ai/inference/go/v1/usage')
+    assert.equal((h.calls[0].init.headers as Record<string, string>).Authorization, 'Bearer sk-test')
+    assert.equal(h.calls[0].init.method, 'GET')
+  }
+  {
+    const prev = process.env.OPENCODE_USAGE_BASE_URL
+    process.env.OPENCODE_USAGE_BASE_URL = 'https://usage.example.test/api/'
+    try {
+      const h = harness([json(200, { ok: true })])
+      await h.call({ ...request, provider: 'opencode', path: '/usage', body: undefined })
+      assert.equal(h.calls[0].url, 'https://usage.example.test/api/usage', 'base URL override is honoured')
+    } finally {
+      if (prev === undefined) delete process.env.OPENCODE_USAGE_BASE_URL
+      else process.env.OPENCODE_USAGE_BASE_URL = prev
+    }
+  }
+
   assert.equal(retryAfterMs('3', 0), 3000)
   assert.equal(retryAfterMs(null, 0), null)
   assert.equal(retryAfterMs('9999', 0), 120_000, 'capped')

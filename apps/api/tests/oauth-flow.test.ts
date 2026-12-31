@@ -302,11 +302,16 @@ describe("native-app OAuth flow (RFC 8252, authorization code + PKCE, loopback)"
       resource: API_ORIGIN,
     });
     expect(tokenRes2.status).toBe(200);
-    const tokens2 = (await tokenRes2.json()) as { refresh_token: string };
+    const tokens2 = (await tokenRes2.json()) as { refresh_token: string; access_token: string };
 
     const auth = createAuth(env as unknown as Env);
     const ctx = await auth.$context;
     await ctx.internalAdapter.updateUser(userId, { banned: true, banReason: "test" });
+
+    const accessAfterBan = await SELF.fetch(`${API_ORIGIN}/v1/me`, {
+      headers: { authorization: `Bearer ${tokens2.access_token}` },
+    });
+    expect(accessAfterBan.status).toBe(403);
 
     const refreshAfterBan = await tokenRequest({
       grant_type: "refresh_token",

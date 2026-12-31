@@ -18,6 +18,7 @@ import { cn, parseSqliteTs } from '@/lib/utils'
 
 type Summary = RouterOutputs['usage']['summary']
 type Calls = RouterOutputs['usage']['calls']
+type Allowance = RouterOutputs['usage']['opencodeAllowance']
 type ChapterKey = { seriesSlug: string | null; chapterNumber: number | null }
 
 const RANGES = [
@@ -36,6 +37,13 @@ const cost = (usd: number | null) => (usd == null ? '—' : `$${usd < 0.01 ? usd
 function when(createdAt: string): string {
   const ms = parseSqliteTs(createdAt)
   return ms === null ? '—' : new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+const whenIso = (iso: string) => {
+  const ms = Date.parse(iso)
+  return Number.isNaN(ms)
+    ? iso
+    : new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 function chapterLabel(key: ChapterKey, titles: Map<string, string>): string {
@@ -108,6 +116,7 @@ export default function UsagePage() {
   const [page, setPage] = useState(0)
   const [summary, setSummary] = useState<Summary | null>(null)
   const [calls, setCalls] = useState<Calls | null>(null)
+  const [allowance, setAllowance] = useState<Allowance>(null)
   const [loading, setLoading] = useState(true)
   const { series } = useSeriesList()
   const titles = new Map(series.map((s) => [s.slug, s.title]))
@@ -115,6 +124,11 @@ export default function UsagePage() {
 
   const load = useCallback(async () => {
     setLoading(true)
+    // The allowance meter is optional and slow when the provider is unreachable: never hold the table behind it.
+    const allowanceRequest = getTrpc()
+      .usage.opencodeAllowance.query()
+      .then(setAllowance)
+      .catch((err) => reportError('OpenCode Go allowance unavailable', err, { toast: false }))
     try {
       const [s, c] = await Promise.all([
         getTrpc().usage.summary.query({ days }),
@@ -132,6 +146,7 @@ export default function UsagePage() {
     } finally {
       setLoading(false)
     }
+    void allowanceRequest
   }, [days, chapter, page])
 
   useEffect(() => {
@@ -181,6 +196,35 @@ export default function UsagePage() {
       />
 
       <PageBody width="wide">
+        {allowance && (
+          <div className={summary ? 'mb-6' : ''}>
+            <Section title="OpenCode Go allowance" description="Share of your Go plan limits used.">
+              <div className="grid gap-3 sm:grid-cols-3">
+                {(
+                  [
+                    ['5-hour limit', allowance.rolling],
+                    ['Weekly limit', allowance.weekly],
+                    ['Monthly limit', allowance.monthly],
+                  ] as const
+                ).map(([label, m]) => (
+                  <Stat
+                    key={label}
+                    label={label}
+                    value={`${m.percent}%`}
+                    hint={
+                      <>
+                        <ProgressBar value={m.percent} total={100} />
+                        <div className="mt-1">
+                          {m.status === 'rate-limited' ? 'Limit reached' : 'Resets'} {whenIso(m.resetsAt)}
+                        </div>
+                      </>
+                    }
+                  />
+                ))}
+              </div>
+            </Section>
+          </div>
+        )}
         {!summary ? (
           <LoadingState shape="wide" />
         ) : totals!.calls === 0 ? (
@@ -200,7 +244,11 @@ export default function UsagePage() {
                 value={fmt(totals!.calls)}
                 hint={totals!.failed > 0 ? <span className="text-destructive">{totals!.failed} failed</span> : 'none failed'}
               />
-              <Stat label="Billed cost" value={cost(totals!.costUsd)} hint="OpenRouter only; others unpriced" />
+              <Stat
+                label="Reported spend"
+                value={cost(totals!.costUsd)}
+                hint="OpenRouter billed + OpenCode Go allowance; others unpriced"
+              />
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">

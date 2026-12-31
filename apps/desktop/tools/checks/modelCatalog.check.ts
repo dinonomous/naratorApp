@@ -1,5 +1,5 @@
 import assert from 'assert'
-import { parseGeminiModels, parseOpenRouterModels, parseSarvamModels } from '../../main/features/settings/catalogParse'
+import { parseGeminiModels, parseOpenCodeModels, parseOpenRouterModels, parseSarvamModels } from '../../main/features/settings/catalogParse'
 import { isProviderAllowed, unmetNeeds, type ModelInfo } from '../../main/shared/settings/slots'
 
 /**
@@ -67,6 +67,40 @@ assert.deepEqual(
 )
 assert.equal(sarvam[0].inputImage, false)
 
+// OpenCode Go: chat entries only, bare ids, image/structured flags from its metadata.
+const opencode = parseOpenCodeModels({
+  data: [
+    {
+      id: 'glm-5.3-flash',
+      name: 'GLM-5.3-Flash',
+      type: 'chat',
+      modalities: { input: ['text', 'image/png'], output: ['text'] },
+      capabilities: { structured_output: true },
+      limit: { context: 1000000, output: 131072 },
+    },
+    {
+      id: 'glm-5.3',
+      name: 'GLM-5.3',
+      type: 'chat',
+      modalities: { input: ['text'], output: ['text'] },
+      capabilities: { structured_output: true },
+      limit: { context: 1000000 },
+    },
+    { id: 'text-embedding-3-small', type: 'embedding', modalities: { input: ['text'], output: ['text'] } },
+    { id: 'no-type' },
+    { name: 'missing id', type: 'chat' },
+  ],
+})
+assert.deepEqual(
+  opencode.map((m) => m.id),
+  ['glm-5.3-flash', 'glm-5.3'],
+)
+assert.equal(opencode[0].name, 'GLM-5.3-Flash')
+assert.equal(opencode[0].inputImage && opencode[0].structured, true)
+assert.equal(opencode[0].contextLength, 1000000)
+assert.equal(opencode[1].inputImage, false)
+assert.equal(opencode[1].outputImage, false)
+
 // Fit: what the Settings row warns about.
 assert.deepEqual(unmetNeeds('vision', glm), [])
 assert.deepEqual(unmetNeeds('vision', sarvam[0]), ["doesn't accept images"])
@@ -81,6 +115,10 @@ assert.deepEqual(unmetNeeds('vision', textOnly), ["doesn't accept images"])
 // Providers per slot: Sarvam can't see, and only OpenRouter's /images is implemented.
 assert.equal(isProviderAllowed('vision', 'sarvam'), false)
 assert.equal(isProviderAllowed('narrate', 'sarvam'), true)
+assert.equal(isProviderAllowed('vision', 'opencode'), true)
+assert.equal(isProviderAllowed('general', 'opencode'), true)
+assert.equal(isProviderAllowed('narrate', 'opencode'), true)
+assert.equal(isProviderAllowed('thumbnailImage', 'opencode'), false, 'Go has no image-output models')
 assert.equal(isProviderAllowed('thumbnailImage', 'gemini'), false)
 
 console.log('modelCatalog.check.ts: all assertions passed')

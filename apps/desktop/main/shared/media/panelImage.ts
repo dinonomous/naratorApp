@@ -4,11 +4,12 @@ import path from 'path'
 import sharp from 'sharp'
 import { randomUUID } from 'crypto'
 import * as panelsRepo from '../db/repository/panels'
+import * as panelRotationsRepo from '../db/repository/panelRotations'
 import { listChapterAnimations } from '../db/repository/chapterImages'
 import { resolvePath, tmpFile } from '../storage'
 import { storageDirs } from '../storage/paths'
 import { noteCacheFile } from '../storage/cache'
-import { rawInput, type RawImage } from './rawImage'
+import { rawInput, rotateRawImage, type RawImage } from './rawImage'
 import { animationsForPanel, combineLoops, frameDelayMs } from './panelAnimation'
 import { openChapterImage, chapterImageCacheIdentity } from './chapterImageSource'
 import { CHAPTER_IMAGE_BYTES, type ChapterImageSource, type PixelRect } from './chapterImage'
@@ -253,7 +254,8 @@ export async function panelCropCachedFile(panel: Panel, opts: { framed?: boolean
   try {
     const revision = chapterImageCacheIdentity(source)!
     const trim = opts.framed ? effectiveTrim(panel) : null
-    const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}${trim ? `_f${trim.join('-')}` : ''}`
+    const turns = opts.framed ? panelRotationsRepo.getForPanel(panel.id) : 0
+    const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}${trim ? `_f${trim.join('-')}` : ''}${turns ? `_r${turns}` : ''}`
     const cachePath = path.join(storageDirs().cache, 'panels', `${panel.id}_${revision}_${box}.jpg`)
     if (fs.existsSync(cachePath)) {
       void noteCacheFile(cachePath, 'panel-crop')
@@ -270,11 +272,12 @@ export async function panelCropCachedFile(panel: Panel, opts: { framed?: boolean
       if (!window) return null
       const image = await source.readRegion(window)
       if (!image) return null
+      const turned = turns ? rotateRawImage(image, turns) : image
 
       await fsp.mkdir(path.dirname(cachePath), { recursive: true })
       const tmpPath = `${cachePath}.${randomUUID()}.part`
       try {
-        await sharp(image.data, rawInput(image)).jpeg({ quality: GALLERY_JPEG_QUALITY }).toFile(tmpPath)
+        await sharp(turned.data, rawInput(turned)).jpeg({ quality: GALLERY_JPEG_QUALITY }).toFile(tmpPath)
         await fsp.rename(tmpPath, cachePath)
       } finally {
         await fsp.rm(tmpPath, { force: true })
@@ -297,7 +300,8 @@ export async function panelAnimationCachedFile(panel: Panel): Promise<string | n
   const playing = animationsForPanel(panel, listChapterAnimations(panel.chapterId))
   if (!revision || !playing.length) return null
   const trim = effectiveTrim(panel)
-  const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}${trim ? `_f${trim.join('-')}` : ''}`
+  const turns = panelRotationsRepo.getForPanel(panel.id)
+  const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}${trim ? `_f${trim.join('-')}` : ''}${turns ? `_r${turns}` : ''}`
   const cachePath = path.join(
     storageDirs().cache,
     'panels',
@@ -311,9 +315,14 @@ export async function panelAnimationCachedFile(panel: Panel): Promise<string | n
     if (fs.existsSync(cachePath)) return cachePath
     const frames = await panelAnimationFrames(panel, { framed: true })
     if (!frames) return null
-    const first = await frames.frame(0)
+    const frameAt = async (k: number) => {
+      const raw = await frames.frame(k)
+      return turns ? rotateRawImage(raw, turns) : raw
+    }
+    const first = await frameAt(0)
     const stacked = Buffer.alloc(first.data.length * frames.delaysMs.length)
-    for (let k = 0; k < frames.delaysMs.length; k++) (k ? await frames.frame(k) : first).data.copy(stacked, k * first.data.length)
+    for (let k = 1; k < frames.delaysMs.length; k++) (await frameAt(k)).data.copy(stacked, k * first.data.length)
+    first.data.copy(stacked, 0)
     await fsp.mkdir(path.dirname(cachePath), { recursive: true })
     const tmpPath = `${cachePath}.${randomUUID()}.part`
     try {

@@ -62,6 +62,9 @@ Parsing helpers: `str` trims, `num` falls back to the default if unset or not fi
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Chat, catalog, image and speech base URL (the remote transport reads it too) |
 | `OPENROUTER_DENY_PROVIDERS` | `modelrun` | Comma list of OpenRouter hosts never routed to (`modelrun` returned empty results for image+schema requests). Set to empty to disable |
 | `OPENROUTER_PREFER_PROVIDERS` | empty | Comma list used as `provider.order` (first choice, fallbacks stay on) so prompt caches can warm |
+| `OPENCODE_BASE_URL` | `https://opencode.ai/inference/go/openai/v1` | OpenCode Go OpenAI-compatible chat base URL (personal API key from the Console) |
+| `OPENCODE_MODELS_URL` | `https://opencode.ai/inference/go/v1/models` | OpenCode Go public model catalogue URL |
+| `OPENCODE_USAGE_BASE_URL` | `https://opencode.ai/inference/go/v1` | OpenCode Go allowance meters base URL (`/usage` appended; rolling/weekly/monthly; personal API key) |
 | `SARVAM_BASE_URL` | `https://api.sarvam.ai/v1` | Sarvam chat and catalog base URL |
 | `SARVAM_REASONING_EFFORT` | `low` | `low|medium|high` (no "off"); sent on every Sarvam request |
 | `SARVAM_MAX_TOKENS` | `96000` | Output cap shared with the prompt; 128000 itself is invalid |

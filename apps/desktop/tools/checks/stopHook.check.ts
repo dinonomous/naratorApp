@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createStopBudget } from '../../main/mcp/stopBudget'
 import {
   HOOK_INPUT,
   codexApproved,
@@ -79,5 +80,17 @@ assert.equal(startedJob(cc.replace('start_', 'resume_'), 'mafia-nanny'), true)
 assert.equal(startedJob(cc, 'other-series'), false, 'another series')
 assert.equal(startedJob('{"name":"get_series_job","input":{"slug":"mafia-nanny"}}', 'mafia-nanny'), false, 'reading a job does not own it')
 assert.equal(startedJob('start_series_job is a tool; slug mafia-nanny', 'mafia-nanny'), false, 'a mention is not a call')
+
+// Stop-hook block budget is per session: one session's attempts never use up another's, and an accepted answer resets it.
+const budget = createStopBudget(3)
+assert.equal(budget.allow('session-a'), true)
+assert.equal(budget.allow('session-b'), true)
+assert.equal(budget.allow('session-a'), true)
+assert.equal(budget.allow('session-b'), true)
+assert.equal(budget.allow('session-a'), true)
+assert.equal(budget.allow('session-a'), false, 'fourth stop for one session lets it stop')
+assert.equal(budget.allow('session-b'), true, 'other session still has its own budget')
+budget.progress()
+assert.equal(budget.allow('session-a'), true, 'progress resets the budget')
 
 console.log('stopHook.check.ts: all assertions passed')

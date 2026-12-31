@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils'
 import type { Box, Speaker } from '~/features/labelling/speakers'
+import type { VisionLineSuggestion } from '~/features/labelling/visionSuggestions'
 
 type Bubble = Box & { id: number }
 type FaceBox = Box & { id: number }
@@ -23,6 +24,7 @@ export function SpeakerOverlay({
   panelHeight,
   onPickBubble,
   onPickFace,
+  visionLines,
 }: {
   bubbles: Bubble[]
   /** Every face a bubble may link to: detected ones and drawn ones. */
@@ -37,7 +39,9 @@ export function SpeakerOverlay({
   panelWidth: number
   panelHeight: number
   onPickBubble: (id: number) => void
-  onPickFace: (id: number) => void
+  onPickFace: (id: number, point: { x: number; y: number }) => void
+  /** Vision check only: stored Vision suggestion per bubble (unmapped/misaligned panels omit it). */
+  visionLines?: Map<number, VisionLineSuggestion>
 }) {
   if ((bubbles.length === 0 && drawnFaces.length === 0) || panelWidth <= 0 || panelHeight <= 0) return null
   const centre = (b: Box) => ({ x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 })
@@ -57,10 +61,10 @@ export function SpeakerOverlay({
           className="pointer-events-auto cursor-pointer fill-transparent stroke-[#3fbf7f] stroke-2 hover:fill-[#3fbf7f]/15"
           onClick={(e) => {
             e.stopPropagation()
-            onPickFace(f.id)
+            onPickFace(f.id, { x: e.clientX, y: e.clientY })
           }}
         >
-          <title>A face you drew · pick a bubble, then click here</title>
+          <title>A face you drew · pick a bubble, then click here · or click with no bubble picked to tag this face</title>
         </rect>
       ))}
       {bubbles.map((b) => {
@@ -70,6 +74,7 @@ export function SpeakerOverlay({
         const saved = confirmed.has(b.id)
         const from = centre(b)
         const to = face && centre(face)
+        const vision = visionLines?.get(b.id)
         return (
           <g key={b.id}>
             {to && (
@@ -100,7 +105,10 @@ export function SpeakerOverlay({
                 onPickBubble(b.id)
               }}
             >
-              <title>{describe(answer)} · click, then click the speaker&apos;s face</title>
+              <title>
+                {describe(answer)}
+                {vision ? ` · Vision: ${describeVisionLine(vision)}` : ''} · click, then click the speaker&apos;s face
+              </title>
             </rect>
           </g>
         )
@@ -115,4 +123,13 @@ export function describe(answer: Speaker | undefined): string {
   if (answer.kind === 'narration') return 'Narration (nobody speaks it)'
   const how = answer.thought ? 'Thought' : 'Spoken'
   return answer.kind === 'offscreen' ? `${how} by someone off-panel` : `${how} by the linked face`
+}
+
+/** A stored Vision line in words, including where a borrowed character was seen in the chapter. */
+export function describeVisionLine(line: VisionLineSuggestion): string {
+  const name = line.borrowed
+    ? `${line.borrowed.name} · panel ${line.borrowed.panelIndex} (no face box here)`
+    : (line.speakerName ?? 'unparsed speaker')
+  const how = line.thought ? ' (thinking)' : ''
+  return `${name}${how}: "${line.text}"`
 }

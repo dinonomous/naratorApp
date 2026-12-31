@@ -6,9 +6,10 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as seriesRepo from '~/shared/db/repository/series'
+import * as panelRotationsRepo from '~/shared/db/repository/panelRotations'
 import { effectiveTrim, panelCropRaw } from '~/shared/media/panelImage'
 import { chapterImageCacheIdentity } from '~/shared/media/chapterImageSource'
-import { rawInput, type RawImage } from '~/shared/media/rawImage'
+import { rawInput, rotateRawImage, type RawImage } from '~/shared/media/rawImage'
 import { storageDirs } from '~/shared/storage/paths'
 import { noteCacheFile } from '~/shared/storage/cache'
 import type { Panel, Series } from '~/shared/db/schema'
@@ -80,7 +81,8 @@ export async function cleanedPanelCachedFile(panel: Panel, opts: { framed?: bool
   const key = cleanKey(panel, seriesOf(panel))
   if (!key || !opts.framed) return null
   const revision = chapterImageCacheIdentity(panel.chapterId)
-  const jpgPath = cachePath(panel, key, '.jpg', revision)
+  const turns = panelRotationsRepo.getForPanel(panel.id)
+  const jpgPath = cachePath(panel, key, '.jpg', revision, turns)
   if (fs.existsSync(jpgPath)) {
     void noteCacheFile(jpgPath, 'clean-panel')
     return jpgPath
@@ -88,8 +90,9 @@ export async function cleanedPanelCachedFile(panel: Panel, opts: { framed?: bool
 
   const img = await cleanedPanelRaw(panel)
   if (!img) return null
+  const turned = turns ? rotateRawImage(img, turns) : img
   assertUnchanged(panel, revision)
-  await writeAtomic(jpgPath, (tmp) => sharp(img.data, rawInput(img)).jpeg({ quality: 90 }).toFile(tmp))
+  await writeAtomic(jpgPath, (tmp) => sharp(turned.data, rawInput(turned)).jpeg({ quality: 90 }).toFile(tmp))
   void noteCacheFile(jpgPath, 'clean-panel')
   return jpgPath
 }
@@ -176,11 +179,12 @@ function assertUnchanged(panel: Panel, revision: string | null): void {
   if (chapterImageCacheIdentity(panel.chapterId) !== revision) throw new Error('Chapter image changed while cleaning; retry the request')
 }
 
-function cachePath(panel: Panel, key: string, suffix: string, revision: string | null): string {
+function cachePath(panel: Panel, key: string, suffix: string, revision: string | null, turns = 0): string {
   if (!revision) throw new Error(`Chapter ${panel.chapterId} has no raw image`)
   const box = `${panel.bboxX1}-${panel.bboxY1}-${panel.bboxX2}-${panel.bboxY2}`
   const frame = effectiveTrim(panel)?.join('-') ?? 'full'
-  return path.join(storageDirs().cache, 'clean', `${panel.id}_${revision}_${box}_f${frame}_${key.replace(/[^\w.-]/g, '_')}${suffix}`)
+  const rot = turns ? `_r${turns}` : ''
+  return path.join(storageDirs().cache, 'clean', `${panel.id}_${revision}_${box}_f${frame}${rot}_${key.replace(/[^\w.-]/g, '_')}${suffix}`)
 }
 
 async function writeAtomic(target: string, write: (tmp: string) => Promise<unknown>): Promise<void> {

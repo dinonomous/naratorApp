@@ -131,6 +131,12 @@ export const config = {
     .map((s) => s.trim())
     .filter(Boolean),
 
+  // OpenCode Go (personal API key from the OpenCode Console). Chat is
+  // OpenAI-compatible at /inference/go/openai/v1; the Go catalogue lives at a
+  // separate /inference/go/v1/models path.
+  opencodeBaseUrl: str('OPENCODE_BASE_URL', 'https://opencode.ai/inference/go/openai/v1'),
+  opencodeModelsUrl: str('OPENCODE_MODELS_URL', 'https://opencode.ai/inference/go/v1/models'),
+
   // Panel vision (Gemini)
   panelVisionBatchSize: num('PANEL_VISION_BATCH_SIZE', 6),
   // Vision batches of one chapter in flight at once. Batches are independent
@@ -282,7 +288,7 @@ export const castConfig = {
   // purity — so it is not a trade, just a better number. Precision first is
   // the bias everywhere in this feature (see triageFace): a wrong merge
   // poisons a centroid permanently, a split group costs one extra click.
-  // 0.40 since 2026-10-01: tuned jointly with MIN_GAP / KNN_MIN_SHARE on the face
+  // 0.40 since 2026-10-01: tuned jointly with the face-match thresholds on the face
   // bench (tools/evals/face-bench) — it also decides which groups get named.
   groupSim: num('CAST_GROUP_SIM', 0.4),
   // Shorter side, in panel pixels, below which a detection is recorded but not

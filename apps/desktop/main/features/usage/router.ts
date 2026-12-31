@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as llmCallsRepo from '~/shared/db/repository/llmCalls'
+import { openCodeAllowance } from './opencodeAllowance'
 
 /**
  * Read side of the model-call ledger (shared/llm/usageTracker.ts writes it).
@@ -21,4 +22,7 @@ export const usageRouter = router({
       }),
     )
     .query(({ input }) => llmCallsRepo.listLlmCalls(input)),
+
+  /** Current OpenCode Go rolling/weekly/monthly allowance meters; null without a Go key. */
+  opencodeAllowance: publicProcedure.query(() => openCodeAllowance()),
 })

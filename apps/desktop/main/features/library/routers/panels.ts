@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as panelsRepo from '~/shared/db/repository/panels'
+import * as panelRotationsRepo from '~/shared/db/repository/panelRotations'
 import * as panelFacesRepo from '~/shared/db/repository/panelFaces'
 import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
@@ -50,6 +51,7 @@ export const panelsRouter = router({
     const slug = chaptersRepo.getChapter(input.chapterId)?.seriesSlug
     const series = slug ? seriesRepo.getSeries(slug) : undefined
     const animations = listChapterAnimations(input.chapterId)
+    const rotations = panelRotationsRepo.listForPanels(ids)
 
     return panels.map((panel) => {
       const vision = visionByPanel.get(panel.id)
@@ -59,6 +61,9 @@ export const panelsRouter = router({
       const trimBbox = asBox(parseTrimBbox(panel.trimBbox))
       // What the render and the monitor actually frame: the hand trim, else the auto frame.
       const framed = asBox(effectiveTrim(panel))
+      const turns = rotations.get(panel.id) ?? 0
+      const cropWidth = framed ? framed.x2 - framed.x1 : (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0)
+      const cropHeight = framed ? framed.y2 - framed.y1 : (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0)
 
       return {
         id: panel.id,
@@ -69,27 +74,31 @@ export const panelsRouter = router({
         // same as the render does. The editor's program monitor uses this pair so
         // it never disagrees with the export.
         // Text removal (features/cleaning) is video-only, so only the monitor's URL is the cleaned picture.
-        framedImageUrl: panelUrl(panel, { framed: true, clean: cleanKey(panel, series) }),
+        framedImageUrl: panelUrl(panel, { framed: true, clean: cleanKey(panel, series), rotation: turns }),
         // The same frame WITHOUT text removal: cached and instant, where the cleaned one may run LaMa on request
         // (seconds per panel when its cache is stale). For previews that only show motion (EffectsDialog).
-        framedPlainUrl: panelUrl(panel, { framed: true }),
+        framedPlainUrl: panelUrl(panel, { framed: true, rotation: turns }),
         // An animated panel (plan 36): its framed frames as a looping WebP, which the monitor plays. Null = still.
-        framedAnimationUrl: animationsForPanel(panel, animations).length ? panelAnimationUrl(panel) : null,
+        framedAnimationUrl: animationsForPanel(panel, animations).length ? panelAnimationUrl(panel, turns) : null,
         keepText: panel.keepText,
         // Whether the series removes text at all (the editor shows the toggle only then), and whether THIS panel is cleaned.
         removeText: series?.removeText ?? 'off',
         textRemoved: cleanMode(panel, series) !== null,
-        framedWidth: framed ? framed.x2 - framed.x1 : (panel.bboxX2 ?? 0) - (panel.bboxX1 ?? 0),
-        framedHeight: framed ? framed.y2 - framed.y1 : (panel.bboxY2 ?? 0) - (panel.bboxY1 ?? 0),
+        // The framed crop is served rotated upright (dev-labelled quarter turns), so an odd turn swaps its dimensions.
+        framedWidth: turns % 2 === 1 ? cropHeight : cropWidth,
+        framedHeight: turns % 2 === 1 ? cropWidth : cropHeight,
         bboxX1: panel.bboxX1,
         bboxY1: panel.bboxY1,
         bboxX2: panel.bboxX2,
         bboxY2: panel.bboxY2,
         videoEffect: panel.videoEffect,
         scene: vision?.scene ?? null,
+        continuity: vision?.continuity ?? null,
         environment: vision?.environment ?? null,
         characterDialogue: vision?.characterDialogue ?? null,
+        visionModel: vision?.model ?? null,
         isMeaningful: vision?.isMeaningful ?? null,
+        skipReason: vision?.skipReason ?? null,
         // castId judged this panel to be only lettering: OCR reads it, the vision model never sees it, no clip.
         textOnly: panel.textOnly === true,
         extractionFailed: vision?.extractionFailed ?? false,

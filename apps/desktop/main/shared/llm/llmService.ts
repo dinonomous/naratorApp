@@ -68,13 +68,14 @@ export class LLMService {
   private rateLimit = new Cooldown()
   private openRouter: boolean
   private sarvam: boolean
+  private opencode: boolean
   /**
-   * True for the two OpenAI-shaped providers, which both take a JSON schema in
-   * `response_format` and can both be wrong about it. Gemini enforces natively
+   * True for the OpenAI-shaped providers, which all take a JSON schema in
+   * `response_format` and can all be wrong about it. Gemini enforces natively
    * and must keep throwing its own errors, so it is excluded.
    */
   private get openAiCompatible(): boolean {
-    return this.openRouter || this.sarvam
+    return this.openRouter || this.sarvam || this.opencode
   }
   /**
    * Set once a provider proves it cannot enforce a response schema, after
@@ -112,6 +113,7 @@ export class LLMService {
       this.provider = 'agent'
       this.openRouter = false
       this.sarvam = false
+      this.opencode = false
       this.agent = {
         owner,
         label: options.label ?? options.slot,
@@ -134,6 +136,7 @@ export class LLMService {
     this.provider = choice.provider
     this.sarvam = choice.provider === 'sarvam'
     this.openRouter = choice.provider === 'openrouter'
+    this.opencode = choice.provider === 'opencode'
     const built = buildChatModel(choice.provider, choice.model, apiKey, thinkingLevel, options, callbacks)
     this.llm = built.llm
     this.offStep = built.offStep

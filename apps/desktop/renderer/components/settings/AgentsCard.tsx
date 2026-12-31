@@ -28,6 +28,7 @@ type Harness = keyof Status['harnesses']
 const HARNESSES: { id: Harness; label: string }[] = [
   { id: 'claude-code', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
+  { id: 'opencode', label: 'OpenCode' },
 ]
 
 const STATES = [
@@ -77,8 +78,8 @@ export function AgentsCard() {
           <div className="min-w-0 flex-1">
             <div className="font-medium text-primary">Allow agents to connect</div>
             <p className="text-xs text-muted-foreground">
-              Lets Claude Code or Codex read your library and run chapters from their chat. Runs they start use their model, not your API
-              keys.
+              Lets Claude Code, Codex or OpenCode read your library and run chapters from their chat. Runs they start use their model, not
+              your API keys.
             </p>
           </div>
           <Segmented
@@ -173,16 +174,20 @@ export function AgentsCard() {
             <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-fill p-3 font-mono text-[11px] text-foreground">
               {data.harnesses[confirming].command}
             </pre>
-            <label className="flex items-start gap-2 text-xs text-muted-foreground">
-              <Checkbox checked={stopHook} onCheckedChange={(v) => setStopHook(v === true)} className="mt-0.5" />
-              <span>
-                Keep working until the run is done. Adds a Stop hook to {label(confirming)}&apos;s settings, so it can&apos;t end its turn
-                while a run still needs it.
-                {confirming === 'codex'
-                  ? ' Codex then asks you to approve it once: type /hooks in Codex.'
-                  : ' It applies to new Claude Code sessions.'}
-              </span>
-            </label>
+            {data.harnesses[confirming].stopHook !== null ? (
+              <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                <Checkbox checked={stopHook} onCheckedChange={(v) => setStopHook(v === true)} className="mt-0.5" />
+                <span>
+                  Keep working until the run is done. Adds a Stop hook to {label(confirming)}&apos;s settings, so it can&apos;t end its turn
+                  while a run still needs it.
+                  {confirming === 'codex'
+                    ? ' Codex then asks you to approve it once: type /hooks in Codex.'
+                    : ' It applies to new Claude Code sessions.'}
+                </span>
+              </label>
+            ) : (
+              <p className="text-xs text-muted-foreground">OpenCode has no Stop hook here, so keep its chat open until the run finishes.</p>
+            )}
             {confirming === 'claude-code' && (
               <label className="flex items-start gap-2 text-xs text-muted-foreground">
                 <Checkbox checked={allowTools} onCheckedChange={(v) => setAllowTools(v === true)} className="mt-0.5" />
@@ -199,7 +204,12 @@ export function AgentsCard() {
                   const harness = confirming
                   void run(
                     harness,
-                    () => getTrpc().mcp.connect.mutate({ harness, allowTools: harness === 'claude-code' && allowTools, stopHook }),
+                    () =>
+                      getTrpc().mcp.connect.mutate({
+                        harness,
+                        allowTools: harness === 'claude-code' && allowTools,
+                        stopHook: data.harnesses[harness].stopHook !== null && stopHook,
+                      }),
                     `${label(harness)} connected`,
                   )
                 }}

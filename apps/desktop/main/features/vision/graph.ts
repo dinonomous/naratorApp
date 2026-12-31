@@ -8,9 +8,8 @@ import type { BatchInfoItem, TextLine } from './panelVision'
  *
  *   START ─Send per batch─▶ analyze ×N ─▶ retryFailed ─▶ finalize ─▶ END
  *
- * Batches are independent because batch k gets batch k-1's last panel as a
- * CONTEXT IMAGE, not batch k-1's output. Names come from castId's face tags,
- * which exist for every panel before this stage starts.
+ * Batches are independent and carry no panel from another batch. Names come
+ * from castId's face tags, which exist for every panel before this stage starts.
  *
  * One throwing Send task fails the whole superstep, so `analyze` never throws
  * except for `cancelled`, which is meant to stop everything. A failed batch is
@@ -37,8 +36,6 @@ export interface PanelRef {
 export interface BatchPlan {
   batchNo: number
   panels: PanelRef[]
-  /** Last panel of the previous batch; null for the first batch. */
-  context: PanelRef | null
   /** OCR-read text-only panels in this batch's span, shown to the model as text only (no image, no entry back). */
   texts: TextLine[]
 }
@@ -46,7 +43,6 @@ export interface BatchPlan {
 interface PendingBatch {
   batchNo: number
   items: EncodedPanel[]
-  context: EncodedPanel | null
   texts: TextLine[]
   error: string
 }
@@ -61,7 +57,7 @@ interface BatchOutcome {
 export interface VisionGraphDeps<P extends PanelRef> {
   encode(panel: P): Promise<EncodedPanel | null>
   /** One vision call. Throws when the whole batch fails; omitted panels come back as placeholders. */
-  analyze(items: EncodedPanel[], context: EncodedPanel | null, isChapterOpen: boolean, texts: TextLine[]): Promise<VisionFacts[]>
+  analyze(items: EncodedPanel[], isChapterOpen: boolean, texts: TextLine[]): Promise<VisionFacts[]>
   persist(facts: VisionFacts[]): void
   onBatchDone(panelCount: number): void
   onRetry(batchCount: number): void
@@ -112,13 +108,9 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
   }
 
   /** Writes the facts on success and returns how many are placeholders; null on whole-batch failure. */
-  async function tryAnalyze(
-    items: EncodedPanel[],
-    context: EncodedPanel | null,
-    texts: TextLine[],
-  ): Promise<{ failedPanels: number } | { error: string }> {
+  async function tryAnalyze(items: EncodedPanel[], texts: TextLine[]): Promise<{ failedPanels: number } | { error: string }> {
     try {
-      const facts = await deps.analyze(items, context, items[0].panelId === 1, texts)
+      const facts = await deps.analyze(items, items[0].panelId === 1, texts)
       deps.persist(facts)
       return { failedPanels: facts.filter((f) => f.extractionFailed).length }
     } catch (err) {
@@ -146,16 +138,11 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
 
     let outcome: BatchOutcome = { failedPanels: cropFailed.length, pending: null }
     if (items.length > 0) {
-      // A context panel that can't be cropped just means this batch goes without one.
-      const context = plan.context ? await deps.encode(plan.context as P) : null
-      logger.log(
-        `[Vision Stage] Batch ${plan.batchNo}: panels ${items[0].panelId}-${items[items.length - 1].panelId}` +
-          (context ? ` (context: panel ${context.panelId})` : ''),
-      )
-      const result = await tryAnalyze(items, context, plan.texts)
+      logger.log(`[Vision Stage] Batch ${plan.batchNo}: panels ${items[0].panelId}-${items[items.length - 1].panelId}`)
+      const result = await tryAnalyze(items, plan.texts)
       if ('error' in result) {
         logger.warn(`[Vision Stage] Batch ${plan.batchNo} failed, held for the tail retry: ${result.error}`)
-        outcome = { ...outcome, pending: { batchNo: plan.batchNo, items, context, texts: plan.texts, error: result.error } }
+        outcome = { ...outcome, pending: { batchNo: plan.batchNo, items, texts: plan.texts, error: result.error } }
       } else {
         outcome = { ...outcome, failedPanels: outcome.failedPanels + result.failedPanels }
       }
@@ -179,7 +166,7 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
         continue
       }
       logger.log(`[Vision Stage] Tail retry of batch ${batch.batchNo}`)
-      const result = await tryAnalyze(batch.items, batch.context, batch.texts)
+      const result = await tryAnalyze(batch.items, batch.texts)
       if ('error' in result) {
         stillFailed.push({ ...batch, error: result.error })
         // Still rate limited after the cooldown: the quota is gone, not bursting.
@@ -226,22 +213,32 @@ export function createVisionGraph<P extends PanelRef>(deps: VisionGraphDeps<P>) 
 }
 
 /**
- * Batches of `size`, each carrying the previous batch's last panel as context. A text-only panel goes to every batch
- * whose span holds it: from the batch's CONTEXT panel to the NEXT batch's first image panel, so a line between two
- * batches is the first one's trailing line and the next one's lead-in. Batch 1 starts at the chapter's start and the
- * last batch runs to its end.
+ * Batches of `size` (or the supplied `groups` sizes for sheet density), with no image carried between batches.
+ * A text-only panel goes to every batch whose span holds it: from the previous batch's last panel to the NEXT
+ * batch's first image panel, so a line between two batches is the first one's trailing line and the next one's
+ * lead-in. Batch 1 starts at the chapter's start and the last batch runs to its end.
  */
-export function planBatches<P extends PanelRef>(panels: P[], size: number, texts: TextLine[] = []): BatchPlan[] {
-  const batches: BatchPlan[] = []
-  for (let i = 0; i < panels.length; i += size) {
-    const from = i > 0 ? panels[i - 1].panelIndex : -Infinity
-    const to = i + size < panels.length ? panels[i + size].panelIndex : Infinity
-    batches.push({
-      batchNo: batches.length + 1,
-      panels: panels.slice(i, i + size),
-      context: i > 0 ? panels[i - 1] : null,
-      texts: texts.filter((t) => t.panelId > from && t.panelId < to).sort((a, b) => a.panelId - b.panelId),
-    })
+export function planBatches<P extends PanelRef>(panels: P[], size: number, texts: TextLine[] = [], groups?: number[]): BatchPlan[] {
+  const chunks: P[][] = []
+  if (groups) {
+    let offset = 0
+    for (const count of groups) {
+      if (offset >= panels.length) break
+      const take = Math.max(1, Math.floor(count))
+      chunks.push(panels.slice(offset, offset + take))
+      offset += take
+    }
+    if (offset < panels.length) chunks.push(panels.slice(offset))
+  } else {
+    for (let i = 0; i < panels.length; i += size) chunks.push(panels.slice(i, i + size))
   }
-  return batches
+  return chunks.map((chunk, k) => {
+    const from = k > 0 ? chunks[k - 1][chunks[k - 1].length - 1].panelIndex : -Infinity
+    const to = k + 1 < chunks.length ? chunks[k + 1][0].panelIndex : Infinity
+    return {
+      batchNo: k + 1,
+      panels: chunk,
+      texts: texts.filter((t) => t.panelId > from && t.panelId < to).sort((a, b) => a.panelId - b.panelId),
+    }
+  })
 }

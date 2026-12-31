@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { SERVER_NAME, STOP_HOOK_HARNESSES, type StopHookHarness } from './harness'
 
 /**
  * The harness's Stop hook (docs/plans/desktop/27). When the harness is about to end its turn it calls our
@@ -10,9 +11,6 @@ import path from 'node:path'
  * approves for them, it only reads whether they did. The JSON editing is pure (tools/checks/stopHook.check.ts).
  */
 
-export const SERVER_NAME = 'narrator'
-export const HARNESSES = ['claude-code', 'codex'] as const
-export type Harness = (typeof HARNESSES)[number]
 /** 'outdated' = a hook from before it passed the session's transcript: it no longer blocks anyone until reconnected. */
 export type StopHookState = 'off' | 'needs-approval' | 'outdated' | 'on'
 
@@ -74,7 +72,7 @@ export function codexApproved(configToml: string, hooksFile: string, [g, h]: [nu
 }
 
 /** What the harness should tell the user, or null when the hook is on. */
-export function stopHookAdvice(harness: Harness, state: StopHookState): string | null {
+export function stopHookAdvice(harness: StopHookHarness, state: StopHookState): string | null {
   if (state === 'on') return null
   if (state === 'outdated')
     return (
@@ -94,7 +92,7 @@ export function stopHookAdvice(harness: Harness, state: StopHookState): string |
 
 export const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex')
 
-const hooksFile = (harness: Harness) =>
+const hooksFile = (harness: StopHookHarness) =>
   harness === 'claude-code' ? path.join(os.homedir(), '.claude', 'settings.json') : path.join(codexHome(), 'hooks.json')
 
 function read(file: string): HookSettings {
@@ -111,18 +109,18 @@ function write(file: string, settings: HookSettings): void {
   fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`)
 }
 
-export function installStopHook(harness: Harness): void {
+export function installStopHook(harness: StopHookHarness): void {
   const file = hooksFile(harness)
   write(file, withStopHook(read(file)))
 }
 
-export function removeStopHook(harness: Harness): void {
+export function removeStopHook(harness: StopHookHarness): void {
   const file = hooksFile(harness)
   const settings = read(file)
   if (findStopHook(settings)) write(file, withoutStopHook(settings))
 }
 
-export function stopHookState(harness: Harness): StopHookState {
+export function stopHookState(harness: StopHookHarness): StopHookState {
   const file = hooksFile(harness)
   let at: [number, number] | null
   let settings: HookSettings
@@ -179,7 +177,7 @@ export const ownsAny = (transcript: string, ids: string[]): boolean => ids.some(
 
 /** The calling harness's hook, for the tools that report it (get_app_status, start_chapter_run). */
 export function stopHookFor(client: string): { state: StopHookState; advice: string | null } | undefined {
-  const harness = HARNESSES.find((h) => h === client)
+  const harness = STOP_HOOK_HARNESSES.find((h) => h === client)
   if (!harness) return undefined
   const state = stopHookState(harness)
   return { state, advice: stopHookAdvice(harness, state) }

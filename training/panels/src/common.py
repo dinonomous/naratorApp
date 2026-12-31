@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+from .merge_datasets import dataset_roots, merge_datasets
+
 KIT = Path(__file__).resolve().parent.parent
 KAGGLE = Path(os.environ.get("PANEL_KAGGLE_ROOT", "/kaggle"))
 
@@ -20,10 +22,15 @@ def load_config(run: dict | None = None) -> dict:
 
 def paths(cfg: dict) -> dict:
     if cfg["platform"] == "kaggle":
-        matches = [Path(p).parent.parent for p in glob(str(KAGGLE / "input" / "**" / "annotations" / "instances_train2017.json"), recursive=True)]
-        if not matches:
+        roots = dataset_roots(KAGGLE)
+        if not roots:
             raise FileNotFoundError("Kaggle dataset has no annotations/instances_train2017.json")
-        root, work = matches[0], KAGGLE / "working"
+        work = KAGGLE / "working"
+        if len(roots) > 1 or cfg.get("merge"):
+            root = work / "merged_dataset"
+            merge_datasets(roots, root, (cfg.get("merge") or {}).get("drop"))
+        else:
+            root = roots[0]
     else:
         root, work = KIT / "staging" / "dataset", KIT / "out"
     # Kaggle has mounted a STALE dataset version right after an upload said "ready" (twice, facebubble kit). The export

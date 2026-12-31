@@ -11,6 +11,7 @@ type Labelling = {
   seriesSlug: string
   chapterNumber: number
   byPanel: Map<number, PanelLabels>
+  characters: { name: string; panelIndexes: number[] }[]
   labelledPanels: number
   reviewedPanels: number
   mode: LabelMode
@@ -56,6 +57,7 @@ export function LabellingProvider({
       seriesSlug: data.seriesSlug,
       chapterNumber: data.chapterNumber,
       byPanel: new Map(data.panels.map((p) => [p.panelId, p])),
+      characters: data.characters,
       labelledPanels: data.labelledPanels,
       reviewedPanels: data.reviewedPanels,
       mode,

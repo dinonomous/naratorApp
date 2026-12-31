@@ -1,5 +1,6 @@
+import { TRPCError } from '@trpc/server'
 import { refreshSeriesEmbeddings } from './faceEmbedding'
-import { importFile, deleteAsset, tmpFile } from '~/shared/storage'
+import { importFile, tmpFile } from '~/shared/storage'
 import type { Box } from '~/shared/media/panelGeometry'
 import { openChapterImage } from '~/shared/media/chapterImageSource'
 import type { RawImage } from '~/shared/media/rawImage'
@@ -16,22 +17,14 @@ import type { CastMember } from '~/shared/db/schema'
 
 /**
  * Crops a face out of a chapter's raw image and upserts the cast member by name.
- * Shared by the pipeline's auto-enrollment and the renderer's drag-a-box flow
- * (`characters.createFromChapterBbox`).
+ * Shared by the auto-enrollment path and the renderer's drag-a-box flow (`characters.createFromChapterBbox`).
  *
- * `mode` decides what happens to an existing member's references, and the
- * default is deliberately the destructive one:
+ * `mode` decides what happens to an existing member's references:
  *
- * - `'replace'` (default) — the new crop becomes the only reference, old ones
- *   are deleted. This is what auto-enrollment needs. It re-runs unattended and
- *   can pick a wrong face; under append that mistake would be permanent gallery
- *   poison, silently dragging every future match toward the wrong identity.
- *   Replace keeps a bad guess self-correcting.
- * - `'add'` — keep existing references and append this one. For a human
- *   deliberately covering another angle or a later art style, where several
- *   references measurably tighten matching (see cast_members.centroid in schema.ts).
- *
- * So: automated writes replace, human writes add. Callers must opt in to `'add'`.
+ * - `'replace'` (default) — only for a brand-new character. If the name/alias already resolves to a member this
+ *   throws CONFLICT instead of deleting that member's references.
+ * - `'add'` — keep existing references and append this one. For a human deliberately choosing an existing character
+ *   to cover another angle or a later art style, where several references tighten matching (see `cast_members.centroid`).
  */
 export async function upsertCharacterFace(input: {
   seriesSlug: string
@@ -63,6 +56,17 @@ export async function upsertCharacterFace(input: {
   sourceFaceId?: number
 }): Promise<CastMember> {
   const { bbox } = input
+  // A "new character" write must not quietly resolve to an existing name/alias: replace would delete that
+  // member's references and replace the centroid with this one crop. People should pick the existing character.
+  const existing = input.castMemberId
+    ? castRepo.getCastMember(input.castMemberId)
+    : castRepo.findByNameOrAlias(input.seriesSlug, input.name)
+  if (existing && (input.mode ?? 'replace') === 'replace') {
+    throw new TRPCError({
+      code: 'CONFLICT',
+      message: `Character "${existing.name}" already exists — pick that character instead of creating a new one.`,
+    })
+  }
   const cropPath = tmpFile('.jpg')
   const source = await openChapterImage(input.chapterId)
   if (!source) throw new Error(`Chapter ${input.chapterId} has no raw image`)
@@ -84,7 +88,7 @@ export async function upsertCharacterFace(input: {
   // Identity first, name second. An explicit id wins; otherwise the name is
   // resolved through aliases too, so a known face called something new joins
   // the existing member instead of forking a duplicate.
-  let member = input.castMemberId ? castRepo.getCastMember(input.castMemberId) : castRepo.findByNameOrAlias(input.seriesSlug, input.name)
+  let member = existing
   if (member) {
     if (castRepo.addAlias(member.id, input.name)) {
       console.log(`[Cast Registry] "${input.name}" recorded as an alias of "${member.name}"`)
@@ -97,14 +101,8 @@ export async function upsertCharacterFace(input: {
     if (input.description !== undefined && input.description.trim() && !member.description.trim()) {
       member = castRepo.updateCastMember(member.id, { description: input.description })!
     }
-    if ((input.mode ?? 'replace') === 'replace') {
-      const oldAssetIds = castRepo.listRefs(member.id).map((r) => r.assetId)
-      castRepo.deleteRefsByCastMember(member.id)
-      for (const oldAssetId of oldAssetIds) await deleteAsset(oldAssetId)
-    }
-    // Any cached centroid described the references that just changed — in
-    // 'replace' they were deleted, in 'add' the set grew. Either way it, and the
-    // corpus mean it was centred against, no longer describe this member.
+    // Any cached centroid described the references that just changed — the set grew, so the centroid, its
+    // scale and the corpus mean it was centred against no longer describe this member.
     member = castRepo.updateCastMember(member.id, {
       centroid: null,
       centroidMean: null,

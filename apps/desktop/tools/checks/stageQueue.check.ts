@@ -13,6 +13,7 @@ async function main() {
   // it gets one by running inside narration's.
   assert.ok(!(STAGE_ORDER as readonly string[]).includes('castResolve'))
   assert.ok(CONTINUITY_STAGES.has('narration'))
+  assert.ok(!CONTINUITY_STAGES.has('vision'), 'vision reads only its own chapter, so chapters may run it in parallel')
 
   const order: string[] = []
   let live = 0

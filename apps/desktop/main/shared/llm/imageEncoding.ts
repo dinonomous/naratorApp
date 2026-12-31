@@ -12,6 +12,13 @@ export interface EncodedImage {
 /** A panel may be this many times taller than it is wide before height caps it too. */
 const MAX_ASPECT = 8
 
+/** The sent pixel size of a panel after the same fit the encoder applies (for sheet density planning before encoding). */
+export function fitPanelImageSize(width: number, height: number, maxPx = 768): { width: number; height: number } {
+  if (width <= 0 || height <= 0) return { width: 0, height: 0 }
+  const scale = Math.min(1, maxPx / width, (maxPx * MAX_ASPECT) / height)
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+}
+
 /**
  * Downscales an image for the vision API and returns it as a base64 JPEG data
  * URL.

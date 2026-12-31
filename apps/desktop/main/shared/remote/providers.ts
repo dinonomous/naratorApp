@@ -36,6 +36,12 @@ export const REMOTE_PROVIDERS = {
     auth: (key) => ({ 'xi-api-key': key }),
     timeoutMs: () => 120_000,
   },
+  // OpenCode Go's REST base (allowance meters); chat uses OPENCODE_BASE_URL through LangChain.
+  opencode: {
+    baseUrl: () => env('OPENCODE_USAGE_BASE_URL', 'https://opencode.ai/inference/go/v1').replace(/\/$/, ''),
+    auth: (key) => ({ Authorization: `Bearer ${key}` }),
+    timeoutMs: () => 15_000,
+  },
 } satisfies Partial<Record<Provider, RemoteProvider>>
 
 export type RemoteProviderId = keyof typeof REMOTE_PROVIDERS

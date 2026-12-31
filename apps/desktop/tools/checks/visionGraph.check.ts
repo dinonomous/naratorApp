@@ -2,10 +2,9 @@
  * The vision fan-out, with stubbed deps: no API quota, no Electron, no DB.
  *
  * What it pins: the concurrency cap holds and is actually used, out-of-order
- * completion loses nothing, each batch's CONTEXT is the previous batch's last
- * panel, a failed batch is retried once AFTER the fan-out and leaves no
- * placeholder when that works, a retry that is still rate-limited ends the tail
- * pass, and a cancel writes nothing.
+ * completion loses nothing, a failed batch is retried once AFTER the fan-out
+ * and leaves no placeholder when that works, a retry that is still rate-limited
+ * ends the tail pass, and a cancel writes nothing.
  */
 import assert from 'node:assert/strict'
 import { CancelledError } from '../../main/shared/cancel'
@@ -23,8 +22,17 @@ import { buildBatchParts } from '../../main/features/vision/panelVision'
 const panels: PanelRef[] = Array.from({ length: 20 }, (_, i) => ({ id: 100 + i + 1, panelIndex: i + 1 }))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-// planBatches: 20 panels at 6 -> 6/6/6/2, context = previous batch's last panel.
+// planBatches: 20 panels at 6 -> 6/6/6/2.
 const plans = planBatches(panels, 6)
+// Explicit density group sizes are honoured (sheet mode can ask for 4+2 rather than fixed 6).
+assert.deepEqual(
+  planBatches(panels.slice(0, 8), 6, [], [3, 2, 3]).map((b) => b.panels.map((p) => p.panelIndex)),
+  [
+    [1, 2, 3],
+    [4, 5],
+    [6, 7, 8],
+  ],
+)
 assert.deepEqual(
   plans.map((b) => b.panels.map((p) => p.panelIndex)),
   [
@@ -34,12 +42,6 @@ assert.deepEqual(
     [19, 20],
   ],
 )
-assert.deepEqual(
-  plans.map((b) => b.context?.panelIndex ?? null),
-  [null, 6, 12, 18],
-  'batch k gets batch k-1 last panel; the chapter opening gets none',
-)
-
 // A text-only panel goes to every batch whose span holds it: from its CONTEXT panel to the NEXT batch's first image.
 {
   const imgs: PanelRef[] = [1, 2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23].map((n) => ({
@@ -58,7 +60,6 @@ assert.deepEqual(
       { panelId: 6, sentWidth: 1, sentHeight: 1, dataUrl: 'a' },
       { panelId: 8, sentWidth: 1, sentHeight: 1, dataUrl: 'b' },
     ],
-    null,
     false,
     [text(7), text(9)],
   )
@@ -72,7 +73,6 @@ assert.deepEqual(
 
 interface Call {
   batchStart: number
-  context: number | null
   isChapterOpen: boolean
   phase: 'fanout' | 'tail'
 }
@@ -97,11 +97,11 @@ function harness(opts: {
 
   const deps: VisionGraphDeps<PanelRef> = {
     encode,
-    analyze: async (items, context, isChapterOpen, _texts) => {
+    analyze: async (items, isChapterOpen, _texts) => {
       const batchStart = items[0].panelId
       const attempt = (attempts.get(batchStart) ?? 0) + 1
       attempts.set(batchStart, attempt)
-      calls.push({ batchStart, context: context?.panelId ?? null, isChapterOpen, phase: fanoutDone >= plans.length ? 'tail' : 'fanout' })
+      calls.push({ batchStart, isChapterOpen, phase: fanoutDone >= plans.length ? 'tail' : 'fanout' })
       inFlight++
       maxInFlight = Math.max(maxInFlight, inFlight)
       await sleep(5 + Math.random() * 25) // random order of completion
@@ -121,7 +121,7 @@ function harness(opts: {
 }
 
 async function main() {
-  // 1. Happy path: cap held AND used; every panel written once; context + opening flags right.
+  // 1. Happy path: cap held AND used; every panel written once; opening flags right.
   {
     const h = harness({ concurrency: 2 })
     const { failedPanels } = await h.graph.run(plans)
@@ -132,10 +132,6 @@ async function main() {
       panels.map((p) => p.panelIndex),
     )
     const byStart = new Map(h.calls.map((c) => [c.batchStart, c]))
-    assert.deepEqual(
-      [1, 7, 13, 19].map((s) => byStart.get(s)?.context ?? null),
-      [null, 6, 12, 18],
-    )
     assert.deepEqual(
       [1, 7, 13, 19].map((s) => byStart.get(s)?.isChapterOpen),
       [true, false, false, false],
@@ -162,7 +158,6 @@ async function main() {
       ['fanout', 'tail'],
       'one fan-out attempt, one tail retry, in that order',
     )
-    assert.equal(retry[1].context, 6, 'the retry keeps its context panel')
     assert.ok(!h.persisted.some((f) => f.extractionFailed), 'a retry that worked leaves no placeholder rows')
     assert.equal(h.persisted.length, 20)
   }
@@ -192,12 +187,10 @@ async function main() {
   }
 
   // 5. Crop failures: placeholder written, counted, rest of the batch still analysed.
-  //    A context panel that can't be cropped just means no context.
   {
     const h = harness({ cropFails: new Set([3, 12]) })
     const { failedPanels } = await h.graph.run(plans)
     assert.equal(failedPanels, 2)
-    assert.equal(h.calls.find((c) => c.batchStart === 13)?.context, null, 'panel 12 failed to crop -> batch 3 has no context')
     assert.equal(h.persisted.length, 20)
   }
 

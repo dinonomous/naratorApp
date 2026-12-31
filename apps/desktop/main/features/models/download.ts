@@ -64,11 +64,18 @@ export async function fetchModelFile(
   const partStat = await statSafe(partPath)
   // A .part at or past the full size can't be resumed (the server answers 416 forever) — start over.
   if (partStat && partStat.size >= size) await rm(partPath, { force: true })
-  const resumeFrom = partStat && partStat.size < size ? partStat.size : 0
-  hooks.onStart?.(resumeFrom)
-
-  const res = await request(resumeFrom > 0 ? { headers: { Range: `bytes=${resumeFrom}-` } } : {})
-  if (res.status === 416) await rm(partPath, { force: true }) // stale .part; the retry starts clean
+  let resumeFrom = partStat && partStat.size < size ? partStat.size : 0
+  let retried = false
+  let res: Response
+  for (;;) {
+    hooks.onStart?.(resumeFrom)
+    res = await request(resumeFrom > 0 ? { headers: { Range: `bytes=${resumeFrom}-` } } : {})
+    if (res.status !== 416) break
+    await rm(partPath, { force: true })
+    if (retried) throw new Error('download failed: 416')
+    retried = true
+    resumeFrom = 0
+  }
   if (!res.ok && res.status !== 206) throw new Error(`download failed: ${res.status}`)
   if (!res.body) throw new Error('empty response body')
 

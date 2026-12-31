@@ -8,7 +8,7 @@
  * quietly get worse.
  */
 import assert from 'assert'
-import { cropRaw, packCHW, resizeBilinear, type RawImage } from '../../main/shared/media/rawImage'
+import { cropRaw, packCHW, resizeBilinear, rotateRawImage, type RawImage } from '../../main/shared/media/rawImage'
 
 /** 4x3 RGB image whose every pixel encodes its own (x, y): [x, y, 0]. */
 const source: RawImage = (() => {
@@ -39,6 +39,26 @@ const source: RawImage = (() => {
 
   assert.strictEqual(cropRaw(source, { left: 4, top: 0, width: 2, height: 2 }), null)
   assert.strictEqual(cropRaw(source, { left: 0, top: 0, width: 0, height: 2 }), null)
+}
+
+// Clockwise quarter turns: dimensions swap on odd turns and every pixel lands in its rotated place.
+{
+  const cw = rotateRawImage(source, 1)
+  assert.deepStrictEqual([cw.width, cw.height], [3, 4])
+  for (let dy = 0; dy < cw.height; dy++) {
+    for (let dx = 0; dx < cw.width; dx++) {
+      const i = (dy * cw.width + dx) * 3
+      assert.deepStrictEqual([cw.data[i], cw.data[i + 1]], [dy, 2 - dx], `90° CW pixel (${dx},${dy})`)
+    }
+  }
+  assert.strictEqual(rotateRawImage(source, 0), source)
+  assert.deepStrictEqual([...rotateRawImage(source, 4).data], [...source.data])
+  const half = rotateRawImage(source, 2)
+  assert.deepStrictEqual([half.width, half.height], [4, 3])
+  assert.deepStrictEqual([...half.data], [...rotateRawImage(cw, 1).data], 'two 90° turns equal one 180° turn')
+  const ccw = rotateRawImage(source, 3)
+  assert.deepStrictEqual([ccw.width, ccw.height], [3, 4])
+  assert.deepStrictEqual([...rotateRawImage(ccw, 1).data], [...source.data], 'three CW turns + one CW turn = original')
 }
 
 // Negative origins clamp to zero rather than reading behind the buffer.

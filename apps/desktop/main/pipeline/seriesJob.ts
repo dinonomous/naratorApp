@@ -14,6 +14,7 @@ import {
   castReviewOf,
   complete,
   nextStep,
+  reviewStageOf,
   selectedChapters,
   targetOf,
   withReviewDefaults,
@@ -126,7 +127,7 @@ function start(job: SeriesJob, kind: 'chunk' | 'run', chapter: number): void {
   try {
     requireModelsReady()
     lastStart.set(job.seriesSlug, { kind, chapter })
-    // C4: under a gate the run goes past the castId review unless the face check left a face unsure.
+    // C4: under a gate the run goes past review checkpoints; castId stops only when the face check left a face unsure.
     const gate = castReviewOf(JSON.parse(job.policy)) === 'gate'
     const chapterId = chaptersRepo.getChapterByNumber(job.seriesSlug, chapter)?.id
     const passReview =
@@ -222,7 +223,8 @@ function buildRange(job: SeriesJob, phase: 'create' | 'prepare' | 'render'): voi
 function advance(seriesSlug: string, finished?: number): void {
   const job = repo.getOpenSeriesJob(seriesSlug)
   if (!job || job.state !== 'running') return
-  const step = nextStep(intentOf(job), gatherFacts(seriesSlug), rangeFactsOf(job))
+  const facts = gatherFacts(seriesSlug)
+  const step = nextStep(intentOf(job), facts, rangeFactsOf(job))
   switch (step.kind) {
     case 'wait':
       return
@@ -232,10 +234,23 @@ function advance(seriesSlug: string, finished?: number): void {
       return setState(job, 'failed', step.reason)
     case 'review': {
       const gate = castReviewOf(JSON.parse(job.policy)) === 'gate'
-      const unsure = gate ? countUnsure(job.seriesSlug, step.chapter) : 0
-      // castId finished before the job (or before a restart): under a gate with nothing unsure it simply goes on.
-      if (gate && !unsure) return start(job, 'run', step.chapter)
-      return setState(job, 'paused', unsure ? `castId review: ${unsure} unsure faces` : 'castId review')
+      const reviewStage = (() => {
+        const chapter = facts.find((c) => c.number === step.chapter)
+        return chapter ? reviewStageOf(chapter) : null
+      })()
+      // Under a gate a review checkpoint passes automatically unless castId has an unsure face.
+      if (reviewStage === 'vision' && gate) return start(job, 'run', step.chapter)
+      const unsure = reviewStage === 'castId' && gate ? countUnsure(job.seriesSlug, step.chapter) : 0
+      if (reviewStage === 'castId' && gate && !unsure) return start(job, 'run', step.chapter)
+      const reason =
+        reviewStage === 'castId'
+          ? unsure
+            ? `castId review: ${unsure} unsure faces`
+            : 'castId review'
+          : reviewStage === 'vision'
+            ? 'vision review'
+            : 'review'
+      return setState(job, 'paused', reason)
     }
     case 'classify':
       return classify(job, step.chapter)

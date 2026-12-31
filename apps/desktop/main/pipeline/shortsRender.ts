@@ -3,6 +3,7 @@ import { videoEncodeSettings } from '~/core/config'
 import { createHash } from 'node:crypto'
 import { performanceProfile } from '~/shared/settings/performance'
 import * as panelsRepo from '~/shared/db/repository/panels'
+import * as panelRotationsRepo from '~/shared/db/repository/panelRotations'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as shortsRepo from '~/shared/db/repository/shorts'
 import { DEFAULT_LANGUAGE, getLanguage } from '~/shared/language'
@@ -62,10 +63,10 @@ function renderKey(row: Short, script: ShortScript, profile: string, dropSeconds
     .sort((a, b) => a - b)
     .map((id) => {
       const p = panelsRepo.getPanel(id)
-      return p && [id, p.bboxX1, p.bboxY1, p.bboxX2, p.bboxY2, effectiveTrim(p), cleanKey(p, series)]
+      return p && [id, p.bboxX1, p.bboxY1, p.bboxX2, p.bboxY2, effectiveTrim(p), cleanKey(p, series), panelRotationsRepo.getForPanel(id)]
     })
   const material = JSON.stringify({
-    v: 2,
+    v: 3,
     script,
     voiceSpeed: row.voiceSpeed,
     voiceBase: SHORTS.voice,

@@ -1,0 +1,1 @@
+ALTER TABLE `beta_applications` ADD `notified_at` integer;

@@ -11,7 +11,7 @@ import { apiFetch } from '../account/api'
 import { onAccountChange } from '../account/session'
 import { track } from '../account/telemetry'
 import { fetchModelFile } from './download'
-import { compareVersions, foldersToPrune, modelDir, modelFilePath, type VersionDir } from './layout'
+import { compareVersions, foldersToPrune, isSafeSegment, modelDir, modelFilePath, modelUrlTarget, type VersionDir } from './layout'
 
 /**
  * Electron side of the model download: fetches `/v1/models`, downloads what's
@@ -152,6 +152,16 @@ export function onModelsChange(listener: (status: ModelsStatus) => void): () => 
 function mergeManifest(models: ManifestModel[]): void {
   const seen = new Set<string>()
   for (const m of models) {
+    if (!isSafeSegment(m.name) || !isSafeSegment(m.version) || !isSafeSegment(m.file)) {
+      log.warn(`[models] ignoring manifest entry with unsafe name/version/file: ${JSON.stringify(m.name)}`)
+      continue
+    }
+    try {
+      modelUrlTarget(m.url, API_URL)
+    } catch (err) {
+      log.warn(`[models] ignoring manifest entry with an invalid URL: ${m.name}: ${err instanceof Error ? err.message : String(err)}`)
+      continue
+    }
     seen.add(m.name)
     if (m.encrypted && m.key) keys.set(m.name, Buffer.from(m.key, 'base64'))
 
@@ -178,7 +188,11 @@ function mergeManifest(models: ManifestModel[]): void {
   }
   // A name the manifest no longer serves at all (e.g. `--deactivate` with
   // nothing to replace it) drops out, so it stops rendering as a phantom row.
-  for (const name of [...entries.keys()]) if (!seen.has(name)) entries.delete(name)
+  for (const name of [...entries.keys()]) {
+    if (seen.has(name)) continue
+    entries.delete(name)
+    keys.delete(name)
+  }
 }
 
 async function listVersionDirs(root: string): Promise<VersionDir[]> {
@@ -190,13 +204,14 @@ async function listVersionDirs(root: string): Promise<VersionDir[]> {
     return out
   }
   for (const name of names) {
+    if (!isSafeSegment(name)) continue
     let versions: string[]
     try {
       versions = await readdir(join(root, name))
     } catch {
       continue
     }
-    for (const version of versions) out.push({ name, version })
+    for (const version of versions) if (isSafeSegment(version)) out.push({ name, version })
   }
   return out
 }
@@ -207,7 +222,7 @@ async function pruneStaleVersions(manifest: ManifestModel[]): Promise<void> {
   const existing = await listVersionDirs(root)
   const stale = foldersToPrune(
     existing,
-    manifest.map((m) => ({ name: m.name, version: m.version })),
+    manifest.filter((m) => isSafeSegment(m.name) && isSafeSegment(m.version)).map((m) => ({ name: m.name, version: m.version })),
   )
   for (const d of stale) {
     await rm(modelDir(root, d.name, d.version), { recursive: true, force: true }).catch((err) =>
@@ -222,15 +237,15 @@ async function downloadOne(name: string): Promise<void> {
   updateEntry(name, { status: 'verifying', error: undefined })
 
   const root = modelsRoot()
-  const target = modelFilePath(root, entry.name, entry.version, entry.file, entry.encrypted)
   const startedAt = Date.now()
 
   try {
+    const target = modelFilePath(root, entry.name, entry.version, entry.file, entry.encrypted)
+    const urlTarget = modelUrlTarget(entry.url, API_URL)
     await mkdir(modelDir(root, entry.name, entry.version), { recursive: true })
-    const isOurs = entry.url.startsWith(API_URL)
     const { skipped, resumed } = await fetchModelFile(
       { target, size: entry.size, sha256: entry.sha256 },
-      (init) => (isOurs ? apiFetch(entry.url.slice(API_URL.length), init) : fetch(entry.url, init)),
+      (init) => (urlTarget.kind === 'api' ? apiFetch(urlTarget.path, init) : fetch(urlTarget.url, init)),
       {
         onStart: (resumeFrom) => {
           fetchingBytes = true
