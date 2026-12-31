@@ -250,7 +250,9 @@ export function classifyYouTubeError(status: number, body: unknown): ConnectorEr
     reason === 'invalidTags'
   )
     return new ConnectorError('rejected', message)
-  if (reason === 'insufficientPermissions' || status === 403) return new ConnectorError('reauth', message)
+  // Only a scope/auth 403 means the connection itself is broken; other 403s (video/channel specific) must not disable it.
+  if (reason === 'insufficientPermissions') return new ConnectorError('reauth', message)
+  if (status === 403) return new ConnectorError('rejected', message)
   if (status === 400 || status === 404 || status === 409 || status === 412) return new ConnectorError('rejected', message)
   if (status === 413) return new ConnectorError('rejected', message)
   if (status >= 500) return new ConnectorError('network', message)

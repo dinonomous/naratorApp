@@ -15,6 +15,7 @@ import { reclaimInterruptedRenders } from '~/shared/db/repository/chapterRanges'
 import { reclaimInterruptedRecaps } from '~/shared/db/repository/series'
 import { reclaimInterruptedShortRenders } from '~/shared/db/repository/shorts'
 import { reclaimInterruptedUploads } from '~/shared/db/repository/publishing'
+import { reclaimInterruptedPublications } from '~/shared/db/repository/connectors'
 import { resumeUploadQueue } from '~/features/publishing/queue'
 import { initStorage } from '~/shared/storage/lifecycle'
 import { startMediaServer } from '~/shared/storage/server'
@@ -115,6 +116,7 @@ let startupError: unknown = null
     if (shortRenders > 0) log.info(`[startup] marked ${shortRenders} interrupted short render(s) failed`)
     const interruptedUploads = reclaimInterruptedUploads()
     if (interruptedUploads > 0) log.info(`[startup] marked ${interruptedUploads} interrupted upload(s) failed`)
+    reclaimInterruptedPublications()
     await initStorage()
     await startMediaServer({
       panelAudio: (panelId) => ensurePanelAudio(panelId),

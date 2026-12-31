@@ -198,9 +198,19 @@ async function resumableUpload(req: AdapterRequest, input: PublishVideoInputType
 
       if (res && res.status === 308) {
         const end = rangeEnd(res.headers.get('range'))
-        offset = end === null ? 0 : end + 1
-        retries = 0
-        req.onProgress?.(Math.round((offset / size) * 100))
+        const next = end === null ? 0 : end + 1
+        const madeProgress = next > offset
+        offset = next
+        if (madeProgress) {
+          retries = 0
+          req.onProgress?.(Math.round((offset / size) * 100))
+        } else {
+          // No Range / no forward progress: back off instead of hammering the session in a tight loop.
+          retries += 1
+          if (retries > MAX_RETRIES)
+            throw new ConnectorError('network', 'Upload made no progress after repeated attempts; retry to resume.')
+          await sleep(Math.min(1000 * 2 ** (retries - 1), 15_000))
+        }
         continue
       }
 

@@ -204,7 +204,11 @@ async function serveRemoteImage(res: http.ServerResponse, rawUrl: string | null)
   for (const delay of IMAGE_RETRY_DELAYS_MS) {
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
     try {
-      const upstream = await fetch(target, { signal: AbortSignal.timeout(15_000), headers: { Accept: 'image/*' } })
+      const upstream = await fetch(target, {
+        redirect: 'error', // never follow a redirect from an allowed host to an arbitrary one
+        signal: AbortSignal.timeout(15_000),
+        headers: { Accept: 'image/*' },
+      })
       if (!upstream.ok) {
         lastStatus = upstream.status === 429 ? 429 : 502
         continue

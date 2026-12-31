@@ -87,6 +87,12 @@ function main() {
   assert.match(pubRepo.getUploadJob(job.id)?.error ?? '', /Interrupted/)
   assert.equal(pubRepo.listUploadJobs(conn.id).length, 1)
 
+  // an interrupted connector capability is reclaimed so its idempotency key can be retried
+  connRepo.insertPublication({ connectionId: conn.id, capability: 'publishVideo', idempotencyKey: 'pub-interrupted', input: '{}' })
+  assert.equal(connRepo.findPublicationByKey('pub-interrupted')?.status, 'running')
+  assert.equal(connRepo.reclaimInterruptedPublications(), 1)
+  assert.equal(connRepo.findPublicationByKey('pub-interrupted')?.status, 'failed')
+
   // deleting the connection cascades cache/syncs/links/jobs
   pubRepo.replaceCache(conn.id, 'youtube', 'playlists', [{ id: 'PL1', data: '{}' }], '2026-01-01T00:00:00.000Z')
   pubRepo.linkPlaylist({ seriesSlug: 's', connectionId: conn.id, playlistId: 'PL1' })

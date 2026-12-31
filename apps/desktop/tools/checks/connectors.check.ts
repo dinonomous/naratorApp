@@ -71,6 +71,11 @@ async function main() {
   assert.equal(classified.kind, 'quota')
   assert.equal(classifyYouTubeError(400, { error: { errors: [{ reason: 'uploadLimitExceeded' }] } }).kind, 'quota')
   assert.equal(classifyYouTubeError(403, { error: { errors: [{ reason: 'insufficientPermissions' }] } }).kind, 'reauth')
+  assert.equal(
+    classifyYouTubeError(403, { error: { errors: [{ reason: 'forbidden', message: 'video not owned' }] } }).kind,
+    'rejected',
+    'a video/channel-specific 403 must not mark the whole connection as needing reauth',
+  )
   assert.equal(classifyYouTubeError(503, {}).kind, 'network')
 
   // --- runCapability: idempotency, read skip, 401 refresh-once, reauth ------------------------------------

@@ -120,11 +120,15 @@ function rangeChaptersBlock(range: Parameters<typeof rangeTiming>[0], plain: str
 
 export async function buildSources(connectionId?: number): Promise<UploadSource[]> {
   const out: UploadSource[] = []
-  const doneJobs = new Map<string, { jobId: number; remoteId: string; remoteUrl: string | null }>()
+  const doneByConnection = new Map<string, { jobId: number; remoteId: string; remoteUrl: string | null }>()
+  const doneAny = new Map<string, { jobId: number; remoteId: string; remoteUrl: string | null }>()
   for (const job of pubRepo.listUploadJobs()) {
     if (job.status === 'done' && job.remoteId) {
-      const key = `${job.sourceKind}:${job.sourceId}`
-      if (!doneJobs.has(key)) doneJobs.set(key, { jobId: job.id, remoteId: job.remoteId, remoteUrl: job.remoteUrl })
+      const sourceKey = `${job.sourceKind}:${job.sourceId}`
+      const entry = { jobId: job.id, remoteId: job.remoteId, remoteUrl: job.remoteUrl }
+      const scoped = `${job.connectionId}:${sourceKey}`
+      if (!doneByConnection.has(scoped)) doneByConnection.set(scoped, entry)
+      if (!doneAny.has(sourceKey)) doneAny.set(sourceKey, entry)
     }
   }
 
@@ -136,7 +140,8 @@ export async function buildSources(connectionId?: number): Promise<UploadSource[
 
     const add = (source: Omit<UploadSource, 'key' | 'uploaded'>) => {
       const key = `${source.kind}:${source.sourceId}`
-      out.push({ ...source, key, uploaded: doneJobs.get(key) })
+      const uploaded = connectionId !== undefined ? doneByConnection.get(`${connectionId}:${key}`) : doneAny.get(key)
+      out.push({ ...source, key, uploaded })
     }
 
     for (const c of chapters) {

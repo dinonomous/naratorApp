@@ -31,6 +31,20 @@ export function deleteConnection(id: number): void {
 
 /** Credentials are sealed in app_settings under `connectorCredential.<id>` — see features/connectors/vault.ts. */
 
+/** Startup: a capability mid-flight when the app quit can never finish; free its idempotency key for retries. */
+export function reclaimInterruptedPublications(): number {
+  return getDb()
+    .update(publications)
+    .set({
+      status: 'failed',
+      error: 'Interrupted when the app closed. Retry the upload.',
+      errorKind: 'network',
+      updatedAt: sql`(current_timestamp)`,
+    })
+    .where(eq(publications.status, 'running'))
+    .run().changes
+}
+
 // --- Publications --------------------------------------------------------------------------------------
 
 export function findPublicationByKey(idempotencyKey: string): Publication | undefined {
