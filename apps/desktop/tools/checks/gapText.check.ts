@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { cleanGapLines, GAP_TEXT, uncoveredBands } from '../../main/features/chunking/gapText'
+
+// 1. Only gaps strictly between the first and last panel are scanned (cover/credits outside are ignored).
+{
+  const boxes = [
+    { x1: 0, y1: 100, x2: 800, y2: 300 },
+    { x1: 0, y1: 250, x2: 800, y2: 500 },
+    { x1: 0, y1: 700, x2: 800, y2: 900 },
+  ]
+  assert.deepEqual(uncoveredBands(boxes, 1000), [{ top: 500, height: 200 }])
+  assert.deepEqual(uncoveredBands([], 1000), [], 'no panels, nothing to scan')
+  assert.deepEqual(uncoveredBands([{ x1: 0, y1: 100, x2: 800, y2: 500 }], 1000), [], 'one panel, no gaps')
+  assert.deepEqual(
+    uncoveredBands(
+      [
+        { x1: 0, y1: 0, x2: 800, y2: 100 },
+        { x1: 0, y1: 110, x2: 800, y2: 200 },
+      ],
+      500,
+    ),
+    [],
+    'too-short gap is skipped',
+  )
+}
+
+// 2. A long gutter becomes overlapping bands that cover it end to end.
+{
+  const cfg = { ...GAP_TEXT, bandHeight: 200, bandOverlap: 50, minGapHeight: 10 }
+  const bands = uncoveredBands(
+    [
+      { x1: 0, y1: 0, x2: 800, y2: 10 },
+      { x1: 0, y1: 460, x2: 800, y2: 500 },
+    ],
+    500,
+    cfg,
+  )
+  assert.deepEqual(bands, [
+    { top: 10, height: 200 },
+    { top: 160, height: 200 },
+    { top: 310, height: 150 },
+  ])
+}
+
+// 3. Confident, non-speck lines survive; duplicates from overlapping bands collapse to one box.
+{
+  const cfg = { ...GAP_TEXT, minSide: 20, minConfidence: 0.9, minAlnum: 2 }
+  const lines = [
+    { box: { x1: 50, y1: 100, x2: 250, y2: 140 }, text: 'BUT THEN', confidence: 0.95 },
+    { box: { x1: 51, y1: 99, x2: 252, y2: 141 }, text: 'BUT THEN', confidence: 0.97 },
+    { box: { x1: 50, y1: 200, x2: 250, y2: 240 }, text: '...', confidence: 0.99 },
+    { box: { x1: 50, y1: 300, x2: 250, y2: 340 }, text: 'maybe', confidence: 0.5 },
+    { box: { x1: 50, y1: 400, x2: 250, y2: 405 }, text: 'too short', confidence: 0.99 },
+    { box: { x1: -10, y1: 500, x2: 900, y2: 540 }, text: 'clamped', confidence: 0.92 },
+  ]
+  assert.deepEqual(cleanGapLines(lines, 800, 1000, cfg), [
+    { x1: 51, y1: 99, x2: 252, y2: 141 },
+    { x1: 0, y1: 500, x2: 800, y2: 540 },
+  ])
+}
+
+console.log('gapText.check: ok')

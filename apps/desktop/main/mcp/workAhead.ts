@@ -8,7 +8,7 @@ import { CHAPTER_STAGES, MODEL_STAGES, type ChapterStage } from '../pipeline/typ
  * reply while narration runs (and never be handed a narrate request: the chain filters by the same labels).
  */
 
-/** The pipeline stage whose run asks for each kind. The memory summary rides on narration. */
+/** The pipeline stage whose run asks for each kind. castResolve and the memory summary ride on narration. */
 const LABEL_STAGE: Partial<Record<string, ChapterStage>> = {
   // Plan 37 X0: the checks. The auto frame is final once castId's bubbles exist; chapterKind is asked by the series
   // job between chunk and castId.
@@ -19,6 +19,7 @@ const LABEL_STAGE: Partial<Record<string, ChapterStage>> = {
   vision: 'vision',
   narrate: 'narration',
   tag: 'narration',
+  castResolve: 'narration',
   summary: 'narration',
 }
 

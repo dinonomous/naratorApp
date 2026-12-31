@@ -149,20 +149,59 @@ export function settledPanels(boxes: RawBox[], nextTop: number): Box[] {
   return panels.filter((p, i) => p.y2 <= nextTop && (i + 1 === panels.length || p.y2 < panels[i + 1].y1))
 }
 
+/** A clipped piece must reach this far past a whole box before it extends that panel instead of being dropped as overshoot. */
+const PIECE_EXTEND_PX = 40
+
 export function pickPanels(boxes: RawBox[]): Box[] {
   const h = (b: Box) => b.y2 - b.y1
   const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))
 
-  const whole = boxes.filter((b) => !b.edgeClipped)
+  const whole = boxes.filter((b) => !b.edgeClipped).map((b) => ({ box: { x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 }, source: b }))
+  const pieces: Box[] = []
+  // A clipped piece overlapping a whole box is usually another window's cut view of the same panel. If it reaches
+  // well past that whole box, the whole box was short: extend it (keeping the whole box's x) instead of dropping
+  // the piece. A piece that only overshoots it by a few pixels stays dropped (tools/checks/pickPanels.check.ts).
+  for (const p of boxes.filter((b) => b.edgeClipped)) {
+    let host: (typeof whole)[number] | null = null
+    let best = 0
+    for (const w of whole) {
+      const shared = overlap(p, w.box)
+      if (shared >= 0.3 * h(p) && shared > best) {
+        host = w
+        best = shared
+      }
+    }
+    if (!host) {
+      pieces.push({ x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 })
+      continue
+    }
+    const extension = Math.max(host.box.y1 - p.y1, p.y2 - host.box.y2)
+    if (extension <= PIECE_EXTEND_PX) continue
+    const strips: Array<[number, number]> = []
+    if (p.y1 < host.box.y1) strips.push([p.y1, host.box.y1])
+    if (p.y2 > host.box.y2) strips.push([host.box.y2, p.y2])
+    // Never grow a panel into another box: a false clipped piece spanning two panels must not swallow the neighbour.
+    const blocked = boxes.some((other) => {
+      if (other === p || other === host.source) return false
+      if (Math.min(other.x2, p.x2) <= Math.max(other.x1, p.x1)) return false
+      return strips.some(([y1, y2]) => Math.max(0, Math.min(other.y2, y2) - Math.max(other.y1, y1)) > 10)
+    })
+    if (!blocked) {
+      host.box.y1 = Math.min(host.box.y1, p.y1)
+      host.box.y2 = Math.max(host.box.y2, p.y2)
+    }
+  }
+
   const joined: Box[] = []
-  for (const p of boxes.filter((b) => b.edgeClipped && whole.every((w) => overlap(b, w) < 0.3 * h(b))).sort((a, b) => a.y1 - b.y1)) {
+  for (const p of pieces.sort((a, b) => a.y1 - b.y1)) {
     const last = joined.at(-1)
-    if (last && p.y1 < last.y2) last.y2 = Math.max(last.y2, p.y2)
+    // Touching pieces (two windows cut a tall panel at the same boundary) join too, not only overlapping ones.
+    if (last && p.y1 <= last.y2) last.y2 = Math.max(last.y2, p.y2)
     else joined.push({ x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 })
   }
 
   const kept: Box[] = []
-  for (const b of [...whole, ...joined].sort((a, b) => h(b) - h(a))) {
+  for (const b of [...whole.map((w) => w.box), ...joined].sort((a, b) => h(b) - h(a))) {
     if (kept.every((k) => overlap(b, k) < 0.5 * Math.min(h(b), h(k)))) kept.push({ x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 })
   }
   kept.sort((a, b) => a.y1 - b.y1)

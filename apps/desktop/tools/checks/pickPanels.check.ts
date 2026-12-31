@@ -43,4 +43,12 @@ const nb = pickPanels([box(0, 0, 800, 1000, 0.9), box(0, 960, 800, 2000, 0.9)])
 assert.equal(nb[0].y2, nb[1].y1)
 assert.equal(nb[0].y2, 980)
 
+// 6. A clipped piece that reaches well past a short whole box extends it (ch62 p9): keep the whole box's x.
+const extended = pickPanels([box(2, 16959, 800, 19232, 0.8), box(40, 18004, 760, 19518, 0.75, true)])
+assert.deepEqual(extended, [{ x1: 2, y1: 16959, x2: 800, y2: 19518 }])
+
+// 7. Two clipped pieces touching at a window boundary join into one panel (ch62 seam at 32001).
+const touching = pickPanels([box(27, 31423, 800, 32001, 0.83, true), box(8, 32001, 797, 32346, 0.76, true)])
+assert.deepEqual(touching, [{ x1: 27, y1: 31423, x2: 800, y2: 32346 }])
+
 console.log('pickPanels.check: ok')

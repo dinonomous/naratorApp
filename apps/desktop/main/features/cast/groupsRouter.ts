@@ -10,7 +10,7 @@ import { DEFAULT_LANGUAGE } from '~/shared/language'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { panelUrl } from '~/shared/storage/server'
 import * as castRepo from '~/shared/db/repository/castMembers'
-import { nameGroup } from './castResolve'
+import { autoResolveChapter, nameGroup } from './castResolve'
 import { exportChapterVectors } from './exportVectors'
 import { groupChapterFaces } from './castIdentify'
 import { embeddingModel } from './faceEmbedding'
@@ -96,9 +96,14 @@ export const groupsRouter = router({
       }),
     )
     .mutation(async ({ input }) => {
-      const memberId = await nameGroup(input)
+      const memberId = await nameGroup(input, 'human')
       return withUrl(requireCharacter(memberId))
     }),
+
+  /** The model names every unresolved group — see `autoResolveChapter` in ./castResolve. */
+  autoResolve: publicProcedure
+    .input(z.number())
+    .mutation(({ input: chapterId }) => autoResolveChapter(chapterId, new AbortController().signal)),
 
   /** Scenery: a background face nobody names. A normal, correct answer. */
   ignore: publicProcedure.input(z.number()).mutation(({ input: groupId }) => {
