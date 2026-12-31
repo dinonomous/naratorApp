@@ -1,0 +1,60 @@
+# Panel model export config  (plan 11)
+# -------------------------------------------------------------------
+# Golden series: only chapters listed here are exported.
+# Each series entry:
+#   train: chapters the model trains on
+#   val:   held-out within the training process (one per series)
+#   test:  never seen during training; used for final gate vs best.onnx
+#
+# Rules:
+#   - A panel is labelled in a window only when it is FULLY inside it.
+#     A panel clipped by a window edge gets NO label in that window.
+#   - Tall panels (>= tall_panel_px) get an extra centred window that
+#     holds them whole (in addition to the standard sliding windows).
+#   - ~10 % of windows that contain no whole panel are kept as negatives.
+#   - No series may exceed max_series_fraction of the training windows
+#     (hard cap enforced by random drop after all chapters are processed).
+# -------------------------------------------------------------------
+
+golden:
+  the-mafia-nanny-legacy:
+    train: [37, 38, 39]
+    val: [36] # one held-out chapter for training val
+    test: [40]
+
+  return-of-the-mad-demon:
+    train: [2, 3]
+    val: [2] # ch2 doubles as val (only 3 ch available; small series)
+    test: [1]
+
+  morgana-and-oz:
+    train: [1, 2]
+    val: [2]
+    test: [3]
+
+  lore-olympus:
+    train: [1, 2, 3]
+    val: [2]
+    test: [4]
+
+# ---- geometry (must match main/core/config.ts chunkerConfig) ----
+window_h: 4000 # sliding window height in pixels
+stride: 2000 # overlap stride — guarantees panels ≤ 2000 px appear whole somewhere
+
+# A panel that is SHORTER than this in its clipped form is not labelled
+# (it's just a sliver at the window edge, not useful signal).
+min_whole_h: 1 # 1 px: effectively "must be 100 % inside" — clipped panels get 0 label
+
+# Extra centred window for tall panels
+tall_panel_px: 2000 # panels >= this height get one extra window centred on them
+
+# Negative (empty) window target fraction — kept randomly to teach the model
+# that not every window contains a panel.
+neg_fraction: 0.10
+
+# Per-series window cap (fraction of final training windows).
+# Prevents the Mafia Nanny (43 chapters) from drowning out the other series.
+max_series_fraction: 0.40
+
+# Dataset model card
+owner: "Dineshwar Rajavel"

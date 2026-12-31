@@ -3,9 +3,9 @@
 One entry per released version of the desktop app, newest first. The version here, in `package.json` and in the
 `v*` tag must match (build.yml checks the tag). Releasing: `docs/INFRA.md` "Releasing the desktop app".
 
-## 1.1.0
+## 1.1.1
 
-Next closed-beta checkpoint.
+Stable release of the 1.1 line.
 - Vision gets its own review stop and a Vision view: check the panel reading before narration is written.
 - OpenCode Go is a model provider, with live allowance meters on the Usage page; OpenCode is also a Connect harness.
 - Dev labelling becomes one combined pass: speakers, Vision check, free text and panel rotation, with hand-drawn face tagging.
@@ -13,6 +13,8 @@ Next closed-beta checkpoint.
 - Vision sheet layout, denser batches, animated-panel frames, and the new panel detector/OCR/LaMa/aligner models.
 - Stability and security fixes: safe model manifest URLs and paths, one clean retry on HTTP 416, immediate JWT
   revocation on ban/sign-out-everywhere, beta email throttling, visual-failure isolation, and stricter review/status checks.
+- Series jobs wait for the last chapter's narration/video, story memory stays Gemini-compatible, and stop/cancel
+  statuses no longer show false review checkpoints.
 - New models published: panel-detector, frame-detector, facebubble, face-embed, text-detector, text-recognizer,
   lama, aligner-en, kokoro and kokoro-voices.
 

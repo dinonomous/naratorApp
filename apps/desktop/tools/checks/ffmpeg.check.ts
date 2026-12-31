@@ -49,7 +49,8 @@ async function priority() {
     setPerformanceMode(mode)
     // The child reads its own niceness after the parent has had time to set it. Lowering can't go below what
     // this process already runs at, hence the max.
-    const stderr = await runFfmpegCapture(['-c', 'sleep 0.2; nice >&2'])
+    // `ps` is the POSIX-portable way to read the shell's own niceness (BSD `nice` prints usage with no operand).
+    const stderr = await runFfmpegCapture(['-c', 'sleep 0.2; ps -o nice= -p $$ >&2'])
     const want = Math.max(performanceProfile(mode).ffmpegPriority, os.getPriority())
     assert.equal(Number(stderr.trim()), want, `${mode} starts ffmpeg at nice ${want}`)
   }

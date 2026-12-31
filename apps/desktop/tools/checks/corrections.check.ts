@@ -3,7 +3,9 @@
  *   pnpm check
  */
 import assert from 'node:assert/strict'
+import { toJsonSchema } from '@langchain/core/utils/json_schema'
 import { evidenceHolds, planCorrections } from '../../main/features/narration/memory/corrections'
+import { chapterMemorySchema } from '../../main/features/narration/memory/prompt'
 
 const text = 'Panel 3: “Gabriel, put the gun down,” she says.\nThe man in the suit   bows.'
 const members = [
@@ -61,5 +63,8 @@ assert.deepEqual(two.actions, [
   { kind: 'describe', id: 1, description: 'Mafia don' },
   { kind: 'describe', id: 1, description: 'Again' },
 ])
+
+// The memory schema must be accepted by both Gemini (no nullable type arrays) and strict OpenAI/OpenCode schemas.
+assert.doesNotMatch(JSON.stringify(toJsonSchema(chapterMemorySchema)), /"type":\s*\[[^\]]*"null"/)
 
 console.log('corrections.check: ok')

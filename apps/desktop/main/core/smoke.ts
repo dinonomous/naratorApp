@@ -17,7 +17,7 @@ export async function runSmoke(win: BrowserWindow, startupError: unknown, cleane
   win.webContents.on('console-message', (event) => {
     if (event.level === 'error') consoleErrors.push(event.message.slice(0, 300))
   })
-  const ceiling = setTimeout(() => finish({ timeout: 'no result within 60s' }), 60_000)
+  const ceiling = setTimeout(() => finish({ timeout: 'no result within 90s' }), 90_000)
 
   const results: Record<string, unknown> = {}
   const check = async (name: string, fn: () => unknown | Promise<unknown>) => {

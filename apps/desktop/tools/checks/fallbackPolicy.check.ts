@@ -127,14 +127,7 @@ async function main() {
     }),
     ['no chapter video', 'no audio for panels 2, 5', 'a #N face label is left in the narration of panels 5, 6'],
   )
-  assert.equal(
-    reviewCount([
-      { inReview: true, pastReview: false },
-      { inReview: false, pastReview: true },
-      { inReview: false, pastReview: false },
-    ]),
-    2,
-  )
+  assert.equal(reviewCount([{ reviews: 1 }, { reviews: 2 }, { reviews: 0 }]), 3)
   console.log('fallbackPolicy.check ok')
 }
 void main()

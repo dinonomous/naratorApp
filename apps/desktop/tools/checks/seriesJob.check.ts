@@ -106,6 +106,16 @@ assert.deepEqual(nextStep(job(), [ch(1, 'video', { activeRun: true }), ch(2, 'na
   chapter: 3,
 })
 
+// A chapters job is not done when its last chapter is still running past vision (e.g. narration or video).
+assert.deepEqual(nextStep(job({ toChapter: 1 }), [ch(1, 'vision', { activeRun: true })]), {
+  kind: 'wait',
+  reason: 'the last chapters are still rendering',
+})
+assert.deepEqual(nextStep(job({ toChapter: 2 }), [ch(1, 'all'), ch(2, 'narration', { activeRun: true })]), {
+  kind: 'wait',
+  reason: 'the last chapters are still rendering',
+})
+
 // failed run: the job stops on it, even when later chapters could go
 const failed = ch(1, 'castId', { lastRunFailed: 'vision failed: 429' })
 assert.deepEqual(nextStep(job(), [failed, ch(2, 'none')]), { kind: 'failed', chapter: 1, reason: 'chapter 1: vision failed: 429' })

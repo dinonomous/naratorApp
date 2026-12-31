@@ -36,7 +36,7 @@ import { classifyChapter } from '~/features/chapterKind/check'
 import { backfillChapterTitles } from '~/features/library/routers/chapters'
 import { chapterKindSuspect, medianPanels } from '~/features/chapterKind/rule'
 import { startFallbackMonitor } from './fallbackMonitor'
-import { CHAPTER_STAGES, STAGE_ORDER, stageEnabled, type Stage } from './types'
+import { CHAPTER_STAGES, REVIEW_AFTER, STAGE_ORDER, stageEnabled, type Stage } from './types'
 
 /**
  * The series job driver (plan 37 J1). The row holds intent only; every decision is `nextStep` over facts read from
@@ -420,15 +420,15 @@ export function getSeriesJobView(seriesSlug: string) {
     ]
     return { number, status, error: c?.lastRunFailed ?? null, flags }
   })
-  // Reviews are derived, not stored: a `stop` job stops once per chapter. A gate's stops are the unsure-face flags above.
+  // Reviews are derived, not stored: a `stop` job stops once per REVIEW_AFTER stage. A gate's stops are the flags.
   const reviews = gate
     ? 0
     : reviewCount(
-        selectedChapters(intent, facts).flatMap((n) => {
+        selectedChapters(intent, facts).map((n) => {
           const c = byNumber.get(n)
-          return c && c.panelCount > 0
-            ? [{ inReview: awaitingReview(c), pastReview: c.stages.castId === 'done' && (c.stages.vision ?? 'pending') !== 'pending' }]
-            : []
+          return {
+            reviews: c && c.panelCount > 0 ? STAGE_ORDER.filter((s) => REVIEW_AFTER.has(s) && c.stages[s] === 'done').length : 0,
+          }
         }),
       )
   const step: Step = job.state === 'running' || job.state === 'paused' ? nextStep(intent, facts, rangeFactsOf(job)) : { kind: 'done' }

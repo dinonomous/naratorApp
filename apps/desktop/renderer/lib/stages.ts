@@ -90,7 +90,7 @@ export function chapterState(stages: StageStatuses, chapter: { hasImage: boolean
   if (lastDone === -1) return { label: 'Ready to chunk', tone: 'secondary' }
   const next = order.slice(lastDone + 1).find((s) => stages[s] !== 'done')
   if (!next) return { label: 'Done', tone: 'success' }
-  const review = reviewAfter(order[lastDone])
+  const review = (stages[next] ?? 'pending') === 'pending' ? reviewAfter(order[lastDone]) : null
   if (review) return { label: review, tone: 'warning', needsYou: true }
   return { label: `Stopped before ${STAGE_INFO[next].label}`, tone: 'secondary' }
 }

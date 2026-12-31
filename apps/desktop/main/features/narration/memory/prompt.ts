@@ -18,10 +18,10 @@ export const chapterMemorySchema = z.object({
     .array(
       z.object({
         member: z.string(),
-        // Nullable, not optional: OpenCode Go's strict json_schema rejects schemas whose
-        // `required` omits a property (the summary call failed with Missing 'description').
-        description: z.string().nullable(),
-        name: z.string().nullable(),
+        // Plain strings, not nullable: OpenCode Go's strict json_schema wants every field
+        // required, while Gemini refuses `type: ["string","null"]`. Empty string = unchanged.
+        description: z.string().catch('').describe('New description, or an empty string when unchanged'),
+        name: z.string().catch('').describe('New name, or an empty string when unchanged'),
         evidence: z.string(),
       }),
     )
@@ -56,5 +56,5 @@ Write:
 - line: the chapter in ONE sentence, naming who did what. It is all a reader of chapter ${input.chapterNumber + 30} will see of this one.
 - threads: the open story questions after this chapter, at most ${MAX_THREADS}. Keep the ones still open, drop the ones this chapter answered, add new ones. Only questions a viewer would still be waiting on chapters from now (a secret, a goal, a feud), never a moment-level one ("what did she see outside the car?").
 - characterNotes: only for characters listed above whose standing changed in this chapter, a note of at most two sentences that REPLACES their old one: who they are to the main cast, what they want, and any running bit (a crush, a feud, a catchphrase, a habit) with how far it has gone. Keep what the old note said unless this chapter changed it. Leave out characters this chapter did not change, and never add characters that are not listed.
-- corrections: normally empty. Only when this chapter shows a listed character's name or description above is wrong: a name when the story now gives a proper name to someone listed only by a title or nickname (the old name is kept as another name for them), a description when it no longer fits who they are. member is the name as listed; evidence is a short quote, word for word, from the narration above that shows it. Without such a quote, leave it out.`
+- corrections: normally empty. Only when this chapter shows a listed character's name or description above is wrong: a name when the story now gives a proper name to someone listed only by a title or nickname (the old name is kept as another name for them), a description when it no longer fits who they are. member is the name as listed; name and description hold the new value, or an empty string when that field is not changing; evidence is a short quote, word for word, from the narration above that shows it. Without such a quote, leave it out.`
 }

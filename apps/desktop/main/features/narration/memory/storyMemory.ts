@@ -144,7 +144,12 @@ export async function finalizeChapter(
       applyCorrections(
         seriesSlug,
         chapterNumber,
-        memory.corrections ?? [],
+        (memory.corrections ?? []).map((c) => ({
+          member: c.member,
+          description: c.description.trim() || null,
+          name: c.name.trim() || null,
+          evidence: c.evidence,
+        })),
         chapterEvidenceText(chapterId),
         present.map((m) => m.id),
       )

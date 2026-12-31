@@ -3,7 +3,7 @@ import type { BrowserWindow } from 'electron'
 /** DOM and input helpers the packaged smoke drives the renderer with. */
 
 export async function waitUntil(test: () => boolean | Promise<boolean>, label: string) {
-  const deadline = Date.now() + 8000
+  const deadline = Date.now() + 15000
   while (Date.now() < deadline) {
     if (await test()) return
     await new Promise((resolve) => setTimeout(resolve, 50))

@@ -125,9 +125,10 @@ export function nextStep(job: JobIntent, chapters: ChapterFacts[], range?: Range
     if (awaitingReview(c)) return { kind: 'review', chapter: n }
     return { kind: 'run', chapter: n }
   }
+  // An overlapped chapter is still running past vision: a chapters job is not done until it finishes either.
+  if (overlapped) return { kind: 'wait', reason: 'the last chapters are still rendering' }
   if (job.target !== 'range' || selected.length === 0) return { kind: 'done' }
   // The range concatenates chapter videos: the last chapters' voice and video must have finished.
-  if (overlapped) return { kind: 'wait', reason: 'the last chapters are still rendering' }
   if (range?.rangeId == null) return { kind: 'range', phase: 'create' }
   if (!range.prepared) return { kind: 'range', phase: 'prepare', rangeId: range.rangeId }
   if (range.status === 'complete') return { kind: 'done' }

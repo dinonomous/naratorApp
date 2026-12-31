@@ -23,11 +23,10 @@ export function chapterFlags({ hasVideo, clips }: ChapterReportInput): string[] 
 }
 
 /**
- * Chapters that stopped at a review checkpoint: the one waiting now plus every chapter that went on past it (the
- * stop always happens, REVIEW_AFTER, until plan C4 gates it), so history needs no stored counter.
+ * Chapters that stopped at a review checkpoint. Each checkpoint counts separately: under a stop job castId and
+ * vision are two stops, while under a gate the whole count is zero (its stops are the unsure-face flags).
  */
-export const reviewCount = (chapters: { inReview: boolean; pastReview: boolean }[]) =>
-  chapters.filter((c) => c.inReview || c.pastReview).length
+export const reviewCount = (chapters: { reviews: number }[]) => chapters.reduce((n, c) => n + c.reviews, 0)
 
 /** K2: the filler check could not tell, so the chapter was kept as main. `reason` is "<its leaning>? <why>". */
 export const kindUnsureFlag = (reason: string) => `side-story check unsure, kept as a main chapter: ${reason}`
