@@ -60,6 +60,9 @@ export function assertGroupNotResolving(groupId: number): void {
 /** Marks a human write in flight for this group so a model pass cannot start on it; returns the release function. */
 export function beginHumanGroupWrite(groupId: number): () => void {
   assertGroupNotResolving(groupId)
+  if (humanNameRequests.has(groupId)) {
+    throw new TRPCError({ code: 'CONFLICT', message: 'This group is already being named; try again in a moment.' })
+  }
   humanNameRequests.add(groupId)
   return () => humanNameRequests.delete(groupId)
 }
@@ -69,15 +72,15 @@ export async function nameGroup(
   by: 'human' | 'model',
 ): Promise<number> {
   if (by === 'human') {
-    assertGroupNotResolving(input.groupId)
-    humanNameRequests.add(input.groupId)
+    const release = beginHumanGroupWrite(input.groupId)
+    try {
+      return await nameGroupInner(input, by)
+    } finally {
+      release()
+    }
   }
-  if (by === 'model') assertModelMayWrite(input.groupId)
-  try {
-    return await nameGroupInner(input, by)
-  } finally {
-    if (by === 'human') humanNameRequests.delete(input.groupId)
-  }
+  assertModelMayWrite(input.groupId)
+  return nameGroupInner(input, by)
 }
 
 async function nameGroupInner(

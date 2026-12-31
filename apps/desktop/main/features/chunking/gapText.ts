@@ -63,7 +63,8 @@ export function uncoveredBands(panels: readonly Box[], imageWidth: number, image
   const xs = [...new Set([0, imageWidth, ...boxes.flatMap((p) => [p.x1, p.x2])])].sort((a, b) => a - b)
   const step = Math.max(1, cfg.bandHeight - cfg.bandOverlap)
   const spanSlack = Math.min(cfg.minGapHeight, 16)
-  const bands: GapBand[] = []
+  const slabBands: GapBand[] = []
+  const crossBands: GapBand[] = []
   let pending: GapBand[] = []
 
   for (let i = 0; i + 1 < xs.length; i++) {
@@ -97,9 +98,10 @@ export function uncoveredBands(panels: readonly Box[], imageWidth: number, image
         if (y + height >= end) break
       }
     }
+    slabBands.push(...current)
 
-    // Rejoin bands across adjacent slabs when their vertical spans overlap: a full-width gutter or a caption
-    // spanning a narrow inter-column gap is read as one band.
+    // Cross-gutter bands: overlap across adjacent slabs so a caption spanning a narrow gutter or a full-width
+    // gutter is read whole. Each slab's full bands stay too, so a continuous column gap is never split.
     const used = new Set<GapBand>()
     const next: GapBand[] = []
     for (const band of current) {
@@ -128,30 +130,38 @@ export function uncoveredBands(panels: readonly Box[], imageWidth: number, image
         match.height = bottom - top
         match.width += band.width
         next.push(match)
-        continue
+      } else {
+        const overlapTop = Math.max(match.top, band.top)
+        const overlapBottom = Math.min(matchBottom, bandBottom)
+        next.push({
+          left: match.left,
+          width: match.width + band.width,
+          top: overlapTop,
+          height: overlapBottom - overlapTop,
+        })
       }
-      const overlapTop = Math.max(match.top, band.top)
-      const overlapBottom = Math.min(matchBottom, bandBottom)
-      // The previous slab's non-overlapping part cannot continue into this slab (it is covered there).
-      if (match.top < overlapTop) bands.push({ left: match.left, width: match.width, top: match.top, height: overlapTop - match.top })
-      if (matchBottom > overlapBottom)
-        bands.push({ left: match.left, width: match.width, top: overlapBottom, height: matchBottom - overlapBottom })
-      // The current slab's non-overlapping parts stay open for the next slab.
-      if (band.top < overlapTop) next.push({ left: band.left, width: band.width, top: band.top, height: overlapTop - band.top })
-      if (bandBottom > overlapBottom)
-        next.push({ left: band.left, width: band.width, top: overlapBottom, height: bandBottom - overlapBottom })
-      next.push({
-        left: match.left,
-        width: match.width + band.width,
-        top: overlapTop,
-        height: overlapBottom - overlapTop,
-      })
     }
-    for (const p of pending) if (!used.has(p)) bands.push(p)
+    for (const p of pending) if (!used.has(p)) crossBands.push(p)
     pending = next
   }
-  bands.push(...pending)
-  return bands.filter((b) => b.width >= cfg.minSide && b.height >= cfg.minGapHeight).sort((a, b) => a.top - b.top || a.left - b.left)
+  crossBands.push(...pending)
+
+  const contains = (outer: GapBand, inner: GapBand) =>
+    outer.left <= inner.left &&
+    outer.left + outer.width >= inner.left + inner.width &&
+    outer.top <= inner.top &&
+    outer.top + outer.height >= inner.top + inner.height
+  const remaining = slabBands.filter((b) => !crossBands.some((c) => contains(c, b)))
+  const seen = new Set<string>()
+  return [...crossBands, ...remaining]
+    .filter((b) => b.width >= cfg.minSide && b.height >= cfg.minGapHeight)
+    .filter((b) => {
+      const key = `${b.left}:${b.top}:${b.width}:${b.height}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .sort((a, b) => a.top - b.top || a.left - b.left || b.width - a.width)
 }
 
 /** Clamped, confident, non-speck OCR lines in chapter-image coordinates, with duplicates from band overlap removed. */

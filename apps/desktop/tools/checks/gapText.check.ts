@@ -111,10 +111,12 @@ import { cleanGapLines, GAP_TEXT, uncoveredBands } from '../../main/features/chu
     1000,
   )
   assert.deepEqual(bands, [
-    { left: 400, width: 400, top: 100, height: 200 },
+    { left: 400, width: 400, top: 100, height: 300 },
     { left: 0, width: 800, top: 300, height: 100 },
-    { left: 0, width: 400, top: 400, height: 200 },
+    { left: 0, width: 400, top: 300, height: 300 },
   ])
+  // The right column's continuous gap stays one band, so a line at y=290..340 is not cut at y=300.
+  assert.ok(bands.some((b) => b.left === 400 && b.top <= 290 && b.top + b.height >= 340))
 }
 
 // 3. Confident, non-speck lines survive; duplicates from overlapping bands collapse to one box.

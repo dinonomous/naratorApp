@@ -9,7 +9,7 @@ import * as panelsRepo from '~/shared/db/repository/panels'
 import * as visionResultsRepo from '~/shared/db/repository/visionResults'
 import { groupLabels } from '~/shared/faceGroupLabels'
 import { buildResolveGroupsPrompt, ResolveGroupsSchema } from './prompts'
-import { buildResolutionState, reconcileDecisions, type Decision } from './state'
+import { acceptDecisions, buildResolutionState, reconcileDecisions, type Decision } from './state'
 
 /**
  * Names a chapter's face groups from its prose. Phase 2 of face grouping.
@@ -80,9 +80,10 @@ export async function resolveChapterGroups(chapterId: number, seriesSlug: string
     slot: 'general',
     signal,
     label: 'castResolve',
+    thinking: 'off',
   })
   const { system, user } = buildResolveGroupsPrompt(state)
-  const answer = await llm.generateParsed(user, ResolveGroupsSchema, { system })
+  const answer = await llm.generateParsed(user, ResolveGroupsSchema, { system, accept: acceptDecisions(state) })
   const decisions = reconcileDecisions(state, answer)
   const named = decisions.filter((d) => d.action === 'name')
   log.info(

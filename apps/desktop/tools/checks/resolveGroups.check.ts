@@ -7,7 +7,7 @@
  * by nobody and looking resolved.
  */
 import assert from 'node:assert/strict'
-import { buildResolutionState, reconcileDecisions } from '../../main/features/narration/enrollment/state'
+import { acceptDecisions, buildResolutionState, reconcileDecisions } from '../../main/features/narration/enrollment/state'
 import { isDescriptor } from '../../main/features/cast/prompts'
 import { buildResolveGroupsPrompt, RESOLVE_GROUPS_SYSTEM, RESOLVE_GROUPS_TAIL } from '../../main/features/narration/enrollment/prompts'
 
@@ -55,7 +55,7 @@ assert.deepEqual(
 // so panel 2 must not offer "Martha" back to it — that is handing over the
 // answer, and co-presence is meant to be an exclusion, not a hint.
 const panel2 = state.panels.find((p) => p.index === 2)!
-assert.deepEqual(panel2.namedFaces, [], 'the only named face in panel 2 belongs to a group here')
+assert.deepEqual(panel2.namedFacesByGroup, { '#1': ['Martha'], '#2': [] }, 'a manual tag protects the other group, never itself')
 assert.deepEqual(panel2.groupsPresent, ['#1', '#2'], 'the model knows people by their tag')
 
 // Text is trimmed and missing vision degrades to empty, never undefined.
@@ -72,7 +72,7 @@ assert.equal(panel2.dialogue, '"Where is she?"')
     narrationByPanel: new Map(),
     visionByPanel: new Map(),
   })
-  assert.deepEqual(s.panels[0].namedFaces, ['Martha'])
+  assert.deepEqual(s.panels[0].namedFacesByGroup, { '#1': ['Martha'] })
 }
 
 // Every expected identity needs an explicit decision; missing output must not become ignored state.
@@ -94,6 +94,12 @@ for (const replacement of [
 ])
   assert.throws(() => reconcileDecisions(state, { decisions: [replacement, ...complete.slice(1)] }))
 for (const raw of [{}, { decisions: null }, { decisions: 'nope' }]) assert.throws(() => reconcileDecisions(state, raw))
+{
+  const accept = acceptDecisions(state)
+  assert.equal(accept({ decisions: complete }), true)
+  assert.equal(accept({ decisions: complete.slice(1) }), false, 'missing tag goes back through the retry path')
+  assert.equal(accept({ decisions: [...complete, complete[0]] }), false, 'duplicate tag goes back through the retry path')
+}
 for (const junk of ['IGNORE,', 'ignore', 'none', 'N/A', 'scenery']) assert.equal(isDescriptor(junk), true)
 // The call's messages (plan 33 O1): the rules are the SYSTEM message, the chapter is tagged data, and the completeness
 // rule a truncated answer breaks is restated LAST. Before this the constant was named _SYSTEM but sent inside the

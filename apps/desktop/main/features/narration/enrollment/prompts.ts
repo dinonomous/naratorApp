@@ -57,7 +57,8 @@ useful as who is.
    for you; a nickname is recorded as another name for the same person.
 5. CO-PRESENCE is the strongest signal you have. If a panel holds two groups, they are two
    different people; if one of them is confidently X, the other is not X. A name already
-   placed on a face in the same panel is excluded for every other group there.
+   placed on a face in the same panel is excluded for every other group there — each panel's
+   namedFacesByGroup lists those excluded names for the group's tag.
 6. Few appearances and no name -> ignore. That is scenery.
 7. IGNORE IS A CORRECT ANSWER, not a failure to decide. An unnamed group costs one
    re-run; a wrong name poisons every later chapter's matching. When the prose does not

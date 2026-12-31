@@ -23,8 +23,8 @@ export interface PanelState {
   narration: string
   scene: string
   dialogue: string
-  /** Names already confidently on OTHER faces here — excluded for every group. */
-  namedFaces: string[]
+  /** For each group tag here, names already confidently on OTHER faces in this panel — excluded for that group. */
+  namedFacesByGroup: Record<string, string[]>
   /** Tags of the groups with a face in this panel: two tags in one panel are two different people. */
   groupsPresent: string[]
 }
@@ -72,19 +72,26 @@ export function buildResolutionState(input: {
     soloPanels: [...new Set(g.panelIndexes)].filter((p) => (input.facesByPanel.get(p) ?? []).length === 1).sort((a, b) => a - b),
   }))
 
+  const faceIdsByTag = new Map(input.groups.map((g) => [g.tag, new Set(g.faceIds)] as const))
   const wanted = new Set(groups.flatMap((g) => g.panels))
   const panels: PanelState[] = [...wanted]
     .sort((a, b) => a - b)
     .map((index) => {
-      const ownFaceIds = new Set(input.groups.filter((g) => g.panelIndexes.includes(index)).flatMap((g) => g.faceIds))
       const vision = input.visionByPanel.get(index)
+      const faces = input.facesByPanel.get(index) ?? []
+      const present = groups.filter((g) => g.panels.includes(index))
+      const namedFacesByGroup: Record<string, string[]> = {}
+      for (const g of present) {
+        const own = faceIdsByTag.get(g.tag) ?? new Set<number>()
+        namedFacesByGroup[g.tag] = [...new Set(faces.filter((f) => f.name && !own.has(f.id)).map((f) => f.name!))]
+      }
       return {
         index,
         narration: input.narrationByPanel.get(index)?.trim() ?? '',
         scene: vision?.scene?.trim() ?? '',
         dialogue: vision?.dialogue?.trim() ?? '',
-        namedFaces: [...new Set((input.facesByPanel.get(index) ?? []).filter((f) => f.name && !ownFaceIds.has(f.id)).map((f) => f.name!))],
-        groupsPresent: groups.filter((g) => g.panels.includes(index)).map((g) => g.tag),
+        namedFacesByGroup,
+        groupsPresent: present.map((g) => g.tag),
       }
     })
 
@@ -124,4 +131,16 @@ export function reconcileDecisions(state: ResolutionState, raw: { decisions?: un
   const missing = [...groupOf.keys()].filter((tag) => !byTag.has(tag))
   if (missing.length) throw new Error(`Missing cast decisions: ${missing.join(', ')}`)
   return [...groupOf.keys()].map((tag) => byTag.get(tag)!)
+}
+
+/** Structured-output accept check: every group tag appears exactly once and every decision is complete. */
+export function acceptDecisions(state: ResolutionState): (raw: unknown) => boolean {
+  return (raw) => {
+    try {
+      reconcileDecisions(state, raw as { decisions?: unknown })
+      return true
+    } catch {
+      return false
+    }
+  }
 }
