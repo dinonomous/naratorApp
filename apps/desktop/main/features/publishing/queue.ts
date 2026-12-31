@@ -130,8 +130,25 @@ async function processJob(job: UploadJob): Promise<void> {
       remoteUrl = result.url
       steps.upload = 'done'
       save({ remoteId, remoteUrl, progress: 100 })
-    } else if (!steps.upload) {
-      steps.upload = 'done'
+    } else {
+      if (!steps.upload) steps.upload = 'done'
+      // Retrying after the video is already on YouTube: push the draft's current metadata so edits are applied.
+      await invokeCapability({
+        connectionId: job.connectionId,
+        capability: 'updateMetadata',
+        signal: controller.signal,
+        input: {
+          remoteId,
+          title: job.title,
+          description: job.description,
+          tags: parseJson<string[]>(job.tagsJson, []),
+          visibility: job.visibility,
+          ...(job.scheduledAt ? { scheduledAt: job.scheduledAt } : {}),
+          ...(job.categoryId ? { categoryId: job.categoryId } : {}),
+          madeForKids: job.madeForKids,
+          ...(job.syntheticContent === null ? {} : { syntheticContent: job.syntheticContent }),
+        },
+      })
     }
 
     if (job.uploadCaptions && steps.captions !== 'done') {

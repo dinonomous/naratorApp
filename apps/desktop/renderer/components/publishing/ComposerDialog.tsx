@@ -224,7 +224,7 @@ export function ComposerDialog({
           <DialogDescription>
             {job
               ? job.remoteId
-                ? 'The video is already on YouTube; retrying only finishes the remaining playlist steps. Edit metadata on the Videos tab.'
+                ? 'The video is already on YouTube; Queue upload applies these metadata edits, then finishes captions and playlists.'
                 : 'Update the metadata, then save or queue the upload.'
               : 'Pick a rendered video; defaults prefill from the series.'}
           </DialogDescription>

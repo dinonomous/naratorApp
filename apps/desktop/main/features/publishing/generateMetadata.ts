@@ -136,11 +136,13 @@ export async function generatePublishMetadata(
   let title = ensureSeriesInTitle(result.title || input.current.title, series?.title || source.seriesTitle)
   if (!title) title = input.current.title.slice(0, 100)
   let description = (result.description || input.current.description).replace(/[<>]/g, '').trim()
-  // Measured chapter sections are mandatory for ranges and must stay exact.
+  // Measured chapter sections are mandatory for ranges and must stay exact — reserve their room before the 5000 cap.
   if (chapterBlock && !description.includes(chapterBlock.split('\n')[0])) {
-    description = `${description}\n\n${chapterBlock}`.trim()
+    const room = Math.max(0, 5000 - chapterBlock.length - 2)
+    description = `${description.slice(0, room).trimEnd()}\n\n${chapterBlock}`.trim()
+  } else {
+    description = description.slice(0, 5000)
   }
-  description = description.slice(0, 5000)
   const tags = fitTags(result.tags?.length ? result.tags : input.current.tags)
 
   return { title, description, tags }
