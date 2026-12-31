@@ -10,6 +10,7 @@ import * as panelBubblesRepo from '~/shared/db/repository/panelBubbles'
 import * as faceGroupsRepo from '~/shared/db/repository/faceGroups'
 import { embeddingModel, refreshSeriesEmbeddings } from './faceEmbedding'
 import { groupFaces } from './faceGroups'
+import { hasResolvingGroupInChapter } from './castResolve'
 import { bubblesModelTag, operatingPoint, detectAndEmbedFaces, detectPanel, nameFace, type DetectedFace, type FaceMatch } from './faceMatch'
 import { loadGallery } from './faceIndex'
 import { fromBlob, meanVector, toBlob } from './faceVector'
@@ -219,6 +220,10 @@ export async function castIdStage(
  */
 export function groupChapterFaces(seriesSlug: string, chapterId: number, chapterNumber: number, panelIds: number[]): void {
   try {
+    if (hasResolvingGroupInChapter(chapterId)) {
+      console.warn(`[Cast ID] ${seriesSlug} #${chapterNumber}: grouping skipped — a cast-resolve decision is being applied`)
+      return
+    }
     // Re-read: the `cached` map above is from BEFORE this run's verdicts.
     // A face already in a DECIDED group (named or ignored) is not re-clustered:
     // that decision stands, and `replaceForChapter` keeps the group. Without

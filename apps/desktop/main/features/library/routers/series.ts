@@ -8,6 +8,7 @@ import { getSource } from '~/features/sources/registry'
 import { ensureSeriesCover } from '~/features/sources/cover'
 import { deleteAsset } from '~/shared/storage'
 import { deleteChapterCascade } from '~/features/library/chapterMaintenance'
+import { hasResolvingGroupInChapter } from '~/features/cast/castResolve'
 import * as castRepo from '~/shared/db/repository/castMembers'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as shortsRepo from '~/shared/db/repository/shorts'
@@ -175,7 +176,14 @@ export const seriesRouter = router({
       })
     }
 
-    for (const chapter of chaptersRepo.listChaptersBySeries(input.slug)) {
+    const chapters = chaptersRepo.listChaptersBySeries(input.slug)
+    if (chapters.some((c) => hasResolvingGroupInChapter(c.id))) {
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'A cast-resolve pass is naming a chapter’s groups in this series; try again in a moment.',
+      })
+    }
+    for (const chapter of chapters) {
       await deleteChapterCascade(chapter.id)
     }
 

@@ -8,6 +8,7 @@ import { getSource } from '~/features/sources/registry'
 import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as chapterSummariesRepo from '~/shared/db/repository/chapterSummaries'
 import { deleteChapterCascade } from '../chapterMaintenance'
+import { hasResolvingGroupInChapter } from '~/features/cast/castResolve'
 import { scrapeChapter } from '~/features/sources'
 import { deleteAsset } from '~/shared/storage'
 import { importChapterImages } from '~/shared/media/chapterImageImport'
@@ -145,6 +146,12 @@ export const chaptersRouter = router({
    */
   remove: publicProcedure.input(z.number()).mutation(async ({ input: chapterId }) => {
     const chapter = requireChapter(chapterId)
+    if (hasResolvingGroupInChapter(chapterId)) {
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'A cast-resolve pass is naming this chapter’s groups; try again in a moment.',
+      })
+    }
     await deleteChapterCascade(chapterId)
     for (const emptied of chapterRangesRepo.removeChapterFromRanges(chapter.seriesSlug, chapterId)) {
       chapterRangesRepo.deleteChapterRange(emptied.id)

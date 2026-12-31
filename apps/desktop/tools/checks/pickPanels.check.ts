@@ -43,4 +43,60 @@ const nb = pickPanels([box(0, 0, 800, 1000, 0.9), box(0, 960, 800, 2000, 0.9)])
 assert.equal(nb[0].y2, nb[1].y1)
 assert.equal(nb[0].y2, 980)
 
+// 6. A clipped piece that reaches well past a short whole box extends it (ch62 p9): keep the whole box's x.
+const extended = pickPanels([box(2, 16959, 800, 19232, 0.8), box(40, 18004, 760, 19518, 0.75, true)])
+assert.deepEqual(extended, [{ x1: 2, y1: 16959, x2: 800, y2: 19518 }])
+
+// 7. Two clipped pieces touching at a window boundary join into one panel (ch62 seam at 32001).
+const touching = pickPanels([box(27, 31423, 800, 32001, 0.83, true), box(8, 32001, 797, 32346, 0.76, true)])
+assert.deepEqual(touching, [{ x1: 27, y1: 31423, x2: 800, y2: 32346 }])
+
+// 8. A clipped piece only extends a whole box in its own column, never a neighbour across a gutter.
+const columns = pickPanels([box(0, 1500, 400, 4000, 0.8, true), box(400, 3000, 800, 4000, 0.85)])
+assert.deepEqual(columns, [
+  { x1: 0, y1: 1500, x2: 400, y2: 4000 },
+  { x1: 400, y1: 3000, x2: 800, y2: 4000 },
+])
+
+// 9. A 1px border overshoot between columns is not a shared column.
+const jitter = pickPanels([box(0, 1500, 400, 4000, 0.8, true), box(399, 3000, 800, 4000, 0.85)])
+assert.deepEqual(jitter, [
+  { x1: 0, y1: 1500, x2: 400, y2: 4000 },
+  { x1: 399, y1: 3000, x2: 800, y2: 4000 },
+])
+
+// 10. Two side-by-side tall panels split at the same window seam join into one piece per column.
+const seamColumns = pickPanels([
+  box(0, 1500, 400, 2000, 0.8, true),
+  box(400, 1500, 800, 2000, 0.8, true),
+  box(0, 2000, 400, 2500, 0.8, true),
+  box(400, 2000, 800, 2500, 0.8, true),
+])
+assert.deepEqual(seamColumns, [
+  { x1: 0, y1: 1500, x2: 400, y2: 2500 },
+  { x1: 400, y1: 1500, x2: 800, y2: 2500 },
+])
+
+// 11. Same-column panels trim their overlap even when a right-column panel sits between them in y order.
+const trim = pickPanels([box(0, 1000, 400, 2000, 0.9), box(400, 1500, 800, 2500, 0.9), box(0, 1950, 400, 3000, 0.9)])
+assert.deepEqual(trim, [
+  { x1: 0, y1: 1000, x2: 400, y2: 1975 },
+  { x1: 400, y1: 1500, x2: 800, y2: 2500 },
+  { x1: 0, y1: 1975, x2: 400, y2: 3000 },
+])
+
+// 12. A 1px neighbour column does not block a clipped piece from extending its own panel.
+const extendJitter = pickPanels([box(0, 3000, 400, 4000, 0.85), box(0, 1500, 400, 4000, 0.8, true), box(399, 1600, 800, 2500, 0.85)])
+assert.deepEqual(extendJitter, [
+  { x1: 0, y1: 1500, x2: 400, y2: 4000 },
+  { x1: 399, y1: 1600, x2: 800, y2: 2500 },
+])
+
+// 13. A neighbour column overlapping the host's width (but not the narrow piece's x) blocks the extension.
+const hostBlocked = pickPanels([box(0, 3000, 800, 4000, 0.85), box(0, 1500, 400, 4000, 0.8, true), box(500, 1600, 800, 2500, 0.85)])
+assert.deepEqual(hostBlocked, [
+  { x1: 500, y1: 1600, x2: 800, y2: 2500 },
+  { x1: 0, y1: 3000, x2: 800, y2: 4000 },
+])
+
 console.log('pickPanels.check: ok')

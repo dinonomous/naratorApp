@@ -11,7 +11,7 @@ import {
   type StageNotice,
   type StageRunContext,
 } from './types'
-import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from './stageQueue'
+import { CONTINUITY_STAGES, isQueueBusy, runInOrder } from '../shared/seriesQueue'
 
 /**
  * The orchestration loop: which stages run, in what order, where a run resumes,

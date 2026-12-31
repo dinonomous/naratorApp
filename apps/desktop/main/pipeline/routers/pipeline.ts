@@ -8,6 +8,7 @@ import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import * as seriesRepo from '~/shared/db/repository/series'
 import { clearDownstreamOutputs } from '~/features/library/chapterMaintenance'
+import { hasResolvingGroupInChapter } from '~/features/cast/castResolve'
 import {
   cancelRun,
   findActiveRunForChapter,
@@ -108,6 +109,12 @@ export const pipelineRouter = router({
       if (!chapter) throw new TRPCError({ code: 'NOT_FOUND', message: `No such chapter: ${chapterId}` })
       if (findActiveRunForChapter(chapter.seriesSlug, chapter.chapterNumber)) {
         throw new TRPCError({ code: 'CONFLICT', message: 'Cancel the running pipeline before resetting this chapter' })
+      }
+      if (hasResolvingGroupInChapter(chapterId)) {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'A cast-resolve pass is naming this chapter’s groups; try again in a moment.',
+        })
       }
       await clearDownstreamOutputs(chapterId, STAGE_ORDER, options)
     }),

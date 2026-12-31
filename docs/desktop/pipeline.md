@@ -9,7 +9,7 @@ How the desktop app runs a chapter through its stages: the stage list, review st
 | `apps/desktop/main/pipeline/types.ts` | Import-free. `STAGE_ORDER`, `Stage`, `REVIEW_AFTER`, `CHAPTER_STAGES`, `OPTIONAL_STAGES`, `stageEnabled`, `StageRunContext`, `StageHandler`. The renderer value-imports it. |
 | `apps/desktop/main/pipeline/runStages.ts` | `runStages`: the sequential loop, resume computation, job rows, per-stage events, review pauses. Its dependencies (handlers, telemetry, usage scope, `enabled`, `pauseAfter`) are injected, so `tools/checks/runStages.check.ts` runs it with stub stages. |
 | `apps/desktop/main/pipeline/run.ts` | `runChapterPipeline`: binds `runStages` to the real `handlers` table, telemetry, the usage ledger, the optional-stage rule and the name-question pause. |
-| `apps/desktop/main/pipeline/stageQueue.ts` | `runInOrder` / `isQueueBusy` / `CONTINUITY_STAGES`: per-series FIFO for stages that read an earlier chapter's output. Import-free. |
+| `apps/desktop/main/shared/seriesQueue.ts` | `runInOrder` / `isQueueBusy` / `CONTINUITY_STAGES`: per-series FIFO for stages that read an earlier chapter's output. Import-free. |
 | `apps/desktop/main/pipeline/jobRunner.ts` | Background runs: `startChapterRun`, `startChunkRun`, `cancelRun`, `listActiveRuns`, the in-memory `activeRuns` map and the event bus. |
 | `apps/desktop/main/pipeline/routers/pipeline.ts` | tRPC `pipeline.*`: run, runChunk, reset, cancel, status queries, the `events` subscription. Owns the start gates. |
 | `apps/desktop/main/pipeline/routers/jobs.ts` | tRPC `jobs.listRecent`: read-only view of the `jobs` log for the Activity page. |

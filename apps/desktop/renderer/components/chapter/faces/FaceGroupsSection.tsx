@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ScanFace } from 'lucide-react'
+import { Loader2, ScanFace, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { reportError } from '@/lib/report'
 import { cn } from '@/lib/utils'
@@ -62,6 +62,7 @@ export function FaceGroupsSection({
   const [ungrouped, setUngrouped] = useState(0)
   const [showBackground, setShowBackground] = useState(false)
   const [busyId, setBusyId] = useState<number | null>(null)
+  const [resolving, setResolving] = useState(false)
   const [tab, setTab] = useState<'groups' | 'panels'>('groups')
   // Dev builds only: the All-panels tab as a labelling pass (speakers or free text); see components/dev.
   const shownPanels = useLabelledPanels(panels)
@@ -104,6 +105,30 @@ export function FaceGroupsSection({
       reportError('Could not resolve that group', err)
     } finally {
       setBusyId(null)
+    }
+  }
+
+  const autoResolve = async () => {
+    if (!chapterId) return
+    setResolving(true)
+    try {
+      const r = await getTrpc().characters.groups.autoResolve.mutate(chapterId)
+      await refetch()
+      onResolved()
+      const groups = r.named.reduce((n, m) => n + m.groups, 0)
+      toast.success(`${r.named.length} character${r.named.length === 1 ? '' : 's'} from ${groups} groups`, {
+        description: [
+          r.named.map((m) => `${m.name}${m.groups > 1 ? ` (${m.groups} groups)` : ''}`).join(', '),
+          `${r.ignored} ignored as scenery`,
+          r.skipped.length ? `Left for you: ${r.skipped.join('; ')}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      })
+    } catch (err) {
+      reportError('Model resolution failed', err)
+    } finally {
+      setResolving(false)
     }
   }
 
@@ -159,6 +184,18 @@ export function FaceGroupsSection({
               All panels · {panels.length}
             </button>
           </div>
+          {tab === 'groups' && unresolved.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={resolving || busyId !== null}
+              onClick={autoResolve}
+              title="One text-only call: names every unresolved group from the chapter's narration"
+            >
+              {resolving ? <Loader2 className="animate-spin" /> : <Sparkles />}
+              Resolve with model
+            </Button>
+          )}
           {tab === 'groups' && hidden > 0 && (
             <Button size="sm" variant="ghost" onClick={() => setShowBackground((v) => !v)}>
               {showBackground ? 'Hide' : 'Show'} {hidden} more
@@ -211,7 +248,7 @@ export function FaceGroupsSection({
                     key={group.id}
                     group={group}
                     characters={characters}
-                    busy={busyId === group.id}
+                    busy={busyId === group.id || resolving}
                     onPanelClick={onPanelClick}
                     activePanelId={activePanelId}
                     onRegroup={regroup}

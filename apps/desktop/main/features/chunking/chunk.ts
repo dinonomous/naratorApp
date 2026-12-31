@@ -11,6 +11,7 @@ import * as scenesRepo from '~/shared/db/repository/scenes'
 import * as panelsRepo from '~/shared/db/repository/panels'
 import * as jobsRepo from '~/shared/db/repository/jobs'
 import { startChunkFraming } from './frame'
+import { scanGapText } from './gapTextScan'
 
 /**
  * Ultralytics' own default per-window NMS threshold — the
@@ -166,36 +167,48 @@ export async function runChunkStage(
     options.signal?.throwIfAborted()
     const panels = detected.panels.map(clamp)
     const frames = await framing.finish(panels, `${seriesSlug} #${chapterNumber}`)
+    options.signal?.throwIfAborted()
+    const gapBoxes = await scanGapText(source, panels, options.signal, (current, total, message) =>
+      options.onProgress?.(current, total, message),
+    )
     // Only a successful detection may discard the previous panels and results.
     if (chapter.panelCount > 0) {
       await clearExistingPanels(chapter.id)
     }
 
     const scene = scenesRepo.getOrCreateDefaultScene(chapter.id)
+    const entries = [
+      ...panels.map((p, i) => ({
+        ...p,
+        autoBbox: JSON.stringify([p.x1, p.y1, p.x2, p.y2]) as string | null,
+        frame: frames[i],
+        textOnly: null as boolean | null,
+      })),
+      ...gapBoxes.map((p) => ({ ...p, autoBbox: null as string | null, frame: null, textOnly: true as boolean | null })),
+    ].sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1)
 
-    const newPanels = []
-    for (let i = 0; i < panels.length; i++) {
-      const { x1, y1, x2, y2 } = panels[i]
-      newPanels.push({
-        chapterId: chapter.id,
-        sceneId: scene.id,
-        panelIndex: i + 1,
-        bboxX1: x1,
-        bboxY1: y1,
-        bboxX2: x2,
-        bboxY2: y2,
-        width: x2 - x1,
-        height: y2 - y1,
-        autoBbox: JSON.stringify([x1, y1, x2, y2]),
-        // null = not framed (no model): castId's rule fills it.
-        autoTrimBbox: frames[i] ? JSON.stringify(frames[i]) : null,
-      })
-    }
+    const newPanels = entries.map((p, i) => ({
+      chapterId: chapter.id,
+      sceneId: scene.id,
+      panelIndex: i + 1,
+      bboxX1: p.x1,
+      bboxY1: p.y1,
+      bboxX2: p.x2,
+      bboxY2: p.y2,
+      width: p.x2 - p.x1,
+      height: p.y2 - p.y1,
+      autoBbox: p.autoBbox,
+      // null = not framed (no model): castId's rule fills it.
+      autoTrimBbox: p.frame ? JSON.stringify(p.frame) : null,
+      textOnly: p.textOnly,
+    }))
     panelsRepo.insertPanels(newPanels)
     chaptersRepo.updateChapter(chapter.id, { panelCount: newPanels.length, status: 'chunked' })
 
     jobsRepo.markDone(job.id)
-    console.info(`[chunk] ${seriesSlug} #${chapterNumber}: ${newPanels.length} panels`)
+    console.info(
+      `[chunk] ${seriesSlug} #${chapterNumber}: ${panels.length} panels${gapBoxes.length ? ` + ${gapBoxes.length} text-only` : ''}`,
+    )
     return { panelCount: newPanels.length }
   } catch (err) {
     jobsRepo.markFailed(job.id, err instanceof Error ? err.message : String(err))
