@@ -32,10 +32,12 @@ assert.equal(loginItemOutcome({ platform: 'win32', openAtLogin: true, executable
 assert.equal(loginItemOutcome({ platform: 'win32', openAtLogin: false, executableWillLaunchAtLogin: true }).state, 'failed')
 assert.equal(loginItemOutcome({ platform: 'win32', openAtLogin: true }).state, 'ok', 'unknown launch flag is not a failure')
 
-// Desktop Entry Exec quoting: % is a field code (escaped to %%), quoted-string escapes cover \ " ` $.
+// Desktop Entry Exec quoting: % is a field code (%%), and the file's string layer doubles every
+// backslash the Exec quoting produced (so $, " and ` end up with two, a literal \ with four).
 assert.equal(quoteDesktopExecArg('/opt/Narator/narator'), '"/opt/Narator/narator"')
 assert.equal(quoteDesktopExecArg('/home/me/Narator%20App.AppImage'), '"/home/me/Narator%%20App.AppImage"')
-assert.equal(quoteDesktopExecArg('/home/me/$HOME/App`name'), '"/home/me/\\$HOME/App\\`name"')
-assert.equal(quoteDesktopExecArg('/home/me/a"b\\c'), '"/home/me/a\\"b\\\\c"')
+assert.equal(quoteDesktopExecArg('/home/me/$HOME/App`name'), '"/home/me/\\\\$HOME/App\\\\`name"')
+assert.equal(quoteDesktopExecArg('/home/me/Narator $App.AppImage'), '"/home/me/Narator \\\\$App.AppImage"')
+assert.equal(quoteDesktopExecArg('/home/me/a"b\\c'), '"/home/me/a\\\\"b\\\\\\\\c"')
 
 console.log('background login check passed')

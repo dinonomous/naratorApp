@@ -33,13 +33,15 @@ function Chapters({ slug, series, refetchSeries }: SeriesContext) {
   const canSync = Boolean(series.sourceId && series.sourceExternalId)
   const pulled = chapters.filter((c) => c.hasRawImage).length
   const syncInfo = series.sync
-  const syncNote = !syncInfo.autoCheck
-    ? 'Auto-check is off in Settings → Library updates.'
-    : syncInfo.lastError
-      ? `Last check failed: ${syncInfo.lastError}`
-      : syncInfo.lastCheckedAtMs
-        ? `Auto-checked ${ago(syncInfo.lastCheckedAtMs)}.`
-        : 'Not auto-checked yet.'
+  const syncNote = !syncInfo.watched
+    ? 'Auto-check is off for this series.'
+    : !syncInfo.autoCheck
+      ? 'Auto-check is off in Settings → Library updates.'
+      : syncInfo.lastError
+        ? `Last check failed: ${syncInfo.lastError}`
+        : syncInfo.lastCheckedAtMs
+          ? `Auto-checked ${ago(syncInfo.lastCheckedAtMs)}.`
+          : 'Not auto-checked yet.'
 
   const refreshAll = async () => {
     await Promise.all([refetch(), refetchStages(), refetchSeries()])

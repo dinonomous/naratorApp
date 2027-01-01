@@ -97,6 +97,17 @@ let mainWindow: BrowserWindow | null = null
 let ipcHandler: ReturnType<typeof createIPCHandler> | null = null
 let windowReady = false
 let showRequested = false
+let startHidden = false
+let deferredResume = false
+let sessionRestored = false
+
+/** A hidden login launch must not run pipelines or uploads; resume them once the window first opens. */
+function resumeDeferredStartupWork(): void {
+  if (!deferredResume || !sessionRestored) return
+  deferredResume = false
+  resumeUploadQueue()
+  resumeSeriesJobs()
+}
 
 function requestMainWindow(): void {
   if (!windowReady) {
@@ -112,6 +123,7 @@ async function openMainWindow(): Promise<BrowserWindow> {
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.show()
     mainWindow.focus()
+    resumeDeferredStartupWork()
     return mainWindow
   }
   const win = createWindow('main', {
@@ -135,6 +147,7 @@ async function openMainWindow(): Promise<BrowserWindow> {
     await win.loadURL(`http://localhost:${port}/home`)
     if (!SMOKE) win.webContents.openDevTools()
   }
+  resumeDeferredStartupWork()
   return win
 }
 
@@ -170,13 +183,25 @@ app.on('second-instance', () => requestMainWindow())
     const interruptedUploads = reclaimInterruptedUploads()
     if (interruptedUploads > 0) log.info(`[startup] marked ${interruptedUploads} interrupted upload(s) failed`)
     reclaimInterruptedPublications()
+    // Background/tray mode first: it decides whether this launch starts hidden, which in turn
+    // decides whether queued uploads and series jobs may resume below.
+    if (!SMOKE) {
+      initBackgroundMode({
+        openWindow: () => requestMainWindow(),
+        checkNow: () => void runDueChecks(true).catch((err) => log.warn('[sync] check now failed:', err)),
+      })
+      initSeriesPoller({ openWindow: () => requestMainWindow() })
+    }
+    startHidden = !SMOKE && !showRequested && launchedHidden() && backgroundActive()
     await initStorage()
     await startMediaServer({
       panelAudio: (panelId) => ensurePanelAudio(panelId),
       panelClean: (panel, opts) => cleanedPanelCachedFile(panel, opts),
     })
-    // Resume any uploads left queued (interrupted in-flight ones were marked failed above).
-    resumeUploadQueue()
+    // Resume any uploads left queued (interrupted in-flight ones were marked failed above) on a
+    // visible launch only — a hidden login start must not run background pipeline/upload work.
+    if (startHidden) deferredResume = true
+    else resumeUploadQueue()
     // A re-import discards geometry-dependent work, so it must not race a
     // pipeline run that is reading or writing those same pixels.
     setChapterImageImportGate(({ seriesSlug, chapterNumber }) => {
@@ -195,13 +220,6 @@ app.on('second-instance', () => requestMainWindow())
     setModelSource(resolveModelSource)
     initModelStore()
     if (!SMOKE) initUpdater({ isBusy: () => listActiveRuns().length > 0 })
-    if (!SMOKE) {
-      initBackgroundMode({
-        openWindow: () => requestMainWindow(),
-        checkNow: () => void runDueChecks(true).catch((err) => log.warn('[sync] check now failed:', err)),
-      })
-      initSeriesPoller({ openWindow: () => requestMainWindow() })
-    }
     // The agent server's tools call the same procedures the window does.
     setMcpCaller(appRouter.createCaller({}))
     if (!SMOKE && isMcpEnabled()) upgradeStopHook()
@@ -217,9 +235,14 @@ app.on('second-instance', () => requestMainWindow())
     // Resume series jobs once the session is known, so a signed-in app does not pause them for 'sign-in needed'.
     void restoreSession()
       .catch((err) => log.error('[startup] account session restore failed:', err))
-      .then(() => resumeSeriesJobs())
+      .then(() => {
+        sessionRestored = true
+        if (!deferredResume) resumeSeriesJobs()
+        else resumeDeferredStartupWork()
+      })
   } catch (err) {
     startupError = err
+    startHidden = false
     // Don't die silently — a native-module / migration failure is fatal to the
     // backend, so log it clearly. The window still opens so the failure is visible.
     log.error('[startup] backend initialization failed:', err)
@@ -234,7 +257,6 @@ app.on('second-instance', () => requestMainWindow())
 
   windowReady = true
   // Background mode + a login launch start with no window in RAM; the tray or a second launch opens it.
-  const startHidden = !SMOKE && !showRequested && launchedHidden() && backgroundActive()
   if (startHidden) {
     log.info('[startup] started hidden in the background')
   } else {

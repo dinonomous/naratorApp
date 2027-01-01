@@ -5,6 +5,8 @@
  * always a field code so it becomes `%%`.
  */
 export function quoteDesktopExecArg(value: string): string {
-  const escaped = value.replace(/%/g, '%%').replace(/([\\"`$])/g, '\\$1')
-  return `"${escaped}"`
+  // Exec quoting first, then the string-layer rule that unescapes `\\` before Exec sees it,
+  // so every backslash the Exec quoting produced must be doubled for the file.
+  const execQuoted = value.replace(/%/g, '%%').replace(/([\\"`$])/g, '\\$1')
+  return `"${execQuoted.replace(/\\/g, '\\\\')}"`
 }
