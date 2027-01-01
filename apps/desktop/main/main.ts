@@ -1,5 +1,5 @@
 import path from 'path'
-import { app, dialog, session } from 'electron'
+import { app, dialog, session, type BrowserWindow } from 'electron'
 // First on purpose: a --smoke run must redirect userData before config.ts reads it.
 import { SMOKE } from '~/core/smokeMode'
 import unhandled from 'electron-unhandled'
@@ -40,6 +40,8 @@ import { setCaller as setMcpCaller } from '~/mcp/tool'
 import { isEnabled as isMcpEnabled, startAgentServer, stopAgentServer } from '~/mcp/server'
 import { upgradeStopHook } from '~/mcp/connect'
 import { WEBTOONS_REFERER } from '~/features/sources/shared/imageHeaders'
+import { initSeriesPoller, runDueChecks } from '~/features/library/syncPoller'
+import { backgroundActive, initBackgroundMode, isQuitting, launchedHidden } from '~/features/library/background'
 
 const isProd = process.env.NODE_ENV === 'production'
 
@@ -87,10 +89,61 @@ function denyPermissions(): void {
 
 bindElectronStorageRoot()
 
+// One Narrator per user data dir: a login-launched instance hands off to the running one.
+if (!app.requestSingleInstanceLock()) app.quit()
+
 let startupError: unknown = null
+let mainWindow: BrowserWindow | null = null
+let ipcHandler: ReturnType<typeof createIPCHandler> | null = null
+let windowReady = false
+let showRequested = false
+
+function requestMainWindow(): void {
+  if (!windowReady) {
+    showRequested = true
+    return
+  }
+  showRequested = false
+  void openMainWindow().catch((err) => log.error('[window] could not open the main window:', err))
+}
+
+async function openMainWindow(): Promise<BrowserWindow> {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+    return mainWindow
+  }
+  const win = createWindow('main', {
+    width: 1000,
+    height: 600,
+    show: !SMOKE,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+    },
+  })
+  mainWindow = win
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
+  ipcHandler!.attachWindow(win)
+
+  if (isProd) {
+    await win.loadURL('app://./home')
+  } else {
+    const port = process.argv[2]
+    await win.loadURL(`http://localhost:${port}/home`)
+    if (!SMOKE) win.webContents.openDevTools()
+  }
+  return win
+}
+
+app.on('second-instance', () => requestMainWindow())
 
 ;(async () => {
+  if (!app.hasSingleInstanceLock()) return
   await app.whenReady()
+  ipcHandler = createIPCHandler({ router: appRouter, windows: [] })
   startStallWatch()
   log.info(
     `[startup] Narrator ${app.getVersion()} electron=${process.versions.electron} ${process.platform}/${process.arch} ` +
@@ -142,6 +195,10 @@ let startupError: unknown = null
     setModelSource(resolveModelSource)
     initModelStore()
     if (!SMOKE) initUpdater({ isBusy: () => listActiveRuns().length > 0 })
+    if (!SMOKE) {
+      initBackgroundMode({ openWindow: () => requestMainWindow(), checkNow: () => void runDueChecks(true) })
+      initSeriesPoller({ openWindow: () => requestMainWindow() })
+    }
     // The agent server's tools call the same procedures the window does.
     setMcpCaller(appRouter.createCaller({}))
     if (!SMOKE && isMcpEnabled()) upgradeStopHook()
@@ -172,30 +229,23 @@ let startupError: unknown = null
     }
   }
 
-  const mainWindow = createWindow('main', {
-    width: 1000,
-    height: 600,
-    show: !SMOKE,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-    },
-  })
-
-  // Attach the tRPC router to this window's IPC transport.
-  createIPCHandler({ router: appRouter, windows: [mainWindow] })
-
-  if (isProd) {
-    await mainWindow.loadURL('app://./home')
+  windowReady = true
+  // Background mode + a login launch start with no window in RAM; the tray or a second launch opens it.
+  const startHidden = !SMOKE && !showRequested && launchedHidden() && backgroundActive()
+  if (startHidden) {
+    log.info('[startup] started hidden in the background')
   } else {
-    const port = process.argv[2]
-    await mainWindow.loadURL(`http://localhost:${port}/home`)
-    if (!SMOKE) mainWindow.webContents.openDevTools()
+    showRequested = false
+    const win = await openMainWindow()
+    if (SMOKE) await runSmoke(win, startupError, cleanedPanelRaw)
   }
-  if (SMOKE) await runSmoke(mainWindow, startupError, cleanedPanelRaw)
 })()
 
+app.on('activate', () => requestMainWindow())
+
 app.on('window-all-closed', () => {
-  app.quit()
+  // Background mode (tray) keeps the app alive so the poller can keep checking; otherwise quit as before.
+  if (isQuitting() || !backgroundActive()) app.quit()
 })
 
 app.on('child-process-gone', (_e, d) => log.error(`[process] ${d.type} process gone: ${d.reason} (exit ${d.exitCode})`))

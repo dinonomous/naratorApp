@@ -1,10 +1,13 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
+import { observable } from '@trpc/server/observable'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as seriesRepo from '~/shared/db/repository/series'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
+import * as syncsRepo from '~/shared/db/repository/seriesSyncs'
 import { mediaUrlOrNull } from '~/shared/storage/server'
-import { getSource } from '~/features/sources/registry'
+import { onSeriesSyncChange, syncSeriesChapters, type SeriesSyncEvent } from '../syncSeries'
+import { libraryUpdateSettings } from '../pollSettings'
 import { ensureSeriesCover } from '~/features/sources/cover'
 import { deleteAsset } from '~/shared/storage'
 import { deleteChapterCascade } from '~/features/library/chapterMaintenance'
@@ -47,6 +50,18 @@ function requireSeries(slug: string) {
   return series
 }
 
+/** The Chapters page's auto-check state; absent row = watched, never checked. */
+function syncView(slug: string) {
+  const row = syncsRepo.getSeriesSync(slug)
+  return {
+    watched: row?.watched ?? true,
+    // The global switch lives in Settings → Library updates; shown here so the page can say it's off.
+    autoCheck: libraryUpdateSettings().autoCheck,
+    lastCheckedAtMs: row?.lastCheckedAtMs ?? null,
+    lastError: row?.lastError ?? null,
+  }
+}
+
 export const seriesRouter = router({
   create: publicProcedure.input(z.object({ slug: z.string(), ...seriesFields })).mutation(({ input }) => {
     const created = seriesRepo.insertSeries(input)
@@ -72,7 +87,7 @@ export const seriesRouter = router({
     }))
   }),
 
-  get: publicProcedure.input(z.string()).query(({ input }) => withUrl(requireSeries(input))),
+  get: publicProcedure.input(z.string()).query(({ input }) => ({ ...withUrl(requireSeries(input)), sync: syncView(input) })),
 
   update: publicProcedure.input(z.object({ slug: z.string(), ...seriesFields })).mutation(({ input: { slug, ...values } }) => {
     requireSeries(slug)
@@ -224,16 +239,16 @@ export const seriesRouter = router({
         message: 'This series has no linked source to sync from.',
       })
     }
-    const sourceChapters = await getSource(series.sourceId).getChapters(series.sourceExternalId)
-    const existingNumbers = new Set(chaptersRepo.listChaptersBySeries(slug).map((c) => c.chapterNumber))
-    const registered: number[] = []
-    for (const ch of sourceChapters) {
-      if (existingNumbers.has(ch.number)) continue
-      chaptersRepo.insertChapter({ seriesSlug: slug, chapterNumber: ch.number, sourceUrl: ch.viewerUrl, title: ch.title || null })
-      // A source may list one number twice; the second must not hit the unique index.
-      existingNumbers.add(ch.number)
-      registered.push(ch.number)
-    }
-    return { registered, alreadyPresent: sourceChapters.length - registered.length }
+    return syncSeriesChapters(slug)
   }),
+
+  /** Turns the background poller's watch on/off for one series. */
+  setSeriesWatched: publicProcedure.input(z.object({ slug: z.string(), watched: z.boolean() })).mutation(({ input }) => {
+    requireSeries(input.slug)
+    syncsRepo.setSeriesWatched(input.slug, input.watched)
+    return syncView(input.slug)
+  }),
+
+  /** Fired when a sync (manual or poller) registers new chapters, so open pages refresh. */
+  syncEvents: publicProcedure.subscription(() => observable<SeriesSyncEvent>((emit) => onSeriesSyncChange((event) => emit.next(event)))),
 })

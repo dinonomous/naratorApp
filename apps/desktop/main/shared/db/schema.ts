@@ -187,6 +187,28 @@ export const chapters = sqliteTable(
 export type Chapter = typeof chapters.$inferSelect
 export type NewChapter = typeof chapters.$inferInsert
 
+/**
+ * Per-series update-check state for the chapter poller (features/library/syncSeries.ts).
+ * Absent row = watched, never checked — linking a source is the opt-in. `watched = false`
+ * is the Chapters page's explicit off switch.
+ */
+export const seriesSyncs = sqliteTable('series_syncs', {
+  seriesSlug: text('series_slug')
+    .primaryKey()
+    .references(() => series.slug, { onDelete: 'cascade' }),
+  watched: integer('watched', { mode: 'boolean' }).notNull().default(true),
+  lastCheckedAtMs: integer('last_checked_at_ms'),
+  lastSuccessAtMs: integer('last_success_at_ms'),
+  lastError: text('last_error'),
+  failCount: integer('fail_count').notNull().default(0),
+  lastSeenChapter: integer('last_seen_chapter'),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`(current_timestamp)`),
+})
+
+export type SeriesSync = typeof seriesSyncs.$inferSelect
+
 export const chapterImageStrips = sqliteTable(
   'chapter_image_strips',
   {

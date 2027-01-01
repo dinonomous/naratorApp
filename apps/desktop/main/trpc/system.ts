@@ -2,8 +2,10 @@ import path from 'path'
 import os from 'os'
 import { z } from 'zod'
 import { app, shell } from 'electron'
+import { observable } from '@trpc/server/observable'
 import log from 'electron-log/main'
 import { router, publicProcedure } from './trpc'
+import { consumePendingNavigation, onNavigate } from '~/core/navigation'
 import { config, chunkerConfig } from '~/core/config'
 import { effectiveTtsWorkers } from '~/ml/workerPool'
 import { performanceProfile } from '~/shared/settings/performance'
@@ -101,4 +103,13 @@ export const systemRouter = router({
       }
       return { opened: target }
     }),
+
+  /** In-app routes main wants the window to open (a new-chapter notification → that series' Chapters tab). */
+  navigateEvents: publicProcedure.subscription(() =>
+    observable<string>((emit) => {
+      const pendingPath = consumePendingNavigation()
+      if (pendingPath) emit.next(pendingPath)
+      return onNavigate((path) => emit.next(path))
+    }),
+  ),
 })

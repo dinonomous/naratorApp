@@ -16,6 +16,7 @@ import { WatermarkCard } from '@/components/settings/WatermarkCard'
 import { AgentsCard } from '@/components/settings/AgentsCard'
 import { ConnectorsCard } from '@/components/connectors/ConnectorsCard'
 import { PerformanceCard } from '@/components/settings/PerformanceCard'
+import { LibraryUpdatesCard } from '@/components/settings/LibraryUpdatesCard'
 import { Segmented } from '@/components/ui/segmented'
 import { useQuery } from '@/hooks/useQuery'
 import { getTrpc } from '@/lib/trpc'
@@ -115,6 +116,13 @@ export default function SettingsPage() {
 
             <Section title="Performance" description="How hard video rendering and panel and face detection push your computer.">
               <PerformanceCard />
+            </Section>
+
+            <Section
+              title="Library updates"
+              description="Checks followed series for new chapters, including while the window is closed if Narrator stays in the tray."
+            >
+              <LibraryUpdatesCard />
             </Section>
 
             <Section title="Account" description="Your Narator sign-in and the devices linked to it.">
