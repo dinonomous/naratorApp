@@ -90,6 +90,20 @@ async function main() {
   assert.deepEqual(again.registered, [])
   assert.equal(again.alreadyPresent, 3)
 
+  // A rejected task is evicted from single-flight: the next call must fetch again, not get the cached rejection.
+  let failFetches = 0
+  const flakyDeps = makeDeps(async () => {
+    failFetches++
+    if (failFetches === 1) throw new Error('network down')
+    return [{ number: 3, viewerUrl: 'u3', title: 'three' }]
+  })
+  const syncFlaky = () => single('s', () => syncNow(flakyDeps))
+  await assert.rejects(syncFlaky(), /network down/)
+  assert.equal(syncsRepo.getSeriesSync('s')!.failCount, 1)
+  const recovered = await syncFlaky()
+  assert.equal(failFetches, 2, 'a rejected sync is evicted from single-flight')
+  assert.deepEqual(recovered.registered, [3])
+
   console.log('sync series check passed')
 }
 

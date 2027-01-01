@@ -82,12 +82,18 @@ export function LibraryUpdatesCard() {
         </div>
 
         <label className="flex items-start gap-2.5 py-3">
-          <Checkbox checked={data.keepRunning} onCheckedChange={(v) => void update({ keepRunning: v === true })} className="mt-0.5" />
+          <Checkbox
+            checked={data.keepRunning}
+            disabled={!data.trayAvailable}
+            onCheckedChange={(v) => void update({ keepRunning: v === true })}
+            className="mt-0.5"
+          />
           <span>
             <span className="block font-medium text-primary">Keep running in the background</span>
             <span className="text-xs text-muted-foreground">
-              Closing the window leaves Narrator in the {data.platform === 'linux' ? 'system tray' : 'tray'} so checks continue. Turn off to
-              quit when the window closes.
+              {data.trayAvailable
+                ? `Closing the window leaves Narrator in the ${data.platform === 'linux' ? 'system tray' : 'tray'} so checks continue. Turn off to quit when the window closes.`
+                : 'No system tray is available in this desktop session, so background mode cannot be enabled here.'}
             </span>
           </span>
         </label>

@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { app, Menu, Tray, nativeImage } from 'electron'
 import log from '~/core/logger'
-import { libraryUpdateSettings, type LibraryUpdateSettings } from './pollSettings'
+import { libraryUpdateSettings, saveLibraryUpdateSettings, type LibraryUpdateSettings } from './pollSettings'
 
 /**
  * Background mode (Settings → Library updates): close-to-tray, tray menu, and
@@ -12,6 +12,7 @@ import { libraryUpdateSettings, type LibraryUpdateSettings } from './pollSetting
  */
 
 let tray: Tray | null = null
+let trayFailed = false
 let openWindow: () => void = () => {}
 let checkNow: () => void = () => {}
 let quitting = false
@@ -19,6 +20,11 @@ let quitting = false
 /** True while the window may close without ending the app (tray exists to reopen it). */
 export function backgroundActive(): boolean {
   return tray !== null
+}
+
+/** True once this desktop refused to create a tray (some Linux sessions); stays false before the first try. */
+export function trayUnavailable(): boolean {
+  return trayFailed
 }
 
 export function isQuitting(): boolean {
@@ -45,8 +51,14 @@ export function applyBackgroundSettings(): void {
   }
   if (settings.keepRunning) ensureTray()
   else destroyTray()
-  // Login only makes sense while the app is allowed to stay hidden in the tray; if the desktop
-  // has no tray (backgroundActive false), don't write an autostart entry that would open a window.
+  if (trayFailed) {
+    // This desktop has no system tray: clear the stored switches so the UI doesn't promise
+    // background/login behaviour that cannot run here, and remove any earlier autostart entry.
+    if (settings.keepRunning || settings.startAtLogin) saveLibraryUpdateSettings({ keepRunning: false, startAtLogin: false })
+    applyStartAtLogin(false)
+    return
+  }
+  // Login only makes sense while the app is allowed to stay hidden in the tray.
   applyStartAtLogin(backgroundActive() && settings.startAtLogin)
 }
 
@@ -82,11 +94,13 @@ function ensureTray(): void {
     ])
     tray.setContextMenu(menu)
     tray.on('click', () => openWindow())
+    trayFailed = false
   } catch (err) {
     // No tray on this desktop (some Linux sessions): keeping the app alive with no way to
     // reopen it would strand the process, so fall back to normal quit-on-close.
     log.warn('[background] tray unavailable, keeping normal window behaviour:', err)
     tray = null
+    trayFailed = true
   }
 }
 

@@ -3,7 +3,7 @@ import { app } from 'electron'
 import { router, publicProcedure } from '~/trpc/trpc'
 import * as syncsRepo from '~/shared/db/repository/seriesSyncs'
 import { libraryUpdateSettings, saveLibraryUpdateSettings } from '../pollSettings'
-import { applyBackgroundSettings } from '../background'
+import { applyBackgroundSettings, trayUnavailable } from '../background'
 import { runDueChecks } from '../syncPoller'
 
 /** Settings → Library updates: the poller switch, background/tray mode, and start at login. */
@@ -12,6 +12,7 @@ const view = () => {
   return {
     ...libraryUpdateSettings(),
     canStartAtLogin: app.isPackaged,
+    trayAvailable: !trayUnavailable(),
     platform: process.platform,
     lastCheckedAtMs,
   }
