@@ -103,7 +103,7 @@ let sessionRestored = false
 
 /** A hidden login launch must not run pipelines or uploads; resume them once the window first opens. */
 function resumeDeferredStartupWork(): void {
-  if (!deferredResume || !sessionRestored) return
+  if (!deferredResume || !sessionRestored || !mainWindow || mainWindow.isDestroyed()) return
   deferredResume = false
   resumeUploadQueue()
   resumeSeriesJobs()
@@ -257,7 +257,8 @@ app.on('second-instance', () => requestMainWindow())
 
   windowReady = true
   // Background mode + a login launch start with no window in RAM; the tray or a second launch opens it.
-  if (startHidden) {
+  // A show request that arrived during startup still counts.
+  if (startHidden && !showRequested) {
     log.info('[startup] started hidden in the background')
   } else {
     showRequested = false

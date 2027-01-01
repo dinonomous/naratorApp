@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,17 @@ const STATES = [
 export function LibraryUpdatesCard() {
   const { data, setData, loading, refetch } = useQuery<Updates | null>(() => getTrpc().libraryUpdates.get.query(), [], null)
   const [checking, setChecking] = useState(false)
+
+  // Keep "Last checked" current while a background tick runs with this page open.
+  useEffect(() => {
+    const sub = getTrpc().series.syncEvents.subscribe(undefined, {
+      onData: () => {
+        void refetch()
+      },
+      onError: (err) => reportError('Chapter sync stream', err, { toast: false }),
+    })
+    return () => sub.unsubscribe()
+  }, [refetch])
 
   if (loading || !data) return <LoadingState shape="rows" count={2} />
 
