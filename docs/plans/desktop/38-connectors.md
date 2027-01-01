@@ -91,7 +91,7 @@ One user can hold several connections per platform (two channels). Targets come 
 | Data | Place |
 |---|---|
 | Connections (connector id, label, remote account id, scopes, `active/needs_reauth/disabled`, timestamps) | new table `connections` — metadata only |
-| Account tokens (access + refresh, expiry) | new table `connection_credentials` (1:1), sealed with `sealSecret` + `encrypted` flag |
+| Account refresh token | `app_settings` key `connectorCredential.<id>` — same sealed `app_settings` path as BYOK provider keys (`shared/settings/secrets.ts`). Access tokens are memory-only (tokens.ts) |
 | Platform app credentials | `app_settings` key `connectorApp.<id>` (sealed), like `apiKey.<provider>` |
 | Publications (connection, capability, subject e.g. series/chapter/range/asset, payload snapshot, remote id/url, status, error, idempotency key, timestamps) | new table `publications` — the job record and the "already uploaded / update later" ledger |
 | Media | existing assets / rendered files — adapters take local file paths, no copies in the DB |
@@ -125,14 +125,16 @@ Disconnect deletes the sealed rows and best-effort revokes. Same safeStorage hon
 
 ## Stages
 
-1. **Contracts + core.** types, spec registry, vault, `connections` / `connection_credentials` / `publications`
-   tables + repositories, `service` against a **fake connector**, `tools/checks/connectors.check.ts` (schema
-   completeness, credential round-trip, idempotent publish, refresh single-flight, error mapping).
+1. **Contracts + core.** types, spec registry, vault, `connections` / `publications` tables + repositories
+   (secrets go through the shared sealed-settings path), `service` against a **fake connector**,
+   `tools/checks/connectors.check.ts` (schema completeness, credential round-trip, idempotent publish, refresh
+   single-flight, error mapping).
 2. **Auth + wizard.** auth strategies (manual token + oauth loopback + paste fallback), `connectors.*` router,
    generic wizard, Settings → Connectors. Verified with the fake connector end to end.
 3. **Invoke + agent.** capability execution, progress subscription, publications UI, MCP tools from the registry.
 4. **First real adapter: YouTube** — resumable upload + metadata update + thumbnail/captions/subtitles per plan 34,
-   proving the mechanism. Instagram etc. are new folders after that.
+   proving the mechanism. API facts, quota, errors and auth notes: [38-youtube-reference.md](38-youtube-reference.md).
+   Instagram etc. are new folders after that.
 
 ## Not in v1
 
@@ -144,3 +146,89 @@ OAuth through our own server (BYOK app credentials only), dedicated pipeline aut
 
 - Which platforms are the first two after YouTube? (Affects which auth strategy gets built in stage 2.)
 - Do non-OAuth platforms that only offer a pasted access token count as v1? (Manual-token strategy covers them.)
+- **Shipped app credentials vs BYO app credentials.** Most consumer apps ship their own OAuth client ID (users just
+  click "Sign in with Google"); users creating their own Google Cloud project is a developer/self-host pattern.
+  The connector spec already supports either — `appCredentialFields` can be pre-filled by the app (or left empty
+  for power users to override). Shipping a default client for YouTube needs Google OAuth verification + the
+  YouTube API compliance audit, and puts all users on one project's quota (100 uploads/day + 10,000 units/day
+  before extension). Recommendation: ship a default app for mainstream platforms, keep the fields overridable;
+  BYO-project only as the fallback (e.g. local-only / unverified builds).
+
+## Status (2026-12-31) — what is built, what is not
+
+Built and green (`pnpm typecheck`, `lint`, `check`):
+
+- Core mechanism: `main/features/connectors/` (types, spec registry, token manager, pure `runCapability`
+  orchestration, loopback OAuth, vault, service, tRPC router), tables `connections` / `publications`
+  (migration `0019_neat_vance_astro.sql`), repositories. Secrets use the shared sealed `app_settings` helpers
+  (same path as BYOK provider keys): app credentials under `connectorApp.<id>`, refresh tokens under
+  `connectorCredential.<id>`; access tokens live in memory only (TokenManager cache, seeded after OAuth).
+- YouTube adapter: `validateConnection`, `listTargets`, `publishVideo` (resumable upload), `updateMetadata`
+  (read-then-write), `getPublication`, `deletePublication`; title/description/tags/size validators and error→kind
+  classification. Spec-driven Settings → Connectors: compact cards + a re-openable setup **walkthrough dialog**
+  (guide → credential fields with shared validation → OAuth connect → live `validateConnection` verify) and a quick
+  edit-credentials dialog sharing the same fields/validation/save path; disconnect/reconnect. App-credential fields
+  carry optional regex validation (e.g. Google OAuth client ID shape) enforced on both FE and BE. Connect is
+  non-blocking: main returns the authorize URL immediately, opens it in the default browser, and the walkthrough
+  shows **Copy link** / **Open** while it polls `connectStatus`; the walkthrough cannot be dismissed by Escape/outside
+  click, and closing/Cancel while waiting asks to confirm ("the browser page will expire") then aborts the loopback
+  listener; the listener also self-closes after 60 s. After the callback the browser
+  redirects to the same web "signed-in / return to app" page account login uses. `DialogOverlay`/`DialogContent`
+  now forward refs (fixes the Radix "Function components cannot be given refs" warning).
+- MCP tools: `list_connections` plus one tool per connector capability generated from the specs
+  (`connector_youtube_publish_video`, …), with `kind` derived from the capability (`read` / `write` /
+  `destructive` via `destructive: true`); `tools/checks/connectors.check.ts`.
+
+Not done yet (deliberate shortcuts are marked `shortcut:` in code):
+
+- **UI for capabilities** — only the connection wizard exists; publishing/metadata changes go through
+  `connectors.invoke` (tRPC/MCP/agent). No prefilled publish form, file/asset picker, or upload progress UI.
+- **Cross-restart resume** — resumable upload survives dropped chunks within one run, but the session URI /
+  bytes sent are not persisted on the `publications` row; an app restart starts the upload over.
+- **Publication status UI / job list** — `publications` is written but not listed in the renderer.
+- **Auto-publish** — no pipeline stage or per-series toggle; callers are UI/MCP only.
+- **YouTube extras** — no thumbnail upload, captions, playlists, processing-status polling, or quota estimate UI
+  (plan 34's Publish dialog features); capabilities list currently has only the six above.
+- **Auth strategies** — only `oauth-loopback` is wired; `manual-token` (and a paste-code OAuth fallback) are
+  types + spec data only, `connect` refuses them.
+- **Shipped default app credentials** — not built; the wizard expects the user's own client id today.
+- **Duplicate connect while one is pending** — not guarded; two quick clicks open two loopback servers.
+- **Not live-tested** — no real Google OAuth/upload was run (needs a Cloud project/client); optional
+  `client_secret` exchange path unverified; tags/description limit counting checked against docs, not live API.
+- **Other platforms** — Instagram etc. not started.
+- **Verification/compliance pages** — privacy policy/ToS YouTube section and `youtube-connected` web page from
+  plan 34 are untouched.
+
+## YouTube page & publishing layer (built 2026-12-31)
+
+- Sidebar **YouTube** entry (bottom, above the profile) driven by `connectors.events`; visible while an active YouTube connection exists.
+- `/youtube` page (`renderer/pages/youtube.tsx` + `components/publishing/`): Uploads tab (queue, drafts, failures, progress via `publish.events` subscription, cancel/retry/remove/open), Videos tab (cached channel videos, edit metadata, delete with confirm, search), Playlists tab (cached playlists, many-to-many series links, names stay independent).
+- Cache in SQLite (`connector_cache` / `connector_syncs`, 10-min TTL, stale-while-revalidate, manual Refresh, invalidated after upload/update/delete) — not localStorage. New YouTube capabilities: `listVideos` (newest 200 docs shortcut), `listPlaylists`, `addToPlaylist`.
+- Publishing tables: `series_playlists`, `publish_defaults` (series + kind templates/defaults), `upload_jobs` (draft/queued/uploading/done/failed with steps). Serialized upload worker resumes queued jobs at startup, marks interrupted in-flight uploads failed; retry after upload success skips the upload and only finishes failed playlist steps; injects app uploads through the guarded connector capabilities (publications ledger + idempotency).
+- Composer (`ComposerDialog`) prefills from series defaults, edits every field, picks playlists, save draft / queue upload, optional "save tags, visibility & playlists as default". Agent tools: `list_upload_sources`, `list_upload_jobs`, `get_publish_defaults`, `set_publish_defaults`, `create_upload_draft`, `update_upload_draft`, `enqueue_upload`.
+- Checks: `publishing.check.ts` (templates/default merge), `publishingDb.check.ts` (cache/sync/defaults/links/jobs against real migrations).
+
+Range uploads & captions (added 2027-01-01): each rendered range card has an **Upload** button opening the same composer locked to that range; its description is prefilled with YouTube chapter timestamps derived from measured chapter/intro video lengths (`features/video/rangeTiming.ts`, shared with the SRT export), and linked playlists for the series are preselected (plain upload when none linked). Upload jobs carry `upload_captions`; the serialized worker generates the SRT from the same measured timing and uploads it via the YouTube `uploadCaption` capability (idempotent on language+name), then adds playlists — retries skip finished steps. MCP publishing tools accept partial metadata (`create_upload_draft` can be called with just connection+source and fills title/description/sections/playlists/captions from defaults); existing MCP range tools (`list_ranges`, `create_range`, `render_range`, `update_range`) plus `list_upload_sources` → `create_upload_draft` → `enqueue_upload` cover range creation → upload end to end.
+
+AI metadata autofill (added 2027-01-01): **Autofill with AI** in the upload composer (and MCP `autofill_upload_metadata`) generates title (series name required, matched to the series' established pattern), description (hook first lines, same series voice/boilerplate, range chapter timestamps verified present) and tags (reuses the series' existing tags) using `general` slot model. Prompt lives in `features/publishing/prompts/metadata.ts` with research-based rules; references the series' previous uploads for consistency; a hidden-behind-"Ask for changes…" user message overrides the style for that run. Title fallback guarantees the series name; chapter block is appended if the model drops it.
+
+Still open for publishing: thumbnail upload to YouTube (multiple variants/hooks later); playlist creation from the page; cross-restart resumable upload (in-flight uploads fail on quit today); drag/reorder queue; per-series defaults UI in series Settings (composer "save as default" + MCP edit exist); refresh of cached data while page open only after actions/done events; playlist-item browsing not shown; caption language/name fixed to `en` / `English`.
+
+## Security audit (2026-12-31)
+
+Fixed after review: idempotency keys are scoped by connection+capability; the resumable upload session URL is
+validated (https, `*.googleapis.com`) before any bearer/bytes are sent and adapter fetch calls disable redirects;
+`publishVideo.videoPath` must resolve (realpath) inside the app storage root, so an agent cannot upload arbitrary
+local files or follow a symlink out; short file reads during chunking fail loudly; upload rejects files over
+YouTube's 256 GiB limit; `scheduledAt` must parse as a date; the UI warns when the OS keyring is unavailable and
+secrets are stored as plaintext. Secrets now reuse the BYOK sealed-settings helpers (shared/settings/secrets.ts) and
+the app_settings storage path; access tokens are memory-only (legacy persisted access tokens are scrubbed on load);
+changing or clearing app credentials drops cached tokens and marks that platform's connections `needs_reauth`;
+disconnect forgets the cached token and deletes the sealed credential; MCP exposes one typed tool per capability with
+its real `read`/`write`/`destructive` kind (deletePublication is destructive).
+
+Known remaining risks (accepted or deferred): `publications` rows cascade-delete on disconnect (publish history lost);
+`youtube.force-ssl` is broad (manage/delete/comments); no single upload lock / cross-restart resume; default
+idempotency keys are random (callers/agents must reuse a key to avoid double-publishing); `videos.update` is
+read-then-write (concurrent edits can race); tRPC/middleware logs inputs (title/description truncated, clientSecret
+redacted, clientId is public).

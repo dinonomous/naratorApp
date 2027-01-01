@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { Activity, BarChart3, Compass, FolderOpen, Library, type LucideIcon } from 'lucide-react'
+import { Activity, BarChart3, Compass, FolderOpen, Library, MonitorPlay, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useActiveRuns } from '@/hooks/useActiveRuns'
+import { useConnectorActive } from '@/hooks/useConnectorActive'
 import { ModelDownloadIndicator } from '@/components/models/ModelDownloadIndicator'
 import { BrandMark } from './BrandMark'
 import { NavUser } from './NavUser'
@@ -33,6 +34,7 @@ export function Sidebar() {
   const router = useRouter()
   // Mounted app-wide, so background work stays visible from any page.
   const { runs } = useActiveRuns()
+  const youtubeActive = useConnectorActive()
   // The rail opens on hover and on KEYBOARD focus only: a mouse click leaves the
   // clicked link focused, and plain :focus-within would then pin the rail open
   // after the pointer left. The account menu is portaled outside <aside>, so it
@@ -96,6 +98,9 @@ export function Sidebar() {
         </nav>
 
         <div className="whitespace-nowrap p-2">
+          {youtubeActive && (
+            <div className="mb-1">{renderItem({ href: '/youtube', label: 'YouTube', icon: MonitorPlay, match: ['/youtube'] })}</div>
+          )}
           <ModelDownloadIndicator />
           <NavUser onOpenChange={setMenuOpen} />
         </div>

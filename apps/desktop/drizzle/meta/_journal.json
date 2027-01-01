@@ -134,6 +134,20 @@
       "when": 1798134078537,
       "tag": "0018_yellow_moon_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798716054693,
+      "tag": "0019_breezy_master_mold",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798750898482,
+      "tag": "0020_grey_sebastian_shaw",
+      "breakpoints": true
     }
   ]
 }

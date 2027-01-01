@@ -19,6 +19,8 @@ import { seriesJobTools } from './tools/seriesJobs'
 import { shortTools } from './tools/shorts'
 import { speakerTools } from './tools/speakers'
 import { stateTools } from './tools/state'
+import { connectorTools } from './tools/connectors'
+import { publishingTools } from './tools/publishing'
 
 /**
  * The agent server (plan 23, in git history): MCP over Streamable HTTP on
@@ -33,7 +35,16 @@ const MCP_PATH = '/mcp'
 const TOKEN_KEY = 'mcp.token'
 const ENABLED_KEY = 'mcp.enabled'
 
-const TOOLS = [...stateTools, ...queueTools, ...actionTools, ...seriesJobTools, ...libraryTools, ...shortTools] as ToolDef[]
+const TOOLS = [
+  ...stateTools,
+  ...queueTools,
+  ...actionTools,
+  ...seriesJobTools,
+  ...libraryTools,
+  ...shortTools,
+  ...connectorTools,
+  ...publishingTools,
+] as ToolDef[]
 
 let server: http.Server | null = null
 let port: number | null = null

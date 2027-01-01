@@ -25,6 +25,8 @@ import { updatesRouter } from '~/features/updates/router'
 import { ttsRouter } from '~/features/tts/router'
 import { mcpRouter } from '~/mcp/router'
 import { labellingRouter } from '~/features/labelling/router'
+import { connectorsRouter } from '~/features/connectors/router'
+import { publishingRouter } from '~/features/publishing/router'
 
 /**
  * Root tRPC router — the single typed contract between renderer and main.
@@ -55,6 +57,8 @@ export const appRouter = router({
   models: modelsRouter,
   updates: updatesRouter,
   mcp: mcpRouter,
+  connectors: connectorsRouter,
+  publish: publishingRouter,
   // dev builds only: every route refuses in a packaged app (features/labelling/dev.ts)
   labelling: labellingRouter,
 })

@@ -5,7 +5,7 @@ import * as chapterRangesRepo from '~/shared/db/repository/chapterRanges'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as narrationResultsRepo from '~/shared/db/repository/narrationResults'
 import { DEFAULT_LANGUAGE } from '~/shared/language'
-import { deleteAsset, resolvePath } from '~/shared/storage'
+import { deleteAsset } from '~/shared/storage'
 import { replaceAsset, replaceAssetWithBytes } from '~/shared/storage/lifecycle'
 import { mediaUrlOrNull, panelUrl } from '~/shared/storage/server'
 import * as panelsRepo from '~/shared/db/repository/panels'
@@ -15,12 +15,11 @@ import { generateOutroText } from '~/features/video/outro'
 import { MAX_OUTRO_DIRECTION } from '~/features/video/prompts/outro'
 import { generateIntroScript, introPanels } from '~/features/video/intro'
 import { INTRO } from '~/features/video/intro.config'
-import { ensureIntroVideo, introCues } from '~/features/video/introRender'
+import { ensureIntroVideo } from '~/features/video/introRender'
 import { normalizeScript, parseIntroScript, INTRO_PARTS } from '~/features/video/introScript'
 import { EMOTIONS } from '~/features/narration/pacing/config'
-import { offsetCues, type SubtitleCue } from '~/features/video/srt'
-import { chapterSubtitleCues, saveSrtFile } from '~/features/video/subtitles'
-import { probeDuration } from '~/shared/media/ffmpeg'
+import { saveSrtFile } from '~/features/video/subtitles'
+import { rangeTiming } from '~/features/video/rangeTiming'
 import { withUsageScope } from '~/shared/llm/usageTracker'
 import { cancelRangeRender, renderRange } from '../rangeRender'
 import type { Chapter, ChapterRange } from '~/shared/db/schema'
@@ -330,35 +329,14 @@ export const chapterRangesRouter = router({
   // segment after the chapters (the outro may have been set after the render).
   saveSrt: publicProcedure.input(z.number()).mutation(async ({ input: rangeId }) => {
     const range = requireChapterRange(rangeId)
-    const cues: SubtitleCue[] = []
-    let offset = 0
-    let estimated = 0
-    if (range.videoIntroKey) {
-      if (range.videoIntroKey !== range.introKey) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'The intro changed after this video was rendered. Render the range again, then save its subtitles.',
-        })
-      }
-      const intro = introCues(range)
-      cues.push(...intro)
-      const introPath = range.introAssetId ? resolvePath(range.introAssetId) : null
-      offset = (introPath ? await probeDuration(introPath) : null) ?? intro[intro.length - 1]?.end ?? 0
+    let timing
+    try {
+      timing = await rangeTiming(range)
+    } catch (err) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: err instanceof Error ? err.message : String(err) })
     }
-    for (const chapter of memberChapters(range)) {
-      const timed = await chapterSubtitleCues(chapter.id)
-      cues.push(...offsetCues(timed.cues, offset))
-      estimated += timed.estimated
-      offset += timed.seconds
-    }
-
-    const videoPath = range.videoAssetId ? resolvePath(range.videoAssetId) : null
-    const total = videoPath ? await probeDuration(videoPath) : null
-    const outro = range.outroText?.trim()
-    if (outro && total !== null && total - offset > 1) cues.push({ start: offset, end: total, text: outro })
-
     const name = (range.label || `${range.seriesSlug}-range-${range.id}`).trim().replace(/\s+/g, '-')
-    return saveSrtFile(name, cues, estimated)
+    return saveSrtFile(name, timing.cues, timing.estimated)
   }),
 
   update: publicProcedure

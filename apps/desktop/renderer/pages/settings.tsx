@@ -14,6 +14,7 @@ import { AccountCard } from '@/components/settings/AccountCard'
 import { VoiceCard } from '@/components/voice/VoiceCard'
 import { WatermarkCard } from '@/components/settings/WatermarkCard'
 import { AgentsCard } from '@/components/settings/AgentsCard'
+import { ConnectorsCard } from '@/components/connectors/ConnectorsCard'
 import { PerformanceCard } from '@/components/settings/PerformanceCard'
 import { Segmented } from '@/components/ui/segmented'
 import { useQuery } from '@/hooks/useQuery'
@@ -150,6 +151,12 @@ export default function SettingsPage() {
                   description="Claude Code, Codex or OpenCode can run Narrator from their chat, using their own model."
                 >
                   <AgentsCard />
+                </Section>
+                <Section
+                  title="Connectors"
+                  description="Connect your own social accounts with your own keys. Tokens stay on this computer; an agent can publish once connected."
+                >
+                  <ConnectorsCard />
                 </Section>
               </>
             )}

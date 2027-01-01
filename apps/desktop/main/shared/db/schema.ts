@@ -1276,3 +1276,203 @@ export const analyticsOutbox = sqliteTable(
 
 export type AnalyticsOutboxRow = typeof analyticsOutbox.$inferSelect
 export type NewAnalyticsOutboxRow = typeof analyticsOutbox.$inferInsert
+
+// --- Connectors (plan 38) ----------------------------------------------------
+
+/**
+ * One authorised account on a social platform. Metadata only: tokens are
+ * sealed in `app_settings` under `connectorCredential.<id>` (same BYOK secret
+ * path as provider keys), never here, so listing connections can never leak a
+ * credential. App credentials stay in `app_settings` under `connectorApp.<id>`.
+ */
+export const connections = sqliteTable('connections', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  connectorId: text('connector_id').notNull(),
+  label: text('label').notNull(),
+  remoteId: text('remote_id').notNull(),
+  status: text('status', { enum: ['active', 'needs_reauth', 'disabled'] })
+    .notNull()
+    .default('active'),
+  meta: text('meta').notNull().default('{}'),
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`(current_timestamp)`),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`(current_timestamp)`),
+})
+
+export type Connection = typeof connections.$inferSelect
+export type NewConnection = typeof connections.$inferInsert
+
+/** One side effect of a write capability: the job record and the "already published" ledger. */
+export const publications = sqliteTable(
+  'publications',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    connectionId: integer('connection_id')
+      .notNull()
+      .references(() => connections.id, { onDelete: 'cascade' }),
+    capability: text('capability').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    input: text('input').notNull(), // JSON validated input
+    status: text('status', { enum: ['running', 'done', 'failed'] })
+      .notNull()
+      .default('running'),
+    result: text('result'), // JSON output once done
+    remoteId: text('remote_id'),
+    remoteUrl: text('remote_url'),
+    progress: integer('progress'), // 0..100 for uploads
+    error: text('error'),
+    errorKind: text('error_kind'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+    updatedAt: text('updated_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+  },
+  (t) => [uniqueIndex('publications_idempotency_key_idx').on(t.idempotencyKey), index('publications_connection_idx').on(t.connectionId)],
+)
+
+export type Publication = typeof publications.$inferSelect
+export type NewPublication = typeof publications.$inferInsert
+
+// --- Publishing (YouTube page, plan 38/39) ------------------------------------
+
+/**
+ * Cached remote resources from a connector (YouTube videos/playlists), keyed by
+ * connection + resource + remote id. Local DB, not renderer storage, so the
+ * main process, queue worker and MCP tools share one copy and one TTL.
+ */
+export const connectorCache = sqliteTable(
+  'connector_cache',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    connectionId: integer('connection_id')
+      .notNull()
+      .references(() => connections.id, { onDelete: 'cascade' }),
+    connectorId: text('connector_id').notNull(),
+    resource: text('resource').notNull(), // 'videos' | 'playlists'
+    remoteId: text('remote_id').notNull(),
+    data: text('data').notNull(), // JSON
+    fetchedAt: text('fetched_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+  },
+  (t) => [uniqueIndex('connector_cache_unique_idx').on(t.connectionId, t.resource, t.remoteId)],
+)
+
+/** Last successful/failed sync per connection + resource; drives stale-while-revalidate and backoff. */
+export const connectorSyncs = sqliteTable(
+  'connector_syncs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    connectionId: integer('connection_id')
+      .notNull()
+      .references(() => connections.id, { onDelete: 'cascade' }),
+    resource: text('resource').notNull(),
+    syncedAt: text('synced_at'),
+    error: text('error'),
+  },
+  (t) => [uniqueIndex('connector_syncs_unique_idx').on(t.connectionId, t.resource)],
+)
+
+/** Series <-> YouTube playlist link. Names stay independent: playlist title is YouTube's, series title is ours. */
+export const seriesPlaylists = sqliteTable(
+  'series_playlists',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    seriesSlug: text('series_slug')
+      .notNull()
+      .references(() => series.slug, { onDelete: 'cascade' }),
+    connectionId: integer('connection_id')
+      .notNull()
+      .references(() => connections.id, { onDelete: 'cascade' }),
+    playlistId: text('playlist_id').notNull(),
+    role: text('role'),
+    isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+  },
+  (t) => [uniqueIndex('series_playlists_unique_idx').on(t.seriesSlug, t.connectionId, t.playlistId)],
+)
+
+/** Series publishing defaults, one row per kind ('default' | chapter | range | recap | short). */
+export const publishDefaults = sqliteTable(
+  'publish_defaults',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    seriesSlug: text('series_slug')
+      .notNull()
+      .references(() => series.slug, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    titleTemplate: text('title_template'),
+    descriptionTemplate: text('description_template'),
+    tagsJson: text('tags_json'),
+    categoryId: text('category_id'),
+    visibility: text('visibility'),
+    madeForKids: integer('made_for_kids', { mode: 'boolean' }),
+    syntheticContent: integer('synthetic_content', { mode: 'boolean' }),
+    playlistIdsJson: text('playlist_ids_json'),
+    updatedAt: text('updated_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+  },
+  (t) => [uniqueIndex('publish_defaults_unique_idx').on(t.seriesSlug, t.kind)],
+)
+
+export const UPLOAD_JOB_STATUSES = ['draft', 'queued', 'uploading', 'done', 'failed'] as const
+export type UploadJobStatus = (typeof UPLOAD_JOB_STATUSES)[number]
+
+/** One upload job: the composer draft, queue row and (once queued) worker state. */
+export const uploadJobs = sqliteTable(
+  'upload_jobs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    connectionId: integer('connection_id')
+      .notNull()
+      .references(() => connections.id, { onDelete: 'cascade' }),
+    seriesSlug: text('series_slug').references(() => series.slug, { onDelete: 'set null' }),
+    sourceKind: text('source_kind', { enum: ['chapter', 'range', 'recap', 'short'] }).notNull(),
+    sourceId: text('source_id').notNull(),
+    videoAssetId: text('video_asset_id').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    tagsJson: text('tags_json').notNull().default('[]'),
+    visibility: text('visibility', { enum: ['private', 'unlisted', 'public'] })
+      .notNull()
+      .default('private'),
+    scheduledAt: text('scheduled_at'),
+    madeForKids: integer('made_for_kids', { mode: 'boolean' }).notNull().default(false),
+    syntheticContent: integer('synthetic_content', { mode: 'boolean' }),
+    categoryId: text('category_id'),
+    playlistIdsJson: text('playlist_ids_json').notNull().default('[]'),
+    /** Upload the timed SRT as a YouTube caption track after the video (chapter/range sources). */
+    uploadCaptions: integer('upload_captions', { mode: 'boolean' }).notNull().default(false),
+    status: text('status', { enum: UPLOAD_JOB_STATUSES }).notNull().default('draft'),
+    stepsJson: text('steps_json').notNull().default('{}'),
+    progress: integer('progress').notNull().default(0),
+    remoteId: text('remote_id'),
+    remoteUrl: text('remote_url'),
+    error: text('error'),
+    errorKind: text('error_kind'),
+    idempotencyKey: text('idempotency_key').notNull(),
+    publicationId: integer('publication_id').references(() => publications.id, { onDelete: 'set null' }),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+    updatedAt: text('updated_at')
+      .notNull()
+      .default(sql`(current_timestamp)`),
+  },
+  (t) => [
+    index('upload_jobs_connection_idx').on(t.connectionId),
+    uniqueIndex('upload_jobs_idempotency_idx').on(t.idempotencyKey),
+    index('upload_jobs_status_idx').on(t.status),
+  ],
+)
+
+export type UploadJob = typeof uploadJobs.$inferSelect
+export type NewUploadJob = typeof uploadJobs.$inferInsert
