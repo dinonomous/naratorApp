@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9817cc92-e616-4384-9186-b4062e50b4c1",
+  "id": "98a5404f-6ee5-4606-ba75-4d343d3b98ad",
   "prevId": "6a9f7392-d75a-48a0-a699-5fce9d9bf71d",
   "tables": {
     "analytics_outbox": {
@@ -3782,13 +3782,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "last_success_at_ms": {
-          "name": "last_success_at_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "last_error": {
           "name": "last_error",
           "type": "text",
@@ -3803,13 +3796,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "last_seen_chapter": {
-          "name": "last_seen_chapter",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "updated_at": {
           "name": "updated_at",

@@ -33,11 +33,18 @@ export function initSeriesPoller(opts: { openWindow: () => void }): void {
   powerMonitor.on('on-ac', () => setTimeout(tick, 30_000).unref())
 }
 
-export async function runDueChecks(force = false): Promise<{ checked: number; newChapters: number }> {
-  if (running) return { checked: 0, newChapters: 0 }
+export interface CheckSummary {
+  checked: number
+  newChapters: number
+  failed: number
+  busy: boolean
+}
+
+export async function runDueChecks(force = false): Promise<CheckSummary> {
+  if (running) return { checked: 0, newChapters: 0, failed: 0, busy: true }
   const settings = libraryUpdateSettings()
   if (!force && (!settings.autoCheck || (settings.pauseOnBattery && powerMonitor.isOnBatteryPower()))) {
-    return { checked: 0, newChapters: 0 }
+    return { checked: 0, newChapters: 0, failed: 0, busy: false }
   }
   running = true
   try {
@@ -50,7 +57,7 @@ export async function runDueChecks(force = false): Promise<{ checked: number; ne
         )
         .map((s) => [s.slug, s]),
     )
-    if (linked.size === 0) return { checked: 0, newChapters: 0 }
+    if (linked.size === 0) return { checked: 0, newChapters: 0, failed: 0, busy: false }
     const syncs = new Map(syncsRepo.listSeriesSyncs().map((row) => [row.seriesSlug, row]))
     const allSlugs = [...linked.keys()]
     // "Check now" (tray / Settings) checks every watched series, not only the ones whose timer is due.
@@ -59,6 +66,7 @@ export async function runDueChecks(force = false): Promise<{ checked: number; ne
       : dueSlugs(allSlugs, (slug) => syncs.get(slug), Date.now())
     let checked = 0
     let newChapters = 0
+    let failed = 0
     for (const slug of slugs) {
       try {
         const result = await syncSeriesChapters(slug)
@@ -68,11 +76,11 @@ export async function runDueChecks(force = false): Promise<{ checked: number; ne
           notifyNewChapters(linked.get(slug)!, result.registered)
         }
       } catch (err) {
-        checked++
+        failed++
         log.warn(`[sync] ${slug}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
-    return { checked, newChapters }
+    return { checked, newChapters, failed, busy: false }
   } finally {
     running = false
   }

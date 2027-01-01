@@ -54,8 +54,7 @@ async function runSync(slug: string): Promise<SyncResult> {
       chaptersRepo.insertChapter({ seriesSlug: slug, chapterNumber: ch.number, sourceUrl: ch.viewerUrl, title: ch.title || null })
     }
     const registered = fresh.map((c) => c.number).sort((a, b) => a - b)
-    const lastSeenChapter = sourceChapters.length ? Math.max(...sourceChapters.map((c) => c.number)) : null
-    syncsRepo.recordSyncSuccess(slug, { atMs: Date.now(), lastSeenChapter })
+    syncsRepo.recordSyncSuccess(slug, { atMs: Date.now() })
     if (registered.length) {
       log.info(`[sync] ${slug}: ${registered.length} new chapter(s) — ${registered.join(', ')}`)
       bus.emit('sync', { slug, registered })

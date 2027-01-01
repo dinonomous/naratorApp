@@ -24,13 +24,11 @@ export function setSeriesWatched(seriesSlug: string, watched: boolean): SeriesSy
     .get()
 }
 
-export function recordSyncSuccess(seriesSlug: string, values: { atMs: number; lastSeenChapter: number | null }): SeriesSync {
+export function recordSyncSuccess(seriesSlug: string, values: { atMs: number }): SeriesSync {
   const row = {
     lastCheckedAtMs: values.atMs,
-    lastSuccessAtMs: values.atMs,
     lastError: null,
     failCount: 0,
-    lastSeenChapter: values.lastSeenChapter,
   }
   return getDb()
     .insert(seriesSyncs)

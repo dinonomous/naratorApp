@@ -10,8 +10,8 @@ let pending: string | null = null
 const bus = new EventEmitter()
 
 export function navigate(path: string): void {
-  pending = path
-  bus.emit('navigate', path)
+  // emit() is true when a renderer is listening; only an unheard path is kept for replay.
+  if (!bus.emit('navigate', path)) pending = path
 }
 
 export function onNavigate(listener: (path: string) => void): () => void {

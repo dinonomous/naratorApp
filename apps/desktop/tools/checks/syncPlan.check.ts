@@ -42,7 +42,8 @@ assert.equal(isDue('one-piece', { watched: true, lastCheckedAtMs: NOW - CHECK_IN
 const failed = (failCount: number) => ({ watched: true, lastCheckedAtMs: NOW - 5 * MIN, failCount })
 assert.equal(isDue('one-piece', failed(1), NOW), false)
 assert.equal(isDue('one-piece', { watched: true, lastCheckedAtMs: NOW - 20 * MIN, failCount: 1 }, NOW), true)
-// The tick interval is short enough that a due series isn't missed for more than one tick.
+// The tick interval is short enough to hit every backoff step: never longer than the first retry step.
+assert.ok(TICK_INTERVAL_MS <= RETRY_BASE_MS)
 assert.ok(TICK_INTERVAL_MS <= CHECK_INTERVAL_MS)
 
 const rows = new Map([

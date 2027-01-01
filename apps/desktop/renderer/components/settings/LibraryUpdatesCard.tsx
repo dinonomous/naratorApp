@@ -49,13 +49,16 @@ export function LibraryUpdatesCard() {
     setChecking(true)
     try {
       const result = await getTrpc().libraryUpdates.checkNow.mutate()
-      toast.success(
-        result.checked === 0
-          ? 'No followed series to check'
-          : result.newChapters === 0
-            ? `Checked ${result.checked} series — up to date`
-            : `Checked ${result.checked} series — ${result.newChapters} new chapter(s)`,
-      )
+      const attempted = result.checked + result.failed
+      if (result.busy) {
+        toast.success('A check is already running')
+      } else if (attempted === 0) {
+        toast.success('No followed series to check')
+      } else {
+        const parts = [result.newChapters > 0 ? `${result.newChapters} new chapter(s)` : 'up to date']
+        if (result.failed > 0) parts.push(`${result.failed} failed`)
+        toast.success(`Checked ${attempted} series — ${parts.join(', ')}`)
+      }
       await refetch()
     } catch (err) {
       reportError('Check for new chapters failed', err)
@@ -82,52 +85,48 @@ export function LibraryUpdatesCard() {
           />
         </div>
 
+        <label className="flex items-start gap-2.5 py-3">
+          <Checkbox checked={data.keepRunning} onCheckedChange={(v) => void update({ keepRunning: v === true })} className="mt-0.5" />
+          <span>
+            <span className="block font-medium text-primary">Keep running in the background</span>
+            <span className="text-xs text-muted-foreground">
+              Closing the window leaves Narrator in the {data.platform === 'linux' ? 'system tray' : 'tray'} so checks continue. Turn off to
+              quit when the window closes.
+            </span>
+          </span>
+        </label>
+
+        {data.keepRunning && (
+          <label className="flex items-start gap-2.5 py-3">
+            <Checkbox
+              checked={data.startAtLogin}
+              disabled={!data.canStartAtLogin}
+              onCheckedChange={(v) => void update({ startAtLogin: v === true })}
+              className="mt-0.5"
+            />
+            <span>
+              <span className="block font-medium text-primary">Start at login</span>
+              <span className="text-xs text-muted-foreground">
+                {data.canStartAtLogin
+                  ? 'Launches hidden in the tray when you sign in.'
+                  : 'Available in an installed build (a development run is not registered as a startup app).'}
+              </span>
+            </span>
+          </label>
+        )}
+
         {data.autoCheck && (
-          <>
-            <label className="flex items-start gap-2.5 py-3">
-              <Checkbox checked={data.keepRunning} onCheckedChange={(v) => void update({ keepRunning: v === true })} className="mt-0.5" />
-              <span>
-                <span className="block font-medium text-primary">Keep running in the background</span>
-                <span className="text-xs text-muted-foreground">
-                  Closing the window leaves Narrator in the {data.platform === 'linux' ? 'system tray' : 'tray'} so checks continue. Turn
-                  off to quit when the window closes.
-                </span>
-              </span>
-            </label>
-
-            {data.keepRunning && (
-              <label className="flex items-start gap-2.5 py-3">
-                <Checkbox
-                  checked={data.startAtLogin}
-                  disabled={!data.canStartAtLogin}
-                  onCheckedChange={(v) => void update({ startAtLogin: v === true })}
-                  className="mt-0.5"
-                />
-                <span>
-                  <span className="block font-medium text-primary">Start at login</span>
-                  <span className="text-xs text-muted-foreground">
-                    {data.canStartAtLogin
-                      ? 'Launches hidden in the tray when you sign in.'
-                      : 'Available in an installed build (a development run is not registered as a startup app).'}
-                  </span>
-                </span>
-              </label>
-            )}
-
-            <label className="flex items-start gap-2.5 py-3">
-              <Checkbox
-                checked={data.pauseOnBattery}
-                onCheckedChange={(v) => void update({ pauseOnBattery: v === true })}
-                className="mt-0.5"
-              />
-              <span>
-                <span className="block font-medium text-primary">Pause on battery</span>
-                <span className="text-xs text-muted-foreground">
-                  Skips background checks while the computer is running on battery power.
-                </span>
-              </span>
-            </label>
-          </>
+          <label className="flex items-start gap-2.5 py-3">
+            <Checkbox
+              checked={data.pauseOnBattery}
+              onCheckedChange={(v) => void update({ pauseOnBattery: v === true })}
+              className="mt-0.5"
+            />
+            <span>
+              <span className="block font-medium text-primary">Pause on battery</span>
+              <span className="text-xs text-muted-foreground">Skips background checks while the computer is running on battery power.</span>
+            </span>
+          </label>
         )}
 
         <div className="flex flex-wrap items-center gap-3 pt-3">
