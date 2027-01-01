@@ -242,9 +242,10 @@ app.on('second-instance', () => requestMainWindow())
     const win = await openMainWindow()
     if (SMOKE) await runSmoke(win, startupError, cleanedPanelRaw)
   }
+  // Registered only after the startup decision: macOS emits activate during launch, which must
+  // not override a hidden start at login. Later Dock clicks still reach this handler.
+  app.on('activate', () => requestMainWindow())
 })()
-
-app.on('activate', () => requestMainWindow())
 
 app.on('window-all-closed', () => {
   // Background mode (tray) keeps the app alive so the poller can keep checking; otherwise quit as before.

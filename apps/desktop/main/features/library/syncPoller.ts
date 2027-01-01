@@ -20,6 +20,8 @@ import { syncSeriesChapters } from './syncSeries'
 let running = false
 let timer: NodeJS.Timeout | undefined
 let openWindow: () => void = () => {}
+// Keep shown notifications referenced: Electron drops their click delegate once the JS wrapper is GC'd.
+const liveNotifications = new Set<Notification>()
 
 export function initSeriesPoller(opts: { openWindow: () => void }): void {
   if (SMOKE) return
@@ -96,9 +98,14 @@ function notifyNewChapters(series: Series, numbers: number[]): void {
     title: `New chapter${sorted.length === 1 ? '' : 's'} — ${series.title || series.slug}`,
     body: `${sourceName} · chapter ${shown}${more}`,
   })
+  const cleanup = () => liveNotifications.delete(notification)
+  liveNotifications.add(notification)
   notification.on('click', () => {
+    cleanup()
     openWindow()
     navigate(`/library/series/chapters?slug=${encodeURIComponent(series.slug)}`)
   })
+  notification.on('close', cleanup)
+  setTimeout(cleanup, 10 * 60 * 1000).unref()
   notification.show()
 }

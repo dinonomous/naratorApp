@@ -13,6 +13,7 @@ import { libraryUpdateSettings, saveLibraryUpdateSettings, type LibraryUpdateSet
 
 let tray: Tray | null = null
 let trayFailed = false
+let startAtLoginProblem: string | null = null
 let openWindow: () => void = () => {}
 let checkNow: () => void = () => {}
 let quitting = false
@@ -25,6 +26,11 @@ export function backgroundActive(): boolean {
 /** True once this desktop refused to create a tray (some Linux sessions); stays false before the first try. */
 export function trayUnavailable(): boolean {
   return trayFailed
+}
+
+/** Why the last attempt to enable start at login did not take effect, if it failed. */
+export function startAtLoginUnavailableReason(): string | null {
+  return startAtLoginProblem
 }
 
 export function isQuitting(): boolean {
@@ -110,7 +116,30 @@ function destroyTray(): void {
   tray = null
 }
 
+function setNativeLoginItem(openAtLogin: boolean): void {
+  const args = process.platform === 'win32' ? ['--hidden'] : undefined
+  app.setLoginItemSettings({ openAtLogin, args })
+}
+
+/** Verifies the OS actually accepted the login item; null = on, otherwise what the user needs to know. */
+function nativeLoginItemProblem(): string | null {
+  if (process.platform === 'darwin') {
+    const status = app.getLoginItemSettings()
+    if (status.status === 'enabled') return null
+    return status.status === 'requires-approval'
+      ? 'Approve Narrator in System Settings → General → Login Items to finish enabling this.'
+      : 'macOS did not register Narrator to start at login.'
+  }
+  if (process.platform === 'win32') {
+    const status = app.getLoginItemSettings({ path: process.execPath, args: ['--hidden'] })
+    if (status.openAtLogin && status.executableWillLaunchAtLogin !== false) return null
+    return 'Windows did not register Narrator to start at login.'
+  }
+  return null
+}
+
 function applyStartAtLogin(enabled: boolean): void {
+  startAtLoginProblem = null
   // Dev launches come from the terminal/nextron; never register those as a startup app.
   if (!app.isPackaged) return
   try {
@@ -118,10 +147,26 @@ function applyStartAtLogin(enabled: boolean): void {
       writeLinuxAutostart(enabled)
       return
     }
-    const args = process.platform === 'win32' ? ['--hidden'] : undefined
-    app.setLoginItemSettings({ openAtLogin: enabled, args })
+    setNativeLoginItem(enabled)
+    if (!enabled) return
+    const problem = nativeLoginItemProblem()
+    if (!problem) return
+    startAtLoginProblem = problem
+    log.warn(`[background] start at login is not active: ${problem}`)
+    // Don't leave the setting saved as on when the OS refused it.
+    saveLibraryUpdateSettings({ startAtLogin: false })
+    setNativeLoginItem(false)
   } catch (err) {
     log.warn(`[background] could not ${enabled ? 'enable' : 'disable'} start at login:`, err)
+    if (!enabled) return
+    startAtLoginProblem = 'Could not register Narrator to start at login.'
+    saveLibraryUpdateSettings({ startAtLogin: false })
+    try {
+      if (process.platform === 'linux') writeLinuxAutostart(false)
+      else setNativeLoginItem(false)
+    } catch (cleanupErr) {
+      log.warn('[background] could not clean up failed start-at-login entry:', cleanupErr)
+    }
   }
 }
 

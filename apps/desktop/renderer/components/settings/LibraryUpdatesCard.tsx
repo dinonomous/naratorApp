@@ -113,6 +113,7 @@ export function LibraryUpdatesCard() {
                   ? 'Launches hidden in the tray when you sign in.'
                   : 'Available in an installed build (a development run is not registered as a startup app).'}
               </span>
+              {data.startAtLoginProblem && <span className="block text-xs text-destructive">{data.startAtLoginProblem}</span>}
             </span>
           </label>
         )}
