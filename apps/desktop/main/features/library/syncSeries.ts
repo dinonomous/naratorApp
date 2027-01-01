@@ -4,7 +4,7 @@ import * as seriesRepo from '~/shared/db/repository/series'
 import * as chaptersRepo from '~/shared/db/repository/chapters'
 import * as syncsRepo from '~/shared/db/repository/seriesSyncs'
 import { getSource } from '~/features/sources/registry'
-import { newSourceChapters } from './syncDiff'
+import { createSingleFlight, syncNow, type SyncResult } from './syncRunner'
 
 /**
  * The one path that asks a source for its chapter list and registers any
@@ -13,10 +13,7 @@ import { newSourceChapters } from './syncDiff'
  * call this, so a double click or a poller tick can never insert twice.
  */
 
-export interface SyncResult {
-  registered: number[]
-  alreadyPresent: number
-}
+export type { SyncResult }
 
 export interface SeriesSyncEvent {
   slug: string
@@ -24,7 +21,7 @@ export interface SeriesSyncEvent {
 }
 
 const bus = new EventEmitter()
-const inFlight = new Map<string, Promise<SyncResult>>()
+const singleFlight = createSingleFlight()
 
 export function onSeriesSyncChange(listener: (event: SeriesSyncEvent) => void): () => void {
   bus.on('sync', listener)
@@ -32,11 +29,7 @@ export function onSeriesSyncChange(listener: (event: SeriesSyncEvent) => void): 
 }
 
 export function syncSeriesChapters(slug: string): Promise<SyncResult> {
-  const running = inFlight.get(slug)
-  if (running) return running
-  const run = runSync(slug).finally(() => inFlight.delete(slug))
-  inFlight.set(slug, run)
-  return run
+  return singleFlight(slug, () => runSync(slug))
 }
 
 async function runSync(slug: string): Promise<SyncResult> {
@@ -47,22 +40,22 @@ async function runSync(slug: string): Promise<SyncResult> {
   const sourceId = series.sourceId
   const externalId = series.sourceExternalId
   try {
-    const sourceChapters = await getSource(sourceId).getChapters(externalId)
-    const existingNumbers = chaptersRepo.listChaptersBySeries(slug).map((c) => c.chapterNumber)
-    const fresh = newSourceChapters(sourceChapters, existingNumbers)
-    for (const ch of fresh) {
-      chaptersRepo.insertChapter({ seriesSlug: slug, chapterNumber: ch.number, sourceUrl: ch.viewerUrl, title: ch.title || null })
+    const result = await syncNow({
+      fetchChapters: () => getSource(sourceId).getChapters(externalId),
+      existingNumbers: () => chaptersRepo.listChaptersBySeries(slug).map((c) => c.chapterNumber),
+      insertChapter: (ch) =>
+        chaptersRepo.insertChapter({ seriesSlug: slug, chapterNumber: ch.number, sourceUrl: ch.viewerUrl, title: ch.title || null }),
+      recordSuccess: (atMs) => syncsRepo.recordSyncSuccess(slug, { atMs }),
+      recordFailure: (atMs, error) => syncsRepo.recordSyncFailure(slug, { atMs, error }),
+    })
+    if (result.registered.length) {
+      log.info(`[sync] ${slug}: ${result.registered.length} new chapter(s) — ${result.registered.join(', ')}`)
     }
-    const registered = fresh.map((c) => c.number).sort((a, b) => a - b)
-    syncsRepo.recordSyncSuccess(slug, { atMs: Date.now() })
-    if (registered.length) {
-      log.info(`[sync] ${slug}: ${registered.length} new chapter(s) — ${registered.join(', ')}`)
-      bus.emit('sync', { slug, registered })
-    }
-    return { registered, alreadyPresent: sourceChapters.length - registered.length }
+    bus.emit('sync', { slug, registered: result.registered })
+    return result
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    syncsRepo.recordSyncFailure(slug, { atMs: Date.now(), error: message })
+    // Also let an open Chapters page refresh its "last check failed" note.
+    bus.emit('sync', { slug, registered: [] })
     throw err
   }
 }

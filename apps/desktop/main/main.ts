@@ -196,7 +196,10 @@ app.on('second-instance', () => requestMainWindow())
     initModelStore()
     if (!SMOKE) initUpdater({ isBusy: () => listActiveRuns().length > 0 })
     if (!SMOKE) {
-      initBackgroundMode({ openWindow: () => requestMainWindow(), checkNow: () => void runDueChecks(true) })
+      initBackgroundMode({
+        openWindow: () => requestMainWindow(),
+        checkNow: () => void runDueChecks(true).catch((err) => log.warn('[sync] check now failed:', err)),
+      })
       initSeriesPoller({ openWindow: () => requestMainWindow() })
     }
     // The agent server's tools call the same procedures the window does.

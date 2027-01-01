@@ -1,8 +1,8 @@
 /**
  * Pins the chapter poller's scheduling math (features/library/syncPlan.ts):
- * fixed interval after success, doubling retry after failures capped at a day,
- * no check for unwatched series, and a stable per-slug jitter that spreads a
- * startup sweep without changing between runs.
+ * fixed interval after success, doubling retry after failures capped at a day
+ * (no jitter on failure retries), no check for unwatched series, and a stable
+ * per-slug jitter on success intervals that does not change between runs.
  */
 import assert from 'node:assert/strict'
 import {

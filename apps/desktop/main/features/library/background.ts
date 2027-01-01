@@ -45,8 +45,9 @@ export function applyBackgroundSettings(): void {
   }
   if (settings.keepRunning) ensureTray()
   else destroyTray()
-  // Login only makes sense while the app is allowed to stay hidden in the tray.
-  applyStartAtLogin(settings.keepRunning && settings.startAtLogin)
+  // Login only makes sense while the app is allowed to stay hidden in the tray; if the desktop
+  // has no tray (backgroundActive false), don't write an autostart entry that would open a window.
+  applyStartAtLogin(backgroundActive() && settings.startAtLogin)
 }
 
 /** Whether the app was launched to start hidden (login item) rather than by the user. */
