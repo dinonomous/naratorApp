@@ -53,9 +53,10 @@ assert.equal(
   isDue(highJitter, { watched: true, lastCheckedAtMs: NOW - CHECK_INTERVAL_MS - slugJitterMs(highJitter), failCount: 0 }, NOW),
   true,
 )
-// The tick interval is short enough to hit every backoff step: never longer than the first retry step.
-assert.ok(TICK_INTERVAL_MS <= RETRY_BASE_MS)
-assert.ok(TICK_INTERVAL_MS <= CHECK_INTERVAL_MS)
+// The tick must be strictly shorter than the first retry step: a failure timestamp is recorded after
+// the tick started, so an equal interval would always miss the due time and double the wait.
+assert.ok(TICK_INTERVAL_MS < RETRY_BASE_MS)
+assert.ok(TICK_INTERVAL_MS < CHECK_INTERVAL_MS)
 
 const rows = new Map([
   ['due', { watched: true, lastCheckedAtMs: null, failCount: 0 }],

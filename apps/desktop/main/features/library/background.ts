@@ -3,6 +3,7 @@ import path from 'path'
 import { app, Menu, Tray, nativeImage } from 'electron'
 import log from '~/core/logger'
 import { libraryUpdateSettings, saveLibraryUpdateSettings, type LibraryUpdateSettings } from './pollSettings'
+import { loginItemOutcome } from './loginItemOutcome'
 
 /**
  * Background mode (Settings → Library updates): close-to-tray, tray menu, and
@@ -129,25 +130,17 @@ interface LoginItemProblem {
 
 /** Verifies the OS actually accepted the login item; null = on, otherwise what the user needs to know. */
 function nativeLoginItemProblem(): LoginItemProblem | null {
-  if (process.platform === 'darwin') {
-    const status = app.getLoginItemSettings()
-    if (status.status === 'enabled') return null
-    if (status.status === 'requires-approval') {
-      return {
-        message: 'Approve Narrator in System Settings → General → Login Items to finish enabling this.',
-        keepRegistered: true,
-      }
-    }
-    // Older macOS without the SMAppService status field: trust openAtLogin.
-    if (!status.status && status.openAtLogin) return null
-    return { message: 'macOS did not register Narrator to start at login.', keepRegistered: false }
-  }
-  if (process.platform === 'win32') {
-    const status = app.getLoginItemSettings({ path: process.execPath, args: ['--hidden'] })
-    if (status.openAtLogin && status.executableWillLaunchAtLogin !== false) return null
-    return { message: 'Windows did not register Narrator to start at login.', keepRegistered: false }
-  }
-  return null
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return null
+  const status =
+    process.platform === 'win32' ? app.getLoginItemSettings({ path: process.execPath, args: ['--hidden'] }) : app.getLoginItemSettings()
+  const outcome = loginItemOutcome({
+    platform: process.platform,
+    status: status.status,
+    openAtLogin: status.openAtLogin,
+    executableWillLaunchAtLogin: 'executableWillLaunchAtLogin' in status ? status.executableWillLaunchAtLogin : undefined,
+  })
+  if (outcome.state === 'ok') return null
+  return { message: outcome.message!, keepRegistered: outcome.state === 'pending' }
 }
 
 function applyStartAtLogin(enabled: boolean): void {

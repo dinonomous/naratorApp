@@ -7,8 +7,9 @@
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 export const RETRY_BASE_MS = 15 * 60 * 1000
 export const MAX_RETRY_DELAY_MS = 24 * 60 * 60 * 1000
-// At most the first retry step (RETRY_BASE_MS), so a failed series is retried when due, not a tick late.
-export const TICK_INTERVAL_MS = 15 * 60 * 1000
+// Strictly shorter than the first retry step (RETRY_BASE_MS): a failure's timestamp lands after the
+// tick that started it, so an equal period would make the next tick miss the due time by seconds.
+export const TICK_INTERVAL_MS = 5 * 60 * 1000
 export const STARTUP_DELAY_MS = 15 * 1000
 
 export interface SyncState {
