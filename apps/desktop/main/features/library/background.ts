@@ -121,19 +121,31 @@ function setNativeLoginItem(openAtLogin: boolean): void {
   app.setLoginItemSettings({ openAtLogin, args })
 }
 
+interface LoginItemProblem {
+  message: string
+  /** True when the OS kept the item registered and just needs the user's approval. */
+  keepRegistered: boolean
+}
+
 /** Verifies the OS actually accepted the login item; null = on, otherwise what the user needs to know. */
-function nativeLoginItemProblem(): string | null {
+function nativeLoginItemProblem(): LoginItemProblem | null {
   if (process.platform === 'darwin') {
     const status = app.getLoginItemSettings()
     if (status.status === 'enabled') return null
-    return status.status === 'requires-approval'
-      ? 'Approve Narrator in System Settings → General → Login Items to finish enabling this.'
-      : 'macOS did not register Narrator to start at login.'
+    if (status.status === 'requires-approval') {
+      return {
+        message: 'Approve Narrator in System Settings → General → Login Items to finish enabling this.',
+        keepRegistered: true,
+      }
+    }
+    // Older macOS without the SMAppService status field: trust openAtLogin.
+    if (!status.status && status.openAtLogin) return null
+    return { message: 'macOS did not register Narrator to start at login.', keepRegistered: false }
   }
   if (process.platform === 'win32') {
     const status = app.getLoginItemSettings({ path: process.execPath, args: ['--hidden'] })
     if (status.openAtLogin && status.executableWillLaunchAtLogin !== false) return null
-    return 'Windows did not register Narrator to start at login.'
+    return { message: 'Windows did not register Narrator to start at login.', keepRegistered: false }
   }
   return null
 }
@@ -151,9 +163,10 @@ function applyStartAtLogin(enabled: boolean): void {
     if (!enabled) return
     const problem = nativeLoginItemProblem()
     if (!problem) return
-    startAtLoginProblem = problem
-    log.warn(`[background] start at login is not active: ${problem}`)
-    // Don't leave the setting saved as on when the OS refused it.
+    startAtLoginProblem = problem.message
+    log.warn(`[background] start at login is not active: ${problem.message}`)
+    // Pending approval keeps the item registered and the setting on so the next startup re-checks it.
+    if (problem.keepRegistered) return
     saveLibraryUpdateSettings({ startAtLogin: false })
     setNativeLoginItem(false)
   } catch (err) {
