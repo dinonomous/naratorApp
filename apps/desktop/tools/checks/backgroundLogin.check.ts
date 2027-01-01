@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { loginItemOutcome } from '../../main/features/library/loginItemOutcome'
+import { quoteDesktopExecArg } from '../../main/features/library/desktopEntry'
 
 assert.deepEqual(loginItemOutcome({ platform: 'darwin', status: 'enabled', openAtLogin: true }), { state: 'ok', message: null })
 
@@ -30,5 +31,11 @@ assert.equal(loginItemOutcome({ platform: 'win32', openAtLogin: true, executable
 assert.equal(loginItemOutcome({ platform: 'win32', openAtLogin: true, executableWillLaunchAtLogin: false }).state, 'failed')
 assert.equal(loginItemOutcome({ platform: 'win32', openAtLogin: false, executableWillLaunchAtLogin: true }).state, 'failed')
 assert.equal(loginItemOutcome({ platform: 'win32', openAtLogin: true }).state, 'ok', 'unknown launch flag is not a failure')
+
+// Desktop Entry Exec quoting: % is a field code (escaped to %%), quoted-string escapes cover \ " ` $.
+assert.equal(quoteDesktopExecArg('/opt/Narator/narator'), '"/opt/Narator/narator"')
+assert.equal(quoteDesktopExecArg('/home/me/Narator%20App.AppImage'), '"/home/me/Narator%%20App.AppImage"')
+assert.equal(quoteDesktopExecArg('/home/me/$HOME/App`name'), '"/home/me/\\$HOME/App\\`name"')
+assert.equal(quoteDesktopExecArg('/home/me/a"b\\c'), '"/home/me/a\\"b\\\\c"')
 
 console.log('background login check passed')

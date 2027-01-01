@@ -4,6 +4,7 @@ import { app, Menu, Tray, nativeImage } from 'electron'
 import log from '~/core/logger'
 import { libraryUpdateSettings, saveLibraryUpdateSettings, type LibraryUpdateSettings } from './pollSettings'
 import { loginItemOutcome } from './loginItemOutcome'
+import { quoteDesktopExecArg } from './desktopEntry'
 
 /**
  * Background mode (Settings → Library updates): close-to-tray, tray menu, and
@@ -164,7 +165,10 @@ function applyStartAtLogin(enabled: boolean): void {
     setNativeLoginItem(false)
   } catch (err) {
     log.warn(`[background] could not ${enabled ? 'enable' : 'disable'} start at login:`, err)
-    if (!enabled) return
+    if (!enabled) {
+      startAtLoginProblem = 'Could not turn off start at login.'
+      return
+    }
     startAtLoginProblem = 'Could not register Narrator to start at login.'
     saveLibraryUpdateSettings({ startAtLogin: false })
     try {
@@ -187,14 +191,14 @@ function writeLinuxAutostart(enabled: boolean): void {
     try {
       fs.unlinkSync(file)
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('[background] could not remove autostart file:', err)
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     }
     return
   }
   fs.mkdirSync(path.dirname(file), { recursive: true })
   // An AppImage runs from a temporary mount; APPIMAGE is the real file to launch at login.
   const target = process.env.APPIMAGE || process.execPath
-  const exec = `"${target.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}" --hidden`
+  const exec = `${quoteDesktopExecArg(target)} --hidden`
   const entry = [
     '[Desktop Entry]',
     'Type=Application',

@@ -113,10 +113,11 @@ export function LibraryUpdatesCard() {
                   ? 'Launches hidden in the tray when you sign in.'
                   : 'Available in an installed build (a development run is not registered as a startup app).'}
               </span>
-              {data.startAtLoginProblem && <span className="block text-xs text-destructive">{data.startAtLoginProblem}</span>}
             </span>
           </label>
         )}
+
+        {data.startAtLoginProblem && <p className="py-3 text-xs text-destructive">{data.startAtLoginProblem}</p>}
 
         {data.autoCheck && (
           <label className="flex items-start gap-2.5 py-3">
