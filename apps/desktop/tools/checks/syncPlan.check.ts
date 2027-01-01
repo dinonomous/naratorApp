@@ -38,10 +38,21 @@ assert.equal(slugJitterMs('one-piece'), jitter, 'jitter is deterministic per slu
 assert.equal(isDue('one-piece', { watched: true, lastCheckedAtMs: NOW - CHECK_INTERVAL_MS, failCount: 0 }, NOW), false)
 assert.equal(isDue('one-piece', { watched: true, lastCheckedAtMs: NOW - CHECK_INTERVAL_MS - jitter, failCount: 0 }, NOW), true)
 
-// Failure backoff uses the same check timestamp: 5 min after a first failure is not yet due, 20 min is.
-const failed = (failCount: number) => ({ watched: true, lastCheckedAtMs: NOW - 5 * MIN, failCount })
-assert.equal(isDue('one-piece', failed(1), NOW), false)
-assert.equal(isDue('one-piece', { watched: true, lastCheckedAtMs: NOW - 20 * MIN, failCount: 1 }, NOW), true)
+// Failure backoff uses the same check timestamp with no jitter, even for high-jitter slugs:
+// a first failure is due at exactly RETRY_BASE_MS, not later.
+assert.ok(slugJitterMs('solo-leveling') > 5 * MIN, 'fixture slug has high jitter')
+const highJitter = 'solo-leveling'
+assert.equal(isDue(highJitter, { watched: true, lastCheckedAtMs: NOW - RETRY_BASE_MS + MIN, failCount: 1 }, NOW), false)
+assert.equal(isDue(highJitter, { watched: true, lastCheckedAtMs: NOW - RETRY_BASE_MS, failCount: 1 }, NOW), true)
+assert.equal(isDue(highJitter, { watched: true, lastCheckedAtMs: NOW - 5 * MIN, failCount: 2 }, NOW), false)
+assert.equal(isDue(highJitter, { watched: true, lastCheckedAtMs: NOW - 2 * RETRY_BASE_MS, failCount: 2 }, NOW), true)
+
+// Success intervals keep the jitter for the same high-jitter slug.
+assert.equal(isDue(highJitter, { watched: true, lastCheckedAtMs: NOW - CHECK_INTERVAL_MS, failCount: 0 }, NOW), false)
+assert.equal(
+  isDue(highJitter, { watched: true, lastCheckedAtMs: NOW - CHECK_INTERVAL_MS - slugJitterMs(highJitter), failCount: 0 }, NOW),
+  true,
+)
 // The tick interval is short enough to hit every backoff step: never longer than the first retry step.
 assert.ok(TICK_INTERVAL_MS <= RETRY_BASE_MS)
 assert.ok(TICK_INTERVAL_MS <= CHECK_INTERVAL_MS)

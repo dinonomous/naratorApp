@@ -12,16 +12,8 @@ import { useChapters } from '@/hooks/useChapters'
 import { useSeriesStages } from '@/hooks/useSeriesStages'
 import { useRunRefresh } from '@/hooks/useRunRefresh'
 import { useSeriesSyncRefresh } from '@/hooks/useSeriesSyncRefresh'
+import { ago } from '@/lib/ago'
 import { getTrpc } from '@/lib/trpc'
-
-function checkedAgo(atMs: number): string {
-  const minutes = Math.round((Date.now() - atMs) / 60_000)
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 48) return `${hours} h ago`
-  return `${Math.round(hours / 24)} d ago`
-}
 
 export default function SeriesChaptersPage() {
   return <SeriesLayout>{(ctx) => <Chapters {...ctx} />}</SeriesLayout>
@@ -46,7 +38,7 @@ function Chapters({ slug, series, refetchSeries }: SeriesContext) {
     : syncInfo.lastError
       ? `Last check failed: ${syncInfo.lastError}`
       : syncInfo.lastCheckedAtMs
-        ? `Auto-checked ${checkedAgo(syncInfo.lastCheckedAtMs)}.`
+        ? `Auto-checked ${ago(syncInfo.lastCheckedAtMs)}.`
         : 'Not auto-checked yet.'
 
   const refreshAll = async () => {

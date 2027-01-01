@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { LoadingState } from '@/components/ui/empty-state'
 import { Segmented } from '@/components/ui/segmented'
 import { useQuery } from '@/hooks/useQuery'
+import { ago } from '@/lib/ago'
 import { getTrpc } from '@/lib/trpc'
 import { reportError } from '@/lib/report'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -17,15 +18,6 @@ const STATES = [
   { id: 'off', label: 'Off' },
   { id: 'on', label: 'On' },
 ] as const
-
-function ago(atMs: number): string {
-  const minutes = Math.round((Date.now() - atMs) / 60_000)
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 48) return `${hours} h ago`
-  return `${Math.round(hours / 24)} d ago`
-}
 
 /** Settings → Library updates: the chapter poller switch, background/tray mode, and start at login. */
 export function LibraryUpdatesCard() {
@@ -53,11 +45,15 @@ export function LibraryUpdatesCard() {
       if (result.busy) {
         toast.success('A check is already running')
       } else if (attempted === 0) {
-        toast.success('No followed series to check')
+        toast.success('No watched series to check')
       } else {
-        const parts = [result.newChapters > 0 ? `${result.newChapters} new chapter(s)` : 'up to date']
+        const parts: string[] = []
+        if (result.newChapters > 0) parts.push(`${result.newChapters} new chapter(s)`)
+        else if (result.checked > 0) parts.push('up to date')
         if (result.failed > 0) parts.push(`${result.failed} failed`)
-        toast.success(`Checked ${attempted} series — ${parts.join(', ')}`)
+        const message = `Checked ${attempted} series — ${parts.join(', ')}`
+        if (result.failed > 0) toast.error(message)
+        else toast.success(message)
       }
       await refetch()
     } catch (err) {
