@@ -18,6 +18,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { LoadingState } from '@/components/ui/empty-state'
 import { Segmented } from '@/components/ui/segmented'
 import { useQuery } from '@/hooks/useQuery'
+import { ago } from '@/lib/ago'
 import { getTrpc } from '@/lib/trpc'
 import { reportError } from '@/lib/report'
 import type { RouterOutputs } from '@/lib/trpcTypes'
@@ -35,13 +36,6 @@ const STATES = [
   { id: 'off', label: 'Off', icon: PowerOff },
   { id: 'on', label: 'On', icon: Power },
 ] as const
-
-function ago(at: number): string {
-  const s = Math.round((Date.now() - at) / 1000)
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.round(s / 60)} min ago`
-  return `${Math.round(s / 3600)} h ago`
-}
 
 /**
  * Settings → Agents (docs/plans/desktop/23). The only UI the agent server has: the switch, and one Connect

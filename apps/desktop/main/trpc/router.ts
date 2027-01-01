@@ -2,6 +2,7 @@ import { mergeRouters, router } from './trpc'
 import { systemRouter } from './system'
 import { filesRouter } from '~/features/library/routers/files'
 import { seriesRouter } from '~/features/library/routers/series'
+import { libraryUpdatesRouter } from '~/features/library/routers/updates'
 import { chaptersRouter } from '~/features/library/routers/chapters'
 import { chapterRangesRouter } from '~/pipeline/routers/chapterRanges'
 import { fullRecapRouter } from '~/pipeline/routers/fullRecap'
@@ -36,6 +37,7 @@ export const appRouter = router({
   system: systemRouter,
   files: filesRouter,
   series: seriesRouter,
+  libraryUpdates: libraryUpdatesRouter,
   chapters: chaptersRouter,
   chapterRanges: chapterRangesRouter,
   fullRecap: fullRecapRouter,

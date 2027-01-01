@@ -1,3 +1,4 @@
+import { useAppNavigation } from '@/hooks/useAppNavigation'
 import { Sidebar } from './Sidebar'
 
 /**
@@ -7,6 +8,7 @@ import { Sidebar } from './Sidebar'
  * a fixed height to work against.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
+  useAppNavigation()
   return (
     <div className="flex h-dvh gap-1.5 overflow-hidden bg-table p-1.5">
       <Sidebar />

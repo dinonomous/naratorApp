@@ -1,5 +1,5 @@
 import path from 'path'
-import { app, dialog, session } from 'electron'
+import { app, dialog, session, type BrowserWindow } from 'electron'
 // First on purpose: a --smoke run must redirect userData before config.ts reads it.
 import { SMOKE } from '~/core/smokeMode'
 import unhandled from 'electron-unhandled'
@@ -40,6 +40,8 @@ import { setCaller as setMcpCaller } from '~/mcp/tool'
 import { isEnabled as isMcpEnabled, startAgentServer, stopAgentServer } from '~/mcp/server'
 import { upgradeStopHook } from '~/mcp/connect'
 import { WEBTOONS_REFERER } from '~/features/sources/shared/imageHeaders'
+import { initSeriesPoller, runDueChecks } from '~/features/library/syncPoller'
+import { backgroundActive, initBackgroundMode, isQuitting, launchedHidden } from '~/features/library/background'
 
 const isProd = process.env.NODE_ENV === 'production'
 
@@ -87,10 +89,74 @@ function denyPermissions(): void {
 
 bindElectronStorageRoot()
 
+// One Narrator per user data dir: a login-launched instance hands off to the running one.
+if (!app.requestSingleInstanceLock()) app.quit()
+
 let startupError: unknown = null
+let mainWindow: BrowserWindow | null = null
+let ipcHandler: ReturnType<typeof createIPCHandler> | null = null
+let windowReady = false
+let showRequested = false
+let startHidden = false
+let deferredResume = false
+let sessionRestored = false
+
+/** A hidden login launch must not run pipelines or uploads; resume them once the window first opens. */
+function resumeDeferredStartupWork(): void {
+  if (!deferredResume || !sessionRestored || !mainWindow || mainWindow.isDestroyed()) return
+  deferredResume = false
+  resumeUploadQueue()
+  resumeSeriesJobs()
+}
+
+function requestMainWindow(): void {
+  if (!windowReady) {
+    showRequested = true
+    return
+  }
+  showRequested = false
+  void openMainWindow().catch((err) => log.error('[window] could not open the main window:', err))
+}
+
+async function openMainWindow(): Promise<BrowserWindow> {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+    resumeDeferredStartupWork()
+    return mainWindow
+  }
+  const win = createWindow('main', {
+    width: 1000,
+    height: 600,
+    show: !SMOKE,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+    },
+  })
+  mainWindow = win
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
+  ipcHandler!.attachWindow(win)
+
+  if (isProd) {
+    await win.loadURL('app://./home')
+  } else {
+    const port = process.argv[2]
+    await win.loadURL(`http://localhost:${port}/home`)
+    if (!SMOKE) win.webContents.openDevTools()
+  }
+  resumeDeferredStartupWork()
+  return win
+}
+
+app.on('second-instance', () => requestMainWindow())
 
 ;(async () => {
+  if (!app.hasSingleInstanceLock()) return
   await app.whenReady()
+  ipcHandler = createIPCHandler({ router: appRouter, windows: [] })
   startStallWatch()
   log.info(
     `[startup] Narrator ${app.getVersion()} electron=${process.versions.electron} ${process.platform}/${process.arch} ` +
@@ -117,13 +183,25 @@ let startupError: unknown = null
     const interruptedUploads = reclaimInterruptedUploads()
     if (interruptedUploads > 0) log.info(`[startup] marked ${interruptedUploads} interrupted upload(s) failed`)
     reclaimInterruptedPublications()
+    // Background/tray mode first: it decides whether this launch starts hidden, which in turn
+    // decides whether queued uploads and series jobs may resume below.
+    if (!SMOKE) {
+      initBackgroundMode({
+        openWindow: () => requestMainWindow(),
+        checkNow: () => void runDueChecks(true).catch((err) => log.warn('[sync] check now failed:', err)),
+      })
+      initSeriesPoller({ openWindow: () => requestMainWindow() })
+    }
+    startHidden = !SMOKE && !showRequested && launchedHidden() && backgroundActive()
     await initStorage()
     await startMediaServer({
       panelAudio: (panelId) => ensurePanelAudio(panelId),
       panelClean: (panel, opts) => cleanedPanelCachedFile(panel, opts),
     })
-    // Resume any uploads left queued (interrupted in-flight ones were marked failed above).
-    resumeUploadQueue()
+    // Resume any uploads left queued (interrupted in-flight ones were marked failed above) on a
+    // visible launch only — a hidden login start must not run background pipeline/upload work.
+    if (startHidden) deferredResume = true
+    else resumeUploadQueue()
     // A re-import discards geometry-dependent work, so it must not race a
     // pipeline run that is reading or writing those same pixels.
     setChapterImageImportGate(({ seriesSlug, chapterNumber }) => {
@@ -157,9 +235,14 @@ let startupError: unknown = null
     // Resume series jobs once the session is known, so a signed-in app does not pause them for 'sign-in needed'.
     void restoreSession()
       .catch((err) => log.error('[startup] account session restore failed:', err))
-      .then(() => resumeSeriesJobs())
+      .then(() => {
+        sessionRestored = true
+        if (!deferredResume) resumeSeriesJobs()
+        else resumeDeferredStartupWork()
+      })
   } catch (err) {
     startupError = err
+    startHidden = false
     // Don't die silently — a native-module / migration failure is fatal to the
     // backend, so log it clearly. The window still opens so the failure is visible.
     log.error('[startup] backend initialization failed:', err)
@@ -172,30 +255,24 @@ let startupError: unknown = null
     }
   }
 
-  const mainWindow = createWindow('main', {
-    width: 1000,
-    height: 600,
-    show: !SMOKE,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-    },
-  })
-
-  // Attach the tRPC router to this window's IPC transport.
-  createIPCHandler({ router: appRouter, windows: [mainWindow] })
-
-  if (isProd) {
-    await mainWindow.loadURL('app://./home')
+  windowReady = true
+  // Background mode + a login launch start with no window in RAM; the tray or a second launch opens it.
+  // A show request that arrived during startup still counts.
+  if (startHidden && !showRequested) {
+    log.info('[startup] started hidden in the background')
   } else {
-    const port = process.argv[2]
-    await mainWindow.loadURL(`http://localhost:${port}/home`)
-    if (!SMOKE) mainWindow.webContents.openDevTools()
+    showRequested = false
+    const win = await openMainWindow()
+    if (SMOKE) await runSmoke(win, startupError, cleanedPanelRaw)
   }
-  if (SMOKE) await runSmoke(mainWindow, startupError, cleanedPanelRaw)
+  // Registered only after the startup decision: macOS emits activate during launch, which must
+  // not override a hidden start at login. Later Dock clicks still reach this handler.
+  app.on('activate', () => requestMainWindow())
 })()
 
 app.on('window-all-closed', () => {
-  app.quit()
+  // Background mode (tray) keeps the app alive so the poller can keep checking; otherwise quit as before.
+  if (isQuitting() || !backgroundActive()) app.quit()
 })
 
 app.on('child-process-gone', (_e, d) => log.error(`[process] ${d.type} process gone: ${d.reason} (exit ${d.exitCode})`))
